@@ -52,6 +52,9 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                     b.Property<DateTimeOffset?>("PromotionEndsAt")
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("RelationshipStatus")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("TrackingUrl")
                         .HasColumnType("TEXT");
 
