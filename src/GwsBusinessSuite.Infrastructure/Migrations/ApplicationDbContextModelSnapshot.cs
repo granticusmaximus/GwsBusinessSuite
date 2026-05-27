@@ -23,6 +23,10 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("AdvertiserId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("AdvertiserName")
                         .IsRequired()
                         .HasColumnType("TEXT");
