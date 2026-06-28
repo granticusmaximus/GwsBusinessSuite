@@ -368,6 +368,10 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("CustomCss")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("MetaDescription")
                         .IsRequired()
                         .HasColumnType("TEXT");
@@ -415,6 +419,10 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                         .HasColumnType("TEXT");
 
                     b.Property<string>("CreatedBy")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CustomCss")
                         .IsRequired()
                         .HasColumnType("TEXT");
 
