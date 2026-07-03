@@ -340,6 +340,9 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<Guid?>("ParentPageId")
+                        .HasColumnType("TEXT");
+
                     b.Property<Guid>("SiteId")
                         .HasColumnType("TEXT");
 
@@ -359,7 +362,7 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("SiteId", "Slug")
+                    b.HasIndex("SiteId", "ParentPageId", "Slug")
                         .IsUnique();
 
                     b.ToTable("CmsPages");
@@ -448,6 +451,10 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                         .HasColumnType("TEXT");
 
                     b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("NavMenuJson")
                         .IsRequired()
                         .HasColumnType("TEXT");
 
