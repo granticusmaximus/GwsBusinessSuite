@@ -66,7 +66,7 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
 
                     b.HasKey("Id");
 
-                    b.ToTable("AffiliateOffers");
+                    b.ToTable("AffiliateOffers", (string)null);
                 });
 
             modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.AppUser", b =>
@@ -110,7 +110,7 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                     b.HasIndex("Username")
                         .IsUnique();
 
-                    b.ToTable("AppUsers");
+                    b.ToTable("AppUsers", (string)null);
                 });
 
             modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.Article", b =>
@@ -214,7 +214,7 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
 
                     b.HasIndex("Status");
 
-                    b.ToTable("Articles");
+                    b.ToTable("Articles", (string)null);
                 });
 
             modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.ArticleAffiliatePlacement", b =>
@@ -270,7 +270,7 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
 
                     b.HasIndex("ArticleId", "SortOrder");
 
-                    b.ToTable("ArticleAffiliatePlacements");
+                    b.ToTable("ArticleAffiliatePlacements", (string)null);
                 });
 
             modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.ArticleCategory", b =>
@@ -305,7 +305,7 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                     b.HasIndex("Slug")
                         .IsUnique();
 
-                    b.ToTable("ArticleCategories");
+                    b.ToTable("ArticleCategories", (string)null);
                 });
 
             modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.CjConnectorSettings", b =>
@@ -348,7 +348,7 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
 
                     b.HasKey("Id");
 
-                    b.ToTable("CjConnectorSettings");
+                    b.ToTable("CjConnectorSettings", (string)null);
                 });
 
             modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.CmsPage", b =>
@@ -419,7 +419,7 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                     b.HasIndex("SiteId", "ParentPageId", "Slug")
                         .IsUnique();
 
-                    b.ToTable("CmsPages");
+                    b.ToTable("CmsPages", (string)null);
                 });
 
             modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.CmsPageRevision", b =>
@@ -484,7 +484,7 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                     b.HasIndex("PageId", "RevisionNumber")
                         .IsUnique();
 
-                    b.ToTable("CmsPageRevisions");
+                    b.ToTable("CmsPageRevisions", (string)null);
                 });
 
             modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.CmsSite", b =>
@@ -509,6 +509,10 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                         .HasColumnType("TEXT");
 
                     b.Property<string>("FontPairingKey")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("FooterNavMenuJson")
                         .IsRequired()
                         .HasColumnType("TEXT");
 
@@ -539,7 +543,7 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                     b.HasIndex("Slug")
                         .IsUnique();
 
-                    b.ToTable("CmsSites");
+                    b.ToTable("CmsSites", (string)null);
                 });
 
             modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.Contact", b =>
@@ -577,7 +581,7 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
 
                     b.HasKey("Id");
 
-                    b.ToTable("Contacts");
+                    b.ToTable("Contacts", (string)null);
                 });
 
             modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.FormSubmission", b =>
@@ -613,7 +617,7 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
 
                     b.HasIndex("PageId", "CreatedAt");
 
-                    b.ToTable("FormSubmissions");
+                    b.ToTable("FormSubmissions", (string)null);
                 });
 
             modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.MediaAsset", b =>
@@ -656,7 +660,7 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
 
                     b.HasKey("Id");
 
-                    b.ToTable("MediaAssets");
+                    b.ToTable("MediaAssets", (string)null);
                 });
 
             modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.NewsItem", b =>
@@ -713,7 +717,7 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
 
                     b.HasIndex("TopicId", "FetchedAt");
 
-                    b.ToTable("NewsItems");
+                    b.ToTable("NewsItems", (string)null);
                 });
 
             modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.SeoArticleAffiliateInteraction", b =>
@@ -756,7 +760,7 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
 
                     b.HasIndex("SeoArticleDraftId", "SlotToken", "CreatedAt");
 
-                    b.ToTable("SeoArticleAffiliateInteractions");
+                    b.ToTable("SeoArticleAffiliateInteractions", (string)null);
                 });
 
             modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.SeoArticleAffiliatePlacement", b =>
@@ -812,7 +816,7 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
 
                     b.HasIndex("SeoArticleDraftId", "SortOrder");
 
-                    b.ToTable("SeoArticleAffiliatePlacements");
+                    b.ToTable("SeoArticleAffiliatePlacements", (string)null);
                 });
 
             modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.SeoArticleDraft", b =>
@@ -953,7 +957,7 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
 
                     b.HasIndex("Status");
 
-                    b.ToTable("SeoArticleDrafts");
+                    b.ToTable("SeoArticleDrafts", (string)null);
                 });
 
             modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.SeoArticleWorkflowEvent", b =>
@@ -990,7 +994,7 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
 
                     b.HasIndex("SeoArticleDraftId", "CreatedAt");
 
-                    b.ToTable("SeoArticleWorkflowEvents");
+                    b.ToTable("SeoArticleWorkflowEvents", (string)null);
                 });
 
             modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.WatchedTopic", b =>
@@ -1032,7 +1036,7 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
 
                     b.HasKey("Id");
 
-                    b.ToTable("WatchedTopics");
+                    b.ToTable("WatchedTopics", (string)null);
                 });
 
             modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.WikiPage", b =>
@@ -1071,7 +1075,7 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                     b.HasIndex("Slug")
                         .IsUnique();
 
-                    b.ToTable("WikiPages");
+                    b.ToTable("WikiPages", (string)null);
                 });
 
             modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.Article", b =>
