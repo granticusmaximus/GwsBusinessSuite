@@ -731,6 +731,9 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                     b.Property<DateTimeOffset>("FetchedAt")
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("ImageUrl")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("OllamaSummary")
                         .IsRequired()
                         .HasColumnType("TEXT");
