@@ -653,6 +653,23 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("SshHostKeyFingerprint")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("SshPort")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("SshPrivateKey")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("SshPrivateKeyPassphrase")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("SshUsername")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
                     b.Property<DateTimeOffset?>("UpdatedAt")
                         .HasColumnType("TEXT");
 
