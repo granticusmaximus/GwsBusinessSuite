@@ -1503,6 +1503,9 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                     b.Property<string>("DefaultAuthorByline")
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("HeroImageModelOverride")
+                        .HasColumnType("TEXT");
+
                     b.Property<int>("MaxMediaUploadSizeMb")
                         .HasColumnType("INTEGER");
 
