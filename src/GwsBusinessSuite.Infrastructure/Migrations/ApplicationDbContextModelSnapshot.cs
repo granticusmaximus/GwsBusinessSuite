@@ -1447,6 +1447,55 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                     b.ToTable("SeoArticleDrafts");
                 });
 
+            modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.SeoArticleDraftRevision", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ArticleMarkdown")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ChangeType")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CreatedBy")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Notes")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("OutlineMarkdown")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("SeoArticleDraftId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("VersionNumber")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SeoArticleDraftId", "VersionNumber")
+                        .IsUnique();
+
+                    b.ToTable("SeoArticleDraftRevisions");
+                });
+
             modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.SeoArticleWorkflowEvent", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1679,6 +1728,17 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                     b.Navigation("Draft");
                 });
 
+            modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.SeoArticleDraftRevision", b =>
+                {
+                    b.HasOne("GwsBusinessSuite.Domain.Entities.SeoArticleDraft", "Draft")
+                        .WithMany("Revisions")
+                        .HasForeignKey("SeoArticleDraftId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Draft");
+                });
+
             modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.SeoArticleWorkflowEvent", b =>
                 {
                     b.HasOne("GwsBusinessSuite.Domain.Entities.SeoArticleDraft", "Draft")
@@ -1698,6 +1758,8 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
             modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.SeoArticleDraft", b =>
                 {
                     b.Navigation("AffiliatePlacements");
+
+                    b.Navigation("Revisions");
 
                     b.Navigation("WorkflowEvents");
                 });
