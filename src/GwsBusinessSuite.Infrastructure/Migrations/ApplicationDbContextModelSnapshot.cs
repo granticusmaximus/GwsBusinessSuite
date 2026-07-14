@@ -530,6 +530,173 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                     b.ToTable("CjConnectorSettings");
                 });
 
+            modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.CmsKnowledgeEntry", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Capability")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CreatedBy")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ImplementationHint")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("SourceId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("SuggestedBlocksCsv")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("WorkflowSummary")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SourceId");
+
+                    b.ToTable("CmsKnowledgeEntries");
+
+                    b.HasData(
+                        new
+                        {
+                            Id = new Guid("22222222-2222-2222-2222-222222222201"),
+                            Capability = "Template hierarchy and routing",
+                            CreatedAt = new DateTimeOffset(new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
+                            CreatedBy = "seed",
+                            ImplementationHint = "Model template precedence in application logic and store template metadata separately from page content.",
+                            SourceId = new Guid("11111111-1111-1111-1111-111111111101"),
+                            SuggestedBlocksCsv = "template-slot,dynamic-region,route-layout",
+                            WorkflowSummary = "Resolve route to the best matching template with fallback layers."
+                        },
+                        new
+                        {
+                            Id = new Guid("22222222-2222-2222-2222-222222222202"),
+                            Capability = "Content revision workflow",
+                            CreatedAt = new DateTimeOffset(new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
+                            CreatedBy = "seed",
+                            ImplementationHint = "Store immutable revisions and transition events so publish rollback remains safe.",
+                            SourceId = new Guid("11111111-1111-1111-1111-111111111101"),
+                            SuggestedBlocksCsv = "revision-timeline,approval-gate,publish-status",
+                            WorkflowSummary = "Draft, review, approve, and publish content versions with audit history."
+                        },
+                        new
+                        {
+                            Id = new Guid("22222222-2222-2222-2222-222222222203"),
+                            Capability = "Visual section/column composition",
+                            CreatedAt = new DateTimeOffset(new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
+                            CreatedBy = "seed",
+                            ImplementationHint = "Use JSON schema versioning for block trees and validate depth/width constraints.",
+                            SourceId = new Guid("11111111-1111-1111-1111-111111111102"),
+                            SuggestedBlocksCsv = "section,column,widget-container",
+                            WorkflowSummary = "Construct pages from nested sections, columns, and widget blocks."
+                        },
+                        new
+                        {
+                            Id = new Guid("22222222-2222-2222-2222-222222222204"),
+                            Capability = "Responsive style controls",
+                            CreatedAt = new DateTimeOffset(new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
+                            CreatedBy = "seed",
+                            ImplementationHint = "Store style settings as breakpoint maps with a deterministic fallback chain.",
+                            SourceId = new Guid("11111111-1111-1111-1111-111111111102"),
+                            SuggestedBlocksCsv = "responsive-style,breakpoint-rule,visibility-toggle",
+                            WorkflowSummary = "Define per-breakpoint spacing, typography, and visibility controls."
+                        },
+                        new
+                        {
+                            Id = new Guid("22222222-2222-2222-2222-222222222205"),
+                            Capability = "Plugin-like extension points",
+                            CreatedAt = new DateTimeOffset(new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
+                            CreatedBy = "seed",
+                            ImplementationHint = "Add capability registration contracts and sandbox execution boundaries.",
+                            SourceId = new Guid("11111111-1111-1111-1111-111111111101"),
+                            SuggestedBlocksCsv = "extension-hook,capability-registration,feature-toggle",
+                            WorkflowSummary = "Allow modular feature packs to register capabilities without core rewrites."
+                        });
+                });
+
+            modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.CmsKnowledgeSource", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CreatedBy")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Key")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("LicenseNotes")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("UsageGuidance")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Key")
+                        .IsUnique();
+
+                    b.ToTable("CmsKnowledgeSources");
+
+                    b.HasData(
+                        new
+                        {
+                            Id = new Guid("11111111-1111-1111-1111-111111111101"),
+                            CreatedAt = new DateTimeOffset(new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
+                            CreatedBy = "seed",
+                            Key = "wp-clean-room",
+                            LicenseNotes = "Do not copy source code or proprietary assets. Reimplement behavior only.",
+                            Name = "WordPress Workflow Reference (Clean Room)",
+                            UsageGuidance = "Use as product behavior inspiration for workflows, content modeling, and admin UX."
+                        },
+                        new
+                        {
+                            Id = new Guid("11111111-1111-1111-1111-111111111102"),
+                            CreatedAt = new DateTimeOffset(new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
+                            CreatedBy = "seed",
+                            Key = "elementor-clean-room",
+                            LicenseNotes = "Do not clone protected UI/brand assets. Build original controls and layouts.",
+                            Name = "Elementor Workflow Reference (Clean Room)",
+                            UsageGuidance = "Use as inspiration for visual editing flow, section nesting, and style controls."
+                        });
+                });
+
             modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.CmsPage", b =>
                 {
                     b.Property<Guid>("Id")
