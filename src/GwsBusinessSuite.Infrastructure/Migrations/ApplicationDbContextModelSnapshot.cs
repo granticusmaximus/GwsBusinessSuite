@@ -1724,6 +1724,54 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                     b.ToTable("PodcastEpisodes");
                 });
 
+            modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.PodcastListenProgress", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CreatedBy")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int?>("DurationSeconds")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<Guid>("EpisodeId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("IsCompleted")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTimeOffset>("LastPlayedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("PositionSeconds")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Username")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("EpisodeId");
+
+                    b.HasIndex("Username", "EpisodeId")
+                        .IsUnique();
+
+                    b.ToTable("PodcastListenProgresses");
+                });
+
             modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.PodcastShow", b =>
                 {
                     b.Property<Guid>("Id")
@@ -2332,6 +2380,15 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                     b.HasOne("GwsBusinessSuite.Domain.Entities.PodcastShow", null)
                         .WithMany()
                         .HasForeignKey("PodcastShowId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.PodcastListenProgress", b =>
+                {
+                    b.HasOne("GwsBusinessSuite.Domain.Entities.PodcastEpisode", null)
+                        .WithMany()
+                        .HasForeignKey("EpisodeId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });
