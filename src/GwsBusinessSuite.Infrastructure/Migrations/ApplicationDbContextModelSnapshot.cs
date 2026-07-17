@@ -714,6 +714,9 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                     b.Property<long?>("FinishedAtUnixSeconds")
                         .HasColumnType("INTEGER");
 
+                    b.Property<long?>("HeartbeatAtUnixSeconds")
+                        .HasColumnType("INTEGER");
+
                     b.Property<string>("InputJson")
                         .IsRequired()
                         .HasColumnType("TEXT");
@@ -724,6 +727,19 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
 
                     b.Property<string>("OutputJson")
                         .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("PendingStateJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset?>("ResumeAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<long?>("ResumeAtUnixSeconds")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("ResumeToken")
                         .HasColumnType("TEXT");
 
                     b.Property<Guid?>("RetryOfExecutionId")
@@ -745,6 +761,18 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                     b.Property<string>("UpdatedBy")
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("WaitingInputJson")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("WaitingNodeId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("WaitingNodeName")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("WaitingNodeTypeKey")
+                        .HasColumnType("TEXT");
+
                     b.Property<Guid>("WorkflowId")
                         .HasColumnType("TEXT");
 
@@ -753,7 +781,12 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("ResumeToken")
+                        .IsUnique();
+
                     b.HasIndex("Status");
+
+                    b.HasIndex("Status", "ResumeAtUnixSeconds");
 
                     b.HasIndex("WorkflowId", "StartedAtUnixSeconds");
 
@@ -804,6 +837,9 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                         .HasColumnType("REAL");
 
                     b.Property<bool>("RetryOnFail")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("TimeoutMs")
                         .HasColumnType("INTEGER");
 
                     b.Property<string>("TypeKey")
