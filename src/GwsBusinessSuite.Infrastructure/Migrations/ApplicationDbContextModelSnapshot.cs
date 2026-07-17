@@ -266,6 +266,9 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                     b.Property<DateTimeOffset?>("PublishedAt")
                         .HasColumnType("TEXT");
 
+                    b.Property<long?>("PublishedAtUnixSeconds")
+                        .HasColumnType("INTEGER");
+
                     b.Property<string>("SecondaryKeywords")
                         .IsRequired()
                         .HasColumnType("TEXT");
@@ -315,6 +318,8 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                         .IsUnique();
 
                     b.HasIndex("Status");
+
+                    b.HasIndex("Status", "PublishedAtUnixSeconds");
 
                     b.ToTable("Articles");
                 });
@@ -1634,6 +1639,9 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                     b.Property<DateTimeOffset>("FetchedAt")
                         .HasColumnType("TEXT");
 
+                    b.Property<long>("FetchedAtUnixSeconds")
+                        .HasColumnType("INTEGER");
+
                     b.Property<string>("ImageUrl")
                         .HasColumnType("TEXT");
 
@@ -1643,6 +1651,9 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
 
                     b.Property<DateTimeOffset?>("PublishedAt")
                         .HasColumnType("TEXT");
+
+                    b.Property<long?>("PublishedAtUnixSeconds")
+                        .HasColumnType("INTEGER");
 
                     b.Property<string>("Source")
                         .IsRequired()
@@ -1667,9 +1678,11 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("PublishedAtUnixSeconds");
+
                     b.HasIndex("Url");
 
-                    b.HasIndex("TopicId", "FetchedAt");
+                    b.HasIndex("TopicId", "FetchedAtUnixSeconds");
 
                     b.ToTable("NewsItems");
                 });
