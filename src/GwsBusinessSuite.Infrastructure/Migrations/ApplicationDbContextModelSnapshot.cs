@@ -41,6 +41,9 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("ImageUrl")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("LinkName")
                         .IsRequired()
                         .HasColumnType("TEXT");
@@ -404,6 +407,13 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("ImageUrl")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("LinkName")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("SlotToken")
                         .IsRequired()
                         .HasColumnType("TEXT");
@@ -475,6 +485,9 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                     b.Property<long>("ExpiresAtUnixSeconds")
                         .HasColumnType("INTEGER");
 
+                    b.Property<string>("ImageUrl")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("LinkName")
                         .IsRequired()
                         .HasColumnType("TEXT");
@@ -533,6 +546,9 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
 
                     b.Property<string>("CreatedBy")
                         .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ImageUrl")
                         .HasColumnType("TEXT");
 
                     b.Property<string>("LinkName")
@@ -2449,6 +2465,13 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                         .HasColumnType("TEXT");
 
                     b.Property<string>("CreatedBy")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ImageUrl")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("LinkName")
                         .IsRequired()
                         .HasColumnType("TEXT");
 
