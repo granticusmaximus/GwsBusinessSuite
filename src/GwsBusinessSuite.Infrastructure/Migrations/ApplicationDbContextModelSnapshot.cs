@@ -2820,6 +2820,167 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                     b.ToTable("WatchedTopics");
                 });
 
+            modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.WikiDatabase", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CreatedBy")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Icon")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("ParentWikiPageId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("WikiDatabases");
+                });
+
+            modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.WikiDatabaseProperty", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ConfigJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CreatedBy")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Type")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("WikiDatabaseId")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("WikiDatabaseId", "SortOrder");
+
+                    b.ToTable("WikiDatabaseProperties");
+                });
+
+            modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.WikiDatabaseRow", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CreatedBy")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("PropertyValuesJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("WikiDatabaseId")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("WikiDatabaseId", "SortOrder");
+
+                    b.ToTable("WikiDatabaseRows");
+                });
+
+            modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.WikiDatabaseView", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ConfigJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CreatedBy")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Type")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("WikiDatabaseId")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("WikiDatabaseId", "SortOrder");
+
+                    b.ToTable("WikiDatabaseViews");
+                });
+
             modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.WikiPage", b =>
                 {
                     b.Property<Guid>("Id")
@@ -3125,6 +3286,39 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                     b.Navigation("Draft");
                 });
 
+            modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.WikiDatabaseProperty", b =>
+                {
+                    b.HasOne("GwsBusinessSuite.Domain.Entities.WikiDatabase", "WikiDatabase")
+                        .WithMany("Properties")
+                        .HasForeignKey("WikiDatabaseId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("WikiDatabase");
+                });
+
+            modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.WikiDatabaseRow", b =>
+                {
+                    b.HasOne("GwsBusinessSuite.Domain.Entities.WikiDatabase", "WikiDatabase")
+                        .WithMany("Rows")
+                        .HasForeignKey("WikiDatabaseId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("WikiDatabase");
+                });
+
+            modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.WikiDatabaseView", b =>
+                {
+                    b.HasOne("GwsBusinessSuite.Domain.Entities.WikiDatabase", "WikiDatabase")
+                        .WithMany("Views")
+                        .HasForeignKey("WikiDatabaseId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("WikiDatabase");
+                });
+
             modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.WikiPageRevision", b =>
                 {
                     b.HasOne("GwsBusinessSuite.Domain.Entities.WikiPage", "WikiPage")
@@ -3167,6 +3361,15 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                     b.Navigation("Revisions");
 
                     b.Navigation("WorkflowEvents");
+                });
+
+            modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.WikiDatabase", b =>
+                {
+                    b.Navigation("Properties");
+
+                    b.Navigation("Rows");
+
+                    b.Navigation("Views");
                 });
 
             modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.WikiPage", b =>
