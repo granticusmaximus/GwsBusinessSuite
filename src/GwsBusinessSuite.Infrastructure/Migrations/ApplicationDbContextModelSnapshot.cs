@@ -2826,11 +2826,21 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("BlocksJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CoverImageUrl")
+                        .HasColumnType("TEXT");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("TEXT");
 
                     b.Property<string>("CreatedBy")
                         .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Icon")
                         .HasColumnType("TEXT");
 
                     b.Property<string>("Markdown")
@@ -2843,6 +2853,9 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                     b.Property<string>("Slug")
                         .IsRequired()
                         .HasColumnType("TEXT");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("INTEGER");
 
                     b.Property<string>("Title")
                         .IsRequired()
@@ -2860,6 +2873,55 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                         .IsUnique();
 
                     b.ToTable("WikiPages");
+                });
+
+            modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.WikiPageRevision", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("BlocksJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CreatedBy")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Label")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("RevisionNumber")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Slug")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("WikiPageId")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("WikiPageId", "RevisionNumber")
+                        .IsUnique();
+
+                    b.ToTable("WikiPageRevisions");
                 });
 
             modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.AppGenerationMessage", b =>
@@ -3063,6 +3125,17 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                     b.Navigation("Draft");
                 });
 
+            modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.WikiPageRevision", b =>
+                {
+                    b.HasOne("GwsBusinessSuite.Domain.Entities.WikiPage", "WikiPage")
+                        .WithMany("Revisions")
+                        .HasForeignKey("WikiPageId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("WikiPage");
+                });
+
             modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.AppGenerationRequest", b =>
                 {
                     b.Navigation("Messages");
@@ -3094,6 +3167,11 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                     b.Navigation("Revisions");
 
                     b.Navigation("WorkflowEvents");
+                });
+
+            modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.WikiPage", b =>
+                {
+                    b.Navigation("Revisions");
                 });
 #pragma warning restore 612, 618
         }
