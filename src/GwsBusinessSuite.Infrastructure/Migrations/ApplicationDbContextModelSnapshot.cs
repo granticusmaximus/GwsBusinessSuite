@@ -2231,6 +2231,52 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                     b.ToTable("NewsItems");
                 });
 
+            modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.NotionConnectorSettings", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("AutoSyncEnabled")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CreatedBy")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("IntegrationToken")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("LastSyncArchivedCount")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("LastSyncImportedCount")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("LastSyncUpdatedCount")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTimeOffset?>("LastSyncedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("WorkspaceName")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("NotionConnectorSettings");
+                });
+
             modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.PodcastEpisode", b =>
                 {
                     b.Property<Guid>("Id")
@@ -2836,6 +2882,12 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                     b.Property<string>("Icon")
                         .HasColumnType("TEXT");
 
+                    b.Property<DateTimeOffset?>("NotionArchivedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("NotionId")
+                        .HasColumnType("TEXT");
+
                     b.Property<Guid?>("ParentWikiPageId")
                         .HasColumnType("TEXT");
 
@@ -2853,6 +2905,8 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                         .HasColumnType("TEXT");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("NotionId");
 
                     b.ToTable("WikiDatabases");
                 });
@@ -2878,6 +2932,9 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("NotionId")
+                        .HasColumnType("TEXT");
+
                     b.Property<int>("SortOrder")
                         .HasColumnType("INTEGER");
 
@@ -2895,6 +2952,8 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                         .HasColumnType("TEXT");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("NotionId");
 
                     b.HasIndex("WikiDatabaseId", "SortOrder");
 
@@ -2914,6 +2973,12 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<DateTimeOffset?>("NotionArchivedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("NotionId")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("PropertyValuesJson")
                         .IsRequired()
                         .HasColumnType("TEXT");
@@ -2931,6 +2996,8 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                         .HasColumnType("TEXT");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("NotionId");
 
                     b.HasIndex("WikiDatabaseId", "SortOrder");
 
@@ -3008,6 +3075,12 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<DateTimeOffset?>("NotionArchivedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("NotionId")
+                        .HasColumnType("TEXT");
+
                     b.Property<Guid?>("ParentWikiPageId")
                         .HasColumnType("TEXT");
 
@@ -3029,6 +3102,8 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                         .HasColumnType("TEXT");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("NotionId");
 
                     b.HasIndex("Slug")
                         .IsUnique();
