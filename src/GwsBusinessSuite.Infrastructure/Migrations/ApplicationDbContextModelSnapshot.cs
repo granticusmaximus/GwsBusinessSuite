@@ -2442,6 +2442,120 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                     b.ToTable("PodcastShows");
                 });
 
+            modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.SentinelDiscussion", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("BlockId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CreatedBy")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset?>("ResolvedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ResolvedBy")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("WikiPageId")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("WikiPageId", "ResolvedAt");
+
+                    b.ToTable("SentinelDiscussions");
+                });
+
+            modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.SentinelDiscussionComment", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Body")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CreatedBy")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("ParentCommentId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("SentinelDiscussionId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ParentCommentId");
+
+                    b.HasIndex("SentinelDiscussionId", "CreatedAt");
+
+                    b.ToTable("SentinelDiscussionComments");
+                });
+
+            modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.SentinelDiscussionReaction", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CreatedBy")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Emoji")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("SentinelDiscussionCommentId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Username")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SentinelDiscussionCommentId", "Username", "Emoji")
+                        .IsUnique();
+
+                    b.ToTable("SentinelDiscussionReactions");
+                });
+
             modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.SentinelNavigationEntry", b =>
                 {
                     b.Property<Guid>("Id")
@@ -2487,6 +2601,56 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                         .IsUnique();
 
                     b.ToTable("SentinelNavigationEntries");
+                });
+
+            modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.SentinelNotification", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CreatedBy")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Message")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset?>("ReadAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("SentinelDiscussionCommentId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("SentinelDiscussionId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Username")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("WikiPageId")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Username", "ReadAt", "CreatedAt");
+
+                    b.ToTable("SentinelNotifications");
                 });
 
             modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.SeoArticleAffiliateInteraction", b =>
@@ -3381,6 +3545,46 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.SentinelDiscussion", b =>
+                {
+                    b.HasOne("GwsBusinessSuite.Domain.Entities.WikiPage", "WikiPage")
+                        .WithMany()
+                        .HasForeignKey("WikiPageId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("WikiPage");
+                });
+
+            modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.SentinelDiscussionComment", b =>
+                {
+                    b.HasOne("GwsBusinessSuite.Domain.Entities.SentinelDiscussionComment", "ParentComment")
+                        .WithMany()
+                        .HasForeignKey("ParentCommentId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("GwsBusinessSuite.Domain.Entities.SentinelDiscussion", "Discussion")
+                        .WithMany("Comments")
+                        .HasForeignKey("SentinelDiscussionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Discussion");
+
+                    b.Navigation("ParentComment");
+                });
+
+            modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.SentinelDiscussionReaction", b =>
+                {
+                    b.HasOne("GwsBusinessSuite.Domain.Entities.SentinelDiscussionComment", "Comment")
+                        .WithMany("Reactions")
+                        .HasForeignKey("SentinelDiscussionCommentId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Comment");
+                });
+
             modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.SeoArticleAffiliatePlacement", b =>
                 {
                     b.HasOne("GwsBusinessSuite.Domain.Entities.SeoArticleDraft", "Draft")
@@ -3480,6 +3684,16 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                     b.Navigation("Nodes");
 
                     b.Navigation("Versions");
+                });
+
+            modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.SentinelDiscussion", b =>
+                {
+                    b.Navigation("Comments");
+                });
+
+            modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.SentinelDiscussionComment", b =>
+                {
+                    b.Navigation("Reactions");
                 });
 
             modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.SeoArticleDraft", b =>
