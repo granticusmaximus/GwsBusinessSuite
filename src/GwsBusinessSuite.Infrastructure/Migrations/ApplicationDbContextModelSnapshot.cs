@@ -2442,6 +2442,53 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                     b.ToTable("PodcastShows");
                 });
 
+            modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.SentinelNavigationEntry", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CreatedBy")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("IsDatabase")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("IsFavorite")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTimeOffset>("LastOpenedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("TargetId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Username")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Username", "IsFavorite");
+
+                    b.HasIndex("Username", "LastOpenedAt");
+
+                    b.HasIndex("Username", "IsDatabase", "TargetId")
+                        .IsUnique();
+
+                    b.ToTable("SentinelNavigationEntries");
+                });
+
             modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.SeoArticleAffiliateInteraction", b =>
                 {
                     b.Property<Guid>("Id")
