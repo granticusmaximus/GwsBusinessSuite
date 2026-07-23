@@ -3527,6 +3527,9 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                     b.Property<string>("NotionId")
                         .HasColumnType("TEXT");
 
+                    b.Property<DateTimeOffset?>("NotionLastEditedAt")
+                        .HasColumnType("TEXT");
+
                     b.Property<Guid?>("ParentWikiPageId")
                         .HasColumnType("TEXT");
 
@@ -3622,6 +3625,9 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                         .HasColumnType("TEXT");
 
                     b.Property<string>("NotionId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset?>("NotionLastEditedAt")
                         .HasColumnType("TEXT");
 
                     b.Property<string>("PropertyValuesJson")
@@ -3735,6 +3741,9 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                         .HasColumnType("TEXT");
 
                     b.Property<string>("NotionId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset?>("NotionLastEditedAt")
                         .HasColumnType("TEXT");
 
                     b.Property<Guid?>("ParentWikiPageId")
