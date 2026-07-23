@@ -3524,6 +3524,10 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                     b.Property<DateTimeOffset?>("NotionArchivedAt")
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("NotionExportId")
+                        .HasMaxLength(80)
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("NotionId")
                         .HasColumnType("TEXT");
 
@@ -3547,6 +3551,9 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                         .HasColumnType("TEXT");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("NotionExportId")
+                        .IsUnique();
 
                     b.HasIndex("NotionId");
 
@@ -3624,6 +3631,10 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                     b.Property<DateTimeOffset?>("NotionArchivedAt")
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("NotionExportId")
+                        .HasMaxLength(80)
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("NotionId")
                         .HasColumnType("TEXT");
 
@@ -3647,6 +3658,9 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                         .HasColumnType("TEXT");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("NotionExportId")
+                        .IsUnique();
 
                     b.HasIndex("NotionId");
 
@@ -3740,6 +3754,10 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                     b.Property<DateTimeOffset?>("NotionArchivedAt")
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("NotionExportId")
+                        .HasMaxLength(80)
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("NotionId")
                         .HasColumnType("TEXT");
 
@@ -3767,6 +3785,9 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                         .HasColumnType("TEXT");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("NotionExportId")
+                        .IsUnique();
 
                     b.HasIndex("NotionId");
 
