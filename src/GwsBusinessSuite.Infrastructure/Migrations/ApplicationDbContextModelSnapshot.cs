@@ -1003,6 +1003,9 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<Guid?>("TriggerWikiDatabaseId")
+                        .HasColumnType("TEXT");
+
                     b.Property<DateTimeOffset?>("UpdatedAt")
                         .HasColumnType("TEXT");
 
@@ -1022,6 +1025,8 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                         .IsUnique();
 
                     b.HasIndex("Status", "NextScheduledAtUnixSeconds");
+
+                    b.HasIndex("Status", "TriggerWikiDatabaseId");
 
                     b.ToTable("AutomationWorkflows");
                 });
