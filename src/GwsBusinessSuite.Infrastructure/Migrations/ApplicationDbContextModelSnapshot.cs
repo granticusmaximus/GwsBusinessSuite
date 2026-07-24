@@ -3621,11 +3621,17 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                         .HasColumnType("TEXT")
                         .HasDefaultValue("[]");
 
+                    b.Property<string>("CoverImageUrl")
+                        .HasColumnType("TEXT");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("TEXT");
 
                     b.Property<string>("CreatedBy")
                         .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Icon")
                         .HasColumnType("TEXT");
 
                     b.Property<DateTimeOffset?>("NotionArchivedAt")
@@ -3667,6 +3673,53 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                     b.HasIndex("WikiDatabaseId", "SortOrder");
 
                     b.ToTable("WikiDatabaseRows");
+                });
+
+            modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.WikiDatabaseRowRevision", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("BlocksJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CoverImageUrl")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CreatedBy")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Icon")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Label")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("RevisionNumber")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("WikiDatabaseRowId")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("WikiDatabaseRowId", "RevisionNumber")
+                        .IsUnique();
+
+                    b.ToTable("WikiDatabaseRowRevisions");
                 });
 
             modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.WikiDatabaseView", b =>
@@ -4109,6 +4162,17 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                     b.Navigation("WikiDatabase");
                 });
 
+            modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.WikiDatabaseRowRevision", b =>
+                {
+                    b.HasOne("GwsBusinessSuite.Domain.Entities.WikiDatabaseRow", "WikiDatabaseRow")
+                        .WithMany("Revisions")
+                        .HasForeignKey("WikiDatabaseRowId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("WikiDatabaseRow");
+                });
+
             modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.WikiDatabaseView", b =>
                 {
                     b.HasOne("GwsBusinessSuite.Domain.Entities.WikiDatabase", "WikiDatabase")
@@ -4181,6 +4245,11 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                     b.Navigation("Rows");
 
                     b.Navigation("Views");
+                });
+
+            modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.WikiDatabaseRow", b =>
+                {
+                    b.Navigation("Revisions");
                 });
 
             modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.WikiPage", b =>
