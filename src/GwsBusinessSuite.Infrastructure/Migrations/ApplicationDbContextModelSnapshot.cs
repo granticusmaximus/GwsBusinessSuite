@@ -2245,6 +2245,12 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                     b.Property<bool>("AllowTwoWayWrites")
                         .HasColumnType("INTEGER");
 
+                    b.Property<string>("AuthenticationMode")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT")
+                        .HasDefaultValue("internal");
+
                     b.Property<bool>("AutoSyncEnabled")
                         .HasColumnType("INTEGER");
 
@@ -2271,6 +2277,18 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                     b.Property<DateTimeOffset?>("LastSyncedAt")
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("OAuthBotId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset?>("OAuthConnectedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("OAuthRefreshToken")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT")
+                        .HasDefaultValue("");
+
                     b.Property<string>("SelectedNotionIdsJson")
                         .IsRequired()
                         .ValueGeneratedOnAdd()
@@ -2287,6 +2305,12 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                         .HasColumnType("TEXT");
 
                     b.Property<string>("UpdatedBy")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("WorkspaceIconUrl")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("WorkspaceId")
                         .HasColumnType("TEXT");
 
                     b.Property<string>("WorkspaceName")
