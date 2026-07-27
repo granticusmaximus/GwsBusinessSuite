@@ -2268,7 +2268,19 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                     b.Property<int>("LastSyncArchivedCount")
                         .HasColumnType("INTEGER");
 
+                    b.Property<int>("LastSyncContentBlockCount")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("LastSyncDiscoveredCount")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("LastSyncEmptyContentCount")
+                        .HasColumnType("INTEGER");
+
                     b.Property<int>("LastSyncImportedCount")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("LastSyncSkippedCount")
                         .HasColumnType("INTEGER");
 
                     b.Property<int>("LastSyncUpdatedCount")
@@ -2641,6 +2653,16 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                 {
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int?>("AnchorEnd")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int?>("AnchorStart")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("AnchorText")
+                        .HasMaxLength(500)
                         .HasColumnType("TEXT");
 
                     b.Property<Guid?>("BlockId")
