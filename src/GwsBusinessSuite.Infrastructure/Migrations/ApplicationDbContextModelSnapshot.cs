@@ -202,6 +202,86 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                     b.ToTable("AnalyticsGoals");
                 });
 
+            modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.AnalyticsSegment", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CreatedBy")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Name")
+                        .IsUnique();
+
+                    b.ToTable("AnalyticsSegments");
+                });
+
+            modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.AnalyticsSegmentRule", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("AnalyticsSegmentId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CreatedBy")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Dimension")
+                        .IsRequired()
+                        .HasMaxLength(24)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Operator")
+                        .IsRequired()
+                        .HasMaxLength(24)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Value")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AnalyticsSegmentId", "SortOrder")
+                        .IsUnique();
+
+                    b.ToTable("AnalyticsSegmentRules");
+                });
+
             modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.AppGenerationMessage", b =>
                 {
                     b.Property<Guid>("Id")
@@ -4503,6 +4583,17 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                     b.Navigation("AnalyticsFunnel");
                 });
 
+            modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.AnalyticsSegmentRule", b =>
+                {
+                    b.HasOne("GwsBusinessSuite.Domain.Entities.AnalyticsSegment", "AnalyticsSegment")
+                        .WithMany("Rules")
+                        .HasForeignKey("AnalyticsSegmentId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("AnalyticsSegment");
+                });
+
             modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.AppGenerationMessage", b =>
                 {
                     b.HasOne("GwsBusinessSuite.Domain.Entities.AppGenerationRequest", "Request")
@@ -4832,6 +4923,11 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
             modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.AnalyticsFunnel", b =>
                 {
                     b.Navigation("Steps");
+                });
+
+            modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.AnalyticsSegment", b =>
+                {
+                    b.Navigation("Rules");
                 });
 
             modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.AppGenerationRequest", b =>
