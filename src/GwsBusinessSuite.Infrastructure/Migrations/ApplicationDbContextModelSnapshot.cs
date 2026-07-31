@@ -397,6 +397,23 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                     b.Property<DateTimeOffset?>("LockoutEndAt")
                         .HasColumnType("TEXT");
 
+                    b.Property<bool>("MfaEnabled")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTimeOffset?>("MfaEnrolledAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<long?>("MfaLastAcceptedStep")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("MfaRecoveryCodeHashesJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("MfaSecretProtected")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("PasswordHash")
                         .IsRequired()
                         .HasColumnType("TEXT");
