@@ -3728,6 +3728,12 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                     b.Property<bool>("IsDatabase")
                         .HasColumnType("INTEGER");
 
+                    b.Property<string>("PasswordHash")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("PasswordSalt")
+                        .HasColumnType("TEXT");
+
                     b.Property<DateTimeOffset?>("RevokedAt")
                         .HasColumnType("TEXT");
 
