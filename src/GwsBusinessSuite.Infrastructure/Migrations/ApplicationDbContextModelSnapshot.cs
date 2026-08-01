@@ -3728,6 +3728,9 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                     b.Property<bool>("IsDatabase")
                         .HasColumnType("INTEGER");
 
+                    b.Property<DateTimeOffset?>("LastAccessedAt")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("PasswordHash")
                         .HasColumnType("TEXT");
 
@@ -3749,6 +3752,9 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
 
                     b.Property<string>("UpdatedBy")
                         .HasColumnType("TEXT");
+
+                    b.Property<int>("ViewCount")
+                        .HasColumnType("INTEGER");
 
                     b.HasKey("Id");
 
