@@ -72,6 +72,40 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                     b.ToTable("AffiliateOffers");
                 });
 
+            modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.AnalyticsAnnotation", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CreatedBy")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Note")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("TEXT");
+
+                    b.Property<long>("OccurredOnUnixSeconds")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("OccurredOnUnixSeconds");
+
+                    b.ToTable("AnalyticsAnnotations");
+                });
+
             modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.AnalyticsFunnel", b =>
                 {
                     b.Property<Guid>("Id")
