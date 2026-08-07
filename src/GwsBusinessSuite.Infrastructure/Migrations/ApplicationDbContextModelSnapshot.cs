@@ -4503,6 +4503,50 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                     b.ToTable("SocialPosts");
                 });
 
+            modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.SocialPostAlert", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CreatedBy")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("IsRead")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Message")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("PostTitle")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Severity")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("SocialPostId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("IsRead");
+
+                    b.ToTable("SocialPostAlerts");
+                });
+
             modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.SocialPostTarget", b =>
                 {
                     b.Property<Guid>("Id")
@@ -4531,6 +4575,12 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                     b.Property<string>("Network")
                         .IsRequired()
                         .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset?>("NextRetryAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("RetryCount")
+                        .HasColumnType("INTEGER");
 
                     b.Property<Guid>("SocialAccountId")
                         .HasColumnType("TEXT");
