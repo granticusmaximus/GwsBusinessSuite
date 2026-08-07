@@ -680,6 +680,9 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("TEXT");
 
+                    b.Property<long>("CreatedAtUnixSeconds")
+                        .HasColumnType("INTEGER");
+
                     b.Property<string>("CreatedBy")
                         .IsRequired()
                         .HasColumnType("TEXT");
@@ -700,6 +703,8 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("ArticleId");
+
+                    b.HasIndex("CreatedAtUnixSeconds");
 
                     b.HasIndex("AdvertiserId", "CreatedAt");
 
@@ -1429,6 +1434,9 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("TEXT");
 
+                    b.Property<long>("CreatedAtUnixSeconds")
+                        .HasColumnType("INTEGER");
+
                     b.Property<string>("CreatedBy")
                         .IsRequired()
                         .HasColumnType("TEXT");
@@ -1463,6 +1471,8 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("AdvertiserId");
+
+                    b.HasIndex("CreatedAtUnixSeconds");
 
                     b.HasIndex("ExternalId")
                         .IsUnique();
@@ -3880,6 +3890,9 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                     b.Property<DateTimeOffset?>("ExpiresAt")
                         .HasColumnType("TEXT");
 
+                    b.Property<int>("FailedPasswordAttempts")
+                        .HasColumnType("INTEGER");
+
                     b.Property<bool>("IsDatabase")
                         .HasColumnType("INTEGER");
 
@@ -3887,6 +3900,9 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                         .HasColumnType("TEXT");
 
                     b.Property<string>("PasswordHash")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset?>("PasswordLockedUntil")
                         .HasColumnType("TEXT");
 
                     b.Property<string>("PasswordSalt")
@@ -5295,10 +5311,40 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                         .WithMany()
                         .HasForeignKey("CategoryId")
                         .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("GwsBusinessSuite.Domain.Entities.CmsSite", null)
+                        .WithMany()
+                        .HasForeignKey("SiteId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.CmsPageCategory", b =>
+                {
+                    b.HasOne("GwsBusinessSuite.Domain.Entities.CmsSite", null)
+                        .WithMany()
+                        .HasForeignKey("SiteId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.CmsPageRevision", b =>
+                {
+                    b.HasOne("GwsBusinessSuite.Domain.Entities.CmsPage", null)
+                        .WithMany()
+                        .HasForeignKey("PageId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.Comment", b =>
                 {
+                    b.HasOne("GwsBusinessSuite.Domain.Entities.Article", null)
+                        .WithMany()
+                        .HasForeignKey("ArticleId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
                     b.HasOne("GwsBusinessSuite.Domain.Entities.Comment", null)
                         .WithMany()
                         .HasForeignKey("ParentCommentId")
@@ -5310,6 +5356,15 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                     b.HasOne("GwsBusinessSuite.Domain.Entities.Contact", null)
                         .WithMany()
                         .HasForeignKey("ContactId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.GlobalBlock", b =>
+                {
+                    b.HasOne("GwsBusinessSuite.Domain.Entities.CmsSite", null)
+                        .WithMany()
+                        .HasForeignKey("SiteId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });
