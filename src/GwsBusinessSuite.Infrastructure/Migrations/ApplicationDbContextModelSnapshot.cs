@@ -3851,6 +3851,9 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                     b.Property<DateTimeOffset>("LastSeenAt")
                         .HasColumnType("TEXT");
 
+                    b.Property<long>("LastSeenAtUnixSeconds")
+                        .HasColumnType("INTEGER");
+
                     b.Property<DateTimeOffset?>("UpdatedAt")
                         .HasColumnType("TEXT");
 
@@ -3866,7 +3869,9 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("WikiPageId", "LastSeenAt");
+                    b.HasIndex("LastSeenAtUnixSeconds");
+
+                    b.HasIndex("WikiPageId", "LastSeenAtUnixSeconds");
 
                     b.ToTable("SentinelPresenceLeases");
                 });
@@ -5200,6 +5205,15 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                     b.Navigation("Request");
                 });
 
+            modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.AppGenerationRequest", b =>
+                {
+                    b.HasOne("GwsBusinessSuite.Domain.Entities.CmsSite", null)
+                        .WithMany()
+                        .HasForeignKey("TargetSiteId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.Article", b =>
                 {
                     b.HasOne("GwsBusinessSuite.Domain.Entities.ArticleCategory", null)
@@ -5356,6 +5370,15 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                     b.HasOne("GwsBusinessSuite.Domain.Entities.Contact", null)
                         .WithMany()
                         .HasForeignKey("ContactId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.FormSubmission", b =>
+                {
+                    b.HasOne("GwsBusinessSuite.Domain.Entities.CmsPage", null)
+                        .WithMany()
+                        .HasForeignKey("PageId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });
