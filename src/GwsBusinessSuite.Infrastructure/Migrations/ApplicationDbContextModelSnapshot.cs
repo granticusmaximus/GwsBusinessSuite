@@ -4817,6 +4817,9 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<DateTimeOffset?>("TrashedAt")
+                        .HasColumnType("TEXT");
+
                     b.Property<DateTimeOffset?>("UpdatedAt")
                         .HasColumnType("TEXT");
 
@@ -4829,6 +4832,8 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                         .IsUnique();
 
                     b.HasIndex("NotionId");
+
+                    b.HasIndex("TrashedAt");
 
                     b.ToTable("WikiDatabases");
                 });
@@ -4927,6 +4932,9 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                     b.Property<int>("SortOrder")
                         .HasColumnType("INTEGER");
 
+                    b.Property<DateTimeOffset?>("TrashedAt")
+                        .HasColumnType("TEXT");
+
                     b.Property<DateTimeOffset?>("UpdatedAt")
                         .HasColumnType("TEXT");
 
@@ -4942,6 +4950,8 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                         .IsUnique();
 
                     b.HasIndex("NotionId");
+
+                    b.HasIndex("TrashedAt");
 
                     b.HasIndex("WikiDatabaseId", "SortOrder");
 
@@ -5104,6 +5114,9 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<DateTimeOffset?>("TrashedAt")
+                        .HasColumnType("TEXT");
+
                     b.Property<DateTimeOffset?>("UpdatedAt")
                         .HasColumnType("TEXT");
 
@@ -5119,6 +5132,8 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
 
                     b.HasIndex("Slug")
                         .IsUnique();
+
+                    b.HasIndex("TrashedAt");
 
                     b.ToTable("WikiPages");
                 });
