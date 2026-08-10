@@ -5287,6 +5287,37 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                     b.ToTable("WikiPageRevisions");
                 });
 
+            modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.WikiSyncedBlockSource", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CreatedBy")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("OriginWikiPageId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RichTextJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("WikiSyncedBlockSources");
+                });
+
             modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.AnalyticsFunnelStep", b =>
                 {
                     b.HasOne("GwsBusinessSuite.Domain.Entities.AnalyticsFunnel", "AnalyticsFunnel")
