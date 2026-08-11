@@ -2164,6 +2164,8 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("FollowUpDate");
+
                     b.HasIndex("Status");
 
                     b.HasIndex("TrashedAt");
@@ -2202,6 +2204,58 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                     b.HasIndex("ContactId", "CreatedAt");
 
                     b.ToTable("ContactActivities");
+                });
+
+            modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.Deal", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset?>("ClosedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("ContactId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CreatedBy")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset?>("ExpectedCloseDate")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Notes")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Stage")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasColumnType("TEXT");
+
+                    b.Property<decimal>("ValueUsd")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ContactId");
+
+                    b.HasIndex("Stage");
+
+                    b.ToTable("Deals");
                 });
 
             modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.DigitalOceanSettings", b =>
@@ -2556,6 +2610,8 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                         .HasColumnType("TEXT");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("CreatedAt");
 
                     b.ToTable("MediaAssets");
                 });
@@ -4672,6 +4728,8 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("IsActive");
+
                     b.ToTable("WatchedTopics");
                 });
 
@@ -5512,6 +5570,15 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                 });
 
             modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.ContactActivity", b =>
+                {
+                    b.HasOne("GwsBusinessSuite.Domain.Entities.Contact", null)
+                        .WithMany()
+                        .HasForeignKey("ContactId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.Deal", b =>
                 {
                     b.HasOne("GwsBusinessSuite.Domain.Entities.Contact", null)
                         .WithMany()
