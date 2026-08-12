@@ -1256,6 +1256,9 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<bool>("IsSimulated")
+                        .HasColumnType("INTEGER");
+
                     b.Property<Guid>("NodeId")
                         .HasColumnType("TEXT");
 
@@ -1300,6 +1303,9 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("TEXT");
 
+                    b.Property<bool>("AllowDownstreamAutomationTriggers")
+                        .HasColumnType("INTEGER");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("TEXT");
 
@@ -1330,6 +1336,9 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                     b.Property<DateTimeOffset?>("PublishedAt")
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("ScheduleCronExpression")
+                        .HasColumnType("TEXT");
+
                     b.Property<int?>("ScheduleIntervalMinutes")
                         .HasColumnType("INTEGER");
 
@@ -1340,6 +1349,12 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                     b.Property<string>("TagsCsv")
                         .IsRequired()
                         .HasColumnType("TEXT");
+
+                    b.Property<bool>("TriggerCmsPagePublished")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("TriggerCrmDealStageChanged")
+                        .HasColumnType("INTEGER");
 
                     b.Property<Guid?>("TriggerWikiDatabaseId")
                         .HasColumnType("TEXT");
@@ -4007,6 +4022,9 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                         .HasColumnType("TEXT");
 
                     b.Property<int>("FailedPasswordAttempts")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("IsAutomationWorkflow")
                         .HasColumnType("INTEGER");
 
                     b.Property<bool>("IsDatabase")
