@@ -1369,6 +1369,55 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                     b.ToTable("AutomationWorkflows");
                 });
 
+            modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.AutomationWorkflowTemplate", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CreatedBy")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Description")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("NormalizedName")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("SnapshotJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("TagsCsv")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("NormalizedName")
+                        .IsUnique();
+
+                    b.ToTable("AutomationWorkflowTemplates");
+                });
+
             modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.AutomationWorkflowVersion", b =>
                 {
                     b.Property<Guid>("Id")
@@ -3442,6 +3491,12 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
 
                     b.Property<string>("Output")
                         .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("PendingToolArgumentsJson")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("PendingToolName")
                         .HasColumnType("TEXT");
 
                     b.Property<DateTimeOffset?>("ReviewedAt")
