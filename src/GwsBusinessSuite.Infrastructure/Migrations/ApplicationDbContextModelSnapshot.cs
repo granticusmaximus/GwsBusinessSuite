@@ -5011,6 +5011,99 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                     b.ToTable("SocialPostTargets");
                 });
 
+            modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.SupportTicket", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("AssignedToUsername")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("ContactId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CreatedBy")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset?>("LastRepliedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Priority")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset?>("ResolvedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Subject")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ContactId");
+
+                    b.HasIndex("Status");
+
+                    b.ToTable("SupportTickets");
+                });
+
+            modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.SupportTicketMessage", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("AuthorName")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("AuthorType")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Body")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CreatedBy")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("TicketId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TicketId");
+
+                    b.ToTable("SupportTicketMessages");
+                });
+
             modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.WatchedTopic", b =>
                 {
                     b.Property<Guid>("Id")
@@ -6098,6 +6191,26 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                     b.Navigation("SocialPost");
                 });
 
+            modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.SupportTicket", b =>
+                {
+                    b.HasOne("GwsBusinessSuite.Domain.Entities.Contact", null)
+                        .WithMany()
+                        .HasForeignKey("ContactId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.SupportTicketMessage", b =>
+                {
+                    b.HasOne("GwsBusinessSuite.Domain.Entities.SupportTicket", "Ticket")
+                        .WithMany("Messages")
+                        .HasForeignKey("TicketId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Ticket");
+                });
+
             modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.WikiDatabaseProperty", b =>
                 {
                     b.HasOne("GwsBusinessSuite.Domain.Entities.WikiDatabase", "WikiDatabase")
@@ -6230,6 +6343,11 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
             modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.SocialPost", b =>
                 {
                     b.Navigation("Targets");
+                });
+
+            modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.SupportTicket", b =>
+                {
+                    b.Navigation("Messages");
                 });
 
             modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.WikiDatabase", b =>
