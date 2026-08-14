@@ -5594,6 +5594,9 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                     b.Property<int>("SortOrder")
                         .HasColumnType("INTEGER");
 
+                    b.Property<string>("SystemKey")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("Title")
                         .IsRequired()
                         .HasColumnType("TEXT");
@@ -5615,6 +5618,9 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                     b.HasIndex("NotionId");
 
                     b.HasIndex("Slug")
+                        .IsUnique();
+
+                    b.HasIndex("SystemKey")
                         .IsUnique();
 
                     b.HasIndex("TrashedAt");
