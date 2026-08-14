@@ -2438,6 +2438,9 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                     b.Property<DateTimeOffset?>("TrashedAt")
                         .HasColumnType("TEXT");
 
+                    b.Property<DateTimeOffset?>("UnsubscribedFromCampaignsAt")
+                        .HasColumnType("TEXT");
+
                     b.Property<DateTimeOffset?>("UpdatedAt")
                         .HasColumnType("TEXT");
 
@@ -2675,6 +2678,172 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                     b.HasIndex("ContainerName", "IsRead");
 
                     b.ToTable("DockerHealthAlerts");
+                });
+
+            modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.EmailCampaign", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CreatedBy")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Description")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("EmailCampaigns");
+                });
+
+            modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.EmailCampaignEnrollment", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("CampaignId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset?>("CompletedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("ContactId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CreatedBy")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset?>("NextSendAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("NextStepIndex")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Status");
+
+                    b.HasIndex("CampaignId", "ContactId")
+                        .IsUnique();
+
+                    b.ToTable("EmailCampaignEnrollments");
+                });
+
+            modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.EmailCampaignSendLog", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CreatedBy")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("EnrollmentId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ErrorMessage")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("StepId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("Succeeded")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("EnrollmentId");
+
+                    b.ToTable("EmailCampaignSendLogs");
+                });
+
+            modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.EmailCampaignStep", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Body")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("CampaignId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CreatedBy")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("DelayDays")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("StepOrder")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Subject")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CampaignId", "StepOrder");
+
+                    b.ToTable("EmailCampaignSteps");
                 });
 
             modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.FormSubmission", b =>
@@ -6142,6 +6311,35 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.EmailCampaignEnrollment", b =>
+                {
+                    b.HasOne("GwsBusinessSuite.Domain.Entities.EmailCampaign", null)
+                        .WithMany()
+                        .HasForeignKey("CampaignId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.EmailCampaignSendLog", b =>
+                {
+                    b.HasOne("GwsBusinessSuite.Domain.Entities.EmailCampaignEnrollment", null)
+                        .WithMany()
+                        .HasForeignKey("EnrollmentId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.EmailCampaignStep", b =>
+                {
+                    b.HasOne("GwsBusinessSuite.Domain.Entities.EmailCampaign", "Campaign")
+                        .WithMany("Steps")
+                        .HasForeignKey("CampaignId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Campaign");
+                });
+
             modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.FormSubmission", b =>
                 {
                     b.HasOne("GwsBusinessSuite.Domain.Entities.CmsPage", null)
@@ -6444,6 +6642,11 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                     b.Navigation("Nodes");
 
                     b.Navigation("Versions");
+                });
+
+            modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.EmailCampaign", b =>
+                {
+                    b.Navigation("Steps");
                 });
 
             modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.Invoice", b =>
