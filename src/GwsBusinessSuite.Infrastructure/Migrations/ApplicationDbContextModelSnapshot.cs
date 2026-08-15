@@ -2319,6 +2319,10 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("DesignTokensJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("FaviconUrl")
                         .IsRequired()
                         .HasColumnType("TEXT");
