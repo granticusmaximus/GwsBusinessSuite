@@ -2079,6 +2079,10 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("EditPermission")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("MetaDescription")
                         .IsRequired()
                         .HasColumnType("TEXT");
