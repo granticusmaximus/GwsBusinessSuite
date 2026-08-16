@@ -1356,6 +1356,9 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                     b.Property<bool>("TriggerCrmDealStageChanged")
                         .HasColumnType("INTEGER");
 
+                    b.Property<bool>("TriggerSentinelChatPromptSubmitted")
+                        .HasColumnType("INTEGER");
+
                     b.Property<Guid?>("TriggerWikiDatabaseId")
                         .HasColumnType("TEXT");
 
