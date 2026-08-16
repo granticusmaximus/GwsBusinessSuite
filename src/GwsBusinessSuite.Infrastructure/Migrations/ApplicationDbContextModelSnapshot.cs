@@ -2342,6 +2342,10 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("FormNotificationEmail")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("LogoUrl")
                         .IsRequired()
                         .HasColumnType("TEXT");
