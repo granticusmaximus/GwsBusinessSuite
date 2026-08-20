@@ -2800,6 +2800,34 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                     b.ToTable("DigitalOceanSettings");
                 });
 
+            modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.DiscordConnectorSettings", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("BotToken")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CreatedBy")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("DiscordConnectorSettings");
+                });
+
             modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.DockerActionLog", b =>
                 {
                     b.Property<Guid>("Id")
