@@ -1365,6 +1365,9 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                     b.Property<bool>("TriggerSupportTicketReplied")
                         .HasColumnType("INTEGER");
 
+                    b.Property<bool>("TriggerSupportTicketSlaBreached")
+                        .HasColumnType("INTEGER");
+
                     b.Property<Guid?>("TriggerWikiDatabaseId")
                         .HasColumnType("TEXT");
 
@@ -5660,6 +5663,9 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<DateTimeOffset?>("FirstResponseBreachNotifiedAt")
+                        .HasColumnType("TEXT");
+
                     b.Property<DateTimeOffset?>("FirstResponseDueAt")
                         .HasColumnType("TEXT");
 
@@ -5668,6 +5674,9 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
 
                     b.Property<string>("Priority")
                         .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset?>("ResolutionBreachNotifiedAt")
                         .HasColumnType("TEXT");
 
                     b.Property<DateTimeOffset?>("ResolutionDueAt")
