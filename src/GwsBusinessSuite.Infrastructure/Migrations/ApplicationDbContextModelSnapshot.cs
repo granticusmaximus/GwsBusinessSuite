@@ -1359,6 +1359,12 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                     b.Property<bool>("TriggerSentinelChatPromptSubmitted")
                         .HasColumnType("INTEGER");
 
+                    b.Property<bool>("TriggerSupportTicketCreated")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("TriggerSupportTicketReplied")
+                        .HasColumnType("INTEGER");
+
                     b.Property<Guid?>("TriggerWikiDatabaseId")
                         .HasColumnType("TEXT");
 
@@ -5654,6 +5660,9 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<DateTimeOffset?>("FirstResponseDueAt")
+                        .HasColumnType("TEXT");
+
                     b.Property<DateTimeOffset?>("LastRepliedAt")
                         .HasColumnType("TEXT");
 
@@ -5661,14 +5670,27 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<DateTimeOffset?>("ResolutionDueAt")
+                        .HasColumnType("TEXT");
+
                     b.Property<DateTimeOffset?>("ResolvedAt")
                         .HasColumnType("TEXT");
+
+                    b.Property<string>("SatisfactionComment")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int?>("SatisfactionRating")
+                        .HasColumnType("INTEGER");
 
                     b.Property<string>("Status")
                         .IsRequired()
                         .HasColumnType("TEXT");
 
                     b.Property<string>("Subject")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("TagsCsv")
                         .IsRequired()
                         .HasColumnType("TEXT");
 
@@ -5685,6 +5707,82 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                     b.HasIndex("Status");
 
                     b.ToTable("SupportTickets");
+                });
+
+            modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.SupportTicketAttachment", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ContentType")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CreatedBy")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("DataUri")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("FileName")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("MessageId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<long>("SizeBytes")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("MessageId");
+
+                    b.ToTable("SupportTicketAttachments");
+                });
+
+            modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.SupportTicketCannedResponse", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Body")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CreatedBy")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("SupportTicketCannedResponses");
                 });
 
             modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.SupportTicketMessage", b =>
@@ -6862,6 +6960,17 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.SupportTicketAttachment", b =>
+                {
+                    b.HasOne("GwsBusinessSuite.Domain.Entities.SupportTicketMessage", "Message")
+                        .WithMany("Attachments")
+                        .HasForeignKey("MessageId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Message");
+                });
+
             modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.SupportTicketMessage", b =>
                 {
                     b.HasOne("GwsBusinessSuite.Domain.Entities.SupportTicket", "Ticket")
@@ -7015,6 +7124,11 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
             modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.SupportTicket", b =>
                 {
                     b.Navigation("Messages");
+                });
+
+            modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.SupportTicketMessage", b =>
+                {
+                    b.Navigation("Attachments");
                 });
 
             modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.WikiDatabase", b =>
