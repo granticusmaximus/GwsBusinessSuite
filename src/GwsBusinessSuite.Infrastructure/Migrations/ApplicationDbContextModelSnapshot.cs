@@ -15,7 +15,7 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
         protected override void BuildModel(ModelBuilder modelBuilder)
         {
 #pragma warning disable 612, 618
-            modelBuilder.HasAnnotation("ProductVersion", "10.0.10");
+            modelBuilder.HasAnnotation("ProductVersion", "10.0.11");
 
             modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.AffiliateOffer", b =>
                 {
@@ -3972,6 +3972,12 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
 
                     b.Property<string>("DecisionNotes")
                         .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset?>("DeletionExecutedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("DeletionSummaryJson")
                         .HasColumnType("TEXT");
 
                     b.Property<DateTimeOffset>("DueAt")
