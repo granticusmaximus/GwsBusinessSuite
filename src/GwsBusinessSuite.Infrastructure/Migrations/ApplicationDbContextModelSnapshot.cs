@@ -2083,6 +2083,9 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                     b.Property<Guid?>("CategoryId")
                         .HasColumnType("TEXT");
 
+                    b.Property<long>("ConcurrencyVersion")
+                        .HasColumnType("INTEGER");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("TEXT");
 
@@ -2508,7 +2511,8 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                         .HasColumnType("TEXT");
 
                     b.Property<string>("Email")
-                        .HasColumnType("TEXT");
+                        .HasColumnType("TEXT")
+                        .UseCollation("NOCASE");
 
                     b.Property<DateTimeOffset?>("FollowUpDate")
                         .HasColumnType("TEXT");
@@ -2537,6 +2541,10 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                         .HasColumnType("TEXT");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("Email")
+                        .IsUnique()
+                        .HasFilter("TrashedAt IS NULL AND Email IS NOT NULL");
 
                     b.HasIndex("FollowUpDate");
 
@@ -6176,6 +6184,9 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("TEXT")
                         .HasDefaultValue("[]");
+
+                    b.Property<long>("ConcurrencyVersion")
+                        .HasColumnType("INTEGER");
 
                     b.Property<string>("CoverImageUrl")
                         .HasColumnType("TEXT");
