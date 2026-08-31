@@ -6466,8 +6466,14 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("FontStyle")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("Icon")
                         .HasColumnType("TEXT");
+
+                    b.Property<bool>("IsFullWidth")
+                        .HasColumnType("INTEGER");
 
                     b.Property<string>("Markdown")
                         .IsRequired()
