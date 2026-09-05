@@ -2097,6 +2097,9 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("DraftBlocksJson")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("EditPermission")
                         .IsRequired()
                         .HasColumnType("TEXT");
