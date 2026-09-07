@@ -5500,6 +5500,9 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                     b.Property<string>("HeroImageModelOverride")
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("HiddenNavKeys")
+                        .HasColumnType("TEXT");
+
                     b.Property<int>("MaxMediaUploadSizeMb")
                         .HasColumnType("INTEGER");
 
