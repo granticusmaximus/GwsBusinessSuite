@@ -1374,6 +1374,9 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                     b.Property<Guid?>("TriggerWikiDatabaseId")
                         .HasColumnType("TEXT");
 
+                    b.Property<Guid?>("TriggerWikiPageId")
+                        .HasColumnType("TEXT");
+
                     b.Property<DateTimeOffset?>("UpdatedAt")
                         .HasColumnType("TEXT");
 
