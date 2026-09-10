@@ -1147,6 +1147,36 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                     b.ToTable("AutomationExecutions");
                 });
 
+            modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.AutomationFailureAcknowledgement", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CreatedBy")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("ExecutionId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ExecutionId")
+                        .IsUnique();
+
+                    b.ToTable("AutomationFailureAcknowledgements");
+                });
+
             modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.AutomationNode", b =>
                 {
                     b.Property<Guid>("Id")
@@ -6789,6 +6819,17 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                         .IsRequired();
 
                     b.Navigation("Workflow");
+                });
+
+            modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.AutomationFailureAcknowledgement", b =>
+                {
+                    b.HasOne("GwsBusinessSuite.Domain.Entities.AutomationExecution", "Execution")
+                        .WithMany()
+                        .HasForeignKey("ExecutionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Execution");
                 });
 
             modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.AutomationNode", b =>
