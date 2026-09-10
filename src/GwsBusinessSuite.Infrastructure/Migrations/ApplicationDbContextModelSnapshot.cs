@@ -6261,6 +6261,58 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                     b.ToTable("WikiDatabaseRows");
                 });
 
+            modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.WikiDatabaseRowRecurrence", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CreatedBy")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CronExpression")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTimeOffset?>("LastRunAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset?>("NextRunAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<long?>("NextRunAtUnixSeconds")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("WikiDatabaseId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("WikiDatabaseRowTemplateId")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("NextRunAtUnixSeconds");
+
+                    b.HasIndex("WikiDatabaseId");
+
+                    b.HasIndex("WikiDatabaseRowTemplateId");
+
+                    b.ToTable("WikiDatabaseRowRecurrences");
+                });
+
             modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.WikiDatabaseRowRevision", b =>
                 {
                     b.Property<Guid>("Id")
@@ -7111,6 +7163,25 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                     b.Navigation("WikiDatabase");
                 });
 
+            modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.WikiDatabaseRowRecurrence", b =>
+                {
+                    b.HasOne("GwsBusinessSuite.Domain.Entities.WikiDatabase", "WikiDatabase")
+                        .WithMany("RowRecurrences")
+                        .HasForeignKey("WikiDatabaseId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("GwsBusinessSuite.Domain.Entities.WikiDatabaseRowTemplate", "WikiDatabaseRowTemplate")
+                        .WithMany()
+                        .HasForeignKey("WikiDatabaseRowTemplateId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("WikiDatabase");
+
+                    b.Navigation("WikiDatabaseRowTemplate");
+                });
+
             modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.WikiDatabaseRowRevision", b =>
                 {
                     b.HasOne("GwsBusinessSuite.Domain.Entities.WikiDatabaseRow", "WikiDatabaseRow")
@@ -7236,6 +7307,8 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
             modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.WikiDatabase", b =>
                 {
                     b.Navigation("Properties");
+
+                    b.Navigation("RowRecurrences");
 
                     b.Navigation("RowTemplates");
 
