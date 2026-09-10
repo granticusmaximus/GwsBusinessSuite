@@ -687,6 +687,12 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("FilterReason")
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool?>("PassedBotFilter")
+                        .HasColumnType("INTEGER");
+
                     b.Property<Guid>("PlacementId")
                         .HasColumnType("TEXT");
 
