@@ -1533,6 +1533,9 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<bool>("TriggerBiGoalCrossed")
+                        .HasColumnType("INTEGER");
+
                     b.Property<bool>("TriggerCmsFormSubmitted")
                         .HasColumnType("INTEGER");
 
@@ -1678,6 +1681,54 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                     b.ToTable("AutomationWorkflowVersions");
                 });
 
+            modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.BiReportSubscription", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CreatedBy")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("DayOfWeek")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("Enabled")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("HourLocal")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTimeOffset?>("LastSentAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("OwnerUsername")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Recipient")
+                        .HasMaxLength(320)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("OwnerUsername")
+                        .IsUnique();
+
+                    b.ToTable("BiReportSubscriptions");
+                });
+
             modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.Booking", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1816,6 +1867,18 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                         .IsRequired()
                         .HasMaxLength(40)
                         .HasColumnType("TEXT");
+
+                    b.Property<bool>("GoalIsCeiling")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool?>("GoalLastMet")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<decimal?>("GoalValue")
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("IsWide")
+                        .HasColumnType("INTEGER");
 
                     b.Property<string>("Metric")
                         .IsRequired()
