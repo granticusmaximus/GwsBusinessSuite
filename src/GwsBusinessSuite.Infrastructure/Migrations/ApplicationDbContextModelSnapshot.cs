@@ -5847,6 +5847,9 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                     b.Property<string>("UpdatedBy")
                         .HasColumnType("TEXT");
 
+                    b.Property<bool>("UseForDailyNotes")
+                        .HasColumnType("INTEGER");
+
                     b.HasKey("Id");
 
                     b.HasIndex("NormalizedName")
@@ -7958,6 +7961,9 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                     b.Property<DateTimeOffset?>("NotionLastEditedAt")
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("OwnerUsername")
+                        .HasColumnType("TEXT");
+
                     b.Property<Guid?>("ParentWikiPageId")
                         .HasColumnType("TEXT");
 
@@ -7983,6 +7989,18 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
 
                     b.Property<string>("UpdatedBy")
                         .HasColumnType("TEXT");
+
+                    b.Property<long?>("VerificationLapseNotifiedUnix")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<long?>("VerifiedAtUnix")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("VerifiedBy")
+                        .HasColumnType("TEXT");
+
+                    b.Property<long?>("VerifiedUntilUnix")
+                        .HasColumnType("INTEGER");
 
                     b.HasKey("Id");
 
