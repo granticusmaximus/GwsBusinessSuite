@@ -38,6 +38,17 @@ jobs:
       - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: "10.0.x"
+      # The runner images now carry a .NET 11 preview SDK too, and with no global.json "dotnet" runs
+      # the newest one: "dotnet workload install" then mixed .NET 11's Emscripten manifest with the
+      # .NET 10 workload set and failed (Apple MAUI, 27-11 to 28-11-26). Pin this job to the .NET 10
+      # SDK that setup-dotnet just installed.
+      - name: Use the .NET 10 SDK
+        shell: bash
+        run: |
+          sdk="$(dotnet --list-sdks | awk '/^10\./ { print $1 }' | sort -V | tail -n 1)"
+          test -n "$sdk"
+          printf '{ "sdk": { "version": "%s", "rollForward": "disable" } }\n' "$sdk" > global.json
+          dotnet --version
       - run: dotnet workload install maui
       - run: dotnet restore src/GwsBusinessSuite.App/GwsBusinessSuite.App.csproj
       - name: Publish QA APK
@@ -70,6 +81,17 @@ jobs:
       - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: "10.0.x"
+      # The runner images now carry a .NET 11 preview SDK too, and with no global.json "dotnet" runs
+      # the newest one: "dotnet workload install" then mixed .NET 11's Emscripten manifest with the
+      # .NET 10 workload set and failed (Apple MAUI, 27-11 to 28-11-26). Pin this job to the .NET 10
+      # SDK that setup-dotnet just installed.
+      - name: Use the .NET 10 SDK
+        shell: bash
+        run: |
+          sdk="$(dotnet --list-sdks | awk '/^10\./ { print $1 }' | sort -V | tail -n 1)"
+          test -n "$sdk"
+          printf '{ "sdk": { "version": "%s", "rollForward": "disable" } }\n' "$sdk" > global.json
+          dotnet --version
       # Pinned: workload set 10.0.402.1 (20-10-26) brings Apple SDK 27.0.10742, which requires
       # Xcode 27.1, and this image's Xcode is 27.0. 10.0.402 (Apple SDK 27.0.10722) is the last
       # set that builds here; move up once the xcode-27 image has Xcode 27.1.
@@ -114,6 +136,17 @@ jobs:
       - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: "10.0.x"
+      # The runner images now carry a .NET 11 preview SDK too, and with no global.json "dotnet" runs
+      # the newest one: "dotnet workload install" then mixed .NET 11's Emscripten manifest with the
+      # .NET 10 workload set and failed (Apple MAUI, 27-11 to 28-11-26). Pin this job to the .NET 10
+      # SDK that setup-dotnet just installed.
+      - name: Use the .NET 10 SDK
+        shell: bash
+        run: |
+          sdk="$(dotnet --list-sdks | awk '/^10\./ { print $1 }' | sort -V | tail -n 1)"
+          test -n "$sdk"
+          printf '{ "sdk": { "version": "%s", "rollForward": "disable" } }\n' "$sdk" > global.json
+          dotnet --version
       - run: dotnet workload install maui-windows
       - name: Restore Windows application
         run: dotnet restore src/GwsBusinessSuite.App/GwsBusinessSuite.App.csproj -p:GwsClientTargetFramework=${{ env.WINDOWS_TFM }} -r win-x64

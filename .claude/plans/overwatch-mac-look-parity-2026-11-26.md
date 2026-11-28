@@ -199,5 +199,8 @@ and every single version of the app." Continues .claude/plans/responsive-full-au
 - [x] Waiting-on unblock (Grant 28-11-26): a card reaching Done any way (Status picker, bulk move,
       Undo, not only a drag) frees cards waiting on it, whatever their Blocked reason. Tests
       WaitingOn_ShouldUnblockEveryDependent_..., WaitingOn_ShouldStayBlocked_WhileAnotherDependencyIsOpen.
-- Note: Native Clients' Apple MAUI job fails at "dotnet workload install maui" (missing
-  Emscripten net10 pack on the runner) since 27-11; not caused by app code, deploy unaffected.
+- [x] Native Clients' Apple MAUI job failed at "dotnet workload install maui" since 27-11: the xcode-27
+      image gained a .NET 11 preview SDK, and with no global.json "dotnet" ran it, mixing its
+      Emscripten manifest (sdk-manifests/11.0.100) with the 10.0.402 workload set. Each client job now
+      writes a global.json pinning the .NET 10 SDK setup-dotnet installed (10.0.404, the same pair as
+      the last green run on 24-11). actionlint clean; proven only on the next push (no push access).
