@@ -3686,6 +3686,27 @@ audio.wiki-embed-media { max-width: 100%; }
     border: 0;
     background: rgba(0, 0, 0, .55);
 }
+/* A board card window (SentinelDatabaseRowPage Windowed, 28-11-26) fills a phone. Here, not in the
+   page's own styles, because the window sits on the screen: the screen's width decides, not the
+   content area's (gws-main's content box put a 1024 px tablet in phone mode). !important beats a
+   position app.js left inline when the window was dragged on a wider screen. Not draggable here. */
+@media (max-width: 767.98px) {
+    /* :root and both classes outrank the window's own scoped rule (class + scope attribute). */
+    :root .sentinel-row-page-host.sentinel-row-page-window {
+        --gws-window-draggable: 0;
+        top: 0 !important;
+        left: 0 !important;
+        width: 100vw;
+        height: 100dvh;
+        max-width: none;
+        max-height: none;
+        min-width: 0;
+        border: 0;
+        border-radius: 0;
+        resize: none;
+    }
+    :root .sentinel-row-page-window .sentinel-row-page-header { cursor: default; }
+}
 .sentinel-row-page-panel {
     position: relative;
     z-index: 1;

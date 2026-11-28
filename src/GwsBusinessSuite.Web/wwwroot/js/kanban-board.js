@@ -255,12 +255,24 @@ export function init(root, dotnet) {
     }
 
     const typing = target => target instanceof Element && target.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"]');
-    // The card drawer (Sentinel's page panel) has the keyboard while it's open.
-    const drawerOpen = () => !!document.querySelector('.sentinel-row-page-host');
+    // Card windows (28-11-26): non-modal, several at once. A window has the keyboard while focus is in
+    // it; the board keeps its own keys otherwise. Esc closes the window it's pressed in (unless the
+    // page editor used it, e.g. to close its menu), else the front window, before anything else.
+    const windowOf = target => target instanceof Element ? target.closest('[data-gws-window]') : null;
+    const frontWindow = () => document.querySelector('[data-gws-window].is-front');
+    function closeWindow(win) {
+        const close = win && win.querySelector('[data-gws-window-close]');
+        if (close) close.click();
+        return !!close;
+    }
 
     function onKeyDown(event) {
         if (drag && event.key === 'Escape') { event.preventDefault(); end(false); return; }
-        if (event.metaKey || event.ctrlKey || typing(event.target) || drawerOpen() || !root.isConnected) return;
+        if (event.key === 'Escape' && !event.defaultPrevented && !event.metaKey && !event.ctrlKey && root.isConnected) {
+            const inWindow = windowOf(event.target);
+            if (closeWindow(inWindow || frontWindow())) { event.preventDefault(); return; }
+        }
+        if (event.metaKey || event.ctrlKey || typing(event.target) || windowOf(event.target) || !root.isConnected) return;
         const card = event.target.closest && event.target.closest('[data-kb-card]');
         if (event.key === '?') { event.preventDefault(); dotnet.invokeMethodAsync('ToggleHelp'); return; }
         if (event.key === 'Escape') { dotnet.invokeMethodAsync('ClearSelection'); return; }
