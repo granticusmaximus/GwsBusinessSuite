@@ -113,6 +113,7 @@ else
                             @if (_access.CanEdit)
                             {
                                 <button type="button" role="menuitem" @onclick="StartRename"><i class="bi bi-pencil" aria-hidden="true"></i><span><strong>Rename board</strong><small>Its name and icon</small></span></button>
+                                <button type="button" role="menuitem" @onclick="OpenImport"><i class="bi bi-box-arrow-in-down" aria-hidden="true"></i><span><strong>Import cards</strong><small>From a file, with pages and sub-items</small></span></button>
                                 <button type="button" role="menuitem" @onclick="StartAddColumn"><i class="bi bi-layout-three-columns" aria-hidden="true"></i><span><strong>Add a column</strong><small>Rename, recolour or delete one from its ⋯</small></span></button>
                             }
                             @if (_access.IsAdmin)
@@ -469,6 +470,10 @@ else
     @if (_sharingPeople)
     {
         <KanbanSharePanel Board="_board" OnClose="() => _sharingPeople = false" />
+    }
+    @if (_importing)
+    {
+        <KanbanImportPanel Board="_board" OnChanged="RefreshAsync" OnClose="() => _importing = false" />
     }
     @if (_emailOpen)
     {
@@ -1471,6 +1476,14 @@ else
     // ---- Email to the board (K9f) ----
 
     private bool _emailOpen;
+
+    private bool _importing;
+
+    private void OpenImport()
+    {
+        _showMore = false;
+        _importing = true;
+    }
 
     private void OpenEmail()
     {

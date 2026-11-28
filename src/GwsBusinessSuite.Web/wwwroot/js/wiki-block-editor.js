@@ -927,6 +927,11 @@ function showGutterTip(target) {
     gutterTip.classList.toggle('is-below', rect.top < 60);
     if (rect.top < 60) gutterTip.style.top = `${rect.bottom + 6}px`;
     gutterTip.classList.add('is-visible');
+    // Centred on the control, but kept inside the window: beside a narrow window's edge the
+    // two-line tip ran off the left side (28-11-26 phone audit).
+    const half = gutterTip.offsetWidth / 2, margin = 8;
+    const centre = Math.min(Math.max(rect.left + rect.width / 2, half + margin), window.innerWidth - half - margin);
+    gutterTip.style.left = `${centre}px`;
 }
 
 function hideGutterTip() {

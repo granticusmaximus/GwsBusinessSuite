@@ -1088,6 +1088,12 @@
 		bindDraggableModalsOnce();
 		bindStatusStripOnce();
 		applySidebarState();
+		// theme-init.js holds the sidebar's width transition off until now, so the saved or tablet
+		// state is simply there on load instead of sliding shut over the page (28-11-26 audit:
+		// at 768px the 272px sidebar covered the page's buttons while it animated to the rail).
+		requestAnimationFrame(function () {
+			requestAnimationFrame(function () { document.documentElement.classList.remove('gws-sidebar-settling'); });
+		});
 		rowCursor = null;
 		previewCache.clear();
 		hidePreview();

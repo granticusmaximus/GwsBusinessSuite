@@ -81,3 +81,8 @@
 @container gws-main (max-width: 575.98px) {
     .logs-note { max-width: none; flex-basis: 100%; }
 }
+
+/* An issue's title is its link: tall enough to tap (28-11-26 audit). */
+@media (pointer: coarse) {
+    .logs-title { display: inline-flex; align-items: center; min-height: 44px; }
+}

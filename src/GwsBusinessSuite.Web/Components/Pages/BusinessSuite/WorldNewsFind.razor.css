@@ -69,3 +69,12 @@
 .find-wide-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
 .find-wide-list > li { display: grid; gap: 2px; overflow-wrap: anywhere; }
 .find-snippet { font-size: var(--gws-type-md); color: var(--gws-text-soft); }
+
+/* "Find similar" is a link-sized action in a line of small facts: a full touch target on a phone
+   (28-11-26 audit: 69x20). */
+@media (pointer: coarse) {
+    .find-meta a { display: inline-flex; align-items: center; min-height: 44px; }
+}
+@media (pointer: coarse) {
+    .find-title { padding-block: .6rem; min-height: 44px; }
+}

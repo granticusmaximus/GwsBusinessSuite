@@ -123,3 +123,74 @@ and every single version of the app." Continues .claude/plans/responsive-full-au
 - Also done this round: web lens narrows at orbit (globe size like the Mac), globe lighting night side in
   Chrome/Edge/Firefox (no city lights: the Black Marble nightAlpha layer didn't render; removed), the look
   is applied at start-up (first visit had no imagery in the default look).
+
+## Phase 2 progress (28-11-26)
+- Overwatch round 2 committed by Grant (f2288e97).
+- [x] Overlap check added to ResponsiveAuditTests (OverlapScript: text line boxes on text, text on a
+      control's content box, control on control; skips nesting, own labels, overflow-clipped parts,
+      aria-hidden decoration, bottom bars over scrollable pages). Unit test
+      Overlap_ShouldFindTextAndControlsDrawnOverEachOther_AndNothingElse. Counts in score, report, enforce.
+- [x] Chromium phones (360/390/430) run 1: 0 sideways overflow, 0 covered; overlaps on Growth only;
+      contact sheets reviewed by eye (scratchpad sheets-390). Found and fixed:
+  - Growth trend axis: one dd-MM label per 10 px bar overlapped (90 days: every bar "Nov") ->
+    GrowthTrendAxis (every day <=14, every 5th <=35, first of month beyond), GrowthTrendAxisTests.
+  - Public site phone menu drawn over the hero (fixed-height .site-nav, wrapped links hung below
+    it with no background) -> height auto on phones. Detector now compares an open panel with the
+    page under it unless the panel is solid there.
+  - /Error: ASP.NET scaffold in the login layout's flex row ran off both sides; also showed the
+    "swap to Development" text to visitors -> one card, plain message, reference id.
+  - Stacked phone tables: long titles were narrow right-aligned strips (Logs, Camera sources) ->
+    first cell and long cells (.gws-cell-long, responsive-tables.js) full width, label above.
+  - Sentinel "+" tooltip ran off the left edge -> clamped inside the window. New audit measure:
+    text cut off at the window edge (page-wide overflow-x:hidden no longer excuses it).
+  - Small targets: World News "Find similar", report titles; login eyebrow/divider text 11px -> 12px.
+  - /about, /cv, /contact 404 locally: CMS pages missing from the DB copy (data) -> audited live.
+- [x] Runs 2-4 (Chromium and WebKit, all 12 sizes; 200% text at 360/390/768), audits now run 6 pages
+      in parallel (GWS_AUDIT_PARALLEL) with every step bounded. Fixed:
+  - 41 CSS files: repeat(auto-fill/fit, minmax(X, 1fr)) -> minmax(min(100%, X), 1fr); guard test
+    DesignSystemGuardTests.AutoFillGrids_ShouldCapTheirMinimumColumnAtTheContainer.
+  - Status strip: 44 px on touch (2.875rem), hidden on a short touch screen; Sentinel columns subtract it.
+  - Phones: long words break (overflow-wrap anywhere in the content), button groups and badges wrap,
+    buttons wrap their text; Pages list rows, World News About form, Site switcher wrap.
+  - Notification bell froze WebKit at every desktop size: push.js asked pushManager.getSubscription()
+    with permission still "default" -> only asked once permission is granted.
+  - WebKit ignores min-height on a plain select -> appearance menulist-button + height on touch.
+  - Overwatch: tabs fit four across, map controls fit short landscape screens, empty-view hint clear
+    of the readout and stage chip (wide: bottom of the free map; narrow: under the chip).
+  - Small targets: World News find titles, claim sources, Logs titles.
+  - Audit itself: sticky-vs-sticky bars (Sentinel sidebar vs status strip), waits for a state's panel
+    (10 s) instead of 0.9 s, reports a box or the window scrolled sideways under the rail.
+- [x] Run 4 result: 0 sideways overflow and 0 cut-off text on all 1,216 Chromium and 1,216 WebKit page
+      views; 200% text at 360 px: overflowing pages 31 -> 14 (fixed the rest after run 4).
+- [x] Run 5 (final): Chromium and WebKit, 12 sizes, 1,204/1,211 page views: 0 sideways overflow,
+      0 cut-off text, 0 overlaps in Chromium (3 in WebKit, all against Overwatch's boot screen while it
+      loads). After run 5: the sidebar no longer animates shut on every load (it covered a tablet's
+      page for ~300 ms: theme-init.js/app.js gws-sidebar-settling), Threat Intel rows wrap.
+      Load-only flakes under 3 parallel runs: osint boot timeout, Sentinel page tree, WebKit "/".
+- [x] Mac native chrome at 480x420 (minimum), 800x600 and 1512x945: toolbar overflows into », no
+      overlap (Debug-only GWS_WINDOW_FRAME="w,h" sizes the window: DebugWindowFrame.cs).
+- [x] Found on the Mac screenshots: Home showed "¤0 pipeline"/"¤0.00 commission" in production.
+      All 19 C0/C2/P0 formats in Web -> GwsMoney (new UsdCents); guard test
+      GwsMoneyTests.WebPages_ShouldFormatMoneyAndPercentWithGwsMoney.
+- [x] verify-release.sh: PARTIAL (normal locally), every check PASS (suite 444 s).
+- [ ] Live public pages (grantwatson.dev) not re-audited this round: they only change on deploy.
+
+## Queued next (28-11-26, Grant): import the Notion V2 backlog into the "Sentinel Redesign" board
+- Source: 3 PDFs (Notion_V2_Kanban_Import_Part_1-3): E-001..E-015, F-001..F-674, D-01..D-12, plus the
+  reference sections (Design System Inventory, Visual Atlas, Visual Library, Design Kit Shortlist,
+  Coverage Tracker). Grant (28-11-26): add ALL of them, due date empty, don't check overlap.
+- Per card: title "ID — name", priority, assignee Grant, estimate, To do column, page content
+  (user story, acceptance criteria, definition of done, evidence/visual refs, depends-on), sub-items.
+  Due date empty (Grant). Still skip IDs already on the board so a rerun doesn't duplicate.
+- Route: WikiDatabaseService.ImportCsvAsync only fills properties; page bodies and sub-items need more.
+  Sign-in: run it inside the Debug Mac app, which is signed in to production (Grant 28-11-26).
+- [x] Built Boards > Import cards (KanbanCardImport + IKanbanBoardService.ImportCardsAsync +
+      KanbanImportPanel, tests KanbanCardImportTests): JSON cards with column, priority (P0-P3),
+      assignees ("me"), estimate, due, epic, Markdown page, sub-items; skips titles already there;
+      one transaction per card, retries "database is locked"; runs in its own DI scope.
+- [x] Import file generated from the PDFs: scratchpad backlog-tools/sentinel-redesign-import.json
+      (782 cards = 15 E + 674 F + 12 D + 12 DS + 41 V + 7 K + 21 Coverage; Visual Library's 7 rows
+      folded into their V cards; 3,701 sub-items). Copy kept at ~/Desktop/sentinel-redesign-import.json.
+      Local end to end: 782 cards in 3.6 min; a stopped import resumed (93 added, 689 skipped).
+- [ ] Production: needs the commit deployed (the Mac app shows pages served by production), then
+      Sentinel Redesign > ⋯ > Import cards > the file.

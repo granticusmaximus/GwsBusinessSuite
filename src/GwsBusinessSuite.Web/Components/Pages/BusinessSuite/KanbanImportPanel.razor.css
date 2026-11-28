@@ -1,0 +1,5 @@
+.kb-import { width: min(36rem, calc(100vw - 2rem)); }
+.kb-import-note { margin: 0; font-size: var(--gws-type-sm); color: var(--gws-text-soft); overflow-wrap: anywhere; }
+.kb-import-error { margin: 0; font-size: var(--gws-type-sm); color: var(--gws-status-danger-text); overflow-wrap: anywhere; }
+.kb-import-list { display: grid; gap: 4px; margin: 0; padding-inline-start: 1.1rem; font-size: var(--gws-type-sm); overflow-wrap: anywhere; }
+.kb-import-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--gws-step-2); }

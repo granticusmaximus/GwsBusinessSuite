@@ -656,7 +656,7 @@
 .tg-hud-thinned {
     display: block;
     opacity: 0.7;
-    font-size: 0.85em;
+    font-size: max(0.85em, 12px);
 }
 
 .tg-incident-facts {

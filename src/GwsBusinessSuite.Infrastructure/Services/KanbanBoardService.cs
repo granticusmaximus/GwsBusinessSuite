@@ -1081,6 +1081,138 @@ public sealed partial class KanbanBoardService(IAppDbContext db, IWikiDatabaseSe
         return row.Id;
     }
 
+    public async Task<KanbanImportResult> ImportCardsAsync(Guid databaseId, IReadOnlyList<KanbanImportCard> cards, string performedBy,
+        IProgress<int>? progress = null, CancellationToken cancellationToken = default)
+    {
+        await RequireEditAsync(databaseId, performedBy, cancellationToken);
+        var board = await GetBoardAsync(databaseId, cancellationToken) ?? throw new InvalidOperationException("That board no longer exists.");
+        var titleProperty = await TitlePropertyAsync(databaseId, cancellationToken);
+        var fields = board.Fields;
+        var columns = board.Columns.Where(column => column.OptionId is not null).ToList();
+        var firstColumn = columns.FirstOrDefault()?.OptionId;
+        // Archived cards count as on the board: re-running a file mustn't bring them back.
+        var existing = await db.WikiDatabaseRows.AsNoTracking()
+            .Where(row => row.WikiDatabaseId == databaseId && row.TrashedAt == null && row.ParentRowId == null)
+            .Select(row => row.PropertyValuesJson)
+            .ToListAsync(cancellationToken);
+        var titles = existing.Select(json => WikiPropertyValues.GetText(WikiPropertyValues.ParseObject(json), titleProperty.Id)?.Trim() ?? string.Empty)
+            .Where(title => title.Length > 0)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var epics = (board.EpicOptions ?? []).ToDictionary(option => option.Label, option => option.Id, StringComparer.OrdinalIgnoreCase);
+        var warnings = new List<string>();
+        void Warn(string text) { if (warnings.Count < 50 && !warnings.Contains(text)) warnings.Add(text); }
+
+        int added = 0, skipped = 0, subItems = 0, done = 0;
+        foreach (var card in cards)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            done++;
+            if (!titles.Add(card.Title))
+            {
+                skipped++;
+                progress?.Report(done);
+                continue;
+            }
+
+            var column = firstColumn;
+            if (card.Column is { } wantedColumn)
+            {
+                var match = columns.FirstOrDefault(c => string.Equals(c.Label, wantedColumn, StringComparison.OrdinalIgnoreCase));
+                if (match is null) Warn($"No column called \"{wantedColumn}\": those cards went to {columns.FirstOrDefault()?.Label ?? "the first column"}.");
+                else column = match.OptionId;
+            }
+
+            var values = new JsonObject();
+            WikiPropertyValues.SetText(values, titleProperty.Id, card.Title);
+            if (column is not null) WikiPropertyValues.SetText(values, fields.StatusPropertyId, column);
+            if (card.Priority is { } wantedPriority && fields.PriorityPropertyId is { } priorityField)
+            {
+                if (KanbanCardImport.ResolvePriority(wantedPriority, board.PriorityOptions) is { } priority) WikiPropertyValues.SetText(values, priorityField, priority.Id);
+                else Warn($"No priority called \"{wantedPriority}\" on this board: left blank.");
+            }
+            var people = (card.Assignees ?? []).Select(person => string.Equals(person, "me", StringComparison.OrdinalIgnoreCase) ? performedBy : person)
+                .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            if (people.Count > 0 && fields.AssigneePropertyId is { } assigneeField)
+                values[assigneeField.ToString()] = new JsonArray(people.Select(person => (JsonNode?)JsonValue.Create(person)).ToArray());
+            if (card.Due is { } due && fields.DuePropertyId is { } dueField)
+                WikiPropertyValues.SetDate(values, dueField, new DateTimeOffset(due.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero));
+            if (card.Estimate is { } estimate)
+            {
+                if (fields.EstimatePropertyId is { } estimateField) WikiPropertyValues.SetNumber(values, estimateField, estimate);
+                else Warn("This board has no Estimate field: estimates were left out.");
+            }
+            if (card.Epic is { } epicName)
+            {
+                if (!epics.TryGetValue(epicName, out var epicId))
+                {
+                    epicId = await WhileBusyAsync(() => CreateEpicAsync(databaseId, epicName, performedBy, cancellationToken), cancellationToken);
+                    epics[epicName] = epicId;
+                    fields = (await GetBoardAsync(databaseId, cancellationToken))?.Fields ?? fields;
+                }
+                if (fields.EpicPropertyId is { } epicField) WikiPropertyValues.SetText(values, epicField, epicId);
+            }
+
+            var body = string.IsNullOrWhiteSpace(card.Body) ? null : WikiBlockJson.Serialize(NotionMarkdownBlockParser.Parse(card.Body, card.Title));
+            var statusField = fields.StatusPropertyId;
+            // One transaction per card: the card and its sub-items land together (a retry never
+            // finds half a card), and it's one write to disk instead of one per row.
+            var cardSubItems = await WhileBusyAsync(async () =>
+            {
+                await using var transaction = await db.BeginTransactionAsync(cancellationToken);
+                var row = await databases.SaveRowAsync(databaseId, new WikiDatabaseRowEditor
+                {
+                    BlocksJson = body,
+                    Values = values.ToDictionary(pair => pair.Key, pair => pair.Value?.DeepClone())
+                }, performedBy, cancellationToken);
+                var count = 0;
+                foreach (var item in card.SubItems ?? [])
+                {
+                    var itemValues = new JsonObject();
+                    WikiPropertyValues.SetText(itemValues, titleProperty.Id, item);
+                    if (firstColumn is not null) WikiPropertyValues.SetText(itemValues, statusField, firstColumn);
+                    await databases.SaveRowAsync(databaseId, new WikiDatabaseRowEditor
+                    {
+                        ParentRowId = row.Id,
+                        Values = itemValues.ToDictionary(pair => pair.Key, pair => pair.Value?.DeepClone())
+                    }, performedBy, cancellationToken);
+                    count++;
+                }
+                await transaction.CommitAsync(cancellationToken);
+                return count;
+            }, cancellationToken);
+            added++;
+            subItems += cardSubItems;
+            progress?.Report(done);
+        }
+        return new KanbanImportResult(added, skipped, subItems, warnings);
+    }
+
+    // SQLite answers "database is locked" while another connection holds it (the main database keeps a
+    // rollback journal, so a long read blocks writers). A long import met that mid-way (28-11-26): wait
+    // and try the same step again, after forgetting what the failed attempt had queued.
+    private async Task<T> WhileBusyAsync<T>(Func<Task<T>> step, CancellationToken cancellationToken)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                return await step();
+            }
+            catch (Exception ex) when (attempt < 6 && IsDatabaseBusy(ex))
+            {
+                (db as DbContext)?.ChangeTracker.Clear();
+                await Task.Delay(TimeSpan.FromMilliseconds(500 * attempt), cancellationToken);
+            }
+        }
+    }
+
+    private static bool IsDatabaseBusy(Exception ex)
+    {
+        for (var current = (Exception?)ex; current is not null; current = current.InnerException)
+            if (current is Microsoft.Data.Sqlite.SqliteException { SqliteErrorCode: 5 or 6 }) return true;
+        return false;
+    }
+
     public async Task<KanbanForecast?> ForecastAsync(Guid databaseId, IReadOnlyCollection<Guid> rowIds, CancellationToken cancellationToken = default)
     {
         var insights = await GetInsightsAsync(databaseId, 90, cancellationToken);

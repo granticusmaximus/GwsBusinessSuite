@@ -23,7 +23,7 @@
 .kbi-range-btn.is-on { color: var(--gws-text-strong); border-color: var(--kbi-accent); background: color-mix(in srgb, var(--kbi-accent) 14%, transparent); }
 .kbi-note { display: inline-flex; align-items: center; gap: 6px; font-size: var(--gws-type-xs); color: var(--gws-text-soft); }
 
-.kbi-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr)); gap: var(--gws-step-3); }
+.kbi-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr)); gap: var(--gws-step-3); }
 
 .kbi-tile {
     display: flex;
@@ -162,7 +162,7 @@ rect.kbi-hit.is-hover { fill: color-mix(in srgb, var(--gws-text-soft) 8%, transp
 /* Forecasts (K8). */
 .kbi-forecast-pick { display: flex; flex-wrap: wrap; gap: var(--gws-step-2); }
 .kbi-forecast-count { margin-inline-start: 4px; padding: 0 6px; border-radius: var(--gws-radius-pill); font-size: var(--gws-type-xs); font-variant-numeric: tabular-nums; background: var(--gws-panel-bg-2); }
-.kbi-forecast-dates { display: grid; grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr)); gap: var(--gws-step-3); }
+.kbi-forecast-dates { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr)); gap: var(--gws-step-3); }
 .kbi-forecast-dates .kbi-tile.is-key { border-color: color-mix(in srgb, var(--gws-sidebar-accent) 60%, var(--gws-panel-border)); }
 .kbi-forecast-area { fill: color-mix(in srgb, var(--gws-sidebar-accent) 16%, transparent); stroke: none; }
 .kbi-forecast-line { fill: none; stroke: var(--gws-sidebar-accent); stroke-width: 2; stroke-linejoin: round; }

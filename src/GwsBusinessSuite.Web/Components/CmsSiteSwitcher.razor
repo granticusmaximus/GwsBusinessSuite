@@ -4,7 +4,7 @@
 @inject ICmsBuilderService CmsBuilderService
 @inject CurrentCmsSiteAccessor CurrentCmsSiteAccessor
 
-<div class="d-flex align-items-center gap-2" style="min-width: 16rem;">
+<div class="d-flex flex-wrap align-items-center gap-2" style="min-width: min(16rem, 100%); max-width: 100%;">
     <label class="small text-secondary text-nowrap" for="cms-site-switcher">Website</label>
     <select id="cms-site-switcher" class="form-select form-select-sm" value="@_selectedSiteId" @onchange="ChangeSiteAsync" disabled="@_isBusy">
         @foreach (var site in _sites)

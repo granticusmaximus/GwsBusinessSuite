@@ -21,8 +21,28 @@ public sealed class GwsMoneyTests
                 GwsMoney.Usd(1200m).Should().Be("$1,200", culture.Name);
                 GwsMoney.Usd(-50m).Should().Be("-$50");
                 GwsMoney.Percent(0.875).Should().Be("88%");
+                GwsMoney.UsdCents(1200.5m).Should().Be("$1,200.50");
+                GwsMoney.UsdCents(-0.25m).Should().Be("-$0.25");
             }
         }
         finally { CultureInfo.CurrentCulture = before; }
+    }
+
+    // 28-11-26: Home showed "¤0 pipeline" and "¤0.00 commission" in production; 18 more C0/C2/P0
+    // formats sat in Web pages. Any culture-dependent money or percent format in the web project fails.
+    [Fact]
+    public void WebPages_ShouldFormatMoneyAndPercentWithGwsMoney()
+    {
+        var web = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../../src/GwsBusinessSuite.Web"));
+        var pattern = new System.Text.RegularExpressions.Regex(@"ToString\(""[CP][0-9]?""\)|\{[^{}:]+:[CP][0-9]?\}");
+        var offenders = Directory.EnumerateFiles(web, "*.*", SearchOption.AllDirectories)
+            .Where(path => path.EndsWith(".razor", StringComparison.Ordinal) || path.EndsWith(".cs", StringComparison.Ordinal))
+            .Where(path => !path.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}", StringComparison.Ordinal)
+                && !path.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}", StringComparison.Ordinal))
+            .SelectMany(path => File.ReadLines(path).Select((line, index) => (path, line, index)))
+            .Where(entry => pattern.IsMatch(entry.line) && !entry.line.Contains("CultureInfo", StringComparison.Ordinal))
+            .Select(entry => $"{Path.GetRelativePath(web, entry.path)}:{entry.index + 1}")
+            .ToList();
+        offenders.Should().BeEmpty("C0/C2/P0 print ¤ and \"88 %\" in the container's invariant culture: use GwsMoney");
     }
 }

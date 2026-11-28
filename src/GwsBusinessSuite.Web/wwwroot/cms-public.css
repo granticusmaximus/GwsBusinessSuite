@@ -154,7 +154,7 @@ body {
 
 /* Workstream C, Tier 2 (team grid, promoted from a CmsSectionTemplates composition of Card
    widgets to a first-class type) */
-.gws-team-grid { display: grid; gap: 1.5rem; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); text-align: center; }
+.gws-team-grid { display: grid; gap: 1.5rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr)); text-align: center; }
 .gws-team-grid-photo { width: 96px; height: 96px; border-radius: 50%; object-fit: cover; margin: 0 auto 0.75rem; }
 .gws-team-grid-name { font-weight: 700; }
 .gws-team-grid-role { color: var(--cms-text-soft); font-size: 0.9rem; margin-bottom: 0.5rem; }
@@ -182,7 +182,7 @@ body {
 .gws-logo-cloud-grayscale .gws-logo-cloud-item:hover .gws-logo-cloud-img { filter: grayscale(0); opacity: 1; }
 
 /* Workstream C, Tier 2 (process/steps widget) */
-.gws-process-steps { display: grid; gap: 1.5rem; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }
+.gws-process-steps { display: grid; gap: 1.5rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); }
 .gws-process-step { display: flex; gap: 1rem; }
 .gws-process-step-number {
   flex-shrink: 0; width: 2.25rem; height: 2.25rem; border-radius: 50%;
@@ -211,7 +211,7 @@ body {
 }
 .gws-pricing-toggle-btn.is-active { background: var(--cms-accent); color: #fff; border-color: var(--cms-accent); }
 .gws-pricing-toggle-badge { margin-left: 0.4rem; font-size: 0.75em; opacity: 0.85; }
-.gws-pricing-cards { display: grid; gap: 1.5rem; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); align-items: start; }
+.gws-pricing-cards { display: grid; gap: 1.5rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); align-items: start; }
 .gws-pricing-card { border: 1px solid var(--cms-border); border-radius: 10px; padding: 1.5rem; text-align: center; }
 .gws-pricing-card-highlighted { border-color: var(--cms-accent); border-width: 2px; box-shadow: 0 4px 20px rgba(37, 99, 235, 0.12); }
 .gws-pricing-card-name { font-weight: 700; margin-bottom: 0.5rem; }
@@ -370,7 +370,7 @@ body {
 .gws-posts-grid-classic-img { display: block; width: 100%; aspect-ratio: 21 / 9; object-fit: cover; border-radius: 10px; margin-bottom: 1rem; }
 
 /* "overlay": title/date/CTA overlaid directly on the hero image via a dark gradient scrim. */
-.gws-posts-grid-overlay { grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); }
+.gws-posts-grid-overlay { grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); }
 .gws-posts-grid-overlay-item {
   position: relative; display: block; text-decoration: none; color: #fff;
   border-radius: 10px; overflow: hidden; aspect-ratio: 4 / 3; background: var(--cms-dark);
@@ -389,7 +389,7 @@ body {
 /* Phase 2 (related-posts widget) - a small recommendation grid for a specific, admin-picked
    anchor article. Reuses the same auto-fit + 768px single-column collapse pattern as
    .gws-posts-grid so it never causes horizontal overflow on narrow viewports. */
-.gws-related-posts { display: grid; gap: 1.25rem; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); }
+.gws-related-posts { display: grid; gap: 1.25rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr)); }
 @media (max-width: 575.98px) { .gws-related-posts { grid-template-columns: 1fr; } }
 .gws-related-posts-item {
   display: block; min-width: 0; border: 1px solid var(--cms-border); border-radius: 10px; overflow: hidden;
@@ -425,7 +425,7 @@ body {
 .gws-booking-embed-placeholder { padding: 1.5rem; text-align: center; border: 1px dashed var(--cms-border); border-radius: 10px; color: var(--cms-text-faint); }
 
 /* Workstream C, Tier 2 (stats/counter block) */
-.gws-stats { display: grid; gap: 1.5rem; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); text-align: center; }
+.gws-stats { display: grid; gap: 1.5rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr)); text-align: center; }
 .gws-stats-value { font-size: clamp(1.8rem, 4vw, 2.6rem); font-weight: 800; color: var(--cms-accent); line-height: 1; }
 .gws-stats-suffix { font-size: 0.7em; }
 .gws-stats-label { margin-top: 0.4rem; color: var(--cms-text-soft); font-size: 0.95rem; }

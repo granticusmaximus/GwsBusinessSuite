@@ -32,6 +32,10 @@
         if (Notification.permission === 'denied') return 'blocked';
         await prepare();
         if (!registration || !publicKey) return 'unsupported';
+        // No subscription can exist before permission is granted, so don't ask: in WebKit,
+        // getSubscription() with permission still "default" froze the page for good when the bell
+        // opened (28-11-26 responsive audit, every desktop size).
+        if (Notification.permission !== 'granted') return 'off';
         return await registration.pushManager.getSubscription() ? 'on' : 'off';
     }
 

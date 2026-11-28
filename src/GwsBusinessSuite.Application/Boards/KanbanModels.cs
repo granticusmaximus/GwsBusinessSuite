@@ -410,6 +410,12 @@ public interface IKanbanBoardService
     // A one-line card (K8): its title and what its tokens set, saved together, at the top of a column.
     Task<Guid> AddQuickCardAsync(Guid databaseId, string? optionId, KanbanQuickCard card, string performedBy, CancellationToken cancellationToken = default);
 
+    // Cards from an import file (KanbanCardImport), in file order at the bottom of their columns, each
+    // with its page and sub-items. A card whose title is already on the board is skipped, so running
+    // the same file again adds only what's new. progress gets the number of cards done so far.
+    Task<KanbanImportResult> ImportCardsAsync(Guid databaseId, IReadOnlyList<KanbanImportCard> cards, string performedBy,
+        IProgress<int>? progress = null, CancellationToken cancellationToken = default);
+
     // When these cards are likely to be done (K8), from the last 90 days' throughput; null for a
     // board that isn't there.
     Task<KanbanForecast?> ForecastAsync(Guid databaseId, IReadOnlyCollection<Guid> rowIds, CancellationToken cancellationToken = default);

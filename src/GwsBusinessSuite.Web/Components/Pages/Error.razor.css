@@ -1,0 +1,7 @@
+.error-card { width: min(100%, 32rem); }
+/* A request id is one long unbroken string. */
+.error-reference { overflow-wrap: anywhere; }
+
+@media (pointer: coarse) {
+    .error-card .btn { min-height: 44px; display: inline-flex; align-items: center; }
+}
