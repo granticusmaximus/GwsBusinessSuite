@@ -55,7 +55,7 @@ else if (_activeTab == "discover")
                         </div>
                     </form>
                 </div>
-                <div class="col-md-4 d-flex gap-2">
+                <div class="col-md-4 d-flex flex-wrap gap-2">
                     <button class="btn btn-primary flex-grow-1" @onclick="SubmitDiscoverSearchAsync" disabled="@_discoverLoading">Search</button>
                     <button class="btn btn-outline-secondary" @onclick="ResetDiscoverView" disabled="@_discoverLoading">Reset</button>
                 </div>

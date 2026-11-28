@@ -16,8 +16,29 @@ namespace GwsBusinessSuite.Infrastructure.Services;
 // Select a Board view groups by) makes the columns, and Priority, Labels, Due, Assignee, Estimate
 // and the ID are found by type and the usual names, so any Sentinel database can open as a board.
 public sealed partial class KanbanBoardService(IAppDbContext db, IWikiDatabaseService databases,
-    ISentinelAccessService? access = null, ISecretProtector? secrets = null, BoardNotificationNotifier? notifier = null) : IKanbanBoardService
+    ISentinelAccessService? access = null, ISecretProtector? secrets = null, BoardNotificationNotifier? notifier = null) : IKanbanBoardService, IWikiDatabaseRowsChangedHandler
 {
+    // Any save that puts a card into a finished column (a drag, its Status picker, a bulk move, Undo, a
+    // Sentinel table cell or board view, a rule) frees the cards waiting on it (28-11-26, Grant).
+    // WikiDatabaseService calls this after every property change, so it stays cheap: one query for
+    // a database with no "Waiting on" relation, which is most of them.
+    public async Task RowChangedAsync(Guid wikiDatabaseId, Guid rowId, JsonObject before, JsonObject after, string performedBy, CancellationToken cancellationToken = default)
+    {
+        if (!await db.WikiDatabaseProperties.AsNoTracking().AnyAsync(property => property.WikiDatabaseId == wikiDatabaseId
+                && property.Type == WikiDatabasePropertyTypes.Relation && property.Name == WaitingOnName, cancellationToken))
+            return;
+        var database = await db.WikiDatabases.AsNoTracking()
+            .Include(item => item.Properties)
+            .Include(item => item.Views)
+            .AsSplitQuery()
+            .FirstOrDefaultAsync(item => item.Id == wikiDatabaseId && item.TrashedAt == null, cancellationToken);
+        if (database is null || StatusProperty(database) is not { } status) return;
+        var was = WikiPropertyValues.GetText(before, status.Id);
+        var now = WikiPropertyValues.GetText(after, status.Id);
+        if (now is null || string.Equals(was, now, StringComparison.Ordinal) || !CompleteOptionIds(status).Contains(now)) return;
+        await UnblockDependentsAsync(wikiDatabaseId, rowId, performedBy, cancellationToken);
+    }
+
     private static readonly string[] PriorityNames = ["Priority"];
     private static readonly string[] LabelNames = ["Labels", "Label", "Tags"];
     private static readonly string[] DueNames = ["Due", "Due date", "Deadline"];
@@ -538,9 +559,8 @@ public sealed partial class KanbanBoardService(IAppDbContext db, IWikiDatabaseSe
             .Select(row => row.Id)
             .ToList();
         var index = beforeRowId is { } before && column.IndexOf(before) is >= 0 and var at ? at : column.Count;
+        // Freeing the cards waiting on this one, when it lands in a finished column: RowChangedAsync.
         await databases.MoveRowAsync(databaseId, rowId, status.Id, optionId, index, performedBy, cancellationToken);
-        if (optionId is not null && CompleteOptionIds(status).Contains(optionId))
-            await UnblockDependentsAsync(databaseId, rowId, performedBy, cancellationToken);
     }
 
     public async Task<Guid> AddCardAsync(Guid databaseId, string? optionId, string title, string performedBy, CancellationToken cancellationToken = default)
@@ -579,25 +599,6 @@ public sealed partial class KanbanBoardService(IAppDbContext db, IWikiDatabaseSe
             values[key] = next?.DeepClone();
             await SaveValuesAsync(databaseId, row, values, performedBy, cancellationToken);
             before[rowId] = previous;
-        }
-        // A card put into a finished column from anywhere (its Status picker, a bulk move, Undo),
-        // not only by a drag (MoveCardAsync), frees the cards waiting on it (28-11-26, Grant).
-        if (before.Count > 0)
-        {
-            var database = await db.WikiDatabases.AsNoTracking()
-                .Include(item => item.Properties)
-                .Include(item => item.Views)
-                .FirstOrDefaultAsync(item => item.Id == databaseId && item.TrashedAt == null, cancellationToken);
-            if (database is not null && StatusProperty(database) is { } status && status.Id == propertyId)
-            {
-                var complete = CompleteOptionIds(status);
-                foreach (var rowId in before.Keys)
-                {
-                    var now = await db.WikiDatabaseRows.AsNoTracking().Where(item => item.Id == rowId).Select(item => item.PropertyValuesJson).FirstOrDefaultAsync(cancellationToken);
-                    if (now is not null && WikiPropertyValues.GetText(WikiPropertyValues.ParseObject(now), status.Id) is { } option && complete.Contains(option))
-                        await UnblockDependentsAsync(databaseId, rowId, performedBy, cancellationToken);
-                }
-            }
         }
         return before;
     }

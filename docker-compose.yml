@@ -1,6 +1,12 @@
 services:
   gwssuite:
-    build: .
+    # SOURCE_COMMIT: the release the logs name. The pre-build passes it itself; when the deploy has to
+    # build here instead (pre-build failed), this passes the same commit (GWS_IMAGE_TAG), or the
+    # release logged as "unknown" (28-11-26). Empty for a plain local build, as before.
+    build:
+      context: .
+      args:
+        SOURCE_COMMIT: ${GWS_IMAGE_TAG:-}
     # Named and tagged per commit (deploy.yml): the deploy builds this image while the tests run,
     # then starts it with --no-build once they pass, and keeps the previous one as
     # gwssuite-web:rollback. Plain `docker compose up --build` still works (tag "local").

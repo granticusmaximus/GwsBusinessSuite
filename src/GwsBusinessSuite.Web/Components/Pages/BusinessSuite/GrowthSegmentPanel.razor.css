@@ -27,7 +27,7 @@
 .segment-picker > span i { color: var(--gws-sidebar-accent); margin-right: .25rem; }
 
 .segment-picker select {
-    min-width: 150px;
+    min-width: min(150px, 100%);
     border: 1px solid rgba(255,255,255,.11);
     border-radius: var(--gws-radius-sm);
     background: var(--gws-panel-bg-2);

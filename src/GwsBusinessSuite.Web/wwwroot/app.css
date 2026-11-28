@@ -3944,7 +3944,10 @@ audio.wiki-embed-media { max-width: 100%; }
 }
 
 .sentinel-workspace-identity { gap: .55rem; }
-.sentinel-workspace-actions { gap: .75rem; }
+/* Wrap whenever they don't fit, not only below 688 px: with large text the actions ran 310 px past a
+   768 px tablet (28-11-26 audit, 200% text). They fit on one line at normal sizes, as before. */
+.sentinel-workspace-header { flex-wrap: wrap; }
+.sentinel-workspace-actions { gap: .75rem; flex-wrap: wrap; justify-content: flex-end; }
 .sentinel-mobile-nav-toggle { display: none; }
 
 .sentinel-sidebar-shortcut {

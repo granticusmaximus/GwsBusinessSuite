@@ -42,3 +42,21 @@ window he can move around, several open at once (a card's sub-items in their own
 - [x] Design guards: window CSS uses shadow tokens, no component custom property; the phone rule
       lives in app.css (a screen-level rule, :root-qualified to outrank the scoped one).
 - [x] Guide (SENTINEL_USER_GUIDE, Open a card > Card windows); verify-release PASS (suite 504 s).
+
+## Follow-ups (28-11-26, Grant: "fix what you think is needed")
+- [x] Unblocking from Sentinel: IWikiDatabaseRowsChangedHandler, called by WikiDatabaseService after
+      SaveRowAsync and MoveRowAsync (every path: board, table cell, bulk, Sentinel board view, rules -
+      automation-engine writes included). KanbanBoardService implements it (one query when the
+      database has no "Waiting on"); the per-path calls in MoveCardAsync/SetCardsValueAsync went.
+      Test WaitingOn_ShouldUnblock_WhenTheDependencyIsFinishedInSentinelOrByARule.
+- [x] 200% text leftovers (9 pages): rows that couldn't wrap (CMS knowledge, News Intelligence, Threat
+      Intel, Civic Watch search, Podcasts, Growth range + segment select, Sentinel header), Community's
+      empty state padding, alert text may shrink; badges: the :where() rule lost to Bootstrap's
+      .badge nowrap (text ran out of its box) - now :is(.gws-content, .gws-site-main) .badge.
+      Re-audit of those pages at 360/390/768: 0 overflow, 0 overlaps.
+- [x] Live public pages (grantwatson.dev, after 958adedc deployed): /, /about, /cv, /contact,
+      /portfolio, /blog - Chromium 360/390/768/1440 (26 views) and WebKit 390/768/1440 (19): no overflow,
+      overlap, cut-off, covered control or failed load.
+- [x] The deploy's fallback build (pre-build failed on an MCR blip) logged its release as "unknown":
+      docker-compose.yml now passes SOURCE_COMMIT=${GWS_IMAGE_TAG:-} as a build arg.
+- Skipped: Overwatch satellite colour grade (taste call; needs Grant against the Mac).

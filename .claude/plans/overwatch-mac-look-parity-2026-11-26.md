@@ -39,12 +39,10 @@ Grant's decisions (26-11-26):
 - [x] 3 Web callouts = Mac style (macCallout); extra pin labels dropped (aircraft, ships, AQI, outages,
       satellites, coverage, convergence, photo, street view, time machine). Kept: map note titles (user
       data) and route stop letters.
-- [~] 4 Web Satellite look: already imagery + Esri places/roads labels (= Apple hybrid); colour grade to
-      tune against the Mac screenshots
-- [ ] 5 Tests, verify-release, user guide
-- [ ] 6 Web visual check of every toggle (Chromium + WebKit, 3 widths)
-- [ ] 7 Mac self-test (Debug only) and visual check of every toggle against production
-- [ ] 8 Findings fixed, report to Grant
+- [x] 4 Web Satellite look: imagery + Esri places/roads labels (= Apple hybrid), matched in 5f15a8fd. The
+      colour grade was never tuned separately against the Mac screenshots (low priority, still open).
+- [x] 5-8 Tests, verify-release, guide, both visual tours, findings fixed and reported: 5f15a8fd and
+      f2288e97 (Grant committed; see "Findings from the tours" below).
 
 ## Handoff (27-11-26, before VS Code restart for Screen Recording)
 - Done and tested: units 1-3 (web Mac-look markers, night shade, callouts), tests updated; targeted
@@ -66,12 +64,9 @@ Grant's decisions (26-11-26):
 "Verify that the entire application is completely responsive in every single way on every single item
 and every single version of the app." Continues .claude/plans/responsive-full-audit-2026-11-21.md
 (stalled after its plan; ResponsiveAuditTests.cs now lists every route plus a guard test).
-- [ ] Run ResponsiveAuditTests against the local app on the DB copy (:5299, user localdiag):
-      Chromium, all 12 devices; WebKit (GWS_PLAYWRIGHT_BROWSER=webkit = Safari / iPhone PWA / Mac
-      app WebView), all 12 devices. Also GWS_AUDIT_TEXT_SCALE=2 on phones.
-- [ ] Triage audit.md + look at the screenshots per page (cramped, overlapping, cut off).
-- [ ] Mac app: native chrome (toolbar, sidebar) at narrow/wide window sizes via screencapture.
-- [ ] Fix at the root (shared components first), re-run until clean, release gate, report.
+- [x] Audits run (Chromium + WebKit, 12 devices, 200% text), triaged, fixed at the root, re-run until
+      clean, Mac native chrome checked, release gate, reported: see "Phase 2 progress" below
+      (shipped in 6e629542).
 
 ## Findings from the tours (27-11-26) and what was done
 - Real Mac captures work (screencapture -l from scratchpad/wid/watch.sh; app writes shot-request.txt).
@@ -173,7 +168,7 @@ and every single version of the app." Continues .claude/plans/responsive-full-au
       All 19 C0/C2/P0 formats in Web -> GwsMoney (new UsdCents); guard test
       GwsMoneyTests.WebPages_ShouldFormatMoneyAndPercentWithGwsMoney.
 - [x] verify-release.sh: PARTIAL (normal locally), every check PASS (suite 444 s).
-- [ ] Live public pages (grantwatson.dev) not re-audited this round: they only change on deploy.
+- [x] Live public pages (grantwatson.dev) re-audited after 958adedc: clean (board-card-windows plan).
 
 ## Queued next (28-11-26, Grant): import the Notion V2 backlog into the "Sentinel Redesign" board
 - Source: 3 PDFs (Notion_V2_Kanban_Import_Part_1-3): E-001..E-015, F-001..F-674, D-01..D-12, plus the

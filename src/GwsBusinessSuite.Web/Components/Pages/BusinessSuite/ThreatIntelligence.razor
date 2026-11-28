@@ -391,7 +391,7 @@ else
         <div class="card border-0 shadow-sm h-100">
             <div class="card-header bg-white border-bottom py-3 d-flex justify-content-between align-items-center flex-wrap gap-2">
                 <span class="fw-semibold"><i class="bi bi-bug"></i> Known Exploited Vulnerabilities (CISA)</span>
-                <form class="d-flex gap-2" @onsubmit="LookupTypedCveAsync">
+                <form class="d-flex flex-wrap gap-2" @onsubmit="LookupTypedCveAsync">
                     <input class="form-control form-control-sm" style="max-width: 11rem;" placeholder="CVE-2024-3400" aria-label="Look up a CVE"
                            value="@_cveQuery" @oninput="e => _cveQuery = e.Value?.ToString() ?? string.Empty" />
                     <button type="submit" class="btn btn-sm btn-outline-primary" disabled="@(_cveLoading || string.IsNullOrWhiteSpace(_cveQuery))">Look up</button>
@@ -457,7 +457,7 @@ else
                                             <span class="badge text-bg-info ms-1">New</span>
                                         }
                                     </span>
-                                    <span class="text-secondary small text-nowrap">
+                                    <span class="text-secondary small">
                                         @if (_epss.TryGetValue(entry.CveId, out var epssScore))
                                         {
                                             <span class="badge bg-light text-dark border me-1" title="FIRST EPSS: probability of exploitation in the next 30 days">EPSS @($"{epssScore * 100:0.0}%")</span>
