@@ -294,6 +294,7 @@
 
 .civic-search {
     display: flex;
+    flex-wrap: wrap;
     gap: .5rem;
     margin: .75rem 0 .5rem;
 }

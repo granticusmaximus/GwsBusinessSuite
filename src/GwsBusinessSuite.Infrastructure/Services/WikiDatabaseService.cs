@@ -20,8 +20,17 @@ namespace GwsBusinessSuite.Infrastructure.Services;
 public sealed class WikiDatabaseService(
     IAppDbContext dbContext,
     IAutomationTriggerService? automationTriggerService = null,
-    IOllamaService? ollama = null) : IWikiDatabaseService
+    IOllamaService? ollama = null,
+    IServiceProvider? services = null) : IWikiDatabaseService
 {
+    // Resolved on use, not injected: a handler (the board service) depends on this service.
+    private async Task NotifyRowChangedAsync(Guid wikiDatabaseId, Guid rowId, JsonObject before, JsonObject after, string performedBy, CancellationToken cancellationToken)
+    {
+        if (services?.GetService(typeof(IEnumerable<IWikiDatabaseRowsChangedHandler>)) is not IEnumerable<IWikiDatabaseRowsChangedHandler> handlers) return;
+        foreach (var handler in handlers)
+            await handler.RowChangedAsync(wikiDatabaseId, rowId, before, after, performedBy, cancellationToken);
+    }
+
     // Same bound as WikiService.MaxRevisionsPerPage - kept as an independent constant rather
     // than shared so each history table can be tuned separately later if needed.
     private const int MaxRevisionsPerRow = 20;
@@ -1380,6 +1389,7 @@ public sealed class WikiDatabaseService(
             var triggerPayload = JsonSerializer.Serialize(new { wikiDatabaseId, rowId = row.Id, isNew, values, previousValues, parentRowId = row.ParentRowId });
             await automationTriggerService.TriggerDatabaseRowChangedAsync(wikiDatabaseId, triggerPayload, cancellationToken);
         }
+        if (propertyValuesChanged) await NotifyRowChangedAsync(wikiDatabaseId, row.Id, previousValues, values, performedBy, cancellationToken);
 
         return row;
     }
@@ -2824,6 +2834,7 @@ public sealed class WikiDatabaseService(
             var triggerPayload = JsonSerializer.Serialize(new { wikiDatabaseId, rowId, isNew = false, values, previousValues, parentRowId = row.ParentRowId });
             await automationTriggerService.TriggerDatabaseRowChangedAsync(wikiDatabaseId, triggerPayload, cancellationToken);
         }
+        if (groupChanged) await NotifyRowChangedAsync(wikiDatabaseId, rowId, previousValues, values, performedBy, cancellationToken);
     }
 
     public async Task<WikiDatabaseView> SaveViewAsync(

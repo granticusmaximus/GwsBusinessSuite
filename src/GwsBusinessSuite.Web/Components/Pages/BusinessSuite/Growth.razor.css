@@ -44,7 +44,7 @@
 .section-toolbar h2 { font-size: var(--gws-type-xl); margin: 0 0 .25rem; }
 .section-toolbar p { font-size: var(--gws-type-md); }
 .analytics-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .55rem; }
-.range-picker { display: flex; border: 1px solid var(--growth-line); padding: .2rem; border-radius: var(--gws-radius-md); }
+.range-picker { display: flex; flex-wrap: wrap; border: 1px solid var(--growth-line); padding: .2rem; border-radius: var(--gws-radius-md); }
 .range-picker button { color: var(--growth-muted); background: transparent; border: 0; border-radius: var(--gws-radius-sm); padding: .4rem .7rem; font-size: var(--gws-type-xs); }
 .range-picker button.active { color: #17130c; background: var(--growth-accent); font-weight: 800; }
 

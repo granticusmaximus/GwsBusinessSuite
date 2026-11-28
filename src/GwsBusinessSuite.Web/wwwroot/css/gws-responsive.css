@@ -82,6 +82,9 @@ small, .small { font-size: max(.75rem, .875em); }
 :where(.btn) { white-space: normal; overflow-wrap: anywhere; }
 :where(.btn > span) { min-width: 0; }
 :where(code, kbd, samp) { overflow-wrap: anywhere; }
+/* An alert laid out with d-flex (icon + text): the text may shrink, so a long word breaks instead of
+   pushing the alert past the screen (Billing's "Stripe:PublishableKey" at 200% text, 28-11-26). */
+:where(.alert.d-flex > *) { min-width: 0; }
 /* A row of choices ("6 hours | 12 hours | 24 hours") wraps rather than running off a phone. On a
    phone a long word, name or headline may break anywhere too: with large text a single unbreakable
    word ("Monetization", an outlet name) was wider than a flex row and pushed the page sideways (28-11-26
@@ -89,8 +92,10 @@ small, .small { font-size: max(.75rem, .875em); }
 @media (max-width: 767.98px) {
     :where(.btn-group) { flex-wrap: wrap; max-width: 100%; }
     .gws-content, .gws-site-main, main { overflow-wrap: anywhere; }
-    /* Bootstrap keeps a badge on one line: a long tag ("japanese real estate extortion") ran off. */
-    :where(.badge) { white-space: normal; max-width: 100%; text-align: start; }
+    /* Bootstrap keeps a badge on one line: a long tag ("japanese real estate extortion") ran off.
+       Scoped to the content (not :where) so it outranks Bootstrap's own .badge { white-space: nowrap },
+       which the zero-specificity version lost to (the tag's text ran out of its box, 28-11-26). */
+    :is(.gws-content, .gws-site-main) .badge { white-space: normal; max-width: 100%; text-align: start; }
 }
 
 /* ── Touch devices ──────────────────────────────────────────────────────────

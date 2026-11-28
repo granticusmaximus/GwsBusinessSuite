@@ -7,6 +7,7 @@ using GwsBusinessSuite.Infrastructure.Data;
 using GwsBusinessSuite.Infrastructure.Services;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace GwsBusinessSuite.Tests;
 
@@ -23,7 +24,9 @@ public sealed class KanbanBoardServiceTests : IAsyncLifetime
         await _connection.OpenAsync();
         _db = new ApplicationDbContext(new DbContextOptionsBuilder<ApplicationDbContext>().UseSqlite(_connection).Options);
         await _db.Database.EnsureCreatedAsync();
-        _databases = new WikiDatabaseService(_db);
+        // As in the app: the board service also hears every row change (IWikiDatabaseRowsChangedHandler).
+        var services = new ServiceCollection().AddSingleton<IWikiDatabaseRowsChangedHandler>(_ => _boards).BuildServiceProvider();
+        _databases = new WikiDatabaseService(_db, services: services);
         _boards = new KanbanBoardService(_db, _databases);
     }
 
@@ -436,6 +439,45 @@ public sealed class KanbanBoardServiceTests : IAsyncLifetime
         Card(board, third).Blocked.Should().BeFalse("its only dependency is done, even though its reason was typed by hand");
         Card(board, third).BlockedReason.Should().BeNull();
         Card(board, other).Blocked.Should().BeTrue("it waits on nothing on the board, so finishing a card doesn't touch it");
+    }
+
+    // Grant 28-11-26: from Sentinel too. A status set in Sentinel's table (a cell), dragged in its own
+    // board view, or written by a rule frees the cards waiting on it, as a move on the board does.
+    [Fact]
+    public async Task WaitingOn_ShouldUnblock_WhenTheDependencyIsFinishedInSentinelOrByARule()
+    {
+        var id = await _boards.CreateBoardAsync("Launch", "personal", "grant");
+        var board = (await _boards.GetBoardAsync(id))!;
+        var todo = OptionId(board, "To do");
+        var done = OptionId(board, "Done");
+        var status = board.Fields.StatusPropertyId;
+        async Task<bool> BlockedAsync(Guid row) =>
+            (await _boards.GetBoardAsync(id))!.Columns.SelectMany(column => column.Cards).Single(card => card.RowId == row).Blocked;
+        async Task<(Guid First, Guid Waiting)> PairAsync(string name)
+        {
+            var first = await _boards.AddCardAsync(id, todo, name, "grant");
+            var waiting = await _boards.AddCardAsync(id, todo, name + " follow-up", "grant");
+            await _boards.SetWaitingOnAsync(id, waiting, [first], "grant");
+            (await BlockedAsync(waiting)).Should().BeTrue();
+            return (first, waiting);
+        }
+
+        var cell = await PairAsync("Cell");
+        await _databases.SaveInlineCellAsync(id, cell.First, status, done, "grant");
+        (await BlockedAsync(cell.Waiting)).Should().BeFalse("a Status cell set in Sentinel's table");
+
+        var drag = await PairAsync("Drag");
+        await _databases.MoveRowAsync(id, drag.First, status, done, 0, "grant");
+        (await BlockedAsync(drag.Waiting)).Should().BeFalse("a drag in Sentinel's own board view");
+
+        var rule = await PairAsync("Rule");
+        await _boards.SetCardsValueAsync(id, [rule.First], status, _ => JsonValue.Create(done), "automation-engine");
+        (await BlockedAsync(rule.Waiting)).Should().BeFalse("a rule's write-back, which the row-changed trigger skips");
+
+        // Back to To do and Done again: nothing is waiting any more, so nothing changes or fails.
+        await _databases.MoveRowAsync(id, cell.First, status, todo, 0, "grant");
+        await _databases.MoveRowAsync(id, cell.First, status, done, 0, "grant");
+        (await BlockedAsync(cell.Waiting)).Should().BeFalse();
     }
 
     [Fact]

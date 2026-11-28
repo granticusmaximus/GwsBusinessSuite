@@ -1441,7 +1441,11 @@ public static class DependencyInjection
         services.AddScoped<ISentinelWebClipService, SentinelWebClipService>();
         services.AddScoped<IWikiDatabaseService, WikiDatabaseService>();
         // Boards (Kanban) over Sentinel databases - .claude/plans/kanban-boards-2026-10.md.
-        services.AddScoped<GwsBusinessSuite.Application.Boards.IKanbanBoardService, KanbanBoardService>();
+        // One instance per scope behind both interfaces: it is also told of every row change, to free
+        // the cards waiting on one that finished (IWikiDatabaseRowsChangedHandler, 28-11-26).
+        services.AddScoped<KanbanBoardService>();
+        services.AddScoped<GwsBusinessSuite.Application.Boards.IKanbanBoardService>(provider => provider.GetRequiredService<KanbanBoardService>());
+        services.AddScoped<GwsBusinessSuite.Application.Wiki.IWikiDatabaseRowsChangedHandler>(provider => provider.GetRequiredService<KanbanBoardService>());
         services.AddHostedService<KanbanHousekeepingBackgroundService>();
         services.AddSingleton<GwsBusinessSuite.Application.Boards.BoardNotificationNotifier>();
         services.AddScoped<GwsBusinessSuite.Application.Boards.IBoardNotificationService, BoardNotificationService>();
