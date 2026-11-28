@@ -192,5 +192,12 @@ and every single version of the app." Continues .claude/plans/responsive-full-au
       (782 cards = 15 E + 674 F + 12 D + 12 DS + 41 V + 7 K + 21 Coverage; Visual Library's 7 rows
       folded into their V cards; 3,701 sub-items). Copy kept at ~/Desktop/sentinel-redesign-import.json.
       Local end to end: 782 cards in 3.6 min; a stopped import resumed (93 added, 689 skipped).
-- [ ] Production: needs the commit deployed (the Mac app shows pages served by production), then
-      Sentinel Redesign > ⋯ > Import cards > the file.
+- [x] Production (28-11-26, after 6e629542 deployed): imported through the Debug Mac app's own
+      Import cards panel (a one-off Debug hook, removed after): 782 cards, 3,701 sub-items, ~23 min.
+      Slows as the board grows (~4 cards/s at first, ~0.3/s near the end): each row save scans the
+      board for its sort order and ID. Worth batching if imports this size become common.
+- [x] Waiting-on unblock (Grant 28-11-26): a card reaching Done any way (Status picker, bulk move,
+      Undo, not only a drag) frees cards waiting on it, whatever their Blocked reason. Tests
+      WaitingOn_ShouldUnblockEveryDependent_..., WaitingOn_ShouldStayBlocked_WhileAnotherDependencyIsOpen.
+- Note: Native Clients' Apple MAUI job fails at "dotnet workload install maui" (missing
+  Emscripten net10 pack on the runner) since 27-11; not caused by app code, deploy unaffected.
