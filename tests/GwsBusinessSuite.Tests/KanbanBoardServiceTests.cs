@@ -405,6 +405,59 @@ public sealed class KanbanBoardServiceTests : IAsyncLifetime
         (await _db.BoardNotifications.SingleAsync()).Kind.Should().Be(BoardNotificationKinds.DependencyCleared);
     }
 
+    // Grant 28-11-26: three cards, two waiting on the first and marked Blocked. Finishing the first
+    // frees both, however it reached Done (here its Status picker, not a drag) and however they were
+    // marked (one with the automatic reason, one ticked by hand with its own).
+    [Fact]
+    public async Task WaitingOn_ShouldUnblockEveryDependent_WhenTheFirstCardIsSetToDoneAnyWay()
+    {
+        var id = await _boards.CreateBoardAsync("Launch", "personal", "grant");
+        var board = (await _boards.GetBoardAsync(id))!;
+        var todo = OptionId(board, "To do");
+        var first = await _boards.AddCardAsync(id, todo, "Design", "grant");
+        var second = await _boards.AddCardAsync(id, todo, "Build", "grant");
+        var third = await _boards.AddCardAsync(id, todo, "Test", "grant");
+        var other = await _boards.AddCardAsync(id, todo, "Unrelated", "grant");
+        await _boards.SetWaitingOnAsync(id, second, [first], "grant");
+        await _boards.SetWaitingOnAsync(id, third, [first], "grant");
+        await _boards.SetBlockedAsync(id, third, true, "Needs the design signed off", "grant");
+        await _boards.SetBlockedAsync(id, other, true, "Waiting on the client", "grant");
+
+        KanbanCard Card(KanbanBoard b, Guid row) => b.Columns.SelectMany(column => column.Cards).Single(card => card.RowId == row);
+        board = (await _boards.GetBoardAsync(id))!;
+        Card(board, second).Blocked.Should().BeTrue();
+        Card(board, third).Blocked.Should().BeTrue();
+
+        // The card's own Status picker (KanbanCardFields) saves through SetCardsValueAsync.
+        await _boards.SetCardsValueAsync(id, [first], board.Fields.StatusPropertyId, _ => JsonValue.Create(OptionId(board, "Done")), "grant");
+
+        board = (await _boards.GetBoardAsync(id))!;
+        Card(board, second).Blocked.Should().BeFalse();
+        Card(board, third).Blocked.Should().BeFalse("its only dependency is done, even though its reason was typed by hand");
+        Card(board, third).BlockedReason.Should().BeNull();
+        Card(board, other).Blocked.Should().BeTrue("it waits on nothing on the board, so finishing a card doesn't touch it");
+    }
+
+    [Fact]
+    public async Task WaitingOn_ShouldStayBlocked_WhileAnotherDependencyIsOpen()
+    {
+        var id = await _boards.CreateBoardAsync("Launch", "personal", "grant");
+        var board = (await _boards.GetBoardAsync(id))!;
+        var todo = OptionId(board, "To do");
+        var a = await _boards.AddCardAsync(id, todo, "A", "grant");
+        var b = await _boards.AddCardAsync(id, todo, "B", "grant");
+        var c = await _boards.AddCardAsync(id, todo, "C", "grant");
+        await _boards.SetWaitingOnAsync(id, c, [a, b], "grant");
+
+        await _boards.MoveCardAsync(id, a, OptionId(board, "Done"), null, "grant");
+        var waiting = (await _boards.GetBoardAsync(id))!.Columns.SelectMany(column => column.Cards).Single(card => card.RowId == c);
+        waiting.Blocked.Should().BeTrue();
+        waiting.WaitingOnOpen.Should().Be(1);
+
+        await _boards.MoveCardAsync(id, b, OptionId(board, "Done"), null, "grant");
+        (await _boards.GetBoardAsync(id))!.Columns.SelectMany(column => column.Cards).Single(card => card.RowId == c).Blocked.Should().BeFalse();
+    }
+
     [Fact]
     public async Task EnteredColumnAt_ShouldBeTheLatestMoveIntoTheColumn_OrCreationBeforeTheLog()
     {

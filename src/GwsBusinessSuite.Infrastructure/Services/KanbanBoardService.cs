@@ -580,6 +580,25 @@ public sealed partial class KanbanBoardService(IAppDbContext db, IWikiDatabaseSe
             await SaveValuesAsync(databaseId, row, values, performedBy, cancellationToken);
             before[rowId] = previous;
         }
+        // A card put into a finished column from anywhere (its Status picker, a bulk move, Undo),
+        // not only by a drag (MoveCardAsync), frees the cards waiting on it (28-11-26, Grant).
+        if (before.Count > 0)
+        {
+            var database = await db.WikiDatabases.AsNoTracking()
+                .Include(item => item.Properties)
+                .Include(item => item.Views)
+                .FirstOrDefaultAsync(item => item.Id == databaseId && item.TrashedAt == null, cancellationToken);
+            if (database is not null && StatusProperty(database) is { } status && status.Id == propertyId)
+            {
+                var complete = CompleteOptionIds(status);
+                foreach (var rowId in before.Keys)
+                {
+                    var now = await db.WikiDatabaseRows.AsNoTracking().Where(item => item.Id == rowId).Select(item => item.PropertyValuesJson).FirstOrDefaultAsync(cancellationToken);
+                    if (now is not null && WikiPropertyValues.GetText(WikiPropertyValues.ParseObject(now), status.Id) is { } option && complete.Contains(option))
+                        await UnblockDependentsAsync(databaseId, rowId, performedBy, cancellationToken);
+                }
+            }
+        }
         return before;
     }
 
@@ -738,14 +757,17 @@ public sealed partial class KanbanBoardService(IAppDbContext db, IWikiDatabaseSe
         if (board?.Fields.WaitingOnPropertyId is null) return;
         foreach (var card in board.Columns.SelectMany(column => column.Cards)
                      .Where(card => card.WaitingOn?.Contains(completedRowId) == true && card.WaitingOnOpen == 0))
-            await ClearAutomaticDependencyBlockAsync(databaseId, card.RowId, performedBy, cancellationToken, notifyAssignees: true);
+            await ClearAutomaticDependencyBlockAsync(databaseId, card.RowId, performedBy, cancellationToken, notifyAssignees: true, anyReason: true);
     }
 
-    private async Task ClearAutomaticDependencyBlockAsync(Guid databaseId, Guid rowId, string performedBy, CancellationToken cancellationToken, bool notifyAssignees = false)
+    // anyReason: the card's last dependency just finished, so it's unblocked however it was marked
+    // (Grant 28-11-26: ticked Blocked by hand, or with a reason typed over the automatic one). A
+    // dependency removed by hand (SetWaitingOnAsync) clears only the automatic "Waiting on" block.
+    private async Task ClearAutomaticDependencyBlockAsync(Guid databaseId, Guid rowId, string performedBy, CancellationToken cancellationToken, bool notifyAssignees = false, bool anyReason = false)
     {
         var board = await GetBoardAsync(databaseId, cancellationToken);
         var card = board?.Columns.SelectMany(column => column.Cards).FirstOrDefault(card => card.RowId == rowId);
-        if (card?.Blocked == true && card.BlockedReason?.StartsWith("Waiting on ", StringComparison.Ordinal) == true)
+        if (card?.Blocked == true && (anyReason || card.BlockedReason?.StartsWith("Waiting on ", StringComparison.Ordinal) == true))
         {
             await SetBlockedAsync(databaseId, rowId, false, null, performedBy, cancellationToken);
             if (notifyAssignees && board is not null)
