@@ -16,6 +16,10 @@
         var column = 0;
         Array.prototype.forEach.call(row.cells, function (cell) {
           if (!cell.hasAttribute('data-label')) cell.setAttribute('data-label', names[column] || '');
+          // A long value (a sentence, not a status or a date) reads under its label at full
+          // width on a phone instead of as a narrow right-aligned strip (gws-responsive.css).
+          var long = (cell.textContent || '').trim().length > 48;
+          if (cell.classList.contains('gws-cell-long') !== long) cell.classList.toggle('gws-cell-long', long);
           column += cell.colSpan || 1;
         });
       });

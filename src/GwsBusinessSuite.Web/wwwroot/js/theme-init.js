@@ -24,4 +24,6 @@
     var mac = window.__gwsMacNativeChrome === true ? 'native'
         : window.__gwsMacCatalystWebView === true ? 'app' : null;
     if (mac) document.documentElement.setAttribute('data-gws-mac', mac);
+    // No sidebar animation until app.js has applied the saved or tablet sidebar state (it removes this).
+    document.documentElement.classList.add('gws-sidebar-settling');
 })();

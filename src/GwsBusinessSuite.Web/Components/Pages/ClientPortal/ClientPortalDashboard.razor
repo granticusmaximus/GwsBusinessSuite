@@ -51,7 +51,7 @@
                                 <h2 class="h6 mb-0">@deal.Title</h2>
                                 <span class="badge gws-portal-badge">@deal.Stage</span>
                             </div>
-                            <p class="mb-1 fw-semibold">@deal.ValueUsd.ToString("C0")</p>
+                            <p class="mb-1 fw-semibold">@GwsMoney.Usd(deal.ValueUsd)</p>
                             @if (deal.ExpectedCloseDate is not null)
                             {
                                 <p class="text-secondary small mb-0">
@@ -78,7 +78,7 @@
                                 <h3 class="h6 mb-0">@invoice.Title</h3>
                                 <span class="badge gws-portal-badge">@invoice.Status</span>
                             </div>
-                            <p class="mb-1 fw-semibold">@invoice.TotalUsd.ToString("C2")</p>
+                            <p class="mb-1 fw-semibold">@GwsMoney.UsdCents(invoice.TotalUsd)</p>
                             @if (invoice.DueDate is not null)
                             {
                                 <p class="text-secondary small mb-2">

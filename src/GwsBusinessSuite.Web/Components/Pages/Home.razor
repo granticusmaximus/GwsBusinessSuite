@@ -126,13 +126,13 @@
             </div>
             <div class="col-md-3 col-6">
                 <KpiCard Label="Open CRM deals" Value="@mc.CrmOpenDealCount.ToString("N0")"
-                         Detail="@($"{mc.CrmOpenDealValueUsd:C0} pipeline · {mc.CrmDueFollowUpCount} due")"
+                         Detail="@($"{GwsMoney.Usd(mc.CrmOpenDealValueUsd)} pipeline · {mc.CrmDueFollowUpCount} due")"
                          Icon="bi-people" Href="/admin/crm"
                          Trend="Series(mc.Trends?.PipelineAddedUsd)" TrendLabel="Pipeline added a day, last 14 days" TrendFormat="Dollars" />
             </div>
             <div class="col-md-3 col-6">
                 <KpiCard Label="Affiliate clicks" Value="@mc.AffiliateTotalClicks.ToString("N0")"
-                         Detail="@($"{mc.AffiliateTotalCommissionAmount:C2} commission")"
+                         Detail="@($"{GwsMoney.UsdCents(mc.AffiliateTotalCommissionAmount)} commission")"
                          Icon="bi-graph-up-arrow" Href="/admin/affiliate-analytics"
                          Trend="Series(mc.Trends?.AffiliateClicks)" TrendLabel="Clicks a day, last 14 days" />
             </div>

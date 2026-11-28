@@ -229,7 +229,7 @@ a { color: inherit; }
 
 .home-blog-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 290px), 1fr));
   gap: 1.5rem;
 }
 
@@ -352,7 +352,7 @@ a { color: inherit; }
 
 .blog-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 290px), 1fr));
   gap: 1.5rem;
 }
 
@@ -775,7 +775,7 @@ a { color: inherit; }
 
 .comment-form-row {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
   gap: 1rem;
 }
 
@@ -893,8 +893,12 @@ a { color: inherit; }
 /* Phones: the menu collapses behind a button so the sticky header stays one short row,
    and each link becomes a full-width 44px row that's easy to tap. */
 @media (max-width: 767.98px) {
+  /* The bar grows to hold the open menu. At the desktop's fixed height the wrapped links hung
+     below it with no background, drawn over the page's heading (28-11-26 phone audit). */
   .site-nav {
     flex-wrap: wrap;
+    height: auto;
+    min-height: var(--nav-h);
     padding: 0.5rem max(1rem, env(safe-area-inset-right)) 0.5rem max(1rem, env(safe-area-inset-left));
   }
 
@@ -1072,7 +1076,7 @@ a { color: inherit; }
 
 /* Workstream C, Tier 2 (team grid, promoted from a CmsSectionTemplates composition of Card
    widgets to a first-class type) */
-.gws-team-grid { display: grid; gap: 2rem; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); text-align: center; }
+.gws-team-grid { display: grid; gap: 2rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); text-align: center; }
 .gws-team-grid-photo { width: 112px; height: 112px; border-radius: 50%; object-fit: cover; margin: 0 auto 1rem; }
 .gws-team-grid-name { font-family: var(--font-serif); font-weight: 700; color: var(--text-1); }
 .gws-team-grid-role { color: var(--text-3); font-size: 0.9rem; margin-bottom: 0.5rem; }
@@ -1100,7 +1104,7 @@ a { color: inherit; }
 .gws-logo-cloud-grayscale .gws-logo-cloud-item:hover .gws-logo-cloud-img { filter: grayscale(0); opacity: 1; }
 
 /* Workstream C, Tier 2 (process/steps widget) */
-.gws-process-steps { display: grid; gap: 2rem; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
+.gws-process-steps { display: grid; gap: 2rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); }
 .gws-process-step { display: flex; gap: 1.25rem; }
 .gws-process-step-number {
   flex-shrink: 0; width: 2.5rem; height: 2.5rem; border-radius: 50%;
@@ -1129,7 +1133,7 @@ a { color: inherit; }
 }
 .gws-pricing-toggle-btn.is-active { background: var(--accent); color: var(--bg); border-color: var(--accent); }
 .gws-pricing-toggle-badge { margin-left: 0.4rem; font-size: 0.75em; opacity: 0.85; }
-.gws-pricing-cards { display: grid; gap: 2rem; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); align-items: start; }
+.gws-pricing-cards { display: grid; gap: 2rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); align-items: start; }
 .gws-pricing-card { border: 1px solid var(--border); border-radius: var(--radius); padding: 2rem; text-align: center; background: var(--bg-surface); }
 .gws-pricing-card-highlighted { border-color: var(--accent); border-width: 2px; }
 .gws-pricing-card-name { font-family: var(--font-serif); font-weight: 700; color: var(--text-1); margin-bottom: 0.5rem; }
@@ -1288,7 +1292,7 @@ a { color: inherit; }
 .gws-posts-grid-classic-img { display: block; width: 100%; aspect-ratio: 21 / 9; object-fit: cover; border-radius: var(--radius); margin-bottom: 1rem; }
 
 /* "overlay": title/date/CTA overlaid directly on the hero image via a dark gradient scrim. */
-.gws-posts-grid-overlay { grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); }
+.gws-posts-grid-overlay { grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); }
 .gws-posts-grid-overlay-item {
   position: relative; display: block; text-decoration: none; color: var(--text-1);
   border-radius: var(--radius); overflow: hidden; aspect-ratio: 4 / 3; background: var(--bg);
@@ -1307,7 +1311,7 @@ a { color: inherit; }
 /* Phase 2 (related-posts widget) - a small recommendation grid for a specific, admin-picked
    anchor article. Reuses the same auto-fit + single-column collapse pattern as .gws-posts-grid
    so it never causes horizontal overflow on narrow viewports. */
-.gws-related-posts { display: grid; gap: 1.25rem; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); }
+.gws-related-posts { display: grid; gap: 1.25rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr)); }
 @media (max-width: 575.98px) { .gws-related-posts { grid-template-columns: 1fr; } }
 .gws-related-posts-item {
   display: block; min-width: 0; border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden;
@@ -1343,7 +1347,7 @@ a { color: inherit; }
 .gws-booking-embed-placeholder { padding: 1.5rem; text-align: center; border: 1px dashed var(--border); border-radius: var(--radius); color: var(--text-3); }
 
 /* Workstream C, Tier 2 (stats/counter block) */
-.gws-stats { display: grid; gap: 2rem; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); text-align: center; }
+.gws-stats { display: grid; gap: 2rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr)); text-align: center; }
 .gws-stats-value { font-family: var(--font-serif); font-size: clamp(2.2rem, 5vw, 3.4rem); font-weight: 900; color: var(--accent); line-height: 1; }
 .gws-stats-suffix { font-size: 0.65em; }
 .gws-stats-label { margin-top: 0.5rem; color: var(--text-2); font-size: 1rem; }

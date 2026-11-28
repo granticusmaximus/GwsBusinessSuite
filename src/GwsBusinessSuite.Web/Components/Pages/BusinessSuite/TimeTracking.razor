@@ -130,7 +130,7 @@
                     <li class="list-group-item d-flex flex-wrap justify-content-between align-items-center gap-2">
                         <div>
                             <a href="/admin/crm/contacts/@summary.ContactId">@summary.ContactName</a>
-                            <div class="small text-secondary">@FormatMinutes(summary.Minutes) · @summary.EntryCount @(summary.EntryCount == 1 ? "entry" : "entries") · @summary.AmountUsd.ToString("C2")</div>
+                            <div class="small text-secondary">@FormatMinutes(summary.Minutes) · @summary.EntryCount @(summary.EntryCount == 1 ? "entry" : "entries") · @GwsMoney.UsdCents(summary.AmountUsd)</div>
                         </div>
                         <button type="button" class="btn btn-sm btn-outline-primary" @onclick="() => BillAsync(summary)" disabled="@IsBusy">Create draft invoice</button>
                     </li>
@@ -170,7 +170,7 @@
                                 <div class="small text-secondary">
                                     @entry.StartedAt.ToLocalTime().ToString("HH:mm")@(entry.IsRunning ? " · running" : "")
                                     @(ShowEveryone ? $" · {entry.Username}" : "")
-                                    · @(entry.Billable ? entry.InvoiceId is null ? $"unbilled {entry.AmountUsd:C2}" : $"billed {entry.AmountUsd:C2}" : "not billable")
+                                    · @(entry.Billable ? entry.InvoiceId is null ? $"unbilled {GwsMoney.UsdCents(entry.AmountUsd)}" : $"billed {GwsMoney.UsdCents(entry.AmountUsd)}" : "not billable")
                                 </div>
                             </div>
                             <div class="text-nowrap fw-semibold">@FormatMinutes(entry.Minutes)</div>
@@ -303,7 +303,7 @@
     private Task BillAsync(UnbilledTimeSummary summary) => RunAsync(async () =>
     {
         var invoice = await TimeTrackingService.BillUnbilledAsync(summary.ContactId, _username);
-        StatusMessage = $"Draft invoice \"{invoice.Title}\" created for {summary.ContactName} ({invoice.TotalUsd:C2}) - review and send it from Billing.";
+        StatusMessage = $"Draft invoice \"{invoice.Title}\" created for {summary.ContactName} ({GwsMoney.UsdCents(invoice.TotalUsd)}) - review and send it from Billing.";
     });
 
     private async Task SetEveryoneAsync(bool everyone)

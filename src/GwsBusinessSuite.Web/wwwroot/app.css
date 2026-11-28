@@ -712,6 +712,8 @@ h1:focus { outline: none; }
     padding: 0;
     transition: width .18s ease, transform .22s ease;
 }
+/* Until app.js applies the saved or tablet state (theme-init.js / initializeAdminShell). */
+.gws-sidebar-settling .gws-sidebar { transition: none; }
 
 :root[data-theme="light"] .gws-sidebar {
     --gws-nav-neu-surface: #f1efeb;
@@ -1287,6 +1289,14 @@ button.gws-nav-button { width: 100%; background: none; text-align: left; font-fa
     :is(.btn, .gws-theme-toggle, .gws-sidebar-toggle, .gws-command-trigger, .gws-bottom-bar-item):active { transform: none; }
 }
 @media print { .gws-status-strip { display: none; } }
+/* A touch tablet taps the strip to open Activity: a 44 px target there (28-11-26 audit: 27 px).
+   A phone held sideways (short and touch) has no room for it under the page: it covered the page's
+   own buttons (844x390), so it goes, as on a phone held upright. */
+@media (pointer: coarse) { :root { --gws-status-strip-height: 2.875rem; } } /* 44px link under its 1px border */
+@media (pointer: coarse) and (max-height: 500px) {
+    :root { --gws-status-strip-height: 0px; }
+    .gws-status-strip { display: none; }
+}
 
 /* Boards: where a dragged card will land (kanban-board.js adds it to <body>, outside the board's
    scoped styles). */
@@ -2595,11 +2605,15 @@ hr { border-color: var(--gws-panel-border); opacity: 1; }
         min-height: 44px;
         border: 0;
         background: transparent;
+        min-width: 0;
         color: var(--gws-sidebar-text-soft);
         font-size: var(--gws-type-xs);
         font-weight: 600;
         text-decoration: none;
     }
+    /* With large text a label ("SentinelGPT") is wider than its quarter of the bar: it ends in an
+       ellipsis instead of running into the next one (28-11-26 audit, 200% text). */
+    .gws-bottom-bar-item > span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .gws-bottom-bar-item i { font-size: var(--gws-type-xl); }
     .gws-bottom-bar-item.active,
     .gws-layout.gws-mobile-nav-open [data-gws-nav-toggle],
@@ -2700,7 +2714,7 @@ hr { border-color: var(--gws-panel-border); opacity: 1; }
 .sentinel-db-map article span, .sentinel-db-feed time, .sentinel-db-feed article span { color: #94a3b8; font-size: var(--gws-type-xs); }
 .sentinel-db-map article a { font-size: var(--gws-type-xs); text-decoration: none; }
 .sentinel-db-feed-icon { display: grid; place-items: center; width: 2.25rem; height: 2.25rem; border-radius: var(--gws-radius-sm); background: rgba(var(--bs-primary-rgb), .13); }
-.sentinel-db-dashboard { display: grid; grid-template-columns: repeat(auto-fit,minmax(10rem,1fr)); gap: .75rem; }
+.sentinel-db-dashboard { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%, 10rem),1fr)); gap: .75rem; }
 .sentinel-db-dashboard article { display: grid; gap: .25rem; padding: 1rem; border: 1px solid rgba(148,163,184,.18); border-radius: var(--gws-radius-md); background: linear-gradient(145deg,rgba(15,23,42,.62),rgba(30,41,59,.28)); }
 .sentinel-db-dashboard span { color: #94a3b8; font-size: var(--gws-type-xs); text-transform: uppercase; letter-spacing: .06em; }
 .sentinel-db-dashboard strong { font-size: var(--gws-type-2xl); }
@@ -3605,7 +3619,7 @@ audio.wiki-embed-media { max-width: 100%; }
 }
 .sentinel-sync-metrics {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(5.5rem, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 5.5rem), 1fr));
     gap: .5rem;
 }
 .sentinel-sync-metrics > span {
@@ -3807,7 +3821,7 @@ audio.wiki-embed-media { max-width: 100%; }
 }
 .sentinel-db-gallery {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 13rem), 1fr));
     gap: 1rem;
 }
 /* Verified finding: unlike the List/Gallery/Calendar views (all of which make the whole
@@ -4078,7 +4092,7 @@ audio.wiki-embed-media { max-width: 100%; }
     display: flex;
     flex-direction: column;
     min-width: 0;
-    height: calc(100dvh - var(--gws-admin-bar-height) - 4rem);
+    height: calc(100dvh - var(--gws-admin-bar-height) - var(--gws-status-strip-height, 0px) - 4rem);
     overflow-y: auto;
     background: var(--sentinel-sidebar);
     border-right: 1px solid var(--sentinel-border);
@@ -4383,7 +4397,7 @@ audio.wiki-embed-media { max-width: 100%; }
 
 .sentinel-template-gallery {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(11.5rem, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 11.5rem), 1fr));
     gap: .55rem;
     margin-top: .35rem;
 }
@@ -4537,7 +4551,7 @@ audio.wiki-embed-media { max-width: 100%; }
     top: 0;
     align-self: start;
     min-width: 0;
-    height: calc(100dvh - var(--gws-admin-bar-height) - 4rem);
+    height: calc(100dvh - var(--gws-admin-bar-height) - var(--gws-status-strip-height, 0px) - 4rem);
     overflow-y: auto;
     border-left: 1px solid var(--sentinel-border);
     background: var(--sentinel-sidebar);
@@ -4716,7 +4730,7 @@ audio.wiki-embed-media { max-width: 100%; }
     width: min(100%, 1280px);
     margin: 0 auto;
     padding: clamp(2.1rem, 5vw, 4.6rem) clamp(1.25rem, 6vw, 5rem) 3rem;
-    height: calc(100dvh - var(--gws-admin-bar-height) - 4rem);
+    height: calc(100dvh - var(--gws-admin-bar-height) - var(--gws-status-strip-height, 0px) - 4rem);
     overflow-y: auto;
     scrollbar-width: thin;
 }
@@ -5132,7 +5146,7 @@ audio.wiki-embed-media { max-width: 100%; }
 .sentinel-workspace .wiki-block[data-block-type="columns"] .wiki-block-content { min-height: 4rem; padding: .75rem; white-space: pre-wrap; column-count: 2; column-gap: 2rem; border: 1px dashed var(--sentinel-border); border-radius: var(--gws-radius-sm); }
 .sentinel-workspace .wiki-block[data-block-type="columns"] .wiki-columns-editor {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
     gap: .75rem;
     width: 100%;
 }
@@ -5300,7 +5314,7 @@ audio.wiki-embed-media { max-width: 100%; }
 .wiki-table-of-contents .level-3 { padding-left: 2rem; }
 .wiki-button { display: inline-block; padding: .5rem .85rem; border-radius: var(--gws-radius-sm); background: var(--gws-sidebar-accent); color: var(--gws-accent-contrast); font-weight: 700; text-decoration: none; }
 .wiki-synced-block { padding: .7rem .85rem; border-left: 3px solid var(--gws-sidebar-accent); background: rgba(var(--bs-primary-rgb), .06); }
-.wiki-columns { display: grid; grid-template-columns: repeat(auto-fit,minmax(12rem,1fr)); gap: 1rem; }
+.wiki-columns { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%, 12rem),1fr)); gap: 1rem; }
 .wiki-columns-sidebar-left { grid-template-columns: minmax(10rem, 1fr) minmax(0, 2fr); }
 .wiki-columns-sidebar-right { grid-template-columns: minmax(0, 2fr) minmax(10rem, 1fr); }
 @media (max-width: 767.98px) {
@@ -7099,7 +7113,7 @@ a.wiki-live-title:hover { text-decoration: underline; }
 .sentinel-insights .list-group-item { background: transparent; color: inherit; }
 .sentinel-gap { padding: .5rem 0; border-top: 1px solid var(--gws-panel-border); }
 .sentinel-cleanup { width: min(56rem, calc(100vw - 1.5rem)); }
-.sentinel-cleanup-compare { display: grid; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); gap: .75rem; }
+.sentinel-cleanup-compare { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); gap: .75rem; }
 .sentinel-cleanup-pane { max-height: 50vh; overflow-y: auto; padding: .5rem .65rem; border: 1px solid var(--gws-panel-border); border-radius: var(--gws-radius-sm); font-size: var(--gws-type-md); }
 
 /* Whiteboard blocks (Sentinel item 10) - sentinel-canvas.js. */
@@ -7202,7 +7216,7 @@ a.wiki-live-title:hover { text-decoration: underline; }
 .gws-sparkline-danger { color: var(--gws-status-danger-text); }
 
 /* "Updated 12s ago" on live data (UpdatedAgo; app.js keeps the words current). */
-.gws-updated-ago { color: var(--gws-text-soft); font-size: var(--gws-type-xs); white-space: nowrap; }
+.gws-updated-ago { color: var(--gws-text-soft); font-size: var(--gws-type-xs); }
 
 /* The one-time compact-layout offer (DensityOffer, T5): only with a mouse or trackpad. */
 .gws-density-offer { display: none; }

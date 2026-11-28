@@ -1,12 +1,16 @@
+/* The box and its button share a line while the box keeps 14rem, and wrap otherwise (28-11-26 audit:
+   on tablets "Look up" sat 66px past the edge). */
+.about-search {
+    flex-wrap: wrap;
+}
+
 .about-search > .form-control {
+    flex: 1 1 14rem;
+    width: auto;
     min-width: 0;
 }
 
 @container gws-main (max-width: 575.98px) {
-    .about-search {
-        flex-wrap: wrap;
-    }
-
     .about-search > .form-control,
     .about-search > .btn {
         flex: 1 1 100%;

@@ -99,7 +99,7 @@
             @if (_historyLoaded)
             {
                 <p class="small text-secondary">@_counts.Total stories; @_counts.Held held, @_counts.Wrong wrong.
-                    Past accuracy: @(SourceBook.Accuracy(_counts.Held, _counts.Wrong) is { } accuracy ? accuracy.ToString("P0") : "not yet known").
+                    Past accuracy: @(SourceBook.Accuracy(_counts.Held, _counts.Wrong) is { } accuracy ? GwsMoney.Percent(accuracy) : "not yet known").
                     Unknown outcomes are excluded from accuracy, not counted as failures.</p>
                 <ul class="list-unstyled source-list">
                     @foreach (var use in _history)

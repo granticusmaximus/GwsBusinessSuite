@@ -24,3 +24,8 @@
     margin: .5rem 0 0;
     overflow-wrap: anywhere;
 }
+
+/* A report's title is its link: tall enough to tap on a phone (28-11-26 audit: 24 px). */
+@media (pointer: coarse) {
+    .news-report-title { padding-block: .65rem; }
+}

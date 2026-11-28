@@ -1,0 +1,170 @@
+@using GwsBusinessSuite.Application.Boards
+@using GwsBusinessSuite.Application.Wiki
+@using Microsoft.Extensions.DependencyInjection
+@inject IServiceScopeFactory ScopeFactory
+@inject ICurrentUserAccessor CurrentUserAccessor
+@inject GwsBusinessSuite.Web.Services.ToastState Toasts
+@inject ILogger<KanbanImportPanel> Logger
+@implements IDisposable
+
+@* Import cards (28-11-26): a JSON file of cards, each with its page and sub-items, added in one go.
+   It runs in its own scope: the board's live refresh shares this page's DbContext. *@
+<div class="kb-modal-backdrop" @onclick="Close"></div>
+<section class="kb-modal kb-import" role="dialog" aria-modal="true" aria-labelledby="kb-import-title" tabindex="-1" @ref="_dialog" @onkeydown="CloseOnEscape">
+    <header class="kb-modal-head">
+        <h2 id="kb-import-title"><i class="bi bi-box-arrow-in-down me-2" aria-hidden="true"></i>Import cards</h2>
+        <button type="button" class="btn btn-sm btn-outline-secondary" aria-label="Close" disabled="@_busy" @onclick="Close"><i class="bi bi-x-lg" aria-hidden="true"></i></button>
+    </header>
+    @if (_result is { } result)
+    {
+        <p class="kb-import-note">
+            Added @result.Added @(result.Added == 1 ? "card" : "cards") with @result.SubItems sub-items.
+            @if (result.Skipped > 0)
+            {
+                <span>Skipped @result.Skipped already on the board (same title).</span>
+            }
+        </p>
+        @if (result.Warnings.Count > 0)
+        {
+            <ul class="kb-import-list">
+                @foreach (var warning in result.Warnings)
+                {
+                    <li>@warning</li>
+                }
+            </ul>
+        }
+        <div class="kb-import-actions">
+            <button type="button" class="btn btn-sm btn-primary" @onclick="Close">Done</button>
+        </div>
+    }
+    else
+    {
+        <p class="kb-import-note">
+            A <code>.json</code> file with a list of cards. Each one has a <code>title</code>, and can have a <code>column</code>,
+            <code>priority</code> (P0 to P3 read as Urgent to Low), <code>assignees</code> (<code>"me"</code> is you),
+            <code>estimate</code>, <code>due</code> (yyyy-MM-dd), <code>epic</code>, a Markdown <code>body</code> for its page, and
+            <code>subItems</code>. A card whose title is already here is skipped, so a file can be imported again safely.
+        </p>
+        <label class="form-label" for="kb-import-file">File</label>
+        <InputFile id="kb-import-file" class="form-control" accept=".json,application/json" OnChange="ReadAsync" disabled="@_busy" />
+        @if (_error is not null)
+        {
+            <p class="kb-import-error" role="alert">@_error</p>
+        }
+        @if (_cards is { Count: > 0 } cards)
+        {
+            <p class="kb-import-note" role="status">
+                @cards.Count @(cards.Count == 1 ? "card" : "cards") and @cards.Sum(card => card.SubItems?.Count ?? 0) sub-items in @_fileName.
+            </p>
+            <ul class="kb-import-list">
+                @foreach (var card in cards.Take(5))
+                {
+                    <li>@card.Title</li>
+                }
+                @if (cards.Count > 5)
+                {
+                    <li>…and @(cards.Count - 5) more</li>
+                }
+            </ul>
+            <div class="kb-import-actions">
+                <button type="button" class="btn btn-sm btn-primary" disabled="@_busy" @onclick="ImportAsync">Import @cards.Count @(cards.Count == 1 ? "card" : "cards")</button>
+            </div>
+        }
+    }
+</section>
+@if (_busy)
+{
+    <BusyOverlay Title="Importing cards" Message="@($"{_done:N0} of {_cards?.Count ?? 0:N0} cards")" />
+}
+
+@code {
+    [Parameter, EditorRequired] public KanbanBoard Board { get; set; } = null!;
+    [Parameter] public EventCallback OnChanged { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+
+    private ElementReference _dialog;
+    private IReadOnlyList<KanbanImportCard>? _cards;
+    private KanbanImportResult? _result;
+    private string? _fileName;
+    private string? _error;
+    private bool _busy;
+    private int _done;
+    private readonly CancellationTokenSource _closing = new();
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender) await _dialog.FocusAsync();
+    }
+
+    private async Task ReadAsync(InputFileChangeEventArgs e)
+    {
+        _error = null;
+        _cards = null;
+        try
+        {
+            using var reader = new StreamReader(e.File.OpenReadStream(KanbanCardImport.MaxFileBytes));
+            var json = await reader.ReadToEndAsync();
+            _cards = KanbanCardImport.Parse(json);
+            _fileName = e.File.Name;
+            if (_cards.Count == 0) _error = "That file has no cards in it.";
+        }
+        catch (IOException)
+        {
+            _error = $"That file is over {KanbanCardImport.MaxFileBytes / 1024 / 1024} MB.";
+        }
+        catch (ArgumentException ex)
+        {
+            _error = ex.Message;
+        }
+    }
+
+    private async Task ImportAsync()
+    {
+        if (_busy || _cards is not { Count: > 0 } cards) return;
+        _busy = true;
+        _done = 0;
+        try
+        {
+            var me = await CurrentUserAccessor.GetCurrentUsernameAsync();
+            var progress = new Progress<int>(done => { _done = done; _ = InvokeAsync(StateHasChanged); });
+            _result = await Task.Run(async () =>
+            {
+                await using var scope = ScopeFactory.CreateAsyncScope();
+                var boards = scope.ServiceProvider.GetRequiredService<IKanbanBoardService>();
+                return await boards.ImportCardsAsync(Board.DatabaseId, cards, me, progress, _closing.Token);
+            });
+            Toasts.Show($"Imported {_result.Added} {(_result.Added == 1 ? "card" : "cards")}.", tone: StatusTone.Success);
+            await OnChanged.InvokeAsync();
+        }
+        catch (OperationCanceledException)
+        {
+            // The panel closed (the page was left) part way: what was added stays.
+        }
+        catch (Exception ex)
+        {
+            // Whatever stopped it (a database that stayed busy, a card the board refused), the cards
+            // added so far stay, and importing the same file again carries on: added ones are skipped.
+            Logger.LogWarning(ex, "Board import stopped after {Done} of {Total} cards", _done, cards.Count);
+            _error = $"The import stopped after {_done:N0} of {cards.Count:N0} cards: {ex.Message} Import the same file again to carry on; cards already added are skipped.";
+            Toasts.Show("The import stopped part way. Import the file again to carry on.", tone: StatusTone.Danger);
+            await OnChanged.InvokeAsync();
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private Task Close() => _busy ? Task.CompletedTask : OnClose.InvokeAsync();
+
+    private async Task CloseOnEscape(KeyboardEventArgs e)
+    {
+        if (e.Key == "Escape") await Close();
+    }
+
+    public void Dispose()
+    {
+        _closing.Cancel();
+        _closing.Dispose();
+    }
+}

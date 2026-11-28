@@ -1035,3 +1035,8 @@ a.world-news-search-all { text-decoration: none; color: var(--gws-text-soft); }
 /* A story you watch carries a bell beside its time (21-11-26, the Watching list). */
 .world-news-watched { margin-left: auto; color: var(--gws-sidebar-accent, #f59e0b); font-size: var(--gws-type-xs); }
 .world-news-watched + .world-news-time { margin-left: .4rem; }
+
+/* The outlets behind a claimed figure are links: full touch targets on a phone (28-11-26 audit: 24 px). */
+@media (pointer: coarse) {
+    .world-news-claim-sources a { display: inline-flex; align-items: center; min-height: 44px; }
+}

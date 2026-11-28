@@ -1,7 +1,11 @@
-/* On a narrow content area a row's actions (Edit, Settings, View, Duplicate, Trash - about 300px)
-   drop under the title instead of pushing the row past the screen's edge. */
+/* A row's actions (Edit, Settings, View, Duplicate, Trash - about 300px, more with touch-sized
+   targets) sit beside the title while it keeps 14rem, and drop under it otherwise. Wrapping only
+   below 576px left a tablet's actions pushed past the screen's edge, out of reach (28-11-26 audit:
+   768-1024px, +315px). */
+.wp-list-row { flex-wrap: wrap; }
+.wp-list-row > .list-group-item-action { flex: 1 1 14rem; width: auto; min-width: 0; }
+.wp-list-row > .wp-row-actions { flex-wrap: wrap; margin-left: auto; }
+
 @container gws-main (max-width: 575.98px) {
-    .wp-list-row { flex-wrap: wrap; }
-    .wp-list-row > .list-group-item-action { flex: 1 1 0; min-width: 0; }
     .wp-list-row > .wp-row-actions { width: 100%; margin-right: 0 !important; padding: 0 1rem .6rem 2.75rem; }
 }

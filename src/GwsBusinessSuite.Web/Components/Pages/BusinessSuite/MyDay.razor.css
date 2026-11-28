@@ -1,5 +1,5 @@
 /* My day (Boards K8d). */
-.md-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); gap: var(--gws-step-3); margin-bottom: var(--gws-step-5); }
+.md-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr)); gap: var(--gws-step-3); margin-bottom: var(--gws-step-5); }
 
 .md-tile {
     display: grid;

@@ -305,7 +305,7 @@ else
                     <ul class="list-group list-group-flush threat-intel-history">
                         @foreach (var item in _history)
                         {
-                            <li class="list-group-item px-0 d-flex justify-content-between align-items-start gap-2">
+                            <li class="list-group-item px-0 d-flex flex-wrap justify-content-between align-items-start gap-2">
                                 <div class="min-w-0">
                                     <button type="button" class="btn btn-link p-0 text-start fw-semibold text-break" @onclick="() => ReopenAsync(item)">@item.Query</button>
                                     <div class="small text-secondary">@KindLabel(item.Kind) · @item.CreatedBy · @item.CreatedAt.ToLocalTime().ToString("dd-MM-yy HH:mm")</div>
@@ -361,7 +361,7 @@ else
                         @foreach (var pulse in _otxPulses)
                         {
                             <li class="list-group-item px-0">
-                                <div class="d-flex justify-content-between align-items-start gap-2">
+                                <div class="d-flex flex-wrap justify-content-between align-items-start gap-2">
                                     <a href="@pulse.PulseUrl" target="_blank" rel="noopener" class="fw-semibold">@pulse.Name</a>
                                     <span class="badge bg-secondary-subtle text-secondary-emphasis">@pulse.IndicatorCount indicators</span>
                                 </div>
@@ -632,7 +632,7 @@ else
                         @foreach (var briefing in _briefings)
                         {
                             <li class="list-group-item px-0">
-                                <div class="d-flex justify-content-between align-items-start gap-2">
+                                <div class="d-flex flex-wrap justify-content-between align-items-start gap-2">
                                     <a href="@briefing.Url" target="_blank" rel="noopener" class="fw-semibold">@briefing.Title</a>
                                     @if (briefing.PublishedAt is { } published)
                                     {

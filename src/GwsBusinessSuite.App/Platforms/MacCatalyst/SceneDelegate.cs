@@ -14,6 +14,9 @@ public class SceneDelegate : MauiUISceneDelegate
             && Window.GetWindow() is Microsoft.Maui.Controls.Window { Page: AppShell })
         {
             MacWindowToolbar.Attach(windowScene);
+#if DEBUG
+            DebugWindowFrame.Apply(windowScene);
+#endif
         }
     }
 

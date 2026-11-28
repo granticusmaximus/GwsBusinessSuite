@@ -74,17 +74,47 @@ small, .small { font-size: max(.75rem, .875em); }
     height: auto;
 }
 
+/* Nothing a page lays out is wider than the space it's given. With large text (200%, 28-11-26
+   audit) a button's label ("Sync Commissions Now"), a site picker or a long code name like
+   Stripe:PublishableKey ran past a phone's edge: they now wrap. :where() keeps this at zero
+   specificity, so a component that sizes itself still wins. */
+:where(.btn, .form-select, .form-control, .alert, .card) { max-width: 100%; }
+:where(.btn) { white-space: normal; overflow-wrap: anywhere; }
+:where(.btn > span) { min-width: 0; }
+:where(code, kbd, samp) { overflow-wrap: anywhere; }
+/* A row of choices ("6 hours | 12 hours | 24 hours") wraps rather than running off a phone. On a
+   phone a long word, name or headline may break anywhere too: with large text a single unbreakable
+   word ("Monetization", an outlet name) was wider than a flex row and pushed the page sideways (28-11-26
+   audit, 200% text: 46 pages at 360px). Phones only: wider screens keep their table columns intact. */
+@media (max-width: 767.98px) {
+    :where(.btn-group) { flex-wrap: wrap; max-width: 100%; }
+    .gws-content, .gws-site-main, main { overflow-wrap: anywhere; }
+    /* Bootstrap keeps a badge on one line: a long tag ("japanese real estate extortion") ran off. */
+    :where(.badge) { white-space: normal; max-width: 100%; text-align: start; }
+}
+
 /* ── Touch devices ──────────────────────────────────────────────────────────
    Every control is big enough to hit with a finger, and form fields are at
    least 16px so iOS Safari doesn't zoom the page when one is focused. */
 @media (pointer: coarse) {
-    :where(.btn, .form-control, .form-select, .page-link, .nav-link, .dropdown-item,
+    /* select: plain ones too (Civic Watch's event filters, Growth's audience picker were 30px in
+       WebKit, 28-11-26 audit). */
+    :where(.btn, .form-control, .form-select, select, .page-link, .nav-link, .dropdown-item,
            .list-group-item-action, .gws-nav-link, .gws-icon-button, [role="button"]) {
         min-height: var(--gws-tap);
     }
 
     :where(.btn-sm, .form-control-sm, .form-select-sm) {
         min-height: var(--gws-tap);
+    }
+
+    /* WebKit draws a plain select natively and ignores min-height and padding on it (still 23 px
+       after the rule above, 28-11-26 audit). menulist-button keeps its arrow and honours a height;
+       2.5em keeps it tall enough for large text. .form-select is already drawn by Bootstrap. */
+    :where(select:not(.form-select):not([multiple]):not([size])) {
+        -webkit-appearance: menulist-button;
+        appearance: menulist-button;
+        height: max(var(--gws-tap), 2.5em);
     }
 
     :where(.btn-close) {
@@ -196,6 +226,27 @@ small, .small { font-size: max(.75rem, .875em); }
     table.gws-table-stack > tbody > tr > td:not([data-label]),
     table.gws-table-stack > tbody > tr > td[data-label=""] {
         grid-template-columns: minmax(0, 1fr);
+    }
+
+    /* The first cell is the card's title (an issue, a name, a subject): it gets the card's full
+       width with its label above, read left to right. Beside a 38% label column a long title was a
+       narrow right-aligned strip several words wide (Logs, 28-11-26 phone audit). A long value in any
+       column (responsive-tables.js marks it .gws-cell-long) reads the same way. */
+    table.gws-table-stack > tbody > tr > td:first-child,
+    table.gws-table-stack > tbody > tr > td.gws-cell-long {
+        grid-template-columns: minmax(0, 1fr);
+        text-align: left;
+    }
+
+    table.gws-table-stack > tbody > tr > td:first-child > *,
+    table.gws-table-stack > tbody > tr > td.gws-cell-long > * {
+        grid-column: 1;
+        justify-self: start;
+    }
+
+    table.gws-table-stack > tbody > tr > td:first-child[data-label]::before,
+    table.gws-table-stack > tbody > tr > td.gws-cell-long[data-label]::before {
+        font-size: 0.8125rem;
     }
 
     table.gws-table-stack > tbody > tr > td:not([data-label]) > *,

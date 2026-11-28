@@ -70,7 +70,7 @@ else
             <div class="card border-0 shadow-sm h-100">
                 <div class="card-body">
                     <div class="text-secondary small">Total Commission (last 90 days)</div>
-                    <div class="fs-3 fw-semibold">@Dashboard.TotalCommissionAmount.ToString("C2")</div>
+                    <div class="fs-3 fw-semibold">@GwsMoney.UsdCents(Dashboard.TotalCommissionAmount)</div>
                 </div>
             </div>
         </div>
@@ -168,8 +168,8 @@ else
                                     <tr>
                                         <td>@row.AdvertiserName</td>
                                         <td class="text-end">@row.TransactionCount</td>
-                                        <td class="text-end">@row.TotalSaleAmount.ToString("C2")</td>
-                                        <td class="text-end">@row.TotalCommissionAmount.ToString("C2")</td>
+                                        <td class="text-end">@GwsMoney.UsdCents(row.TotalSaleAmount)</td>
+                                        <td class="text-end">@GwsMoney.UsdCents(row.TotalCommissionAmount)</td>
                                     </tr>
                                 }
                             </tbody>

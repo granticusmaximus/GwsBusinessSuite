@@ -92,7 +92,7 @@
 .bar { width: min(8px, 42%); min-height: 2px; border-radius: var(--gws-radius-xs) var(--gws-radius-xs) 0 0; opacity: .9; }
 .annotation-marker { position: absolute; z-index: 2; left: 50%; bottom: .25rem; display: grid; place-items: center; width: .9rem; height: .9rem; transform: translateX(-50%); border-radius: 50%; background: var(--gws-text-strong); color: #8b5a08; box-shadow: 0 0 0 2px rgba(16,15,13,.85); font-size: var(--gws-type-xs); }
 .annotation-marker b { position: absolute; top: -.45rem; right: -.45rem; display: grid; place-items: center; min-width: .7rem; height: .7rem; border-radius: var(--gws-radius-pill); background: var(--growth-accent); color: #17130c; font-size: var(--gws-type-xs); }
-.trend-day small { color: var(--growth-muted); font-size: var(--gws-type-xs); margin-top: .4rem; white-space: nowrap; overflow: hidden; }
+.trend-day small { color: var(--growth-muted); font-size: var(--gws-type-xs); margin-top: .4rem; min-height: 1.5em; white-space: nowrap; }
 .growth-chart-data { margin-top: .75rem; border-top: 1px solid var(--growth-line); padding-top: .7rem; }
 .growth-chart-data summary { width: fit-content; color: var(--growth-muted); font-size: var(--gws-type-xs); cursor: pointer; }
 .growth-chart-data[open] summary { margin-bottom: .65rem; color: var(--growth-ink); }

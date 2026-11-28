@@ -269,7 +269,7 @@
 
 .kb-help dl {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 16rem), 1fr));
     gap: 4px var(--gws-step-5);
     margin: 0;
     font-size: var(--gws-type-sm);
@@ -804,7 +804,7 @@
 .kb-fold:hover { background: color-mix(in srgb, var(--column-color) 10%, transparent); }
 .kb-fold-title { writing-mode: vertical-rl; transform: rotate(180deg); font-size: var(--gws-type-sm); font-weight: 650; color: var(--gws-text-strong); white-space: nowrap; }
 .kb-column.is-focused { flex: 1 1 auto; max-width: 72rem; }
-.kb-column.is-focused .kb-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); align-content: start; }
+.kb-column.is-focused .kb-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr)); align-content: start; }
 
 /* Presence: others on the board, and a card someone has open. */
 .kb-viewers { display: inline-flex; align-items: center; }

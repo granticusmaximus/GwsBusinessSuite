@@ -97,7 +97,7 @@ public sealed class FieldKitService(
         *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 ui-monospace,Menlo,monospace;padding:max(16px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) 32px max(16px,env(safe-area-inset-left))}
         header,section{max-width:760px;margin:0 auto 20px}h1{font-size:1.5rem;margin:.2rem 0;color:#e8fff1}h2{font-size:1rem;color:var(--green);letter-spacing:.08em;text-transform:uppercase;border-bottom:1px solid var(--rule);padding-bottom:4px}
         .eyebrow{color:var(--green);font-size:.75rem;letter-spacing:.16em}.quiet{color:var(--muted)}.green{color:var(--green)}.amber{color:var(--amber)}.red{color:var(--red)}
-        ul{padding-left:1.1rem}li{margin:.3rem 0}.cams{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px}
+        ul{padding-left:1.1rem}li{margin:.3rem 0}.cams{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:10px}
         figure{margin:0;background:var(--panel);border:1px solid var(--rule)}figure img{width:100%;display:block}.noimg{padding:30px 10px;text-align:center;color:var(--muted)}figcaption{padding:6px 8px;font-size:.8rem;color:var(--muted)}
         form{display:grid;gap:6px}input,textarea{background:var(--panel);color:var(--text);border:1px solid var(--rule);padding:8px;font:inherit}button{background:var(--green);color:#03140b;border:0;padding:10px;font:inherit;font-weight:700}
         button:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px solid var(--green);outline-offset:2px}

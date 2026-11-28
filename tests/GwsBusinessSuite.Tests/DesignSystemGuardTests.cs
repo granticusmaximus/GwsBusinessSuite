@@ -38,6 +38,22 @@ public sealed class DesignSystemGuardTests
         viewport.Should().BeEmpty("admin pages use @container gws-main, so they fit beside the sidebar and in the Mac app");
     }
 
+    // 28-11-26 responsive audit: with text at 200%, an auto-fill grid's bare minimum (16rem = 512px)
+    // was wider than a phone, so its cards ran past the edge. The minimum is capped at the container.
+    [Fact]
+    public void AutoFillGrids_ShouldCapTheirMinimumColumnAtTheContainer()
+    {
+        var bare = new Regex(@"repeat\(auto-(fill|fit),\s*minmax\([0-9.]+(rem|px|em),");
+        Files("*.css")
+            .Concat(Directory.EnumerateFiles(Path.Combine(Web, "wwwroot"), "*.css", SearchOption.AllDirectories)
+                .Where(path => !path.Replace('\\', '/').Contains("/wwwroot/assets/", StringComparison.Ordinal)
+                               && !path.Replace('\\', '/').Contains("/wwwroot/lib/", StringComparison.Ordinal)))
+            .SelectMany(path => File.ReadAllLines(path).Select((line, i) => (path, line, i)))
+            .Where(x => bare.IsMatch(x.line))
+            .Select(x => $"{Name(x.path)}:{x.i + 1}")
+            .Should().BeEmpty("write minmax(min(100%, 16rem), 1fr), so a column never outgrows a phone");
+    }
+
     // 19-11-26 (Apple-style item 7): visible text ends in a real ellipsis ("Saving…"), not three dots.
     // Overwatch's HUD and the boot screen keep their terminal "..." on purpose.
     [Fact]

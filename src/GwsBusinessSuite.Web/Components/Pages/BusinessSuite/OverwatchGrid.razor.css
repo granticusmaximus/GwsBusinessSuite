@@ -559,9 +559,11 @@
 
 .tg-side-panel.is-collapsed { display: none; }
 
+/* Each tab at least as wide as its name: in equal quarters of a narrow inspector "DIRECTIONS" ran
+   into "SAVED" (28-11-26 audit, phone held sideways). */
 .tg-tabs {
     display: grid;
-    grid-template-columns: repeat(4, 1fr);
+    grid-template-columns: repeat(4, minmax(max-content, 1fr));
     border-bottom: 1px solid rgb(var(--ow-accent-rgb, 89 240 122) / 0.35);
 }
 
@@ -670,7 +672,9 @@
 
 .tg-route-actions { padding: 0.4rem 0.6rem; }
 
-.tg-empty-hint { top: calc(var(--tg-bar-h) + 0.3rem); left: auto; right: calc(var(--tg-inset-r) + 4rem); }
+/* The "no cameras here" hint sits along the bottom of the free map area, clear of the map controls:
+   at the top it covered the heading readout and the stage chip (28-11-26 audit, WebKit 1024-1920). */
+.tg-empty-hint { top: auto; bottom: calc(var(--tg-safe-bottom, 0px) + var(--tg-gap, 0.8rem)); left: calc(var(--tg-inset-l, 0px) + var(--tg-gap, 0.8rem)); right: calc(var(--tg-inset-r, 0px) + 4rem); }
 
 /* Narrow content area: the sidebar and inspector become bottom sheets and the toolbar stacks
    (see "Apple structure" at the end of this file). */
@@ -1223,6 +1227,16 @@ html.gws-native-overwatch .tg-viewport::after {
 .tg-floating-panel,
 .tg-side-panel {
     background-color: var(--ow-glass, rgb(4 14 8 / 0.5));
+}
+/* Panels of text (the inspector, Layers, windows) use the near-solid sheet tint: at 50% the map's
+   place names showed through their text wherever the blur isn't drawn (28-11-26 audit, WebKit). */
+.tg-floating-panel,
+.tg-side-panel {
+    background-color: var(--ow-glass-sheet, rgb(4 14 8 / 0.92));
+}
+.tg-toolbar,
+.tg-floating-panel,
+.tg-side-panel {
     -webkit-backdrop-filter: var(--ow-glass-blur, blur(18px));
     backdrop-filter: var(--ow-glass-blur, blur(18px));
 }
@@ -1715,6 +1729,7 @@ html.gws-native-overwatch .tg-viewport::after {
 
     .tg-empty-hint {
         top: calc(var(--tg-bar-h) + 0.3rem);
+        bottom: auto;
         left: 0.75rem;
         right: calc(2 * var(--tg-ctl) + 1.6rem);
     }
@@ -1756,6 +1771,12 @@ html.gws-native-overwatch .tg-viewport::after {
         right: calc(2 * var(--tg-ctl) + 1.6rem);
         max-width: none;
     }
+
+    /* The "no cameras here" hint goes under the readout and stage chip, which hold the same top-left
+       corner here (28-11-26 audit: it covered both at 390 and 768). */
+    .tg-empty-hint {
+        top: calc(var(--tg-bar-h) + 3.5rem);
+    }
 }
 
 /* Contours and slope stack under 3D in the sidebar, so neither switch is cut off. */
@@ -1772,4 +1793,16 @@ html.gws-native-overwatch .tg-viewport::after {
 .tg-hud-toggles[aria-label="Terrain shading"] > .tg-layer-row {
     flex: 0 0 auto;
     width: 100%;
+}
+
+/* A short window (a phone held sideways, a short Mac window): the controls' single column was taller
+   than the map and ran up over both toolbar rows (28-11-26 audit, 844x390). Two rows along the
+   bottom instead. */
+@media (max-height: 560px) {
+    .tg-map-controls {
+        display: grid;
+        grid-auto-flow: column;
+        grid-template-rows: repeat(2, auto);
+        gap: 0.3rem;
+    }
 }
