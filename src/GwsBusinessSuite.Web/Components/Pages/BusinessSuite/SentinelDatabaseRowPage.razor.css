@@ -52,6 +52,65 @@
     box-shadow: none;
 }
 
+/* The board's card windows (28-11-26, Grant): wide, moved by the header (app.js), resized from the
+   corner, several open at once. No backdrop, so the board stays usable. Never a transform: app.js
+   moves the window by left/top from where it's drawn. */
+.sentinel-row-page-window {
+    --gws-window-draggable: 1;
+    inset: auto;
+    top: calc(6vh + var(--gws-window-offset, 0) * 2rem);
+    left: calc(50vw - min(70rem, calc(100vw - 3rem)) / 2 + var(--gws-window-offset, 0) * 2rem);
+    width: min(70rem, calc(100vw - 3rem));
+    height: min(86vh, 60rem);
+    min-width: min(28rem, calc(100vw - 2rem));
+    min-height: 18rem;
+    max-width: calc(100vw - 1rem);
+    max-height: calc(100vh - 1rem);
+    overflow: hidden;
+    resize: both;
+    border: 1px solid var(--bs-border-color);
+    border-radius: var(--gws-radius-md);
+    box-shadow: var(--gws-shadow-md);
+    pointer-events: auto;
+    outline: none;
+}
+
+.sentinel-row-page-window:not(.is-front) {
+    box-shadow: var(--gws-shadow-sm);
+}
+
+.sentinel-row-page-window:focus-visible {
+    outline: 2px solid var(--gws-accent, #f59e0b);
+    outline-offset: 2px;
+}
+
+.sentinel-row-page-window .sentinel-row-page-panel {
+    position: relative;
+    inset: auto;
+    width: 100%;
+    height: 100%;
+    border-radius: inherit;
+    box-shadow: none;
+}
+
+.sentinel-row-page-window .sentinel-row-page-header {
+    cursor: move;
+    user-select: none;
+}
+
+/* Layers: the front window is the highest. A class, not the style attribute, so a re-render that
+   brings a window forward doesn't undo where it was dragged. */
+.sentinel-row-page-layer-0 { z-index: 1060; }
+.sentinel-row-page-layer-1 { z-index: 1061; }
+.sentinel-row-page-layer-2 { z-index: 1062; }
+.sentinel-row-page-layer-3 { z-index: 1063; }
+.sentinel-row-page-layer-4 { z-index: 1064; }
+.sentinel-row-page-layer-5 { z-index: 1065; }
+.sentinel-row-page-layer-6 { z-index: 1066; }
+.sentinel-row-page-layer-7 { z-index: 1067; }
+.sentinel-row-page-layer-8 { z-index: 1068; }
+.sentinel-row-page-layer-9 { z-index: 1069; }
+
 .sentinel-row-page-header,
 .sentinel-row-page-footer {
     display: flex;
@@ -200,6 +259,10 @@
     .sentinel-row-page-center .sentinel-row-page-panel {
         animation: sentinel-row-page-pop-in .16s ease-out;
     }
+
+    .sentinel-row-page-window .sentinel-row-page-panel {
+        animation: sentinel-row-page-window-in .16s ease-out;
+    }
 }
 
 @keyframes sentinel-row-page-slide-in {
@@ -213,5 +276,12 @@
     from {
         opacity: .7;
         transform: translate(-50%, .5rem) scale(.985);
+    }
+}
+
+@keyframes sentinel-row-page-window-in {
+    from {
+        opacity: .7;
+        transform: translateY(.5rem) scale(.985);
     }
 }

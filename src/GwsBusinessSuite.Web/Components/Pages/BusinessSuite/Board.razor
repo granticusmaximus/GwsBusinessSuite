@@ -1,5 +1,7 @@
 @page "/admin/boards/{DatabaseId:guid}"
-@rendermode InteractiveServer
+@* No prerender (28-11-26): the server drew every card, then the circuit loaded the board again, and
+   until it had, clicks and drops on the drawn cards did nothing (a 782-card board in production). *@
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
 @* K9g (31-10-26): authors and contributors open the boards shared with them (LoadAsync checks). *@
 @attribute [Authorize(Policy = "ContentAccess")]
 @implements IAsyncDisposable
@@ -435,32 +437,41 @@ else
         }
     </div>
 
-    @if (_openRow is not null && _database is not null && !_access.CanEdit)
+    @if (FrontRow is not null && _database is not null && !_access.CanEdit)
     {
         @* View only (K9g): Sentinel's page drawer saves as it's typed in, so a View grant opens the
            card in Sentinel instead, which shows it read-only. *@
-        <div class="kb-modal-backdrop" @onclick="CloseCard"></div>
+        <div class="kb-modal-backdrop" @onclick="CloseFrontCard"></div>
         <section class="kb-modal kb-readonly-card" role="dialog" aria-modal="true" aria-labelledby="kb-readonly-title">
             <header class="kb-modal-head">
                 <h2 id="kb-readonly-title">@(OpenCardTitle ?? "Card")</h2>
-                <button type="button" class="btn btn-sm btn-outline-secondary" aria-label="Close" @onclick="CloseCard"><i class="bi bi-x-lg" aria-hidden="true"></i></button>
+                <button type="button" class="btn btn-sm btn-outline-secondary" aria-label="Close" @onclick="CloseFrontCard"><i class="bi bi-x-lg" aria-hidden="true"></i></button>
             </header>
             <p class="small text-secondary">This board is shared with you to look at. Open the card in Sentinel to read its page.</p>
-            <a class="btn btn-sm btn-outline-primary align-self-start" href="admin/sentinel?page=@_openRow.Id"><i class="bi bi-journal-text me-1" aria-hidden="true"></i>Open in Sentinel</a>
+            <a class="btn btn-sm btn-outline-primary align-self-start" href="admin/sentinel?page=@FrontRow.Id"><i class="bi bi-journal-text me-1" aria-hidden="true"></i>Open in Sentinel</a>
         </section>
     }
-    else if (_openRow is not null && _database is not null)
+    else if (_database is not null && _openIds.Count > 0)
     {
-        @* The card drawer (K2): Sentinel's own page panel - the card's page, history, autosave - with
-           the board's fields on top. Its saves keep property values (KeepPropertyValues), so a field
-           changed here is never reverted by the page's autosave. *@
-        <SentinelDatabaseRowPage @key="_openRow.Id" Database="_database" Row="_openRow" OpenMode="@WikiDatabaseOpenPageModes.SidePeek"
-                                 OnSaved="RefreshAsync" OnClose="CloseCard" OnOpenPage="OpenSentinelPage">
-            <FieldsContent>
-                <KanbanCardFields Board="_board" Database="_database" Row="_openRow" ShowBusiness="_access.IsAdmin" OnChanged="RefreshAsync"
-                                  OnStatusChanged="SetOpenCardStatusAsync" OnOpenSubItem="OpenRow" />
-            </FieldsContent>
-        </SentinelDatabaseRowPage>
+        @* Card windows (28-11-26, Grant; before: one side-peek drawer): each card opens in its own wide window,
+           moved by its header and resized from its corner, and a sub-item opens in another on top. There's
+           no backdrop, so the board stays usable behind them. Inside: Sentinel's page panel - the card's page,
+           history, autosave - with the board's fields on top; its saves keep property values
+           (KeepPropertyValues), so a field changed here is never reverted by the page's autosave. *@
+        @foreach (var windowId in _openIds)
+        {
+            var row = RowFor(windowId);
+            if (row is null) continue;
+            var layer = _windowOrder.IndexOf(windowId);
+            <SentinelDatabaseRowPage @key="windowId" Database="_database" Row="row" Windowed="true" WindowLayer="@layer"
+                                     WindowFront="@(layer == _windowOrder.Count - 1)" WindowOffset="@_windowOffsets.GetValueOrDefault(windowId)"
+                                     OnActivate="() => BringToFront(windowId)" OnSaved="RefreshAsync" OnClose="() => CloseCard(windowId)" OnOpenPage="OpenSentinelPage">
+                <FieldsContent>
+                    <KanbanCardFields Board="_board" Database="_database" Row="row" ShowBusiness="_access.IsAdmin" OnChanged="RefreshAsync"
+                                      OnStatusChanged="column => SetCardStatusAsync(windowId, column)" OnOpenSubItem="OpenRow" />
+                </FieldsContent>
+            </SentinelDatabaseRowPage>
+        }
     }
 
     @if (_sharing)
@@ -511,14 +522,23 @@ else
     private bool Insights => ViewQuery == "insights";
 
     private WikiDatabase? _database;
-    private WikiDatabaseRow? _openRow;
+    // Card windows (28-11-26): the open cards in the order they opened (their place in the page, so a
+    // window is never re-created when another comes forward), _windowOrder from back to front, and each
+    // window's step from the first one's place. The front window is the one ?card= names.
+    private readonly List<Guid> _openIds = [];
+    private readonly List<Guid> _windowOrder = [];
+    private readonly Dictionary<Guid, int> _windowOffsets = [];
+    private const int MaxCardWindows = 6;
+    private Guid? FrontCardId => _windowOrder.Count == 0 ? null : _windowOrder[^1];
+    private WikiDatabaseRow? FrontRow => FrontCardId is { } front ? RowFor(front) : null;
+    private WikiDatabaseRow? RowFor(Guid id) => _database?.Rows.FirstOrDefault(row => row.Id == id);
     // K9g: what this person may do here (everything for an admin); _notShared when it's not theirs to open.
     private KanbanBoardAccess _access = new(true, true, true);
     private bool _notShared;
     private bool _sharingPeople;
 
-    private string? OpenCardTitle => _openRow is null ? null
-        : _columns.SelectMany(column => column.Cards).FirstOrDefault(card => card.RowId == _openRow.Id)?.Title;
+    private string? OpenCardTitle => FrontRow is null ? null
+        : _columns.SelectMany(column => column.Cards).FirstOrDefault(card => card.RowId == FrontRow.Id)?.Title;
 
     private void OpenSharePeople()
     {
@@ -599,14 +619,42 @@ else
     {
         if (CardQuery is not { } id || _board is null)
         {
-            _openRow = null;
+            _openIds.Clear();
+            _windowOrder.Clear();
+            _windowOffsets.Clear();
             SetAssistantContext();
             return;
         }
-        if (_openRow?.Id == id) return;
-        _database = await Databases.GetDatabaseAsync(DatabaseId);
-        _openRow = _database?.Rows.FirstOrDefault(row => row.Id == id);
+        if (!_openIds.Contains(id))
+        {
+            _database = await Databases.GetDatabaseAsync(DatabaseId);
+            if (RowFor(id) is null)
+            {
+                SetAssistantContext();
+                return;
+            }
+            // The back window makes room for a seventh.
+            if (_openIds.Count >= MaxCardWindows) RemoveWindow(_windowOrder[0]);
+            _windowOffsets[id] = Enumerable.Range(0, MaxCardWindows).First(step => !_windowOffsets.ContainsValue(step));
+            _openIds.Add(id);
+        }
+        BringToFront(id);
         SetAssistantContext();
+    }
+
+    private void BringToFront(Guid id)
+    {
+        if (FrontCardId == id || !_openIds.Contains(id)) return;
+        _windowOrder.Remove(id);
+        _windowOrder.Add(id);
+        SetAssistantContext();
+    }
+
+    private void RemoveWindow(Guid id)
+    {
+        _openIds.Remove(id);
+        _windowOrder.Remove(id);
+        _windowOffsets.Remove(id);
     }
 
     // After a change anywhere: the board, and the open card's fresh row.
@@ -694,11 +742,11 @@ else
     private async Task RefreshAsync()
     {
         await LoadAsync();
-        if (_openRow is not null)
+        if (_openIds.Count > 0)
         {
             _database = await Databases.GetDatabaseAsync(DatabaseId);
-            _openRow = _database?.Rows.FirstOrDefault(row => row.Id == _openRow.Id);
-            if (_openRow is null) CloseCard();
+            foreach (var gone in _openIds.Where(id => RowFor(id) is null).ToList()) RemoveWindow(gone);
+            FollowFrontCard();
         }
     }
 
@@ -730,7 +778,7 @@ else
     private void SetAssistantContext()
     {
         if (_board is null) return;
-        var card = _openRow is null ? null : _board.Columns.SelectMany(column => column.Cards).FirstOrDefault(item => item.RowId == _openRow.Id);
+        var card = FrontRow is null ? null : _board.Columns.SelectMany(column => column.Cards).FirstOrDefault(item => item.RowId == FrontRow.Id);
         var columns = "Columns: " + string.Join(", ", _board.Columns.Select(column => $"{column.Label} ({column.Cards.Count})"));
         Assistant.Set(card is null
             ? new GwsBusinessSuite.Application.Assistant.AssistantPageContext("Boards", "Board", _board.Title,
@@ -747,18 +795,28 @@ else
         if (_board is not null && _handle is null && _access.CanEdit)
         {
             _self ??= DotNetObjectReference.Create(this);
-            _module ??= await JS.InvokeAsync<IJSObjectReference>("import", "./js/kanban-board.js");
-            _handle = await _module.InvokeAsync<IJSObjectReference>("init", _root, _self);
+            try
+            {
+                _module ??= await JS.InvokeAsync<IJSObjectReference>("import", "./js/kanban-board.js");
+                _handle = await _module.InvokeAsync<IJSObjectReference>("init", _root, _self);
+            }
+            catch (JSException ex)
+            {
+                // A failed fetch of the script ("Load failed") would otherwise end the circuit and the
+                // whole board with it (28-11-26). The board still works by clicking; the next render
+                // tries again.
+                Logger.LogWarning(ex, "The board's drag and keyboard script didn't load for board {DatabaseId}.", DatabaseId);
+            }
         }
         if (_focusQuickAdd)
         {
             _focusQuickAdd = false;
             await _quickAddInput.FocusAsync();
         }
-        if (_board is not null && (_presenceBoard != DatabaseId || _presenceCard != _openRow?.Id))
+        if (_board is not null && (_presenceBoard != DatabaseId || _presenceCard != FrontCardId))
         {
             _presenceBoard = DatabaseId;
-            _presenceCard = _openRow?.Id;
+            _presenceCard = FrontCardId;
             Presence.Enter(_presenceSession, DatabaseId, _me, _presenceCard);
         }
         if (_celebrate is { } done && _handle is not null)
@@ -766,10 +824,10 @@ else
             _celebrate = null;
             await _handle.InvokeVoidAsync("celebrate", done.ToString());
         }
-        if (_focusTitle && _openRow is not null)
+        if (_focusTitle && FrontRow is not null)
         {
             _focusTitle = false;
-            await JS.InvokeVoidAsync("gwsFocus.field", "#kb-card-title");
+            await JS.InvokeVoidAsync("gwsFocus.field", $"#kb-card-title-{FrontRow.Id}");
         }
     }
 
@@ -887,7 +945,7 @@ else
 
     private void QueueLiveReload(WikiDatabaseChanged change)
     {
-        if (_openRow?.Id is { } open && change.RowIds.Count > 0 && change.RowIds.All(id => id == open)) return;
+        if (_openIds.Count > 0 && change.RowIds.Count > 0 && change.RowIds.All(_openIds.Contains)) return;
         _livePending.UnionWith(change.RowIds);
         // A person's change and the rule it set off arrive together; credit the person.
         if (_liveActor is null || LiveActorName(_liveActor) is "a rule" or "a repeating card") _liveActor = change.Actor;
@@ -1277,7 +1335,7 @@ else
         }
     </div>;
 
-    private RenderFragment CardView(KanbanCard card, ColumnState column) => @<li class="kb-card @(IsOverdue(card, column) ? "is-overdue" : "") @(card.Blocked ? "is-blocked" : "") @(card.Priority is null ? "" : "has-priority") @AgingClass(card, column) @(_selection.IsSelected(card.RowId) ? "is-selected" : "") @(card.RowId == CardQuery ? "is-open" : "") @(_liveFlash.Contains(card.RowId) ? "is-live" : "") @(BusyWith(card) is null ? "" : "is-busy")"
+    private RenderFragment CardView(KanbanCard card, ColumnState column) => @<li class="kb-card @(IsOverdue(card, column) ? "is-overdue" : "") @(card.Blocked ? "is-blocked" : "") @(card.Priority is null ? "" : "has-priority") @AgingClass(card, column) @(_selection.IsSelected(card.RowId) ? "is-selected" : "") @(_openIds.Contains(card.RowId) ? "is-open" : "") @(_liveFlash.Contains(card.RowId) ? "is-live" : "") @(BusyWith(card) is null ? "" : "is-busy")"
             @key="card.RowId" data-kb-card="@card.RowId" tabindex="0" aria-selected="@(_selection.IsSelected(card.RowId) ? "true" : "false")"
             style="@(card.Priority is { } p ? $"--priority-color: {p.Color}" : null)" aria-label="@CardLabel(card)" @onclick="() => OpenCard(card)">
         @if (_selection.IsSelected(card.RowId)) { <span class="kb-check" aria-hidden="true"><i class="bi bi-check-lg"></i></span> }
@@ -1608,16 +1666,34 @@ else
 
     private void OpenRow(Guid rowId) => Navigation.NavigateTo($"admin/boards/{DatabaseId}?{ViewSuffix}card={rowId}", replace: CardQuery is not null);
 
-    private void CloseCard() => Navigation.NavigateTo($"admin/boards/{DatabaseId}{(Insights ? "?view=insights" : string.Empty)}", replace: true);
+    // Closing one window leaves the others open; the address then names the new front one.
+    private void CloseCard(Guid id)
+    {
+        RemoveWindow(id);
+        FollowFrontCard();
+    }
+
+    private void CloseFrontCard()
+    {
+        if (FrontCardId is { } front) CloseCard(front);
+    }
+
+    private void FollowFrontCard()
+    {
+        if (CardQuery == FrontCardId) return;
+        Navigation.NavigateTo(FrontCardId is { } front
+            ? $"admin/boards/{DatabaseId}?{ViewSuffix}card={front}"
+            : $"admin/boards/{DatabaseId}{(Insights ? "?view=insights" : string.Empty)}", replace: true);
+    }
 
     private void OpenSentinelPage(Guid pageId) => Navigation.NavigateTo($"admin/sentinel?page={pageId}");
 
-    // The drawer's Status field: the card moves to the top of the new column, as a drop there would.
-    private async Task SetOpenCardStatusAsync(string columnKey)
+    // A window's Status field: the card moves to the top of the new column, as a drop there would.
+    private async Task SetCardStatusAsync(Guid rowId, string columnKey)
     {
-        if (_openRow is null || _columns.FirstOrDefault(column => column.Key == columnKey) is not { } target) return;
-        var first = target.Cards.FirstOrDefault(card => card.RowId != _openRow.Id);
-        await MoveCard(_openRow.Id.ToString(), columnKey, first?.RowId.ToString() ?? string.Empty, null);
+        if (_columns.FirstOrDefault(column => column.Key == columnKey) is not { } target) return;
+        var first = target.Cards.FirstOrDefault(card => card.RowId != rowId);
+        await MoveCard(rowId.ToString(), columnKey, first?.RowId.ToString() ?? string.Empty, null);
         await RefreshAsync();
     }
 

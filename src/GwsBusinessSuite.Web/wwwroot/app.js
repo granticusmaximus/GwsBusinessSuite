@@ -940,10 +940,13 @@
 		document.addEventListener('pointerdown', function (event) {
 			if (event.pointerType === 'mouse' && event.button !== 0) return;
 			if (isInteractiveTarget(event.target)) return;
-			var header = event.target instanceof Element ? event.target.closest('.modal-header') : null;
+			// Bootstrap modals, and the board's card windows (28-11-26: [data-gws-window], moved by its
+			// [data-gws-window-handle]; the window's CSS sets --gws-window-draggable: 0 where it fills a phone).
+			var header = event.target instanceof Element ? event.target.closest('.modal-header, [data-gws-window-handle]') : null;
 			if (!header) return;
-			var dialog = header.closest('.modal-dialog');
+			var dialog = header.closest('.modal-dialog, [data-gws-window]');
 			if (!dialog) return;
+			if (getComputedStyle(dialog).getPropertyValue('--gws-window-draggable').trim() === '0') return;
 
 			var rect = dialog.getBoundingClientRect();
 			activeModalDrag = {
@@ -1108,7 +1111,12 @@
 	window.gwsFocusMode = { set: setFocusMode, isOn: isFocusModeOn };
 
 	// Pages opened by ⌘K's create actions (?new=1) focus their form's first field through this.
-	window.gwsFocus = { field: focusField };
+	// A board card window (28-11-26) takes the keyboard when it opens, unless something inside it
+	// (the title being renamed) already has it.
+	function focusWithin(element) {
+		if (element && !element.contains(document.activeElement)) element.focus({ preventScroll: true });
+	}
+	window.gwsFocus = { field: focusField, within: focusWithin };
 
 	// A file made in the page (a list's Export CSV, tech-forward T3) handed to the browser.
 	window.gwsDownload = {

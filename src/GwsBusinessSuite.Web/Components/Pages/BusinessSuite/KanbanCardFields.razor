@@ -16,8 +16,8 @@
 @* A card's fields in the board's drawer (Boards K2): everything the card shows, editable, above its
    Sentinel page. Each change saves at once; a refusal re-draws the control (@key) and says why. *@
 <section class="kb-fields" aria-label="Card fields">
-    <label class="visually-hidden" for="kb-card-title">Title</label>
-    <input id="kb-card-title" class="kb-fields-title" value="@Title" @key="@($"title-{_revision}")" maxlength="300"
+    <label class="visually-hidden" for="@($"kb-card-title-{Row.Id}")">Title</label>
+    <input id="@($"kb-card-title-{Row.Id}")" class="kb-fields-title" value="@Title" @key="@($"title-{_revision}")" maxlength="300"
            @onchange="e => SetAsync(TitleProperty!.Id, Text(e.Value))" />
 
     <dl class="kb-fields-grid">
@@ -158,8 +158,8 @@
             </ul>
         }
         <form class="kb-fields-subitem-add" @onsubmit="AddSubItemAsync" @onsubmit:preventDefault>
-            <label class="visually-hidden" for="kb-subitem-new">New sub-item</label>
-            <input id="kb-subitem-new" class="form-control form-control-sm" placeholder="Add a sub-item, then Enter" maxlength="300"
+            <label class="visually-hidden" for="@($"kb-subitem-new-{Row.Id}")">New sub-item</label>
+            <input id="@($"kb-subitem-new-{Row.Id}")" class="form-control form-control-sm" placeholder="Add a sub-item, then Enter" maxlength="300"
                    @bind="_newSubItem" @bind:event="oninput" />
         </form>
     </div>
@@ -188,14 +188,14 @@
                 </ul>
             }
             <div class="kb-link-add">
-                <label class="visually-hidden" for="kb-link-kind">Link a</label>
-                <select id="kb-link-kind" class="form-select form-select-sm" value="@_linkKind" @onchange="SetLinkKindAsync">
+                <label class="visually-hidden" for="@($"kb-link-kind-{Row.Id}")">Link a</label>
+                <select id="@($"kb-link-kind-{Row.Id}")" class="form-select form-select-sm" value="@_linkKind" @onchange="SetLinkKindAsync">
                     <option value="@KanbanLinkKinds.Contact">Contact</option>
                     <option value="@KanbanLinkKinds.Ticket">Ticket</option>
                     <option value="@KanbanLinkKinds.Invoice">Invoice</option>
                 </select>
-                <label class="visually-hidden" for="kb-link-search">Find one to link</label>
-                <input id="kb-link-search" class="form-control form-control-sm" placeholder="@($"Find {(_linkKind == KanbanLinkKinds.Invoice ? "an" : "a")} {_linkKind} to link…")" autocomplete="off" maxlength="100"
+                <label class="visually-hidden" for="@($"kb-link-search-{Row.Id}")">Find one to link</label>
+                <input id="@($"kb-link-search-{Row.Id}")" class="form-control form-control-sm" placeholder="@($"Find {(_linkKind == KanbanLinkKinds.Invoice ? "an" : "a")} {_linkKind} to link…")" autocomplete="off" maxlength="100"
                        @bind="_linkQuery" @bind:event="oninput" @bind:after="SearchLinksAsync" />
             </div>
             @if (_candidates.Count > 0)

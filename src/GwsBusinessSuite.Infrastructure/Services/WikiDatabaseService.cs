@@ -59,10 +59,13 @@ public sealed class WikiDatabaseService(
 
     public async Task<WikiDatabase?> GetDatabaseAsync(Guid wikiDatabaseId, CancellationToken cancellationToken = default)
     {
+        // Split: in one query every row came back once per property x view, page body and all
+        // (a 782-card board: ~125,000 result rows, 1.4 s; 28-11-26).
         var database = await dbContext.WikiDatabases.AsNoTracking()
             .Include(item => item.Properties)
             .Include(item => item.Rows.Where(row => row.TrashedAt == null))
             .Include(item => item.Views)
+            .AsSplitQuery()
             .FirstOrDefaultAsync(item => item.Id == wikiDatabaseId && item.TrashedAt == null, cancellationToken);
         if (database is null)
         {
@@ -94,6 +97,7 @@ public sealed class WikiDatabaseService(
                 .Where(item => frontier.Contains(item.Id) && item.TrashedAt == null)
                 .Include(item => item.Properties)
                 .Include(item => item.Rows.Where(row => row.TrashedAt == null))
+                .AsSplitQuery()
                 .ToListAsync(cancellationToken);
             foreach (var related in batch)
             {

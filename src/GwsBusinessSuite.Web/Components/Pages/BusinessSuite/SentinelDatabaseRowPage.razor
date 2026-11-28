@@ -12,21 +12,26 @@
 @inject IJSRuntime JS
 @inject ILogger<SentinelDatabaseRowPage> Logger
 
-<div class="@($"sentinel-row-page-host {OpenModeClass}")" role="dialog" aria-modal="true" aria-label="@($"{RowTitle} database page")">
-    @if (ResolvedOpenMode != WikiDatabaseOpenPageModes.FullPage)
+@* Windowed (the board's card windows, 28-11-26): the host is the window itself, with no backdrop, so the
+   board and other windows stay usable. app.js moves it by its header; its style attribute never changes
+   after it opens, so a re-render doesn't put a dragged window back. *@
+<div class="@HostClass" role="dialog" aria-modal="@(Windowed ? "false" : "true")" aria-label="@($"{RowTitle} database page")"
+     data-gws-window="@(Windowed ? "" : null)" style="@(Windowed ? $"--gws-window-offset: {WindowOffset}" : null)"
+     tabindex="@(Windowed ? "-1" : null)" @ref="_host" @onpointerdown="ActivateAsync" @onfocusin="ActivateAsync">
+    @if (!Windowed && ResolvedOpenMode != WikiDatabaseOpenPageModes.FullPage)
     {
         <button type="button" class="sentinel-row-page-backdrop" aria-label="Close database page" @onclick="CloseAsync"></button>
     }
 
     <section class="sentinel-row-page-panel">
-        <header class="sentinel-row-page-header">
+        <header class="sentinel-row-page-header" data-gws-window-handle="@(Windowed ? "" : null)" title="@(Windowed ? "Drag to move" : null)">
             <div class="min-w-0">
                 <div class="small text-secondary text-truncate">@(Database.Icon ?? "🗄️") @Database.Title</div>
                 <h2 class="sentinel-row-page-title text-truncate">@RowTitle</h2>
             </div>
             <div class="sentinel-row-page-header-actions">
                 <span class="sentinel-row-page-mode-label">@OpenModeLabel</span>
-                <button type="button" class="btn btn-sm btn-light sentinel-row-page-close" aria-label="Close" @onclick="CloseAsync">
+                <button type="button" class="btn btn-sm btn-light sentinel-row-page-close" aria-label="Close" data-gws-window-close @onclick="CloseAsync">
                     <i class="bi bi-x-lg"></i>
                 </button>
             </div>
@@ -121,6 +126,10 @@
                     <label class="form-label fw-semibold mb-0">Page content</label>
                     <span class="small text-secondary">Type <code>/</code> for blocks and <code>[[</code> for page links</span>
                 </div>
+                @if (_editorLoadFailed)
+                {
+                    <div class="alert alert-warning small" role="alert">The page editor didn't load (the connection dropped for a moment). Close and reopen this card to try again; nothing was lost.</div>
+                }
                 <div class="wiki-block-editor sentinel-row-block-editor" @ref="_editorContainer"></div>
 
                 <details class="sentinel-page-properties mt-3">
@@ -241,11 +250,20 @@
     [Parameter] public EventCallback OnClose { get; set; }
     [Parameter] public EventCallback<Guid> OnOpenPage { get; set; }
     [Parameter] public RenderFragment? FieldsContent { get; set; }
+    // The board's card windows: several open at once, moved and stacked (see the host's comment).
+    [Parameter] public bool Windowed { get; set; }
+    // Which layer the window is on (0 = the back) and whether it's the front one.
+    [Parameter] public int WindowLayer { get; set; }
+    [Parameter] public bool WindowFront { get; set; }
+    // Steps down and to the right from the first window's place, so a new window doesn't hide the last.
+    [Parameter] public int WindowOffset { get; set; }
+    [Parameter] public EventCallback OnActivate { get; set; }
 
     private ElementReference _editorContainer;
     private IJSObjectReference? _module;
     private DotNetObjectReference<SentinelDatabaseRowPage>? _dotNetRef;
     private bool _initialized;
+    private bool _editorLoadFailed;
     private bool IsBusy;
     private string ErrorMessage = string.Empty;
     private string _blocksJson = "[]";
@@ -279,6 +297,16 @@
     private string RowTitle => TitleProperty is null
         ? "Untitled"
         : WikiPropertyValues.GetText(Values, TitleProperty.Id) is { Length: > 0 } title ? title : "Untitled";
+    private ElementReference _host;
+    private string HostClass => Windowed
+        ? $"sentinel-row-page-host sentinel-row-page-window sentinel-row-page-layer-{Math.Clamp(WindowLayer, 0, 9)}{(WindowFront ? " is-front" : string.Empty)}"
+        : $"sentinel-row-page-host {OpenModeClass}";
+
+    private async Task ActivateAsync()
+    {
+        if (Windowed && !WindowFront) await OnActivate.InvokeAsync();
+    }
+
     private string ResolvedOpenMode => WikiDatabaseOpenPageModes.Resolve(OpenMode, string.Empty);
     private string OpenModeClass => ResolvedOpenMode switch
     {
@@ -286,7 +314,7 @@
         WikiDatabaseOpenPageModes.FullPage => "sentinel-row-page-full",
         _ => "sentinel-row-page-side"
     };
-    private string OpenModeLabel => ResolvedOpenMode switch
+    private string OpenModeLabel => Windowed ? "Window" : ResolvedOpenMode switch
     {
         WikiDatabaseOpenPageModes.CenterPeek => "Center peek",
         WikiDatabaseOpenPageModes.FullPage => "Full page",
@@ -311,10 +339,36 @@
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (!_initialized)
+        if (firstRender && Windowed)
         {
-            _dotNetRef = DotNetObjectReference.Create(this);
-            _module = await JS.InvokeAsync<IJSObjectReference>("import", "./js/wiki-block-editor.js?v=15");
+            try { await JS.InvokeVoidAsync("gwsFocus.within", _host); }
+            catch (JSException) { /* focus is a nicety; the window works without it */ }
+        }
+        if (!_initialized && !_editorLoadFailed)
+        {
+            _dotNetRef ??= DotNetObjectReference.Create(this);
+            // A failed fetch of the editor's script ("Load failed" in WebKit) threw out of here and
+            // ended the whole circuit, so the board stopped answering clicks (production, 28-11-26).
+            // Try again once, then say so in the page and leave the rest of the app working.
+            for (var attempt = 1; _module is null; attempt++)
+            {
+                try
+                {
+                    _module = await JS.InvokeAsync<IJSObjectReference>("import", "./js/wiki-block-editor.js?v=15");
+                }
+                catch (JSException ex) when (attempt < 2)
+                {
+                    Logger.LogInformation(ex, "Loading the page editor failed; trying again.");
+                    await Task.Delay(750);
+                }
+                catch (JSException ex)
+                {
+                    Logger.LogWarning(ex, "The page editor didn't load for Sentinel row {RowId}.", Row.Id);
+                    _editorLoadFailed = true;
+                    StateHasChanged();
+                    return;
+                }
+            }
             await _module.InvokeVoidAsync("initialize", _editorContainer, _dotNetRef, _blocksJson);
             _initialized = true;
         }

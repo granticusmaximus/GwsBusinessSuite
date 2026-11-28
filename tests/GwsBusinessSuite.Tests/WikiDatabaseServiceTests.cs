@@ -2908,6 +2908,34 @@ public sealed class WikiDatabaseServiceTests
         return new WikiDatabaseRowEditor { Values = values.ToDictionary(kv => kv.Key, kv => kv.Value) };
     }
 
+    // 28-11-26: one query with three collection Includes sent every row back once per property x
+    // view, page body and all; a 782-card board took 1.4 s to load (0.1 s split). Production runs
+    // with SingleQuery as the default, so the split has to be asked for here.
+    [Fact]
+    public async Task GetDatabase_ShouldLoadRowsInTheirOwnQuery_NotJoinedToPropertiesOrViews()
+    {
+        var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        var commands = new List<string>();
+        var options = new DbContextOptionsBuilder<ApplicationDbContext>()
+            .UseSqlite(connection, sqlite => sqlite.UseQuerySplittingBehavior(QuerySplittingBehavior.SingleQuery))
+            .LogTo(message => { lock (commands) commands.Add(message); }, [Microsoft.EntityFrameworkCore.Diagnostics.RelationalEventId.CommandExecuted])
+            .Options;
+        await using var db = new ApplicationDbContext(options);
+        await db.Database.EnsureCreatedAsync();
+        var service = new WikiDatabaseService(db);
+        var database = await service.CreateDatabaseAsync("Board", null, "grant");
+        await service.SaveRowAsync(database.Id, new WikiDatabaseRowEditor(), "grant");
+
+        commands.Clear();
+        (await service.GetDatabaseAsync(database.Id))!.Rows.Should().ContainSingle();
+
+        var rowQueries = commands.Where(sql => sql.Contains("\"BlocksJson\"", StringComparison.Ordinal)).ToList();
+        rowQueries.Should().NotBeEmpty();
+        rowQueries.Should().OnlyContain(sql => !sql.Contains("\"ConfigJson\"", StringComparison.Ordinal),
+            "rows and views (or properties) in one query multiply the rows by every property and view");
+    }
+
     private static async Task<ApplicationDbContext> CreateDbAsync()
     {
         var connection = new SqliteConnection("Data Source=:memory:");

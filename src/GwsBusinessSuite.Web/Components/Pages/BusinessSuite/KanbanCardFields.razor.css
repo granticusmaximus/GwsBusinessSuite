@@ -147,3 +147,6 @@
 .kb-time-entries li { display: grid; grid-template-columns: 5.5rem minmax(0, 1fr) auto auto; gap: var(--gws-step-2); align-items: center; font-size: var(--gws-type-xs); color: var(--gws-text-soft); font-variant-numeric: tabular-nums; }
 @media (prefers-reduced-motion: reduce) { .kb-time-dot { animation: none; } }
 @media (pointer: coarse) { .kb-link-remove { width: 44px; height: 44px; } }
+/* A field and its button on one line ("Me" beside the assignees): the button keeps its word whole
+   (it wrapped to "M / e" in the card window, 28-11-26). */
+.kb-fields-inline > .btn { flex: 0 0 auto; white-space: nowrap; }
