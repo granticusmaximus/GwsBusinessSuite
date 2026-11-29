@@ -103,12 +103,10 @@ public sealed class ChatMessageViewModel(bool isUser) : INotifyPropertyChanged
         }
     }
 
-    // Default matches iOS Messages' own "received" bubble gray - error/notice states keep their
-    // own distinct colors since those are functional indicators, not a chat-bubble role iMessage
-    // has an equivalent for.
+    // Answers use the admin theme's raised surface and notices use its inset surface.
     public Color BubbleColor => IsError ? Color.FromArgb("#2B1515")
-        : IsSystemNotice ? Color.FromArgb("#161B22")
-        : Color.FromArgb("#3A3A3C");
+        : IsSystemNotice ? Color.FromArgb("#191715")
+        : Color.FromArgb("#211E1B");
 
     // Local output from a slash command, not something the model said. Styled and labelled
     // differently on purpose: presenting the app's own answer in an identical bubble would let a
