@@ -8,11 +8,13 @@
 @using GwsBusinessSuite.Application.GovernmentIntelligence
 @using GwsBusinessSuite.Infrastructure.Services
 @inject IGovernmentIntelligenceService GovernmentService
+@inject ILocalEventsScraperService LocalEventsScraper
 @inject ICivicWatchService CivicService
 @inject GwsBusinessSuite.Application.Abstractions.ICurrentUserAccessor CurrentUserAccessor
 @inject ILogger<GovernmentIntelligence> Logger
 @inject IJSRuntime JS
 @inject NavigationManager Navigation
+@implements IAsyncDisposable
 @using GwsBusinessSuite.Application.Abstractions
 
 <PageTitle>Civic Watch</PageTitle>
@@ -38,7 +40,8 @@
         <div class="gws-hint-banner mb-4" role="status">
             <i class="bi bi-lightbulb-fill" aria-hidden="true"></i>
             <span>
-                Civic Watch has three tabs: <strong>Community</strong> (your local town/county government),
+                Civic Watch has four tabs: <strong>Community</strong> (your local town/county government),
+                <strong>Events</strong> (what's on in Perry, Warner Robins, Kathleen and Macon, by day, range or kind),
                 <strong>State</strong> (Georgia government), and <strong>Federal</strong> (Congress). Each tab's
                 number badge counts what's currently active there. Look for a "Represent &amp; Participate"
                 section on the State and Federal tabs for ways to register to vote, find your polling place,
@@ -184,6 +187,10 @@
                     <i class="bi bi-geo-alt"></i>
                     <span><strong>@CommunityCount</strong><small>Community</small></span>
                 </button>
+                <button class="@SignalClass("events")" title="Concerts, games, festivals, classes and more in Perry, Warner Robins, Kathleen and Macon" @onclick='() => SelectSection("events")'>
+                    <i class="bi bi-calendar-event"></i>
+                    <span><strong>@EventsCount</strong><small>Events</small></span>
+                </button>
                 <button class="@SignalClass("state")" title="@StateSignalDescription" @onclick='() => SelectSection("state")'>
                     <i class="bi bi-bank"></i>
                     <span><strong>@StateCount</strong><small>State</small></span>
@@ -198,8 +205,13 @@
         <nav class="scope-nav" aria-label="Civic Watch coverage">
             <button class="@TabClass("community")" title="@CommunitySignalDescription" @onclick='() => SelectSection("community")'>
                 <i class="bi bi-geo-alt"></i>
-                <span><strong>Community</strong><small>Local government, schools &amp; events</small></span>
+                <span><strong>Community</strong><small>Local government &amp; schools</small></span>
                 <b>@CommunityCount</b>
+            </button>
+            <button class="@TabClass("events")" title="Concerts, games, festivals, classes and more in Perry, Warner Robins, Kathleen and Macon" @onclick='() => SelectSection("events")'>
+                <i class="bi bi-calendar-event"></i>
+                <span><strong>Events</strong><small>What's on in Perry, Warner Robins, Kathleen &amp; Macon</small></span>
+                <b>@EventsCount</b>
             </button>
             <button class="@TabClass("state")" title="@StateSignalDescription" @onclick='() => SelectSection("state")'>
                 <i class="bi bi-bank"></i>
@@ -293,61 +305,16 @@
                     </section>
 
                     <section class="civic-panel">
-                        <CivicWatchPanelHeader Eyebrow="Around town" Title="Local events" Count="@FilteredEvents.Count" Icon="bi-calendar-event" />
-
-                        @* Filters sit above the list rather than behind a menu: with events from
-                           several towns arriving in one feed, narrowing to "this weekend, within
-                           10 miles" is the normal way to read this panel, not an edge case. *@
-                        <div class="event-filters">
-                            <div class="event-filter-row" role="group" aria-label="Filter events by town">
-                                <button type="button" class="event-chip @(_cityFilter == AllCities ? "is-on" : "")"
-                                        @onclick="() => _cityFilter = AllCities">
-                                    All towns
-                                </button>
-                                @foreach (var city in AvailableCities)
-                                {
-                                    var count = _snapshot.Community.LocalEvents.Count(e => e.City == city);
-                                    <button type="button" class="event-chip @(_cityFilter == city ? "is-on" : "")"
-                                            @onclick="() => _cityFilter = city">
-                                        @city <span class="event-chip-count">@count</span>
-                                    </button>
-                                }
-                            </div>
-                            <div class="event-filter-row">
-                                <select class="event-select" value="@_whenFilter" @onchange="OnWhenFilterChanged"
-                                        aria-label="Filter events by date">
-                                    <option value="all">Any date</option>
-                                    <option value="week">Next 7 days</option>
-                                    <option value="weekend">This weekend</option>
-                                    <option value="month">Next 30 days</option>
-                                </select>
-                                <select class="event-select" value="@_radiusFilter" @onchange="OnRadiusFilterChanged"
-                                        aria-label="@($"Filter events by distance from {AreaLabel}")">
-                                    <option value="0">Any distance</option>
-                                    <option value="5">Within 5 mi</option>
-                                    <option value="10">Within 10 mi</option>
-                                    <option value="15">Within 15 mi</option>
-                                    <option value="25">Within 25 mi</option>
-                                </select>
-                                @if (IsFiltered)
-                                {
-                                    <button type="button" class="event-clear" @onclick="ClearEventFilters">Clear</button>
-                                }
-                            </div>
-                        </div>
-
-                        @if (_snapshot.Community.LocalEvents.Count == 0)
+                        <CivicWatchPanelHeader Eyebrow="Around town" Title="Coming up" Count="@EventsCount" Icon="bi-calendar-event" />
+                        @* Every event (any day, range or kind) is on the Events desk; this is the next few. *@
+                        @if (UpcomingEvents.Count == 0)
                         {
-                            <CivicWatchEmptyState Icon="bi-calendar2-x" Message="No local events were returned." />
-                        }
-                        else if (FilteredEvents.Count == 0)
-                        {
-                            <CivicWatchEmptyState Icon="bi-funnel" Message="No events match these filters. Try widening the date range or distance." />
+                            <CivicWatchEmptyState Icon="bi-calendar2-x" Message="No local events are listed yet. Sources are read hourly." />
                         }
                         else
                         {
                             <div class="date-list">
-                                @foreach (var localEvent in FilteredEvents)
+                                @foreach (var localEvent in UpcomingEvents.Take(6))
                                 {
                                     <a href="@localEvent.Url" target="_blank" rel="noopener noreferrer">
                                         <time><strong>@EventDay(localEvent)</strong><small>@EventMonth(localEvent)</small></time>
@@ -357,7 +324,9 @@
                                 }
                             </div>
                         }
-                        <p class="panel-note"><i class="bi bi-clock-history"></i> Perry, Robins Region Chamber, Visit Macon and Eventbrite listings refresh hourly. Distances are straight-line miles from @AreaLabel.</p>
+                        <button type="button" class="event-clear mt-2" @onclick='() => SelectSection("events")'>
+                            See every event: any day, range or kind <i class="bi bi-arrow-right" aria-hidden="true"></i>
+                        </button>
                     </section>
                 </div>
 
@@ -552,6 +521,10 @@
                         }
                     </section>
                 </div>
+            }
+            else if (_activeSection == "events")
+            {
+                <CivicEventsDesk />
             }
             else if (_activeSection == "state")
             {
@@ -897,7 +870,15 @@
     private string _errorMessage = string.Empty;
 
     private int CommunityCount => _snapshot is null ? 0 :
-        _snapshot.Community.Announcements.Count + _snapshot.Community.Meetings.Count + _snapshot.Community.LocalEvents.Count;
+        _snapshot.Community.Announcements.Count + _snapshot.Community.Meetings.Count;
+    // The next 30 days' events, government meetings aside: read from the events cache itself, which
+    // the hourly read keeps current (the briefing snapshot can be older).
+    private IReadOnlyList<CivicEvent> UpcomingEvents => LocalEventsScraper.GetCachedEventsOrEmpty();
+    private int EventsCount => UpcomingEvents.Count;
+
+    // ?desk=events opens a desk directly (the Events desk keeps its own view in the address too).
+    [SupplyParameterFromQuery(Name = "desk")] public string? DeskQuery { get; set; }
+    private static readonly string[] Desks = ["community", "events", "state", "federal"];
     private int StateCount => _snapshot is null ? 0 :
         _snapshot.State.PressReleases.Count + _snapshot.State.SignedLegislation.Count
         + _snapshot.State.HouseVotes.Count + _snapshot.State.SenateVotes.Count;
@@ -906,6 +887,7 @@
 
     protected override async Task OnInitializedAsync()
     {
+        if (DeskQuery?.Trim().ToLowerInvariant() is { } desk && Desks.Contains(desk)) _activeSection = desk;
         await LoadSettingsAsync();
         await LoadSnapshotAsync(forceRefresh: false);
         _ = LoadExtrasAsync();
@@ -1517,7 +1499,38 @@
         }
     }
 
-    private void SelectSection(string section) => _activeSection = section;
+    private async Task SelectSection(string section)
+    {
+        _activeSection = section;
+        // The address follows the desk, so a reload or a shared link opens it (the Events desk then
+        // adds its own view).
+        if (section == "events") return;
+        try
+        {
+            _pageUrl ??= await JS.InvokeAsync<IJSObjectReference>("import", "./js/page-url.js");
+            await _pageUrl.InvokeVoidAsync("setUrl", section == "community" ? "admin/government-intelligence" : $"admin/government-intelligence?desk={section}");
+        }
+        catch (JSDisconnectedException)
+        {
+        }
+        catch (JSException ex)
+        {
+            Logger.LogDebug(ex, "Civic Watch: the address couldn't follow the desk");
+        }
+    }
+
+    private IJSObjectReference? _pageUrl;
+
+    public async ValueTask DisposeAsync()
+    {
+        try
+        {
+            if (_pageUrl is not null) await _pageUrl.DisposeAsync();
+        }
+        catch (JSDisconnectedException)
+        {
+        }
+    }
     private string TabClass(string section) => _activeSection == section ? "active" : string.Empty;
     private string SignalClass(string section) => $"signal-card {(_activeSection == section ? "active" : string.Empty)}";
 
@@ -1525,6 +1538,7 @@
     {
         "state" => _snapshot.State.Summary,
         "federal" => _snapshot.Federal.Summary,
+        "events" => $"{EventsCount} events in the next 30 days from {LocalEventSources.All.Count} local calendars: concerts, games, festivals, classes, exhibits and more.",
         _ => _snapshot.Community.Summary
     };
 
@@ -1534,87 +1548,10 @@
         value is null ? "Date unavailable" : value.Value.ToString("dd-MM-yy", CultureInfo.InvariantCulture);
     private static string DateDay(DateOnly? value) => value?.Day.ToString("00", CultureInfo.InvariantCulture) ?? "—";
     private static string DateMonth(DateOnly? value) => value?.ToString("MMM", CultureInfo.InvariantCulture) ?? "TBD";
-    // ── Local event filters ───────────────────────────────────────────────
-    private const string AllCities = "All";
-    private string _cityFilter = AllCities;
-    private string _whenFilter = "all";
-    private int _radiusFilter;
-
-    private void OnWhenFilterChanged(ChangeEventArgs e) => _whenFilter = e.Value?.ToString() ?? "all";
-
-    private void OnRadiusFilterChanged(ChangeEventArgs e) =>
-        _radiusFilter = int.TryParse(e.Value?.ToString(), out var miles) ? miles : 0;
-
-    private bool IsFiltered => _cityFilter != AllCities || _whenFilter != "all" || _radiusFilter > 0;
-
-    private void ClearEventFilters()
-    {
-        _cityFilter = AllCities;
-        _whenFilter = "all";
-        _radiusFilter = 0;
-    }
-
-    // Only towns that actually have events right now get a chip - a filter for a town with
-    // nothing on is just noise. Nearest-first so the closest options are the easiest to reach.
-    private IReadOnlyList<string> AvailableCities =>
-        _snapshot is null
-            ? []
-            : _snapshot.Community.LocalEvents
-                .Select(e => e.City)
-                .Where(c => !string.IsNullOrWhiteSpace(c) && c != CivicPlaces.Unknown)
-                .Distinct()
-                .OrderBy(c => CivicPlaces.TownCoordinates.TryGetValue(c, out var town)
-                    ? CivicPlaces.MilesBetween(HomeLatitude, HomeLongitude, town.Latitude, town.Longitude)
-                    : double.MaxValue)
-                .ThenBy(c => c)
-                .ToList();
-
-    private IReadOnlyList<CivicEvent> FilteredEvents
-    {
-        get
-        {
-            if (_snapshot is null) return [];
-            var events = _snapshot.Community.LocalEvents.AsEnumerable();
-
-            if (_cityFilter != AllCities)
-            {
-                events = events.Where(e => e.City == _cityFilter);
-            }
-
-            if (_radiusFilter > 0)
-            {
-                // An event whose town could not be resolved has no distance, so it is excluded
-                // from a distance filter rather than silently treated as nearby.
-                events = events.Where(e => MilesFromHome(e) is { } miles && miles <= _radiusFilter);
-            }
-
-            if (_whenFilter != "all")
-            {
-                var now = DateTimeOffset.Now;
-                events = _whenFilter switch
-                {
-                    "week" => events.Where(e => e.StartAt is { } d && d >= now && d <= now.AddDays(7)),
-                    "month" => events.Where(e => e.StartAt is { } d && d >= now && d <= now.AddDays(30)),
-                    "weekend" => events.Where(e => e.StartAt is { } d && d >= now && d <= NextWeekendEnd(now)
-                                                   && d.DayOfWeek is DayOfWeek.Friday or DayOfWeek.Saturday or DayOfWeek.Sunday),
-                    _ => events
-                };
-            }
-
-            return events.OrderBy(e => e.StartAt ?? DateTimeOffset.MaxValue).ToList();
-        }
-    }
-
-    // End of the coming weekend: Sunday 23:59 of the current week, or of next week if today is
-    // already past it. Keeps "this weekend" meaningful on a Monday as well as a Saturday.
-    private static DateTimeOffset NextWeekendEnd(DateTimeOffset now)
-    {
-        var daysUntilSunday = ((int)DayOfWeek.Sunday - (int)now.DayOfWeek + 7) % 7;
-        return now.Date.AddDays(daysUntilSunday).AddDays(1).AddTicks(-1);
-    }
-
-    private static string EventDay(CivicEvent item) => item.StartAt?.Day.ToString("00", CultureInfo.InvariantCulture) ?? "—";
-    private static string EventMonth(CivicEvent item) => item.StartAt?.ToString("MMM", CultureInfo.InvariantCulture) ?? "TBD";
+    // Event times in Middle Georgia's clock (feeds give UTC).
+    private static DateTimeOffset? EventLocal(CivicEvent item) => item.StartAt is { } at ? TimeZoneInfo.ConvertTime(at, LocalEventDates.Eastern) : null;
+    private static string EventDay(CivicEvent item) => EventLocal(item)?.Day.ToString("00", CultureInfo.InvariantCulture) ?? "—";
+    private static string EventMonth(CivicEvent item) => EventLocal(item)?.ToString("MMM", CultureInfo.InvariantCulture) ?? "TBD";
 
     // ── Federal hearing filter ────────────────────────────────────────────
     private string _hearingFilter = "upcoming";
@@ -1652,7 +1589,7 @@
 
     private string EventMeta(CivicEvent item)
     {
-        var when = item.StartAt?.ToString("HH:mm", CultureInfo.InvariantCulture) ?? "Time unavailable";
+        var when = item.AllDay ? "All day" : EventLocal(item)?.ToString("HH:mm", CultureInfo.InvariantCulture) ?? "Time unavailable";
         // Town first after the time: with several towns in one feed, "where" is the thing being
         // scanned for. Distance rides along with it so "is that worth the drive" is answerable
         // without opening the listing.

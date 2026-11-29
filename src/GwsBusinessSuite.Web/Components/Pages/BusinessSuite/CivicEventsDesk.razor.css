@@ -1,0 +1,290 @@
+/* Civic Watch's Events desk (28-11-26). Colours come from the page's --civic-* tokens, which the
+   desk inherits from .civic-watch. */
+
+.civic-events {
+    min-width: 0;
+    padding: 1.15rem;
+    border: 1px solid var(--civic-line);
+    border-radius: var(--civic-radius);
+    background: var(--civic-surface);
+    color: var(--civic-ink);
+}
+
+.civic-events-head {
+    display: flex;
+    align-items: center;
+    gap: .75rem;
+    margin-bottom: 1rem;
+}
+
+.civic-events-head span {
+    color: var(--civic-muted);
+    font-size: var(--gws-type-xs);
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: .04em;
+}
+
+.civic-events-head h2 {
+    margin: 0;
+    font-size: var(--gws-type-lg);
+    font-weight: 750;
+}
+
+.civic-events-head b {
+    flex-shrink: 0;
+    margin-left: auto;
+    white-space: nowrap;
+    font-size: var(--gws-type-lg);
+    font-variant-numeric: tabular-nums;
+}
+
+.civic-events-icon {
+    display: grid;
+    place-items: center;
+    width: 2.4rem;
+    height: 2.4rem;
+    border-radius: var(--gws-radius-sm);
+    background: var(--civic-accent-soft);
+    color: var(--civic-accent-strong);
+}
+
+.civic-events-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: .4rem;
+    margin-bottom: .6rem;
+}
+
+.civic-events-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: .35rem;
+    min-height: 2rem;
+    padding: .25rem .75rem;
+    border: 1px solid var(--civic-line);
+    border-radius: var(--gws-radius-pill);
+    background: var(--civic-soft);
+    color: var(--civic-muted);
+    font-size: var(--gws-type-xs);
+    font-weight: 650;
+    cursor: pointer;
+}
+
+.civic-events-chip:hover {
+    color: var(--civic-ink);
+}
+
+.civic-events-chip.is-on {
+    border-color: var(--civic-accent);
+    background: var(--civic-accent-soft);
+    color: var(--civic-ink);
+}
+
+.civic-events-chip:focus-visible {
+    outline: 2px solid var(--gws-focus-color);
+    outline-offset: 2px;
+}
+
+.civic-events-chip-count {
+    opacity: .7;
+    font-variant-numeric: tabular-nums;
+}
+
+.civic-events-dates label {
+    display: inline-flex;
+    align-items: center;
+    gap: .4rem;
+    color: var(--civic-muted);
+    font-size: var(--gws-type-xs);
+    font-weight: 650;
+}
+
+.civic-events-dates input {
+    width: auto;
+}
+
+.civic-events-search {
+    position: relative;
+    max-width: 26rem;
+    margin-bottom: .6rem;
+}
+
+.civic-events-search i {
+    position: absolute;
+    top: 50%;
+    left: .65rem;
+    transform: translateY(-50%);
+    color: var(--civic-muted);
+    pointer-events: none;
+}
+
+.civic-events-search input {
+    padding-left: 2rem;
+}
+
+.civic-events-window {
+    margin: .4rem 0 .2rem;
+    color: var(--civic-muted);
+    font-size: var(--gws-type-xs);
+}
+
+.civic-events-day {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    margin: 1rem 0 .25rem;
+    padding: .35rem 0;
+    background: var(--civic-surface);
+    font-size: var(--gws-type-sm);
+    font-weight: 750;
+}
+
+.civic-events-day span {
+    color: var(--civic-muted);
+    font-weight: 600;
+}
+
+.civic-events-list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.civic-event {
+    display: grid;
+    grid-template-columns: 5.5rem minmax(0, 1fr) auto;
+    align-items: start;
+    gap: .75rem;
+    padding: .65rem .5rem;
+    border-top: 1px solid var(--civic-line);
+    border-radius: var(--gws-radius-sm);
+    color: var(--civic-ink);
+    text-decoration: none;
+}
+
+.civic-event:hover {
+    background: var(--civic-soft);
+}
+
+.civic-event:focus-visible {
+    outline: 2px solid var(--gws-focus-color);
+    outline-offset: 2px;
+}
+
+.civic-event-time {
+    padding-top: .1rem;
+    color: var(--civic-accent-strong);
+    font-size: var(--gws-type-xs);
+    font-weight: 750;
+    font-variant-numeric: tabular-nums;
+}
+
+.civic-event-body {
+    display: grid;
+    gap: .2rem;
+    min-width: 0;
+}
+
+.civic-event-body strong {
+    font-size: var(--gws-type-sm);
+    overflow-wrap: anywhere;
+}
+
+.civic-event-body small {
+    color: var(--civic-muted);
+    font-size: var(--gws-type-xs);
+}
+
+.civic-event-kind {
+    display: inline-flex;
+    align-items: center;
+    gap: .25rem;
+    margin-right: .35rem;
+    color: var(--civic-ink);
+    font-weight: 650;
+}
+
+.civic-event-summary {
+    display: -webkit-box;
+    overflow: hidden;
+    color: var(--civic-muted);
+    font-size: var(--gws-type-xs);
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+}
+
+.civic-event > .bi {
+    color: var(--civic-muted);
+}
+
+.civic-events-sources {
+    margin-top: 1.25rem;
+    padding-top: .85rem;
+    border-top: 1px solid var(--civic-line);
+    color: var(--civic-muted);
+    font-size: var(--gws-type-xs);
+}
+
+.civic-events-sources h3 {
+    margin: 0 0 .35rem;
+    color: var(--civic-ink);
+    font-size: var(--gws-type-sm);
+    font-weight: 750;
+}
+
+.civic-events-sources ul {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));
+    gap: .3rem 1rem;
+    margin: .5rem 0;
+    padding: 0;
+    list-style: none;
+}
+
+.civic-events-sources li {
+    display: grid;
+}
+
+.civic-events-sources a {
+    color: var(--civic-ink);
+    font-weight: 650;
+}
+
+.civic-events-gaps {
+    margin-bottom: 0;
+}
+
+/* Phones: the kind and town chips scroll sideways in one row each, and the time sits above the title. */
+@container gws-main (max-width: 575.98px) {
+    .civic-events {
+        padding: .9rem;
+    }
+
+    .civic-events-kinds,
+    .civic-events-towns {
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        padding-bottom: .25rem;
+        scrollbar-width: none;
+    }
+
+    .civic-events-chip {
+        flex: 0 0 auto;
+    }
+
+    .civic-event {
+        grid-template-columns: minmax(0, 1fr) auto;
+    }
+
+    .civic-event-time {
+        grid-column: 1 / -1;
+    }
+}
+
+@media (pointer: coarse) {
+    .civic-events-chip {
+        min-height: 2.75rem;
+    }
+}

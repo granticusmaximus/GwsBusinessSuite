@@ -85,7 +85,7 @@ public static class AutomationStarterWorkflows
         // The Macon Centreplex calendar (21-11-26): it publishes schema.org events, accepts the
         // workflow engine's own User-Agent, and its robots.txt allows it. This used to fetch
         // Eventbrite posing as Chrome, which the house rules forbid (Eventbrite refuses the server
-        // with an honest User-Agent; see EventbriteEventsSource).
+        // with an honest User-Agent, so it was dropped as a source on 28-11-26).
         var fetch = NewNode("Fetch events page", "core.httpRequest", 400, 160,
             "{\"method\":\"GET\",\"url\":\"https://www.maconcentreplex.org/events/\",\"headers\":{},\"body\":\"\"}");
         // maxMiles 25 keeps it to things worth driving to from Kathleen; online listings are

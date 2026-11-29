@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.RegularExpressions;
 using GwsBusinessSuite.Application.GovernmentIntelligence;
 using Microsoft.Extensions.Caching.Memory;
@@ -19,33 +20,37 @@ public interface ILocalEventsScraperService
     IReadOnlyList<CivicEvent> GetCachedEventsOrEmpty();
 }
 
-// Neither of these sources renders its event data in the raw server HTML - both need a
-// real (headless) browser to execute their client-side JS before the DOM contains
-// anything. This is the only Playwright-based scraper in the app; every other
-// GovernmentIntelligenceService source is plain HttpClient + regex because it happens to
-// be server-rendered. Visit Macon (Algolia, client-rendered) joined these in 2026-10. Two other candidate sources (Warner Robins city + its CVB) actively
-// block headless Chrome entirely, and two more (Visit Perry/Wix, Perry Area Chamber) are
-// client-only app shells with no discoverable public event data - neither is scraped here.
+// The Events desk's hourly read (28-11-26: every local event, kept in LocalEvent rows so any date or
+// range shows). The feed sources (LocalEventSources: Perry's city calendar and special events, the
+// Museum of Aviation, Mercer and the Grand Opera House) are plain HTTP in the format each publishes.
+// Two sources render their listings in the browser only (the Robins Region Chamber's GrowthZone page
+// and Visit Macon's Algolia list), so they're read with a headless browser here: the only Playwright
+// reader in the app. Perry's calendar used to be one, and timed out every hour; its iCal feed replaced
+// it. Eventbrite refused the server (405) and was dropped. Warner Robins' city site and its visitor
+// bureau can't be read (a bot challenge, and a lapsed domain), so they aren't sources.
 public sealed class LocalEventsScraperService(
     IMemoryCache cache,
-    IEventbriteEventsSource eventbrite,
+    LocalEventFeedReader feedReader,
+    LocalEventStore store,
+    ILocalEventsService events,
     ILogger<LocalEventsScraperService> logger) : ILocalEventsScraperService
 {
     private const string CacheKey = "government-intelligence:local-events";
-    private static readonly TimeSpan CacheDuration = TimeSpan.FromHours(1);
+    private static readonly TimeSpan CacheDuration = TimeSpan.FromHours(2);
+    // What the Community desk's "Coming up" and the Events count read: the same next 30 days the Events
+    // desk opens on, so the two numbers agree.
+    private const int CachedDays = LocalEventsBrowse.UpcomingDays;
 
-    private const string PerryCalendarUrl = "https://www.perry-ga.gov/calendar-all-events";
     private const string ChamberEventsUrl = "https://chamber.robinsregion.com/events/";
     // Visit Macon's listings come from an Algolia index rendered client-side, and the list only
     // fills once it is scrolled into view (verified 2026-10-07) - hence Playwright plus scrolling.
     private const string VisitMaconEventsUrl = "https://www.visitmacon.org/events/";
-    private const string VisitMaconSource = "Visit Macon";
+    private const string VisitMaconSource = LocalEventSources.VisitMaconName;
 
     private static readonly Regex TitlePunctuationRegex = new(@"[^\w\s]", RegexOptions.Compiled);
     private static readonly Regex WhitespaceRegex = new(@"\s+", RegexOptions.Compiled);
-    private static readonly Regex PerryTimeRegex = new(
-        @"^(?<hour>\d{1,2})(?::(?<minute>\d{2}))?(?<meridiem>[ap])$",
-        RegexOptions.IgnoreCase | RegexOptions.Compiled);
+    private static readonly Regex MissingZipRegex = new(@"\s+0$", RegexOptions.Compiled);
+    private static readonly Regex OffsetRegex = new(@"(?:Z|[+-]\d{2}:?\d{2})$", RegexOptions.Compiled);
 
     public IReadOnlyList<CivicEvent> GetCachedEventsOrEmpty() =>
         cache.TryGetValue(CacheKey, out IReadOnlyList<CivicEvent>? cached) && cached is not null
@@ -54,44 +59,63 @@ public sealed class LocalEventsScraperService(
 
     public async Task<IReadOnlyList<CivicEvent>> RefreshAsync(CancellationToken ct = default)
     {
-        IReadOnlyList<CivicEvent> events;
-        try
-        {
-            events = await ScrapeAsync(ct);
-        }
-        catch (Exception ex)
-        {
-            // Total failure (e.g. browser install missing) - keep serving the last good
-            // snapshot rather than blanking the section out.
-            logger.LogWarning(ex, "Local Events: Playwright refresh failed entirely");
-            events = GetCachedEventsOrEmpty();
-        }
+        // What was kept from before, straight away: a restart doesn't leave the panel empty while the
+        // sources are read.
+        if (GetCachedEventsOrEmpty().Count == 0) await CacheUpcomingAsync(ct);
 
-        // Eventbrite is a plain HTTP + JSON pull, so it is fetched separately from the two
-        // Playwright scrapes and merged: a browser failure must not take out the source that
-        // supplies most of the volume, and vice versa.
-        IReadOnlyList<CivicEvent> eventbriteEvents = [];
+        var now = DateTimeOffset.UtcNow;
+        var today = LocalEventDates.LocalDate(now, LocalEventDates.Eastern);
+        var counts = new List<string>();
+
+        IReadOnlyList<CivicEvent> scraped = [];
         try
         {
-            eventbriteEvents = await eventbrite.FetchAsync(ct);
+            scraped = await ScrapeAsync(ct);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            logger.LogWarning(ex, "Local Events: Eventbrite pull failed");
+            // Total failure (e.g. browser install missing): the feeds below still run.
+            logger.LogWarning(ex, "Local Events: Playwright read failed entirely");
+        }
+        foreach (var group in scraped.GroupBy(e => e.Source))
+        {
+            var saved = await store.SaveAsync(group.Key, group.Select(LocalEventSources.WithKind).ToList(), complete: true, now, ct);
+            counts.Add($"{group.Key} {saved}");
         }
 
-        var merged = events
-            .Concat(eventbriteEvents)
-            .GroupBy(e => e.Url, StringComparer.OrdinalIgnoreCase)
-            .Select(g => g.First())
-            .OrderBy(e => e.StartAt ?? DateTimeOffset.MaxValue)
-            .ToList();
+        foreach (var source in LocalEventSources.Feeds)
+        {
+            var (found, ok) = await feedReader.ReadAsync(source, today, ct);
+            if (!ok)
+            {
+                counts.Add($"{source.Name} unread");
+                continue;
+            }
+            var saved = await store.SaveAsync(source.Name, found, complete: true, now, ct);
+            counts.Add($"{source.Name} {saved}");
+        }
 
-        cache.Set(CacheKey, merged, CacheDuration);
-        logger.LogInformation(
-            "Local Events: {Scraped} scraped + {Eventbrite} Eventbrite = {Total} after de-duplication",
-            events.Count, eventbriteEvents.Count, merged.Count);
-        return merged;
+        await store.PruneAsync(now, ct);
+        var upcoming = await CacheUpcomingAsync(ct);
+        logger.LogInformation("Local Events: {Count} upcoming in the next {Days} days ({Sources})",
+            upcoming.Count, CachedDays, string.Join(", ", counts));
+        return upcoming;
+    }
+
+    private async Task<IReadOnlyList<CivicEvent>> CacheUpcomingAsync(CancellationToken ct)
+    {
+        try
+        {
+            var today = LocalEventDates.LocalDate(DateTimeOffset.UtcNow, LocalEventDates.Eastern);
+            var upcoming = await events.FindAsync(new LocalEventQuery(today, today.AddDays(CachedDays)), ct);
+            cache.Set(CacheKey, upcoming, CacheDuration);
+            return upcoming;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogWarning(ex, "Local Events: the kept events couldn't be read");
+            return GetCachedEventsOrEmpty();
+        }
     }
 
     private async Task<IReadOnlyList<CivicEvent>> ScrapeAsync(CancellationToken ct)
@@ -103,20 +127,6 @@ public sealed class LocalEventsScraperService(
         });
 
         var events = new List<CivicEvent>();
-
-        try
-        {
-            await using var perryPage = await browser.NewPageAsync();
-            await perryPage.GotoAsync(PerryCalendarUrl, new PageGotoOptions { WaitUntil = WaitUntilState.DOMContentLoaded, Timeout = 45000 });
-            // FullCalendar finishes its client-side render a moment after the network
-            // goes idle - a short settle delay avoids reading an incomplete DOM.
-            await perryPage.WaitForTimeoutAsync(2000);
-            events.AddRange(await ExtractPerryEventsAsync(perryPage));
-        }
-        catch (Exception ex)
-        {
-            logger.LogWarning(ex, "Local Events: Perry, GA calendar scrape failed");
-        }
 
         try
         {
@@ -167,19 +177,22 @@ public sealed class LocalEventsScraperService(
             var venueEl = await card.QuerySelectorAsync(".card__location");
             var venue = venueEl is null ? string.Empty : CleanText(await venueEl.InnerTextAsync());
             var addressEl = await card.QuerySelectorAsync(".card__address");
-            var address = addressEl is null ? string.Empty : CleanText(await addressEl.InnerTextAsync());
+            // A listing without a ZIP code shows "GA 0".
+            var address = addressEl is null ? string.Empty : MissingZipRegex.Replace(CleanText(await addressEl.InnerTextAsync()), string.Empty);
             var city = CivicPlaces.Resolve(string.Empty, $"{address} {venue}");
 
+            // Visit Macon gives days only: an all-day event, its end the morning after its last day.
             results.Add(new CivicEvent(
                 title,
                 new Uri(new Uri(VisitMaconEventsUrl), href).AbsoluteUri,
                 start,
-                end,
+                (end ?? start)?.AddDays(1),
                 string.Join(", ", new[] { venue, address }.Where(x => !string.IsNullOrWhiteSpace(x))),
                 VisitMaconSource,
                 null,
-                city,
-                CivicPlaces.MilesFor(city)));
+                city == CivicPlaces.Unknown ? CivicPlaces.Macon : city,
+                CivicPlaces.MilesFor(city == CivicPlaces.Unknown ? CivicPlaces.Macon : city),
+                AllDay: true));
         }
         return results;
     }
@@ -221,68 +234,12 @@ public sealed class LocalEventsScraperService(
     {
         value = default;
         if (day < 1 || day > DateTime.DaysInMonth(year, month)) return false;
-        value = new DateTimeOffset(new DateTime(year, month, day), TimeSpan.Zero);
+        value = LocalEventDates.StartOfDay(new DateOnly(year, month, day), LocalEventDates.Eastern);
         return true;
     }
 
     // Public + operates on IPage so tests can call it directly against
     // page.SetContentAsync(fixtureHtml) - the exact same code path as production.
-    public static async Task<List<CivicEvent>> ExtractPerryEventsAsync(IPage page)
-    {
-        var results = new List<CivicEvent>();
-        foreach (var eventEl in await page.QuerySelectorAllAsync(".fc-event"))
-        {
-            // FullCalendar's month view renders the day-cell dates in a separate sibling
-            // table (.fc-bg, one row of <td data-date="..."> per weekday) from the event
-            // cells (.fc-content-skeleton, one row per stacking "lane") - the two are NOT
-            // nested, they're correlated purely by column position within their shared
-            // .fc-row. So the date has to be looked up via the event's column index, not
-            // via a DOM-ancestor walk.
-            var dateAttr = await eventEl.EvaluateAsync<string?>("""
-                el => {
-                    const row = el.closest('.fc-row');
-                    const eventTd = el.closest('td');
-                    if (!row || !eventTd) return null;
-                    const colIndex = Array.from(eventTd.parentElement.children).indexOf(eventTd);
-                    const bgRow = row.querySelector('.fc-bg tr');
-                    const dateCell = bgRow?.children[colIndex];
-                    return dateCell ? dateCell.getAttribute('data-date') : null;
-                }
-                """);
-            if (string.IsNullOrWhiteSpace(dateAttr))
-            {
-                continue;
-            }
-
-            var titleEl = await eventEl.QuerySelectorAsync(".fc-title");
-            var title = CleanText(titleEl is null ? string.Empty : await titleEl.InnerTextAsync());
-            if (string.IsNullOrWhiteSpace(title))
-            {
-                continue;
-            }
-
-            var timeEl = await eventEl.QuerySelectorAsync(".fc-time");
-            var timeText = CleanText(timeEl is null ? string.Empty : await timeEl.InnerTextAsync());
-
-            results.Add(new CivicEvent(
-                title,
-                // No per-event URL exists - clicking an event opens a JS modal
-                // (.calendar-event-viewer), not a distinct page - so link back to the
-                // calendar itself rather than leaving Url empty.
-                PerryCalendarUrl,
-                ParsePerryStartAt(dateAttr!, timeText),
-                null,
-                string.Empty,
-                "Perry, GA City Calendar",
-                null,
-                // The city calendar only ever lists Perry events, so this needs no resolving.
-                CivicPlaces.Perry,
-                CivicPlaces.MilesFor(CivicPlaces.Perry)));
-        }
-
-        return results;
-    }
-
     public static async Task<List<CivicEvent>> ExtractChamberEventsAsync(IPage page)
     {
         var results = new List<CivicEvent>();
@@ -326,7 +283,7 @@ public sealed class LocalEventsScraperService(
                 startAt,
                 endAt,
                 location,
-                "Robins Region Chamber of Commerce",
+                LocalEventSources.ChamberName,
                 imageUrl,
                 // The chamber covers the whole Robins region (Warner Robins, Centerville,
                 // Bonaire, Perry...), so the city has to be recovered from the listing itself
@@ -371,32 +328,17 @@ public sealed class LocalEventsScraperService(
         (ev.StartAt is { } s && s.TimeOfDay != TimeSpan.Zero ? 1 : 0) +
         (string.IsNullOrEmpty(ev.ImageUrl) ? 0 : 1);
 
-    private static DateTimeOffset? ParsePerryStartAt(string isoDate, string timeText)
+    // An offset in the text is kept; a bare local time ("2026-07-21T08:30") is Middle Georgia's. It used
+    // to be read as UTC, which put a 7 pm event at 2 pm and a midnight start on the day before.
+    private static DateTimeOffset? ParseIsoOrNull(string? value)
     {
-        if (!DateOnly.TryParseExact(isoDate, "yyyy-MM-dd", out var date))
-        {
-            return null;
-        }
-
-        var match = PerryTimeRegex.Match(timeText);
-        if (!match.Success)
-        {
-            return new DateTimeOffset(date.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
-        }
-
-        var hour = int.Parse(match.Groups["hour"].Value);
-        var minute = match.Groups["minute"].Success ? int.Parse(match.Groups["minute"].Value) : 0;
-        var isPm = match.Groups["meridiem"].Value.Equals("p", StringComparison.OrdinalIgnoreCase);
-        if (isPm && hour < 12) hour += 12;
-        if (!isPm && hour == 12) hour = 0;
-
-        return new DateTimeOffset(date.ToDateTime(new TimeOnly(hour, minute)), TimeSpan.Zero);
+        if (string.IsNullOrWhiteSpace(value)) return null;
+        value = value.Trim();
+        if (OffsetRegex.IsMatch(value))
+            return DateTimeOffset.TryParse(value, CultureInfo.InvariantCulture, DateTimeStyles.None, out var withOffset) ? withOffset : null;
+        if (!DateTime.TryParse(value, CultureInfo.InvariantCulture, DateTimeStyles.None, out var local)) return null;
+        return new DateTimeOffset(local, LocalEventDates.Eastern.GetUtcOffset(local));
     }
-
-    private static DateTimeOffset? ParseIsoOrNull(string? value) =>
-        !string.IsNullOrWhiteSpace(value) && DateTime.TryParse(value, out var parsed)
-            ? new DateTimeOffset(parsed, TimeSpan.Zero)
-            : null;
 
     private static string CleanText(string value) =>
         WhitespaceRegex.Replace(value, " ").Trim();

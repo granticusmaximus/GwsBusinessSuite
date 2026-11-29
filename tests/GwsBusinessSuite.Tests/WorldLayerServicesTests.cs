@@ -92,8 +92,8 @@ public sealed class WorldLayerServicesTests
             return string.Join('\t', f);
         }
         var tsv = string.Join('\n',
-            Row("1", "19", "195", "4", "3", "12", "4", "Kharkiv, Kharkiv, Ukraine", "49.98", "36.25", "https://a.example/strike", actor1: "RUSSIA", actor2: "UKRAINE"),
-            Row("2", "19", "195", "4", "1", "9", "4", "Kharkiv, Kharkiv, Ukraine", "49.99", "36.24", "https://b.example/strike"),
+            Row("1", "19", "195", "4", "3", "12", "4", "Kharkiv, Kharkiv, Ukraine", "49.98", "36.25", "https://a.example/news/russian-missile-strike-hits-kharkiv", actor1: "RUSSIA", actor2: "UKRAINE"),
+            Row("2", "19", "195", "4", "1", "9", "4", "Kharkiv, Kharkiv, Ukraine", "49.99", "36.24", "https://b.example/world/kharkiv-shelling-leaves-homes-damaged.html"),
             Row("3", "18", "182", "4", "4", "20", "4", "Leeds, United Kingdom", "53.8", "-1.5", "https://c.example/assault"),
             Row("4", "19", "190", "4", "1", "2", "4", "Toronto, Ontario, Canada", "43.7", "-79.4", "https://d.example/thin"),
             Row("5", "20", "202", "4", "2", "6", "1", "Sudan", "15", "30", "https://e.example/country-only"),
@@ -102,7 +102,7 @@ public sealed class WorldLayerServicesTests
             Row("8", "14", "141", "3", "5", "30", "4", "Paris, France", "48.86", "2.35", "https://h.example/protest"));
 
         var events = ConflictEventService.ParseGdeltExport(tsv);
-        events.Select(e => e.Url).Should().Equal("https://a.example/strike", "https://b.example/strike");
+        events.Select(e => e.Url).Should().Equal("https://a.example/news/russian-missile-strike-hits-kharkiv", "https://b.example/world/kharkiv-shelling-leaves-homes-damaged.html");
 
         var pins = ConflictEventService.Reported(events);
         pins.Should().ContainSingle().Which.Should().Match<HazardFeature>(p => p.Kind == HazardKinds.Conflict

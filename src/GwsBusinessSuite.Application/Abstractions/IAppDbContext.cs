@@ -164,6 +164,7 @@ public interface IAppDbContext : IAsyncDisposable
     DbSet<SemanticSearchDocument> SemanticSearchDocuments { get; }
     DbSet<WatchedTopic> WatchedTopics { get; }
     DbSet<NewsItem> NewsItems { get; }
+    DbSet<LocalEvent> LocalEvents { get; }
     DbSet<PodcastShow> PodcastShows { get; }
     DbSet<PodcastEpisode> PodcastEpisodes { get; }
     DbSet<CmsKnowledgeSource> CmsKnowledgeSources { get; }

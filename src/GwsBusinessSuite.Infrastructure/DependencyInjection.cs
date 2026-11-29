@@ -1546,15 +1546,16 @@ public static class DependencyInjection
             client.Timeout = TimeSpan.FromSeconds(20);
         }).AddHttpMessageHandler<RefusedHostPauseHandler>();
         services.AddHostedService<GovernmentIntelligenceRefreshBackgroundService>();
-        services.AddHttpClient(nameof(EventbriteEventsSource), client =>
+        // The Civic Watch Events desk's feed sources (28-11-26): an honest name, and a site that refuses
+        // the server is left alone for a day. Eventbrite (refused, 405) was dropped.
+        services.AddHttpClient(LocalEventFeedReader.ClientName, client =>
         {
-            // An honest User-Agent (20-11-26): it used to pose as a desktop browser to get past
-            // Eventbrite's challenge page, which the house rules forbid. Eventbrite now refuses the
-            // server (405), and RefusedHostPauseHandler leaves it alone for a day each time.
             client.Timeout = TimeSpan.FromSeconds(30);
-            client.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0 (compatible; GWSuite/1.0; +https://grantwatson.dev)");
+            client.DefaultRequestHeaders.UserAgent.ParseAdd($"Mozilla/5.0 (compatible; {LocalEventFeedReader.ProductToken}/1.0; +https://www.gwsapp.net)");
         }).AddHttpMessageHandler<RefusedHostPauseHandler>();
-        services.AddSingleton<IEventbriteEventsSource, EventbriteEventsSource>();
+        services.AddSingleton<LocalEventFeedReader>();
+        services.AddSingleton<LocalEventStore>();
+        services.AddSingleton<ILocalEventsService, LocalEventsService>();
         services.AddSingleton<ILocalEventsScraperService, LocalEventsScraperService>();
         services.AddHostedService<LocalEventsRefreshBackgroundService>();
         var congressApiKey = configuration["CongressApi:ApiKey"] is { Length: > 0 } key ? key : "DEMO_KEY";

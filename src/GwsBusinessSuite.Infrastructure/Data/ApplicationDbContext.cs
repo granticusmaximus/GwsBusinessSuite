@@ -239,6 +239,7 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
     public DbSet<SemanticSearchDocument> SemanticSearchDocuments => Set<SemanticSearchDocument>();
     public DbSet<WatchedTopic> WatchedTopics => Set<WatchedTopic>();
     public DbSet<NewsItem> NewsItems => Set<NewsItem>();
+    public DbSet<LocalEvent> LocalEvents => Set<LocalEvent>();
     public DbSet<PodcastShow> PodcastShows => Set<PodcastShow>();
     public DbSet<PodcastEpisode> PodcastEpisodes => Set<PodcastEpisode>();
     public DbSet<CmsKnowledgeSource> CmsKnowledgeSources => Set<CmsKnowledgeSource>();
@@ -973,6 +974,21 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
         modelBuilder.Entity<NewsItem>().HasIndex(x => new { x.TopicId, x.FetchedAtUnixSeconds });
         modelBuilder.Entity<NewsItem>().HasIndex(x => x.PublishedAtUnixSeconds);
         modelBuilder.Entity<NewsItem>().HasIndex(x => x.Url);
+        modelBuilder.Entity<LocalEvent>(entity =>
+        {
+            entity.Property(x => x.Source).HasMaxLength(100);
+            entity.Property(x => x.SourceKey).HasMaxLength(400);
+            entity.Property(x => x.Title).HasMaxLength(300);
+            entity.Property(x => x.Url).HasMaxLength(1000);
+            entity.Property(x => x.Location).HasMaxLength(300);
+            entity.Property(x => x.City).HasMaxLength(60);
+            entity.Property(x => x.Kind).HasMaxLength(30);
+            entity.Property(x => x.Summary).HasMaxLength(600);
+            entity.Property(x => x.ImageUrl).HasMaxLength(1000);
+            entity.HasIndex(x => new { x.Source, x.SourceKey }).IsUnique();
+            entity.HasIndex(x => x.StartAtUnixSeconds);
+            entity.HasIndex(x => x.EndAtUnixSeconds);
+        });
 
         modelBuilder.Entity<PodcastShow>().HasIndex(x => x.Category);
         modelBuilder.Entity<PodcastShow>().HasIndex(x => x.ItunesId);
@@ -1129,6 +1145,13 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
         {
             entry.Entity.FetchedAtUnixSeconds = entry.Entity.FetchedAt.ToUnixTimeSeconds();
             entry.Entity.PublishedAtUnixSeconds = entry.Entity.PublishedAt?.ToUnixTimeSeconds();
+        }
+
+        foreach (var entry in ChangeTracker.Entries<LocalEvent>()
+                     .Where(entry => entry.State is EntityState.Added or EntityState.Modified))
+        {
+            entry.Entity.StartAtUnixSeconds = entry.Entity.StartAt.ToUnixTimeSeconds();
+            entry.Entity.EndAtUnixSeconds = (entry.Entity.EndAt ?? entry.Entity.StartAt).ToUnixTimeSeconds();
         }
 
         foreach (var entry in ChangeTracker.Entries<Article>()

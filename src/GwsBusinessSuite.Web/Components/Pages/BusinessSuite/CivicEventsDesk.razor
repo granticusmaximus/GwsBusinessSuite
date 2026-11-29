@@ -1,0 +1,344 @@
+@using System.Globalization
+@using GwsBusinessSuite.Application.GovernmentIntelligence
+@using Microsoft.AspNetCore.WebUtilities
+@inject ILocalEventsService Events
+@inject NavigationManager Navigation
+@inject IJSRuntime JS
+@inject ILogger<CivicEventsDesk> Logger
+@implements IAsyncDisposable
+
+@* Civic Watch's Events desk (28-11-26, Grant: "any and all events that are happening within those
+   cities", by a date range, a single date or a type). Every source's events are kept
+   (LocalEventsService); the desk loads the chosen days once and filters by type, town and words as
+   chips are clicked. The view lives in the address (LocalEventsBrowse.Url). *@
+<section class="civic-events" aria-labelledby="civic-events-title">
+    <header class="civic-events-head">
+        <div class="civic-events-icon" aria-hidden="true"><i class="bi bi-calendar-event"></i></div>
+        <div>
+            <span>What's on</span>
+            <h2 id="civic-events-title">Perry, Warner Robins, Kathleen &amp; Macon</h2>
+        </div>
+        <b aria-label="@($"{Visible.Count} events")">@Visible.Count</b>
+    </header>
+
+    <div class="civic-events-row" role="group" aria-label="When">
+        @foreach (var (key, label) in LocalEventsBrowse.WhenOptions)
+        {
+            <button type="button" class="civic-events-chip @(_state.When == key ? "is-on" : "")" aria-pressed="@(_state.When == key ? "true" : "false")"
+                    @onclick="() => SetWhenAsync(key)">@label</button>
+        }
+    </div>
+    @if (_state.When == LocalEventsBrowse.Day)
+    {
+        <div class="civic-events-row civic-events-dates">
+            <label>Day <input type="date" class="form-control form-control-sm" value="@DateValue(_state.Day ?? _today)" @onchange="OnDayChangedAsync" /></label>
+        </div>
+    }
+    else if (_state.When == LocalEventsBrowse.Range)
+    {
+        <div class="civic-events-row civic-events-dates">
+            <label>From <input type="date" class="form-control form-control-sm" value="@DateValue(_window.From)" @onchange="OnFromChangedAsync" /></label>
+            <label>To <input type="date" class="form-control form-control-sm" value="@DateValue(_window.To)" @onchange="OnToChangedAsync" /></label>
+        </div>
+    }
+
+    <div class="civic-events-search">
+        <i class="bi bi-search" aria-hidden="true"></i>
+        <input type="search" class="form-control form-control-sm" placeholder="Search events, places and sources" aria-label="Search events"
+               @bind="_text" @bind:event="oninput" @bind:after="TextChangedAsync" />
+    </div>
+
+    <div class="civic-events-row civic-events-kinds" role="group" aria-label="Kind of event">
+        <button type="button" class="civic-events-chip @(_state.Kind.Length == 0 ? "is-on" : "")" aria-pressed="@(_state.Kind.Length == 0 ? "true" : "false")"
+                title="Every kind except government meetings" @onclick='() => SetKindAsync("")'>
+            All events <span class="civic-events-chip-count">@KindCount("")</span>
+        </button>
+        @foreach (var kind in LocalEventKinds.All.Where(kind => KindCount(kind) > 0 || kind == _state.Kind))
+        {
+            <button type="button" class="civic-events-chip @(_state.Kind == kind ? "is-on" : "")" aria-pressed="@(_state.Kind == kind ? "true" : "false")"
+                    @onclick="() => SetKindAsync(kind)">
+                <i class="bi @LocalEventKinds.Icon(kind)" aria-hidden="true"></i>@LocalEventKinds.Label(kind) <span class="civic-events-chip-count">@KindCount(kind)</span>
+            </button>
+        }
+    </div>
+
+    <div class="civic-events-row civic-events-towns" role="group" aria-label="Town">
+        <button type="button" class="civic-events-chip @(_state.Town.Length == 0 ? "is-on" : "")" aria-pressed="@(_state.Town.Length == 0 ? "true" : "false")"
+                @onclick='() => SetTownAsync("")'>All towns</button>
+        @foreach (var town in Towns)
+        {
+            <button type="button" class="civic-events-chip @(string.Equals(_state.Town, town, StringComparison.OrdinalIgnoreCase) ? "is-on" : "")"
+                    aria-pressed="@(string.Equals(_state.Town, town, StringComparison.OrdinalIgnoreCase) ? "true" : "false")" @onclick="() => SetTownAsync(town)">
+                <i class="bi bi-geo-alt" aria-hidden="true"></i>@town <span class="civic-events-chip-count">@TownCount(town)</span>
+            </button>
+        }
+    </div>
+
+    <p class="civic-events-window">@LocalEventsBrowse.Describe(_window.From, _window.To)</p>
+
+    @if (_events is null)
+    {
+        <LoadingIndicator Message="Loading events…" />
+    }
+    else if (_loadError is not null)
+    {
+        <CivicWatchEmptyState Icon="bi-exclamation-triangle" Message="@_loadError" />
+    }
+    else if (Visible.Count == 0)
+    {
+        <CivicWatchEmptyState Icon="bi-calendar2-x" Message="@EmptyMessage" />
+    }
+    else
+    {
+        @foreach (var day in Visible.GroupBy(DayFor).OrderBy(group => group.Key))
+        {
+            <h3 class="civic-events-day">@LocalEventsBrowse.Heading(day.Key, _today) <span>(@day.Count())</span></h3>
+            <ul class="civic-events-list">
+                @foreach (var item in day)
+                {
+                    <li>
+                        <a class="civic-event" href="@item.Url" target="_blank" rel="noopener noreferrer">
+                            <span class="civic-event-time">@TimeLabel(item)</span>
+                            <span class="civic-event-body">
+                                <strong>@item.Title</strong>
+                                <small>
+                                    <span class="civic-event-kind" data-kind="@item.Kind"><i class="bi @LocalEventKinds.Icon(item.Kind)" aria-hidden="true"></i>@LocalEventKinds.Label(item.Kind)</span>
+                                    @Where(item)
+                                </small>
+                                @if (!string.IsNullOrWhiteSpace(item.Summary))
+                                {
+                                    <span class="civic-event-summary">@item.Summary</span>
+                                }
+                                <small class="civic-event-source">@item.Source@(Through(item) is { } through ? $" · {through}" : "")</small>
+                            </span>
+                            <i class="bi bi-arrow-up-right" aria-hidden="true"></i>
+                        </a>
+                    </li>
+                }
+            </ul>
+        }
+    }
+
+    <footer class="civic-events-sources">
+        <h3>Where these come from</h3>
+        <p>
+            Read every hour from the sources' own published calendars, under this app's name, as each site's
+            robots.txt allows. Each event links to its source for details and tickets.
+        </p>
+        <ul>
+            @foreach (var source in _sources)
+            {
+                <li>
+                    <a href="@source.Url" target="_blank" rel="noopener noreferrer">@source.Name</a>
+                    <span>@source.Town · @(source.Upcoming == 1 ? "1 upcoming" : $"{source.Upcoming} upcoming")@(source.LastSeenAt is { } seen ? $" · read {TimeZoneInfo.ConvertTime(seen, LocalEventDates.Eastern).ToString("dd-MM-yy HH:mm", CultureInfo.InvariantCulture)}" : " · not read yet")</span>
+                </li>
+            }
+        </ul>
+        <p class="civic-events-gaps">
+            Not included: Warner Robins' city site (it blocks automated readers) and its visitor bureau (its
+            web address lapsed), the Macon library's calendar (its host asks crawlers to stay out),
+            Eventbrite (it refuses this server), and Facebook, Instagram and Nextdoor (their terms forbid it).
+            Kathleen has no calendar of its own; its events come from county-wide sources.
+        </p>
+    </footer>
+</section>
+
+@code {
+    private LocalEventsBrowseState _state = new();
+    private (DateOnly From, DateOnly To) _window;
+    private DateOnly _today;
+    private string _text = string.Empty;
+    private IReadOnlyList<CivicEvent>? _events;
+    private IReadOnlyList<LocalEventSourceStatus> _sources = [];
+    private string? _loadError;
+    private IJSObjectReference? _module;
+    private string? _lastUrl;
+    private (DateOnly From, DateOnly To)? _loadedWindow;
+
+    private static TimeZoneInfo Zone => LocalEventDates.Eastern;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _today = LocalEventDates.LocalDate(DateTimeOffset.UtcNow, Zone);
+        var query = QueryHelpers.ParseQuery(Navigation.ToAbsoluteUri(Navigation.Uri).Query);
+        _state = LocalEventsBrowse.Parse(name => query.TryGetValue(name, out var value) ? value.ToString() : null);
+        _text = _state.Text;
+        _window = LocalEventsBrowse.Window(_state, _today);
+        await LoadAsync();
+        try
+        {
+            _sources = await Events.SourcesAsync();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "Civic Watch: the event sources couldn't be listed");
+        }
+    }
+
+    private async Task LoadAsync()
+    {
+        _window = LocalEventsBrowse.Window(_state, _today);
+        if (_loadedWindow == _window && _events is not null) return;
+        _loadError = null;
+        try
+        {
+            _events = await Events.FindAsync(new LocalEventQuery(_window.From, _window.To, IncludeMeetings: true));
+            _loadedWindow = _window;
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Civic Watch: events couldn't be loaded");
+            _events = [];
+            _loadError = "Events couldn't be loaded. Try again in a moment.";
+        }
+    }
+
+    private LocalEventQuery Filter(string? kind = null, string? town = null) =>
+        new(_window.From, _window.To, kind ?? _state.Kind, town ?? _state.Town, _text);
+
+    private IReadOnlyList<CivicEvent> Visible => (_events ?? []).Where(item => Filter().Matches(item, Zone)).ToList();
+
+    private int KindCount(string kind)
+    {
+        var filter = Filter(kind: kind);
+        return (_events ?? []).Count(item => filter.Matches(item, Zone));
+    }
+
+    private int TownCount(string town)
+    {
+        var filter = Filter(town: town);
+        return (_events ?? []).Count(item => filter.Matches(item, Zone));
+    }
+
+    // The four towns asked for, then any other with events in view (nearest first).
+    private IReadOnlyList<string> Towns => LocalEventsBrowse.HomeTowns
+        .Concat((_events ?? []).Select(item => item.City)
+            .Where(city => !string.IsNullOrWhiteSpace(city) && city != CivicPlaces.Unknown)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Where(city => !LocalEventsBrowse.HomeTowns.Contains(city, StringComparer.OrdinalIgnoreCase))
+            .OrderBy(city => CivicPlaces.MilesFor(city) ?? double.MaxValue))
+        .ToList();
+
+    // An event that began before the window (an exhibit since October) is listed on its first day.
+    private DateOnly DayFor(CivicEvent item)
+    {
+        var start = LocalEventDates.LocalDate(item.StartAt!.Value, Zone);
+        return start < _window.From ? _window.From : start;
+    }
+
+    private string TimeLabel(CivicEvent item)
+    {
+        var start = TimeZoneInfo.ConvertTime(item.StartAt!.Value, Zone);
+        if (DateOnly.FromDateTime(start.DateTime) < _window.From) return "Ongoing";
+        if (item.AllDay) return "All day";
+        if (item.EndAt is { } end && end > item.StartAt)
+        {
+            var local = TimeZoneInfo.ConvertTime(end, Zone);
+            if (local.Date == start.Date) return $"{start.ToString("HH:mm", CultureInfo.InvariantCulture)}–{local.ToString("HH:mm", CultureInfo.InvariantCulture)}";
+        }
+        return start.ToString("HH:mm", CultureInfo.InvariantCulture);
+    }
+
+    // "Through 15-03-27" for an event that runs past its first day.
+    private static string? Through(CivicEvent item)
+    {
+        if (item.EndAt is not { } end || end <= item.StartAt) return null;
+        var first = LocalEventDates.LocalDate(item.StartAt!.Value, Zone);
+        var last = LocalEventDates.LocalDate(LocalEventDates.LastMoment(end, item.AllDay), Zone);
+        return last > first ? $"through {last.ToString("dd-MM-yy", CultureInfo.InvariantCulture)}" : null;
+    }
+
+    private static string Where(CivicEvent item)
+    {
+        var town = item.City is { Length: > 0 } city && city != CivicPlaces.Unknown ? city : null;
+        var place = string.IsNullOrWhiteSpace(item.Location) || (town is not null && item.Location.Equals(town, StringComparison.OrdinalIgnoreCase)) ? null : item.Location;
+        return string.Join(" · ", new[] { town, place }.Where(part => part is not null));
+    }
+
+    private string EmptyMessage => _state.Kind.Length > 0 || _state.Town.Length > 0 || _text.Trim().Length > 0
+        ? "No events match. Try All events, All towns or fewer words."
+        : _state.When is LocalEventsBrowse.Today or LocalEventsBrowse.Day ? "Nothing listed for this day yet." : "Nothing listed for these days yet.";
+
+    private static string DateValue(DateOnly day) => day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+
+    private async Task SetWhenAsync(string when)
+    {
+        _state = _state with
+        {
+            When = when,
+            Day = when == LocalEventsBrowse.Day ? _state.Day ?? _today : _state.Day,
+            From = when == LocalEventsBrowse.Range ? _state.From ?? _today : _state.From,
+            To = when == LocalEventsBrowse.Range ? _state.To ?? (_state.From ?? _today).AddDays(6) : _state.To
+        };
+        await LoadAsync();
+    }
+
+    private async Task OnDayChangedAsync(ChangeEventArgs e)
+    {
+        if (LocalEventsBrowse.Date(e.Value?.ToString()) is not { } day) return;
+        _state = _state with { Day = day };
+        await LoadAsync();
+    }
+
+    private async Task OnFromChangedAsync(ChangeEventArgs e)
+    {
+        if (LocalEventsBrowse.Date(e.Value?.ToString()) is not { } day) return;
+        _state = _state with { From = day, To = _state.To is { } to && to >= day ? to : day.AddDays(6) };
+        await LoadAsync();
+    }
+
+    private async Task OnToChangedAsync(ChangeEventArgs e)
+    {
+        if (LocalEventsBrowse.Date(e.Value?.ToString()) is not { } day) return;
+        _state = _state with { To = day };
+        await LoadAsync();
+    }
+
+    private Task SetKindAsync(string kind)
+    {
+        _state = _state with { Kind = kind };
+        return Task.CompletedTask;
+    }
+
+    private Task SetTownAsync(string town)
+    {
+        _state = _state with { Town = town };
+        return Task.CompletedTask;
+    }
+
+    private Task TextChangedAsync()
+    {
+        _state = _state with { Text = _text };
+        return Task.CompletedTask;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        try
+        {
+            _module ??= await JS.InvokeAsync<IJSObjectReference>("import", "./js/page-url.js");
+            var url = LocalEventsBrowse.Url(_state with { Text = _text });
+            if (url == _lastUrl) return;
+            _lastUrl = url;
+            await _module.InvokeVoidAsync("setUrl", url);
+        }
+        catch (JSDisconnectedException)
+        {
+        }
+        catch (JSException ex)
+        {
+            Logger.LogDebug(ex, "Civic Watch: the address couldn't follow the Events desk");
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        try
+        {
+            if (_module is not null) await _module.DisposeAsync();
+        }
+        catch (JSDisconnectedException)
+        {
+        }
+    }
+}

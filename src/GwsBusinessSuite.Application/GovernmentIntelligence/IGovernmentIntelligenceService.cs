@@ -136,7 +136,12 @@ public sealed record CivicEvent(
     // coordinates as a fallback, this lets the page measure distance from a configured home
     // point rather than the fixed Kathleen figure above.
     double? Latitude = null,
-    double? Longitude = null);
+    double? Longitude = null,
+    // What kind of event (LocalEventKinds key), a short plain-text summary, and whether it runs all
+    // day (28-11-26, the Events desk).
+    string Kind = LocalEventKinds.Other,
+    string? Summary = null,
+    bool AllDay = false);
 
 // The communities this watch covers, centred on Kathleen in unincorporated Houston County.
 // Distances are straight-line miles from Kathleen and are for sorting/filtering only - they are
