@@ -20,6 +20,8 @@
 @inject GwsBusinessSuite.Infrastructure.Services.SentinelModelLoader ModelLoader
 @inject Microsoft.Extensions.Options.IOptions<GwsBusinessSuite.Application.Abstractions.ServerAiOptions> ServerAi
 @inject IOllamaService ServerModel
+@inject IServiceScopeFactory ScopeFactory
+@inject ISentinelPageDirectory PageDirectory
 
 @* One SentinelGPT panel for every admin page. Since 30-10-26 it's an agent: asked to do
    something, it researches, then acts through the app's own services as this user (only what
@@ -188,10 +190,24 @@
                     }
                 </div>
             }
+            @if (CommandMatches is { Count: > 0 } matches)
+            {
+                @* Commands (29-11-26): "/" lists them as you type; Tab takes the first, the arrow keys move
+                   through them (app.js). One that takes words goes into the box; one that doesn't runs. *@
+                <div class="gws-assistant-commands" role="listbox" aria-label="Commands">
+                    @foreach (var command in matches)
+                    {
+                        <button type="button" role="option" class="gws-assistant-command" @key="command.Name" @onclick="() => PickCommandAsync(command)">
+                            <span class="gws-assistant-command-usage">@command.Usage@(command.Custom ? " · yours" : "")</span>
+                            <span class="gws-assistant-command-about">@command.Description</span>
+                        </button>
+                    }
+                </div>
+            }
             <form class="gws-assistant-form" @onsubmit="SendAsync" @onsubmit:preventDefault>
                 <label class="visually-hidden" for="gws-assistant-input">Ask SentinelGPT</label>
-                <textarea id="gws-assistant-input" class="form-control" rows="2" maxlength="2000" placeholder="Ask, or tell SentinelGPT what to do…"
-                          @bind="_input" @bind:event="oninput" @onfocus="RefreshSelectionAsync" disabled="@_busy"></textarea>
+                <textarea id="gws-assistant-input" class="form-control" rows="2" maxlength="2000" placeholder="Ask, or tell SentinelGPT what to do… (/ for commands)"
+                          @bind="_input" @bind:event="oninput" @bind:after="InputChanged" @onfocus="RefreshSelectionAsync" disabled="@_busy"></textarea>
                 @if (_busy)
                 {
                     <button type="button" class="btn btn-outline-secondary" @onclick="Stop">Stop</button>
@@ -455,6 +471,19 @@
     private async Task AskServerAsync(Turn turn, string context, CancellationToken stop)
     {
         _username ??= await CurrentUserAccessor.GetCurrentUsernameAsync();
+        // No agent to run a command's recipe: the ones that need no model still answer (29-11-26).
+        if (SentinelCommands.TryParse(turn.Question, out var commandName, out var commandInput))
+        {
+            var custom = await LoadCommandsAsync();
+            var command = SentinelCommands.Find(commandName, custom);
+            turn.Answer = command is null ? SentinelCommands.UnknownText(commandName, custom)
+                : command.Name == SentinelCommands.Help ? SentinelCommands.HelpText(custom)
+                : command.Name == SentinelCommands.Commands ? SentinelCommands.CommandsText(custom)
+                : command.Name == SentinelCommands.Open ? SentinelCommands.OpenText(PageDirectory.Pages, commandInput)
+                : $"/{command.Name} needs SentinelGPT's agent, which isn't reachable right now. Open the Mac app, or try again in a moment.";
+            turn.Source = "SentinelGPT";
+            return;
+        }
         turn.Activity = "Asking SentinelGPT on the server…";
         StateHasChanged();
         // Answers only: the files go with the page context (its own limit applies there).
@@ -760,6 +789,55 @@
     // ⌘K's "Ask SentinelGPT" (tech-forward T1b) opens the panel and asks; app.js reaches this
     // island through the reference registered on its first render.
     private DotNetObjectReference<AssistantPanel>? _selfRef;
+
+    // ── Commands (29-11-26) ──────────────────────────────────────────────
+    private IReadOnlyList<SentinelCommand> _commands = [];
+
+    // While a command's name is being typed ("/", "/ev"): the commands it could be, yours after the built-in ones.
+    private IReadOnlyList<SentinelCommand> CommandMatches =>
+        !_busy && _input.StartsWith('/') && !_input.Any(char.IsWhiteSpace)
+            ? SentinelCommands.Matching(_input, _commands).Take(8).ToList()
+            : [];
+
+    // Your own commands, in a scope of their own (this panel shares the page's DbContext).
+    private async Task<IReadOnlyList<SentinelCommand>> LoadCommandsAsync()
+    {
+        try
+        {
+            _username ??= await CurrentUserAccessor.GetCurrentUsernameAsync();
+            await using var scope = ScopeFactory.CreateAsyncScope();
+            _commands = await scope.ServiceProvider.GetRequiredService<SentinelCommandLibrary>().ListAsync(_username);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or Microsoft.EntityFrameworkCore.DbUpdateException)
+        {
+            // The built-in commands still work.
+        }
+        return _commands;
+    }
+
+    // A fresh "/" re-reads your commands, so one made a moment ago on the Commands page is there.
+    private async Task InputChanged()
+    {
+        if (_input == "/") await LoadCommandsAsync();
+    }
+
+    private async Task PickCommandAsync(SentinelCommand command)
+    {
+        if (command.Usage.Contains('<') || command.Usage.Contains('['))
+        {
+            _input = $"/{command.Name} ";
+            StateHasChanged();
+            try
+            {
+                await JS.InvokeVoidAsync("gwsAssistant.focusInput");
+            }
+            catch (JSException)
+            {
+            }
+            return;
+        }
+        await AskAsync("/" + command.Name);
+    }
 
     [JSInvokable]
     public Task AskFromPaletteAsync(string question) => InvokeAsync(async () =>

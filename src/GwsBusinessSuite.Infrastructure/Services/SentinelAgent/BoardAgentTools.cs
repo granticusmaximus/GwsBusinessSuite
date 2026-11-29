@@ -18,7 +18,7 @@ public sealed class BoardAgentTools(IKanbanBoardService boards, IWikiDatabaseSer
     private static readonly string[] BoardRoles = AppRoles.All;
     private const int CardsPerColumn = 20;
 
-    public SentinelAgentArea Area { get; } = new("boards", "Kanban boards and cards", ["board", "card", "kanban", "column", "backlog", "sprint"]);
+    public SentinelAgentArea Area { get; } = new("boards", "Kanban boards and cards", ["board", "card", "kanban", "column", "backlog", "sprint", "task"]);
 
     public IEnumerable<ISentinelAgentTool> Tools =>
     [

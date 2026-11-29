@@ -8,11 +8,18 @@
 
     <Grid ColumnDefinitions="220,*">
 
-        <Grid Grid.Column="0" RowDefinitions="Auto,*" BackgroundColor="#1C1917">
+        <Grid Grid.Column="0" RowDefinitions="Auto,Auto,*" BackgroundColor="#1C1917">
             <Button Grid.Row="0" Text="+ New chat" Margin="10" BackgroundColor="#F59E0B" TextColor="#1C1917"
                     FontAttributes="Bold" CornerRadius="8" Clicked="OnNewChatClicked" />
-            <CollectionView Grid.Row="1" x:Name="HistoryList" SelectionMode="Single"
+            <SearchBar Grid.Row="1" x:Name="HistorySearch" Placeholder="Search chats" TextChanged="OnHistorySearchChanged"
+                       Margin="8,0,8,6" HeightRequest="36" TextColor="#FAFAF9" PlaceholderColor="#78716C" />
+            <CollectionView Grid.Row="2" x:Name="HistoryList" SelectionMode="Single" IsGrouped="True"
                              SelectionChanged="OnHistorySelectionChanged" Margin="4,0">
+                <CollectionView.GroupHeaderTemplate>
+                    <DataTemplate x:DataType="local:ConversationGroup">
+                        <Label Text="{Binding Name}" Padding="8,10,8,4" TextColor="#A8A29E" FontSize="11" FontAttributes="Bold" />
+                    </DataTemplate>
+                </CollectionView.GroupHeaderTemplate>
                 <CollectionView.ItemTemplate>
                     <DataTemplate x:DataType="local:ConversationSummary">
                         <Grid Padding="8,10" ColumnDefinitions="*,Auto">
@@ -32,7 +39,7 @@
 
             <Grid Grid.Row="0" Padding="16,12" ColumnDefinitions="*,Auto,Auto,Auto,Auto,Auto" ColumnSpacing="10" BackgroundColor="#1C1917">
                 <VerticalStackLayout Grid.Column="0" Spacing="2" VerticalOptions="Center">
-                    <Label Text="SentinelGPT (local)" TextColor="#FAFAF9" FontAttributes="Bold" FontSize="16" />
+                    <Label Text="SentinelGPT" TextColor="#FAFAF9" FontAttributes="Bold" FontSize="16" />
                     <Label x:Name="StatusLabel" Text="Connecting to local Ollama..." TextColor="#A8A29E" FontSize="12" />
                 </VerticalStackLayout>
                 <HorizontalStackLayout Grid.Column="1" Spacing="6" VerticalOptions="Center">
@@ -160,8 +167,7 @@
                                              rendered the whole reply on one line, clipped by the
                                              bubble's MaximumWidthRequest. The "*" column gives it one. -->
                                         <Grid IsVisible="{Binding HasText}" ColumnDefinitions="*,Auto" ColumnSpacing="2">
-                                            <Label Grid.Column="0" Text="{Binding Text}" TextColor="#FAFAF9" FontSize="14"
-                                                   FontFamily="{Binding TextFontFamily}" LineBreakMode="WordWrap" />
+                                            <Label Grid.Column="0" FormattedText="{Binding FormattedText}" LineBreakMode="WordWrap" />
                                             <!-- Blinking caret while tokens are still arriving. -->
                                             <local:StreamingCaretView Grid.Column="1" IsVisible="{Binding ShowStreamingCaret}"
                                                                       VerticalOptions="End" />
@@ -209,7 +215,22 @@
                 </CollectionView.ItemTemplate>
             </CollectionView>
 
-            <Grid Grid.Row="5" Padding="12" ColumnDefinitions="*,Auto" BackgroundColor="#1C1917">
+            <Grid Grid.Row="5" RowDefinitions="Auto,Auto" BackgroundColor="#1C1917">
+                <Border x:Name="CommandMenuPanel" Grid.Row="0" IsVisible="False" Margin="12,0" Padding="4"
+                        BackgroundColor="#231F1D" Stroke="#44403C" StrokeShape="RoundRectangle 10">
+                    <CollectionView x:Name="CommandList" HeightRequest="260" SelectionMode="Single" SelectionChanged="OnCommandSelected">
+                        <CollectionView.ItemTemplate>
+                            <DataTemplate x:DataType="{x:Type local:CommandMenu.Item}">
+                                <Grid Padding="10,7" ColumnDefinitions="130,*,Auto" ColumnSpacing="8">
+                                    <Label Text="{Binding Usage}" TextColor="#F59E0B" FontFamily="Menlo" FontSize="12" />
+                                    <Label Grid.Column="1" Text="{Binding Description}" TextColor="#E7E5E4" FontSize="12" />
+                                    <Label Grid.Column="2" Text="{Binding Tag}" TextColor="#78716C" FontSize="10" />
+                                </Grid>
+                            </DataTemplate>
+                        </CollectionView.ItemTemplate>
+                    </CollectionView>
+                </Border>
+                <Grid Grid.Row="1" Padding="12" ColumnDefinitions="*,Auto">
                 <local:ChatEditor x:Name="PromptEditor" Grid.Column="0"
                         Placeholder="Ask SentinelGPT, or type / for commands" PlaceholderColor="#78716C"
                         TextColor="#FAFAF9" BackgroundColor="#231F1D"
@@ -217,6 +238,7 @@
                 <Button x:Name="SendButton" Grid.Column="1" Text="Send" Margin="8,0,0,0"
                         BackgroundColor="#F59E0B" TextColor="#1C1917" FontAttributes="Bold"
                         CornerRadius="8" Padding="18,0" Clicked="OnSendClicked" />
+                </Grid>
             </Grid>
 
         </Grid>

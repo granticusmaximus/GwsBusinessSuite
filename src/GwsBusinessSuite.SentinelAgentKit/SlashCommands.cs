@@ -45,9 +45,10 @@ public static class SlashCommands
 
         var space = trimmed.IndexOf(' ');
         var token = space < 0 ? trimmed[1..] : trimmed[1..space];
+        // Digits too after the first letter (29-11-26): your own commands can be named "/q4-report".
         return token.Length > 0
             && char.IsLetter(token[0])
-            && token.All(character => char.IsLetter(character) || character == '-');
+            && token.All(character => char.IsLetterOrDigit(character) || character == '-');
     }
 
     // For an unrecognized name, the closest thing we can honestly offer: a command that starts
@@ -75,6 +76,11 @@ public static class SlashCommands
         argument = space < 0 ? string.Empty : trimmed[(space + 1)..].Trim();
         return name.Length > 0;
     }
+
+    // The commands the Mac app answers itself (29-11-26). Every other "/word", /help included, is one of
+    // SentinelGPT's own commands, run by the app's agent on the server.
+    public static bool IsSessionCommand(string name) =>
+        name is Skills or Agent or Models or Workspace or Clear;
 
     public static SlashCommand? Find(string name) =>
         All.FirstOrDefault(command => string.Equals(command.Name, name, StringComparison.OrdinalIgnoreCase));

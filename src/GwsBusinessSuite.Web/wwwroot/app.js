@@ -356,6 +356,8 @@
 	}
 
 	function askAction(raw) {
+		// A SentinelGPT command typed here ("/brief") runs as one (29-11-26).
+		if (/^\/[A-Za-z][A-Za-z0-9-]*(\s|$)/.test(raw)) return { title: 'Run in SentinelGPT', description: raw, run: 'ask', iconClass: 'bi bi-terminal', group: 'Action' };
 		return { title: 'Ask SentinelGPT', description: '“' + raw + '”', run: 'ask', iconClass: 'bi bi-stars', group: 'Action' };
 	}
 
@@ -1325,10 +1327,45 @@
 		var text = selection.toString().trim();
 		if (text) assistantSelection = { path: location.pathname, text: text.slice(0, 8000) };
 	});
+	// SentinelGPT's command menu (29-11-26): with it open above the box, Tab completes the first command's
+	// name in the box (Send runs it), the arrow keys move into and through the list (Enter on one picks
+	// it), and Escape goes back to the box.
+	document.addEventListener('keydown', function (event) {
+		var menu = document.querySelector('.gws-assistant-commands');
+		if (!menu) return;
+		var items = Array.prototype.slice.call(menu.querySelectorAll('button'));
+		if (!items.length) return;
+		var box = document.getElementById('gws-assistant-input');
+		if (event.target === box) {
+			if (event.key === 'Tab' && !event.shiftKey) {
+				event.preventDefault();
+				var usage = items[0].querySelector('.gws-assistant-command-usage');
+				var name = usage ? usage.textContent.trim().split(/\s/)[0] : '';
+				if (!name) return;
+				box.value = name + ' ';
+				box.dispatchEvent(new Event('input', { bubbles: true }));
+				box.setSelectionRange(box.value.length, box.value.length);
+			}
+			else if (event.key === 'ArrowDown') { event.preventDefault(); items[0].focus(); }
+			else if (event.key === 'ArrowUp') { event.preventDefault(); items[items.length - 1].focus(); }
+			return;
+		}
+		var at = items.indexOf(document.activeElement);
+		if (at < 0) return;
+		if (event.key === 'ArrowDown') { event.preventDefault(); (items[at + 1] || items[0]).focus(); }
+		else if (event.key === 'ArrowUp') { event.preventDefault(); (items[at - 1] || box || items[0]).focus(); }
+		else if (event.key === 'Escape' && box) { event.preventDefault(); box.focus(); }
+	});
+
 	window.gwsAssistant = {
 		// The panel island registers itself so ⌘K's "Ask SentinelGPT" can open it and ask.
 		panel: null,
 		register: function (dotnet) { this.panel = dotnet; },
+		// After a command is picked from the "/" menu, back to the box with the cursor at the end.
+		focusInput: function () {
+			var box = document.getElementById('gws-assistant-input');
+			if (box) { box.focus(); box.setSelectionRange(box.value.length, box.value.length); }
+		},
 		ask: function (question) {
 			if (this.panel) return this.panel.invokeMethodAsync('AskFromPaletteAsync', question).catch(function () { openAssistant(); });
 			openAssistant();

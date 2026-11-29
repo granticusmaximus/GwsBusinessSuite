@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
+using GwsBusinessSuite.SentinelAgentKit;
 
 namespace GwsBusinessSuite.App;
 
@@ -42,10 +43,35 @@ public sealed class ChatMessageViewModel(bool isUser) : INotifyPropertyChanged
             OnPropertyChanged();
             OnPropertyChanged(nameof(HasText));
             OnPropertyChanged(nameof(ShowTypingIndicator));
+            OnPropertyChanged(nameof(FormattedText));
         }
     }
 
     public bool HasText => _text.Length > 0;
+
+    // Native MAUI labels do not understand Markdown. Keep the streaming value as plain text,
+    // then expose styled spans for completed SentinelGPT answers.
+    public FormattedString FormattedText
+    {
+        get
+        {
+            var formatted = new FormattedString();
+            foreach (var run in ChatMarkdown.Parse(_text))
+            {
+                formatted.Spans.Add(new Span
+                {
+                    Text = run.Text,
+                    FontAttributes = run.Style is ChatMarkdown.Style.Bold or ChatMarkdown.Style.Heading
+                        ? FontAttributes.Bold : FontAttributes.None,
+                    FontFamily = run.Style == ChatMarkdown.Style.Code ? "Menlo" : null,
+                    FontSize = run.Style == ChatMarkdown.Style.Heading ? 17 : 14,
+                    TextColor = run.Style == ChatMarkdown.Style.Link ? Color.FromArgb("#60A5FA") : Color.FromArgb("#FAFAF9"),
+                    TextDecorations = run.Style == ChatMarkdown.Style.Link ? TextDecorations.Underline : TextDecorations.None
+                });
+            }
+            return formatted;
+        }
+    }
 
     // The dots show only in the genuinely empty window - request sent, nothing streamed back
     // yet. Once the first token lands the text itself is the progress signal, and leaving the

@@ -98,6 +98,122 @@ public sealed class SentinelAgentTests
     private static readonly SentinelAgentUser Admin = new("grant", [AppRoles.Admin]);
     private static readonly SentinelAgentUser Author = new("writer", [AppRoles.Author]);
 
+    // Remembering conversations (29-11-26): a long chat keeps its beginning, condensed; a new chat recalls
+    // what earlier chats said about the same thing; a command's turn is kept as what was typed.
+    [Fact]
+    public async Task Memory_ShouldKeepALongChatsBeginning_AndRecallItInANewChat()
+    {
+        await using var harness = await Harness.CreateAsync();
+        var chat = Guid.NewGuid();
+        await harness.TurnAsync(chat, Admin, "Our biggest client is Henderson Roofing, they pay on net 30", Say("Noted: Henderson Roofing pays on net 30."));
+        for (var i = 0; i < 7; i++) await harness.TurnAsync(chat, Admin, $"Small talk {i}", Say("Sure."));
+
+        var later = new ScriptedModel(messages =>
+        {
+            messages[0].Content.Should().Contain("Earlier in this chat (condensed").And.Contain("Our biggest client is Henderson Roofing",
+                "the first turn is older than the last six but still remembered");
+            messages.Count(m => m.Role == "user").Should().Be(7, "the latest six turns, then this one");
+            return Say("Henderson Roofing.");
+        });
+        await harness.Runner.RunAsync(new SentinelAgentRequest(chat, Admin, "Who's our biggest client again?", null, later, "test"), _ => Task.CompletedTask, default);
+
+        var fresh = new ScriptedModel(messages =>
+        {
+            messages[0].Content.Should().Contain("From earlier chats with this person").And.Contain("Henderson Roofing pays on net 30");
+            return Say("They pay on net 30.");
+        });
+        await harness.Runner.RunAsync(new SentinelAgentRequest(Guid.NewGuid(), Admin, "What payment terms does Henderson Roofing have?", null, fresh, "test"),
+            _ => Task.CompletedTask, default);
+
+        await harness.TurnAsync(chat, Admin, "/help");
+        var command = new ScriptedModel(_ => Say("Nothing to undo."));
+        await harness.Runner.RunAsync(new SentinelAgentRequest(chat, Admin, "/undo", null, command, "test"), _ => Task.CompletedTask, default);
+        (await harness.QuestionsAsync(chat)).Should().Contain("/undo", "the turn keeps what was typed, not the command's recipe");
+    }
+
+    // The Mac tab's redesign (29-11-26): a turn says which saved facts match it, which earlier chats it
+    // recalled and which tools it used; the Memory sheet's switches stop facts being saved unasked and
+    // earlier chats being recalled; each fact names the chat it was saved in.
+    [Fact]
+    public async Task Turn_ShouldSayWhatItUsed_AndFollowTheMemorySwitches()
+    {
+        await using var harness = await Harness.CreateAsync();
+        var first = Guid.NewGuid();
+        await harness.TurnAsync(first, Admin, "Henderson Roofing is our biggest client, they pay on net 30",
+            Call("remember", new { fact = "Henderson Roofing pays on net 30" }), Say("I'll remember that."));
+
+        var events = new List<SentinelAgentEvent>();
+        Task Record(SentinelAgentEvent agentEvent)
+        {
+            events.Add(agentEvent);
+            return Task.CompletedTask;
+        }
+        var model = new ScriptedModel(
+            _ => Call("search_past_chats", new { query = "Henderson" }),
+            messages =>
+            {
+                messages[0].Content.Should().Contain("call remember with it as one short sentence without asking");
+                return Say("Net 30.");
+            });
+        await harness.Runner.RunAsync(new SentinelAgentRequest(Guid.NewGuid(), Admin, "What payment terms does Henderson Roofing have?", null, model, "test"),
+            Record, default);
+
+        var recalled = events.OfType<SentinelAgentRecalled>().Should().ContainSingle().Subject;
+        recalled.Facts.Should().Equal("Henderson Roofing pays on net 30");
+        recalled.FactCount.Should().Be(1);
+        recalled.Chats.Should().ContainSingle().Which.ConversationId.Should().Be(first);
+        events.OfType<SentinelAgentStep>().Should().Contain(step => step.Tool == "search_past_chats" && step.Risk == SentinelAgentRisk.Read);
+        (await harness.Runner.ListMemoriesAsync(Admin, default)).Single().FromChat.Should().Be("Henderson Roofing is our biggest client, they pay on net 30");
+        (await harness.Runner.SearchPastChatsAsync(Admin, "henderson roofing", default)).Should().Contain(chat => chat.ConversationId == first);
+
+        await harness.Runner.SaveMemorySettingsAsync(Admin, rememberFacts: false, recallChats: false, default);
+        (await harness.Runner.GetMemorySettingsAsync(Admin, default)).Should().Be(new SentinelMemorySettings.Values(false, false));
+        var quiet = new ScriptedModel(messages =>
+        {
+            messages[0].Content.Should().NotContain("From earlier chats with this person").And.Contain("only when the person asks you to remember");
+            return Say("Net 30.");
+        });
+        events.Clear();
+        await harness.Runner.RunAsync(new SentinelAgentRequest(Guid.NewGuid(), Admin, "What payment terms does Henderson Roofing have?", null, quiet, "test"),
+            Record, default);
+        events.OfType<SentinelAgentRecalled>().Single().Chats.Should().BeEmpty("recalling earlier chats is off");
+    }
+
+    // Commands (29-11-26): /help answers without the model; a recipe runs with its areas' tools offered;
+    // your own commands run their instructions; a near miss is pointed at the real command.
+    [Fact]
+    public async Task Commands_ShouldAnswerHelpAtOnce_AndRunRecipesAndYourOwnWithTheirTools()
+    {
+        await using var harness = await Harness.CreateAsync();
+        var chat = Guid.NewGuid();
+
+        var help = await harness.TurnAsync(chat, Admin, "/help");
+        help.Answer.Should().Contain("`/brief`").And.Contain("`/todo <what> [when]`", "/help needs no model (the script has no replies)");
+        (await harness.TurnAsync(chat, Admin, "/brif")).Answer.Should().Contain("Did you mean `/brief`?");
+
+        var model = new ScriptedModel(
+            messages =>
+            {
+                messages[^1].Content.Should().Contain("Add to my to-do list: buy milk").And.Contain("create_todo_list");
+                return Call("create_todo_list", new { title = "To-do", items = new[] { "buy milk" } });
+            },
+            _ => Say("Added."));
+        var todo = await harness.Runner.RunAsync(new SentinelAgentRequest(chat, Admin, "/todo buy milk", null, model, "test"), _ => Task.CompletedTask, default);
+        todo.Actions.Should().ContainSingle().Which.Summary.Should().Contain("To-do");
+        model.Tools[0].Select(t => t.Name).Should().Contain("create_todo_list", "the recipe's area is offered whatever its words say");
+
+        await harness.SaveCommandAsync("standup", "Tell me what matters most this week, in three lines. {input}", ["sentinel"]);
+        var mine = new ScriptedModel(
+            messages =>
+            {
+                messages[^1].Content.Should().Be("Tell me what matters most this week, in three lines. ship events");
+                return Say("Ship the events desk.");
+            });
+        (await harness.Runner.RunAsync(new SentinelAgentRequest(Guid.NewGuid(), Admin, "/standup ship events", null, mine, "test"), _ => Task.CompletedTask, default))
+            .Answer.Should().Be("Ship the events desk.");
+        (await harness.TurnAsync(chat, Admin, "/help")).Answer.Should().Contain("`/standup <…>`", "your commands are listed too");
+    }
+
     [Fact]
     public async Task Agent_ShouldMakeAToDoList_ThenAddToIt_ThreeTurnsLater_FromWhatTheChatMade()
     {
@@ -1408,6 +1524,20 @@ public sealed class SentinelAgentTests
                 .AddSingleton<SentinelAgentRunner>()
                 .BuildServiceProvider();
             return new Harness(connection, services);
+        }
+
+        public async Task<IReadOnlyList<string>> QuestionsAsync(Guid chat)
+        {
+            await using var scope = _services.CreateAsyncScope();
+            return await scope.ServiceProvider.GetRequiredService<IAppDbContext>().SentinelAiRuns
+                .Where(run => run.ConversationId == chat).Select(run => run.Instruction).ToListAsync();
+        }
+
+        public async Task SaveCommandAsync(string name, string instructions, IReadOnlyList<string> areas)
+        {
+            await using var scope = _services.CreateAsyncScope();
+            await new SentinelCommandLibrary(scope.ServiceProvider.GetRequiredService<IAppDbContext>())
+                .SaveAsync(Admin.Username, null, name, string.Empty, instructions, areas);
         }
 
         public RecordingPortalMail PortalMail => _services.GetRequiredService<RecordingPortalMail>();

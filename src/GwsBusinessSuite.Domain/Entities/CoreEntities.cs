@@ -2724,6 +2724,26 @@ public sealed class LocalEvent : AuditableEntity
     public DateTimeOffset LastSeenAt { get; set; }
 }
 
+// One of a person's own SentinelGPT commands (29-11-26): typing "/Name" runs Instructions, with the
+// tool areas listed in Areas (comma-separated) offered. Private to its owner.
+public sealed class SentinelCommandDefinition : AuditableEntity
+{
+    public required string OwnerUsername { get; set; }
+    public required string Name { get; set; }
+    public string Description { get; set; } = string.Empty;
+    public required string Instructions { get; set; }
+    public string Areas { get; set; } = string.Empty;
+}
+
+// How SentinelGPT remembers for one person (29-11-26, the Mac tab's Memory sheet): whether it saves
+// lasting facts without being asked, and whether a new chat recalls earlier ones. No row means both on.
+public sealed class SentinelAgentPreference : AuditableEntity
+{
+    public required string OwnerUsername { get; set; }
+    public bool RememberFacts { get; set; } = true;
+    public bool RecallChats { get; set; } = true;
+}
+
 public sealed class PodcastShow : AuditableEntity
 {
     public required string Title { get; set; }

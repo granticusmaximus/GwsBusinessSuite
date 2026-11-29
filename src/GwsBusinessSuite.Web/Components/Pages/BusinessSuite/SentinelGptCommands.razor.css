@@ -1,0 +1,133 @@
+/* SentinelGPT commands (29-11-26). */
+.sgc {
+    display: grid;
+    gap: 1rem;
+    max-width: 60rem;
+}
+
+.sgc-card {
+    padding: 1.25rem;
+    border-radius: var(--gws-radius-lg);
+    background: var(--gws-neu-surface);
+    box-shadow: var(--gws-neu-raised-shadow);
+}
+
+.sgc-card h2 {
+    margin: 0 0 .75rem;
+    font-size: var(--gws-type-lg);
+    font-weight: 700;
+}
+
+.sgc-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: .75rem;
+}
+
+.sgc-form {
+    display: grid;
+    gap: .9rem;
+    margin-bottom: 1rem;
+    padding: 1rem;
+    border-radius: var(--gws-radius-md);
+    background: var(--gws-neu-inset);
+    box-shadow: var(--gws-neu-inset-shadow);
+}
+
+.sgc-form label,
+.sgc-areas {
+    display: grid;
+    gap: .3rem;
+    font-weight: 600;
+}
+
+.sgc-form small {
+    color: var(--gws-text-soft);
+    font-weight: 400;
+}
+
+.sgc-areas {
+    margin: 0;
+    padding: 0;
+    border: 0;
+}
+
+.sgc-areas legend {
+    margin: 0;
+    font-size: inherit;
+    font-weight: 600;
+}
+
+.sgc-area-list {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 16rem), 1fr));
+    gap: .35rem .75rem;
+}
+
+.sgc-form .sgc-area {
+    display: flex;
+    align-items: flex-start;
+    gap: .5rem;
+    font-weight: 400;
+}
+
+.sgc-area input {
+    flex: 0 0 auto;
+    margin-top: .2rem;
+}
+
+.sgc-area small {
+    display: block;
+}
+
+.sgc-actions,
+.sgc-row-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .5rem;
+}
+
+.sgc-list {
+    display: grid;
+    gap: .25rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.sgc-list li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: .5rem 1rem;
+    padding: .6rem 0;
+    border-top: 1px solid var(--gws-panel-border);
+}
+
+.sgc-list li:first-child {
+    border-top: 0;
+}
+
+.sgc-list li > div:first-child {
+    display: grid;
+    gap: .1rem;
+    min-width: 0;
+}
+
+.sgc-usage {
+    color: var(--gws-text-strong);
+    font-size: var(--gws-type-sm);
+    font-weight: 650;
+}
+
+.sgc-about {
+    font-size: var(--gws-type-sm);
+}
+
+.sgc-detail,
+.sgc-note {
+    color: var(--gws-text-soft);
+    overflow-wrap: anywhere;
+}

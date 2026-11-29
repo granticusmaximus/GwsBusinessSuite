@@ -27,7 +27,9 @@ public sealed record SentinelAgentRequest(
     string? Advice = null,
     // Files the person attached to this question (07-11-26, the web panel: what a phone has where
     // the Mac app attaches a folder). Their content, not instructions; not kept either.
-    string? Attachments = null);
+    string? Attachments = null,
+    // Areas whose tools this turn offers whatever its words say (a command's, SentinelCommands).
+    IReadOnlyCollection<string>? Areas = null);
 
 public sealed record SentinelAgentActionView(Guid Id, string Tool, string Summary, string Status, string? Link, bool CanUndo)
 {
@@ -36,8 +38,15 @@ public sealed record SentinelAgentActionView(Guid Id, string Tool, string Summar
 
 public abstract record SentinelAgentEvent;
 
-// What it's doing now, for the person to watch ("Adding 3 tasks to 'Groceries'").
-public sealed record SentinelAgentStep(string Text) : SentinelAgentEvent;
+// What it's doing now, for the person to watch ("Adding 3 tasks to 'Groceries'"), and the tool doing
+// it when there is one (the Mac tab lists the tools an answer used).
+public sealed record SentinelAgentStep(string Text, string? Tool = null, SentinelAgentRisk? Risk = null) : SentinelAgentEvent;
+
+// What a turn drew on besides the chat itself (29-11-26, the Mac tab's "What this answer used"): the
+// remembered facts that share words with the request (of FactCount saved), and the earlier chats recalled.
+public sealed record SentinelAgentRecalled(IReadOnlyList<string> Facts, int FactCount, IReadOnlyList<SentinelRecalledChat> Chats) : SentinelAgentEvent;
+
+public sealed record SentinelRecalledChat(Guid ConversationId, DateTimeOffset At, string Question, string Gist);
 
 // A change made, or a Confirm card waiting.
 public sealed record SentinelAgentActed(SentinelAgentActionView Action) : SentinelAgentEvent;
@@ -50,7 +59,8 @@ public sealed record SentinelAgentTurn(string Answer, IReadOnlyList<SentinelAgen
 // A row on the What SentinelGPT did page.
 public sealed record SentinelAgentActivity(SentinelAgentActionView Action, DateTimeOffset At, string Who, bool Mine);
 
-public sealed record SentinelAgentMemoryView(Guid Id, string Fact, DateTimeOffset At);
+// FromChat: the question that opened the chat it was saved in, when it came from one.
+public sealed record SentinelAgentMemoryView(Guid Id, string Fact, DateTimeOffset At, string? FromChat = null);
 
 public sealed partial class SentinelAgentRunner(IServiceScopeFactory scopes, TimeProvider time, ILogger<SentinelAgentRunner> logger)
 {
@@ -71,6 +81,7 @@ public sealed partial class SentinelAgentRunner(IServiceScopeFactory scopes, Tim
     // retained only as a runaway-batch guard; consequential tools already pause for Confirm.
     private const int RoutineChangePlanThreshold = 25;
     private const int MemoriesInPrompt = 40;
+    private const int RecalledFactsShown = 5;
     private const int ActivityRows = 200;
     private const int HistoryTurns = 6;
     private const int HistoryCharacters = 1_500;
@@ -88,13 +99,43 @@ public sealed partial class SentinelAgentRunner(IServiceScopeFactory scopes, Tim
         var context = new SentinelAgentToolContext(request.User, request.ConversationId);
         // "Go" on a job's plan, or "carry on": the saved job picks up where it stopped (Jobs.cs).
         if (await ResumeJobAsync(scope.ServiceProvider, db, tools, context, request, onEvent, cancellationToken) is { } resumed) return resumed;
+        // What the person typed ("/brief"), kept as the turn's question rather than a command's recipe.
+        var typed = request.Message.Trim();
 
-        var messages = new List<OllamaChatMessage> { new("system", await SystemPromptAsync(db, request, cancellationToken)) };
+        // Commands (29-11-26): /help, /commands and /open answer at once; the rest become their recipe,
+        // with the areas it needs offered, so they work the same way every time.
+        if (SentinelCommands.TryParse(request.Message, out var commandName, out var commandInput))
+        {
+            var custom = await SentinelCommandLibrary.ListAsync(db, request.User.Username, cancellationToken);
+            var command = SentinelCommands.Find(commandName, custom);
+            if (command is null) return new SentinelAgentTurn(SentinelCommands.UnknownText(commandName, custom), [], request.ModelName);
+            if (command.Direct)
+            {
+                var direct = command.Name switch
+                {
+                    SentinelCommands.Help => SentinelCommands.HelpText(custom),
+                    SentinelCommands.Commands => SentinelCommands.CommandsText(custom),
+                    _ => SentinelCommands.OpenText(scope.ServiceProvider.GetService<ISentinelPageDirectory>()?.Pages ?? [], commandInput)
+                };
+                return new SentinelAgentTurn(direct, [], request.ModelName);
+            }
+            request = request with { Message = SentinelCommands.Expand(command, commandInput, time.GetLocalNow()), Areas = command.Areas };
+        }
+
+        SentinelAgentRecalled? recalled = null;
+        var messages = new List<OllamaChatMessage> { new("system", await SystemPromptAsync(db, request, cancellationToken, used => recalled = used)) };
+        if (recalled is { } used && (used.Facts.Count > 0 || used.Chats.Count > 0)) await onEvent(used);
         var history = await HistoryAsync(db, request, cancellationToken);
         messages.AddRange(history);
         messages.Add(new OllamaChatMessage("user", request.Message.Trim()));
         var areas = AreasFor(scope.ServiceProvider, request.User);
         var offered = await OfferedAreasAsync(db, request, areas, history, cancellationToken);
+        // And by meaning (29-11-26): the area the request is closest to, when its words name none.
+        if (request.Areas is null && scope.ServiceProvider.GetService<SentinelAreaRouter>() is { } router
+            && scope.ServiceProvider.GetService<IOllamaService>() is { } embeddings)
+        {
+            offered.UnionWith(await router.AreasForAsync(typed, areas.Select(area => area.Area).ToList(), embeddings, cancellationToken));
+        }
         var definitions = Definitions(tools, areas, offered);
 
         var actions = new List<SentinelAgentActionView>();
@@ -198,7 +239,7 @@ public sealed partial class SentinelAgentRunner(IServiceScopeFactory scopes, Tim
         {
             ConversationId = request.ConversationId,
             Action = SentinelAiActions.Agent,
-            Instruction = request.Message.Trim(),
+            Instruction = typed,
             Output = answer,
             Model = request.ModelName,
             Status = SentinelAiRunStatuses.Completed,
@@ -313,7 +354,7 @@ public sealed partial class SentinelAgentRunner(IServiceScopeFactory scopes, Tim
         if (tool.Risk != SentinelAgentRisk.Read && !done.Add(key))
             return Problem("That's already done. Don't repeat it: carry on with the next step, or answer.");
 
-        await onEvent(new SentinelAgentStep(tool.Describe(arguments)));
+        await onEvent(new SentinelAgentStep(tool.Describe(arguments), tool.Name, tool.Risk));
         try
         {
             if (tool.Risk == SentinelAgentRisk.Confirm)
@@ -484,11 +525,55 @@ public sealed partial class SentinelAgentRunner(IServiceScopeFactory scopes, Tim
             .ToList();
     }
 
+    // Newest first, each with the chat it was saved in (named by that chat's first question).
     public async Task<IReadOnlyList<SentinelAgentMemoryView>> ListMemoriesAsync(SentinelAgentUser user, CancellationToken cancellationToken)
     {
         await using var scope = scopes.CreateAsyncScope();
-        return await MemoriesAsync(scope.ServiceProvider.GetRequiredService<IAppDbContext>(), user.Username, cancellationToken);
+        var db = scope.ServiceProvider.GetRequiredService<IAppDbContext>();
+        var rows = (await db.SentinelAgentMemories.AsNoTracking()
+                .Where(memory => memory.CreatedBy == user.Username)
+                .Select(memory => new { memory.Id, memory.Fact, memory.CreatedAt, memory.ConversationId })
+                .ToListAsync(cancellationToken))
+            .OrderByDescending(memory => memory.CreatedAt)
+            .ToList();
+        var chats = rows.Where(memory => memory.ConversationId is not null).Select(memory => memory.ConversationId!.Value).Distinct().ToList();
+        var titles = chats.Count == 0
+            ? []
+            : (await db.SentinelAiRuns.AsNoTracking()
+                    .Where(run => run.CreatedBy == user.Username && run.Action == SentinelAiActions.Agent && chats.Contains(run.ConversationId))
+                    .Select(run => new { run.ConversationId, run.CreatedAt, Question = run.Instruction.Substring(0, 80) })
+                    .ToListAsync(cancellationToken))
+                .GroupBy(run => run.ConversationId)
+                .ToDictionary(chat => chat.Key, chat => chat.OrderBy(run => run.CreatedAt).First().Question.Trim());
+        return rows.Select(memory => new SentinelAgentMemoryView(memory.Id, memory.Fact, memory.CreatedAt,
+                memory.ConversationId is { } chat && titles.TryGetValue(chat, out var title) ? title : null))
+            .ToList();
     }
+
+    public async Task<SentinelMemorySettings.Values> GetMemorySettingsAsync(SentinelAgentUser user, CancellationToken cancellationToken)
+    {
+        await using var scope = scopes.CreateAsyncScope();
+        return await SentinelMemorySettings.GetAsync(scope.ServiceProvider.GetRequiredService<IAppDbContext>(), user.Username, cancellationToken);
+    }
+
+    public async Task<SentinelMemorySettings.Values> SaveMemorySettingsAsync(SentinelAgentUser user, bool rememberFacts, bool recallChats, CancellationToken cancellationToken)
+    {
+        await using var scope = scopes.CreateAsyncScope();
+        return await SentinelMemorySettings.SaveAsync(scope.ServiceProvider.GetRequiredService<IAppDbContext>(), user.Username, rememberFacts, recallChats,
+            time.GetUtcNow(), cancellationToken);
+    }
+
+    // The Memory sheet's search: this person's earlier exchanges that share words with the query.
+    public async Task<IReadOnlyList<SentinelRecalledChat>> SearchPastChatsAsync(SentinelAgentUser user, string query, CancellationToken cancellationToken)
+    {
+        await using var scope = scopes.CreateAsyncScope();
+        var found = await SentinelChatMemory.SearchAsync(scope.ServiceProvider.GetRequiredService<IAppDbContext>(), user.Username, query, null,
+            max: 8, minimumScore: 1, cancellationToken);
+        return found.Select(Recalled).ToList();
+    }
+
+    private static SentinelRecalledChat Recalled(SentinelChatMemory.PastExchange exchange) =>
+        new(exchange.ConversationId, exchange.At, exchange.Question, exchange.Gist);
 
     public async Task<SentinelAgentMemoryView> RememberAsync(SentinelAgentUser user, string fact, CancellationToken cancellationToken)
     {
@@ -539,8 +624,10 @@ public sealed partial class SentinelAgentRunner(IServiceScopeFactory scopes, Tim
             .Concat(history.Where(message => message.Role == "user").Select(message => message.Content))
             .Concat(made.Select(action => action.Summary)));
         var used = made.Select(action => action.Tool).ToHashSet(StringComparer.Ordinal);
+        var asked = request.Areas ?? [];
         return areas
-            .Where(area => area.Area.Always || area.Area.IsNamedIn(text) || area.Tools.Any(tool => used.Contains(tool.Name)))
+            .Where(area => area.Area.Always || area.Area.IsNamedIn(text) || area.Tools.Any(tool => used.Contains(tool.Name))
+                           || asked.Contains(area.Area.Name, StringComparer.OrdinalIgnoreCase))
             .Select(area => area.Area.Name)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
     }
@@ -645,9 +732,17 @@ public sealed partial class SentinelAgentRunner(IServiceScopeFactory scopes, Tim
         return tools;
     }
 
-    private async Task<string> SystemPromptAsync(IAppDbContext db, SentinelAgentRequest request, CancellationToken cancellationToken)
+    // The Memory sheet's first switch: save lasting facts unasked, or only when asked.
+    private static string RememberRule(bool rememberFacts) => rememberFacts
+        ? "When asked to remember something, or when the person tells you something lasting about themselves, their work, the people they work with or how they like things done (not a one-off detail), call remember with it as one short sentence without asking, and say briefly that you'll remember it."
+        : "Call remember only when the person asks you to remember something, with it as one short sentence. They've turned off saving facts unasked, so don't save anything else.";
+
+    // recalled: told what the prompt drew on (facts matching the request, earlier chats), for the person to see.
+    private async Task<string> SystemPromptAsync(IAppDbContext db, SentinelAgentRequest request, CancellationToken cancellationToken,
+        Action<SentinelAgentRecalled>? recalled = null)
     {
         var now = time.GetUtcNow().ToLocalTime();
+        var settings = await SentinelMemorySettings.GetAsync(db, request.User.Username, cancellationToken);
         var prompt = new StringBuilder($"""
             You are SentinelGPT, the assistant inside GWS Business Suite. You can look things up and make changes in the app with your tools, acting as {request.User.Username} ({request.User.RoleLabel}). Today is {now.ToString("dddd dd-MM-yy", CultureInfo.InvariantCulture)}, {now:HH:mm}.
 
@@ -663,7 +758,8 @@ public sealed partial class SentinelAgentRunner(IServiceScopeFactory scopes, Tim
             - "That list", "the page", "the board" and the like mean the most recent matching item below.
             - Use ids exactly as the tools return them. Never make up an id.
             - Deleting, publishing, and running or switching on an automation only propose: say it's waiting for their Confirm.
-            - When asked to remember something for later, call remember. Use what's under "What you've been asked to remember"; if the tools show otherwise, trust the tools and say so.
+            - {RememberRule(settings.RememberFacts)} Use what's under "What you've been asked to remember"; if the tools show otherwise, trust the tools and say so.
+            - "Earlier in this chat" and "From earlier chats" below are what was said before, condensed. Use them to keep the thread ("as we discussed", "that client"); when you need more of an earlier chat, call search_past_chats.
             - Your authority is exactly the signed-in person's authority. Your tools cover what this request seems to need. If the job needs another part of the app, call use_tools for it first; call discover_capabilities when you are unsure what the person can do.
             - If a tool returns an error, fix the call and try again, or say plainly what's stopping you.
             - For facts, use only what the tools and the page give you. If you don't know, say so.
@@ -695,6 +791,32 @@ public sealed partial class SentinelAgentRunner(IServiceScopeFactory scopes, Tim
             prompt.AppendLine().AppendLine("What you've been asked to remember (newest first):");
             foreach (var memory in memories.Take(MemoriesInPrompt)) prompt.AppendLine($"- {memory.Fact} (memory id {memory.Id})");
         }
+
+        // Remembering conversations (29-11-26): the turns before the latest ones, condensed, and what
+        // earlier chats said about the same thing (not for a command, whose recipe isn't the person's words).
+        var earlier = (await db.SentinelAiRuns.AsNoTracking()
+                .Where(run => run.ConversationId == request.ConversationId && run.CreatedBy == request.User.Username && run.Action == SentinelAiActions.Agent)
+                .Select(run => new { run.CreatedAt, run.Instruction, Output = run.Output.Substring(0, 1200) })
+                .ToListAsync(cancellationToken))
+            .OrderBy(run => run.CreatedAt)
+            .SkipLast(HistoryTurns)
+            .Select(run => (run.Instruction, run.Output))
+            .ToList();
+        if (SentinelChatMemory.Condense(earlier) is { } condensed)
+            prompt.AppendLine().AppendLine("Earlier in this chat (condensed; the latest turns follow in full):").AppendLine(condensed);
+        IReadOnlyList<SentinelChatMemory.PastExchange> pastChats = [];
+        if (request.Areas is null && settings.RecallChats)
+        {
+            pastChats = await SentinelChatMemory.SearchAsync(db, request.User.Username, request.Message, request.ConversationId,
+                SentinelChatMemory.RecalledExchanges, minimumScore: 2, cancellationToken);
+            if (SentinelChatMemory.Lines(pastChats) is { } lines)
+                prompt.AppendLine().AppendLine("From earlier chats with this person (may help; search_past_chats finds more):").AppendLine(lines);
+        }
+        recalled?.Invoke(new SentinelAgentRecalled(
+            memories.Take(MemoriesInPrompt).Where(memory => SentinelChatMemory.Score(request.Message, memory.Fact, string.Empty) > 0)
+                .Take(RecalledFactsShown).Select(memory => memory.Fact).ToList(),
+            memories.Count,
+            pastChats.Select(Recalled).ToList()));
 
         if (!string.IsNullOrWhiteSpace(request.PageContext))
         {
