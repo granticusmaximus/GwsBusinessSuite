@@ -5530,6 +5530,9 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<Guid?>("MigratedToWikiPageId")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("OwnerUsername")
                         .IsRequired()
                         .HasMaxLength(256)

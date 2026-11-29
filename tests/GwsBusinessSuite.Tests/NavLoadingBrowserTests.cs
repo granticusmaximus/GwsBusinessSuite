@@ -18,9 +18,7 @@ public sealed class NavLoadingBrowserTests(PlaywrightBrowserFixture fixture)
     {
         await using var page = await OpenAsync();
         await ClickAsync(page, "world-news");
-        // Stay well clear of the 150 ms boundary. On a loaded CI runner the old 100 ms sample
-        // occasionally crossed it while Playwright completed the click/timer microtasks, making
-        // the production behavior pass but this timing assertion fail.
+        // Well clear of the 150 ms boundary (the clock is paused in OpenAsync, so this is exact).
         await page.Clock.RunForAsync(25);
         (await StateAsync(page)).Should().Be("none", "a page that arrives quickly never flashes it");
 
@@ -133,6 +131,11 @@ public sealed class NavLoadingBrowserTests(PlaywrightBrowserFixture fixture)
         }));
         await page.GotoAsync("http://localhost/admin/start");
         await page.AddScriptTagAsync(new PageAddScriptTagOptions { Url = "http://localhost/gws-nav-loading.js" });
+        // Freeze the fake clock: InstallAsync alone lets time keep flowing in real time, so on a busy CI
+        // runner more than 150 ms could pass between the click and a check and the boot screen really
+        // was due ("shown" at a nominal 26 ms, deploy of 36bc206f blocked, 29-11-26). Paused, time moves
+        // only when a test runs it forward.
+        await page.Clock.PauseAtAsync(DateTime.UtcNow.AddSeconds(1));
         return page;
     }
 }

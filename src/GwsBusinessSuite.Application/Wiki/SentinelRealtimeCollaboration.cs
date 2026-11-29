@@ -69,6 +69,12 @@ public static class SentinelLiveEditing
             try { block = SentinelCanvas.Normalize(block); }
             catch (InvalidOperationException) { /* compare as it is */ }
         }
+        // Mind maps likewise: replacing the block would reload a map mid-edit.
+        if (block.Type == WikiBlockTypes.MindMap)
+        {
+            try { block = SentinelMindMap.Normalize(block); }
+            catch (InvalidOperationException) { /* compare as it is */ }
+        }
         return WikiBlockJson.Serialize([block]);
     }
 }

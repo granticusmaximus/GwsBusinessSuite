@@ -343,6 +343,7 @@
                         <ul class="dropdown-menu">
                             <li><button type="button" class="dropdown-item" @onclick="NewBlankPageAsync">📄 Blank page</button></li>
                             <li><button type="button" class="dropdown-item" @onclick="NewWhiteboardAsync">⬚ Whiteboard</button></li>
+                            <li><button type="button" class="dropdown-item" @onclick="NewMindMapAsync">🧠 Mind map</button></li>
                             <li><hr class="dropdown-divider" /></li>
                             @foreach (var template in SentinelStarterTemplates.All)
                             {
@@ -3831,6 +3832,10 @@
     private Task NewWhiteboardAsync() => CreateAndOpenPageAsync(
         "Whiteboard", WikiBlockJson.Serialize([SentinelCanvas.NewBlock()]), "⬚", "Unable to create the whiteboard.", isFullWidth: true);
 
+    // Mind map pages (28-11-26): a page whose only block is a mind map fills the page, as a whiteboard does.
+    private Task NewMindMapAsync() => CreateAndOpenPageAsync(
+        "Mind map", WikiBlockJson.Serialize([SentinelMindMap.NewBlock()]), "🧠", "Unable to create the mind map.", isFullWidth: true);
+
     // Cached per BlocksJson instance: a board can be large and this is read on every render.
     private string? _canvasCheckedJson;
     private bool _canvasCheckedResult;
@@ -3842,8 +3847,10 @@
             if (!ReferenceEquals(json, _canvasCheckedJson))
             {
                 _canvasCheckedJson = json;
-                _canvasCheckedResult = json.Contains("\"canvas\"", StringComparison.Ordinal)
-                    && SentinelCanvas.IsCanvasPage(WikiBlockJson.ParseBlocks(json));
+                // A whiteboard page or a mind map page: either fills the page (is-canvas-page).
+                _canvasCheckedResult = (json.Contains("\"canvas\"", StringComparison.Ordinal) || json.Contains("\"mindmap\"", StringComparison.Ordinal))
+                    && WikiBlockJson.ParseBlocks(json) is var blocks
+                    && (SentinelCanvas.IsCanvasPage(blocks) || SentinelMindMap.IsMindMapPage(blocks));
             }
             return _canvasCheckedResult;
         }

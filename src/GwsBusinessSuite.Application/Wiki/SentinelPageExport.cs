@@ -94,6 +94,12 @@ public static partial class SentinelExportFlattener
                 foreach (var line in block.PlainText.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
                     yield return new ExportListItem("•", Plain(line), level);
                 break;
+            case WikiBlockTypes.MindMap:
+                // A mind map exports as its outline: the central idea, then each topic indented under its parent.
+                yield return new ExportNote("Mind map - open the page in Sentinel to see the map.");
+                foreach (var (topic, depth) in SentinelMindMap.Topics(block.Props.GetValueOrDefault("doc")))
+                    yield return depth == 0 ? new ExportParagraph(Plain(topic), "normal", null, level) : new ExportListItem("•", Plain(topic), level + depth - 1);
+                break;
             case WikiBlockTypes.Divider: yield return new ExportDivider(); break;
             case WikiBlockTypes.Image:
                 var imageUrl = block.Props.GetValueOrDefault("url") ?? string.Empty;
