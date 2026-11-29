@@ -54,15 +54,16 @@ public sealed partial class WorldNewsStore
                     VALUES('delete', old.rowid, old.english, old.description, old.summary);
                 INSERT INTO article_english_fts(rowid, english, description, summary)
                     VALUES(new.rowid, new.english, new.description, new.summary); END;
-            CREATE TRIGGER IF NOT EXISTS article_english_grouped AFTER UPDATE OF event_id ON articles
+            -- A story's first English report, until RepickHeadlines chooses its most typical one (29-11-26:
+            -- it used to follow the newest, so one stray report became the story's headline).
+            DROP TRIGGER IF EXISTS article_english_grouped;
+            CREATE TRIGGER article_english_grouped AFTER UPDATE OF event_id ON articles
                 WHEN new.event_id IS NOT NULL AND EXISTS (
                     SELECT 1 FROM article_translations t WHERE t.article_id = new.id AND t.english <> ''
                       AND (t.source_title IS NULL OR (t.source_title = new.title
                            AND COALESCE(t.source_snippet, '') = COALESCE(new.snippet, ''))))
                 BEGIN
-                    UPDATE events SET english_article_id = new.id WHERE id = new.event_id
-                      AND (english_article_id IS NULL OR
-                           COALESCE((SELECT seen_at FROM articles WHERE id = english_article_id), -1) <= new.seen_at);
+                    UPDATE events SET english_article_id = new.id WHERE id = new.event_id AND english_article_id IS NULL;
                 END;
             """);
     }
@@ -205,13 +206,13 @@ public sealed partial class WorldNewsStore
                   AND COALESCE(t.source_snippet, '') = COALESCE(articles.snippet, '')) THEN 0 ELSE 1 END
             WHERE id = $id;
             UPDATE events SET english_article_id = $id
-            WHERE id = (SELECT event_id FROM articles WHERE id = $id)
-              AND (english_article_id IS NULL OR
-                   COALESCE((SELECT seen_at FROM articles WHERE id = english_article_id), -1)
-                       <= (SELECT seen_at FROM articles WHERE id = $id))
+            WHERE id = (SELECT event_id FROM articles WHERE id = $id) AND english_article_id IS NULL
             """;
         command.Parameters.AddWithValue("$id", articleId);
         command.ExecuteNonQuery();
+        // A new translation can change which report is most typical (29-11-26 headline audit).
+        command.CommandText = "SELECT event_id FROM articles WHERE id = $id";
+        if (command.ExecuteScalar() is string eventId) RepickHeadlines(connection, transaction, [eventId]);
     }
 
     private IReadOnlyList<WorldArticle> WithEnglish(IReadOnlyList<WorldArticle> articles)

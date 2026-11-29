@@ -10,12 +10,16 @@ namespace GwsBusinessSuite.WorldNewsKit;
 // yesterday's similar one.
 // EvidenceBonus: two events whose headlines share a distinctive number (a toll, a magnitude, a
 // flight) and name no different places merge this much below the merge threshold (18-11-26).
-public sealed record GroupingRules(bool PlaceGuard = true, double QuietPenalty = 0.05, double EvidenceBonus = 0.03)
+// TemplateGuard (29-11-26 headline audit): headlines built from a template look alike to the model
+// whatever they're about. Fixture lists ("Holywell Town v Llandudno") had grouped 82 different matches
+// into one story, and dated round-ups ("Morning Briefing: Nov. 28") each day's into one.
+public sealed record GroupingRules(bool PlaceGuard = true, double QuietPenalty = 0.05, double EvidenceBonus = 0.03, bool TemplateGuard = true)
 {
     public static readonly TimeSpan QuietAfter = TimeSpan.FromHours(12);
 
     public bool Conflicts(string titleA, string titleB) =>
-        PlaceGuard && HeadlineCountries.Conflict(HeadlineCountries.In(titleA), HeadlineCountries.In(titleB));
+        (PlaceGuard && HeadlineCountries.Conflict(HeadlineCountries.In(titleA), HeadlineCountries.In(titleB)))
+        || (TemplateGuard && HeadlineTemplates.Conflict(titleA, titleB));
 
     // The similarity two events need to merge. Only worth the headline parsing near the threshold.
     public double MergeThreshold(double threshold, double similarity, string titleA, string titleB) =>
@@ -144,4 +148,58 @@ public static partial class HeadlineCountries
 
     [GeneratedRegex(@"(?<!\p{L})US(?!\p{L})")]
     private static partial Regex UnitedStatesAbbreviation();
+}
+
+// Template headlines that tell different stories in the same words: two fixtures of different teams,
+// or two round-ups of different days.
+public static partial class HeadlineTemplates
+{
+    public static bool Conflict(string titleA, string titleB)
+    {
+        if (Teams(titleA) is { } a && Teams(titleB) is { } b) return !a.SetEquals(b);
+        if (RoundUp().IsMatch(titleA) && RoundUp().IsMatch(titleB)
+            && Day(titleA) is { } dayA && Day(titleB) is { } dayB)
+            return !string.Equals(dayA, dayB, StringComparison.Ordinal);
+        return false;
+    }
+
+    // "Holywell Town v Llandudno", "Brest vs. Paris FC": the two sides, or null for any other headline.
+    public static IReadOnlySet<string>? Teams(string title)
+    {
+        var match = Fixture().Match(title ?? string.Empty);
+        // A side is a name: up to four capitalised words ("Paris FC", "Inter Kashi"), so "Why the US vs
+        // China rivalry matters" isn't a fixture.
+        return match.Success && TeamName().IsMatch(match.Groups["a"].Value.Trim()) && TeamName().IsMatch(match.Groups["b"].Value.Trim())
+            ? new HashSet<string>([Side(match.Groups["a"].Value), Side(match.Groups["b"].Value)], StringComparer.Ordinal)
+            : null;
+    }
+
+    private static string Side(string name) => Spaces().Replace(name.Trim().ToLowerInvariant(), " ");
+
+    // "November 27, 2026", "Nov. 28", "28 November": the day named, normalized ("nov 28").
+    public static string? Day(string title)
+    {
+        var match = MonthDay().Match(title ?? string.Empty);
+        if (match.Success) return $"{match.Groups["m"].Value[..3].ToLowerInvariant()} {int.Parse(match.Groups["d"].Value, System.Globalization.CultureInfo.InvariantCulture)}";
+        match = DayMonth().Match(title ?? string.Empty);
+        return match.Success ? $"{match.Groups["m"].Value[..3].ToLowerInvariant()} {int.Parse(match.Groups["d"].Value, System.Globalization.CultureInfo.InvariantCulture)}" : null;
+    }
+
+    [GeneratedRegex(@"^\s*(?<a>[^:|\-–—,]{2,40}?)\s+v(?:s\.?)?\s+(?<b>[^:|\-–—,]{2,40}?)\s*$", RegexOptions.IgnoreCase)]
+    private static partial Regex Fixture();
+
+    [GeneratedRegex(@"\b(briefing|digest|round-?up|newsletter|what you need to know|things to know|morning report|evening report|news in brief)\b", RegexOptions.IgnoreCase)]
+    private static partial Regex RoundUp();
+
+    [GeneratedRegex(@"\b(?<m>jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+(?<d>\d{1,2})(?:st|nd|rd|th)?\b", RegexOptions.IgnoreCase)]
+    private static partial Regex MonthDay();
+
+    [GeneratedRegex(@"\b(?<d>\d{1,2})(?:st|nd|rd|th)?\s+(?<m>jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\b", RegexOptions.IgnoreCase)]
+    private static partial Regex DayMonth();
+
+    [GeneratedRegex(@"\s+")]
+    private static partial Regex Spaces();
+
+    [GeneratedRegex(@"^[\p{Lu}\d][\p{L}\d.'&]*(?:\s+[\p{Lu}\d][\p{L}\d.'&]*){0,3}$")]
+    private static partial Regex TeamName();
 }

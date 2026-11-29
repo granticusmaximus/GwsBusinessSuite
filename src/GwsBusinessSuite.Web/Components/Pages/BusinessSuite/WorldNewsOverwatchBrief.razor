@@ -51,11 +51,38 @@ else
             else if (_summary is not null)
             {
                 <p class="brief-text">@_summary</p>
-                <p class="brief-quiet small">Written by SentinelGPT from the report and the news below. Check the sources.</p>
+                <p class="brief-quiet small">Written by SentinelGPT from the report and the news below, outlet by outlet. Check the sources.</p>
             }
             else
             {
                 <p class="brief-quiet">@(_summaryProblem ?? "SentinelGPT didn't write a summary.")</p>
+            }
+            @if (_coverage is { Count: > 0 } && OverwatchBrief.PageVoices(_coverage) is { Count: > 0 } voices)
+            {
+                @* What the outlets themselves wrote (29-11-26): each report's own headline, linked to that
+                   report, one per outlet, the close matches first. Not AI. *@
+                <h3 class="brief-voices-title">What the outlets say</h3>
+                <ul class="brief-voices">
+                    @foreach (var report in voices)
+                    {
+                        <li @key="report.Id">
+                            <span class="brief-voice-outlet">@report.Outlet · @report.Country</span>
+                            @if (OverwatchBrief.SafeLink(report.Url) is { } href)
+                            {
+                                <a href="@href" target="_blank" rel="noopener noreferrer">@report.DisplayTitle</a>
+                            }
+                            else
+                            {
+                                <span>@report.DisplayTitle</span>
+                            }
+                            @if ((report.English?.Summary ?? report.DisplayDescription) is { Length: > 0 } said)
+                            {
+                                <span class="brief-voice-said">@said</span>
+                            }
+                        </li>
+                    }
+                </ul>
+                <p class="brief-quiet small">Each outlet's own headline, newest first, from the stories below.</p>
             }
         </section>
 

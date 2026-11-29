@@ -254,7 +254,7 @@ public sealed partial class WorldNewsStore
         command.ExecuteNonQuery();
     }
 
-    // A story's count, times, headline (the newest English one, else the newest) and English
+    // A story's count, times, headline (its most typical report's, RepickHeadlines) and English
     // report, from the reports it holds now. Its summaries and analyses no longer describe them,
     // so they go and are written again.
     private static void Refresh(SqliteConnection connection, string eventId)
@@ -280,6 +280,8 @@ public sealed partial class WorldNewsStore
             """;
         command.Parameters.AddWithValue("$id", eventId);
         command.ExecuteNonQuery();
+        // Then the most typical of the reports it holds now (29-11-26 headline audit).
+        RepickHeadlines(connection, null, [eventId]);
     }
 
     // The chosen reports' part of a story's vector: their own unit vectors when every one is known

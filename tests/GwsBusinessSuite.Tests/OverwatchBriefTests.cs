@@ -25,9 +25,46 @@ public sealed class OverwatchBriefTests
         prompt.Should().StartWith("REPORT (Conflict (confirmed), severity minor): Iran: Government (Iran)")
             .And.Contain("fighting between Government of Iran and Jaish al-Adl")
             .And.Contain("1. Deadly clashes in Sistan-Baluchestan (4 outlets, Iran, United Kingdom; close match)")
-            .And.Contain("   Two Basij members were killed near Zahedan.")
+            .And.Contain("   Summary: Two Basij members were killed near Zahedan.")
             .And.Contain("2. Iran border tensions (4 outlets, Iran, United Kingdom; loose match)");
         OverwatchBrief.SystemPrompt.Should().Contain("Use only what you are given").And.Contain("doesn't confirm it yet");
+    }
+
+    // 29-11-26 (Grant: more on what the other articles are saying): the summary reads the outlets
+    // themselves, one per outlet across countries, and how the coverage compares.
+    [Fact]
+    public void Prompt_ShouldCarryWhatEachOutletSays_AndHowTheCoverageCompares()
+    {
+        WorldArticle Item(string outlet, string country, string title, int hoursAgo, string? snippet = null) =>
+            new(outlet, $"https://example.com/{outlet}", title, outlet, "English", country, DateTimeOffset.UtcNow.AddHours(-hoursAgo), "feed", Snippet: snippet);
+        var reports = new[]
+        {
+            Item("IRNA", "Iran", "Two Basij killed in Zahedan clash", 1, "Militants attacked a post near Zahedan."),
+            Item("Tasnim", "Iran", "Terrorists kill two Basij in Kurin", 2),
+            Item("BBC", "United Kingdom", "Jaish al-Adl claims attack in Sistan-Baluchestan", 3, "The group said five were killed."),
+            Item("IRNA", "Iran", "Older IRNA report", 6)
+        };
+        var coverage = new BriefCoverage(Story("e1", "Deadly clashes in Sistan-Baluchestan", 0.7, 2), "Two Basij members were killed near Zahedan.",
+            ["Iranian outlets say two were killed; the BBC reports the group's claim of five."], reports);
+
+        var prompt = OverwatchBrief.Prompt(Report, [coverage]);
+
+        prompt.Should().Contain("   How the coverage compares: Iranian outlets say two were killed; the BBC reports the group's claim of five.")
+            .And.Contain("   - IRNA (Iran): Two Basij killed in Zahedan clash - Militants attacked a post near Zahedan.")
+            .And.Contain("   - BBC (United Kingdom): Jaish al-Adl claims attack in Sistan-Baluchestan - The group said five were killed.")
+            .And.NotContain("Older IRNA report", "one report per outlet, the newest");
+        OverwatchBrief.SystemPrompt.Should().Contain("Name the outlets and countries").And.Contain("which figures or claims differ");
+
+        OverwatchBrief.Voices(reports, 2).Select(r => r.Outlet).Should().Equal(["IRNA", "BBC"], "each country in turn, so one country's press doesn't fill the list");
+        OverwatchBrief.PageVoices([new BriefCoverage(Story("loose", "Iran border", 0.46, 0), null, null, [Item("Reuters", "UK", "Iran border tense", 1)]), coverage])
+            .Select(r => r.Outlet).Should().StartWith(["IRNA", "BBC", "Tasnim"], "the close match's outlets come first");
+    }
+
+    [Fact]
+    public void Voices_ShouldLeaveOutReportsStillWaitingForTheirEnglish()
+    {
+        var pending = new WorldArticle("x", "https://example.com/x", "Двое погибших", "RIA", "Russian", "Russia", DateTimeOffset.UtcNow, "feed");
+        OverwatchBrief.Voices([pending], 4).Should().BeEmpty("\"English translation pending\" says nothing about the story");
     }
 
     [Fact]

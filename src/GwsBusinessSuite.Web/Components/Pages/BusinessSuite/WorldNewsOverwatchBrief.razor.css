@@ -86,3 +86,43 @@
     font-size: var(--gws-type-sm);
     margin: 0.5rem 0 0;
 }
+
+/* What the outlets say (29-11-26): their own headlines under the executive summary. */
+.brief-voices-title {
+    margin: 1rem 0 0.5rem;
+    font-size: var(--gws-type-sm);
+    font-weight: 700;
+}
+
+.brief-voices {
+    display: grid;
+    gap: 0.6rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.brief-voices li {
+    display: grid;
+    gap: 0.15rem;
+    padding-left: 0.75rem;
+    border-left: 2px solid var(--gws-sidebar-accent);
+}
+
+.brief-voice-outlet {
+    color: var(--gws-text-soft);
+    font-size: var(--gws-type-xs);
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+}
+
+.brief-voices a {
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+
+.brief-voice-said {
+    color: var(--gws-text-soft);
+    font-size: var(--gws-type-sm);
+}
