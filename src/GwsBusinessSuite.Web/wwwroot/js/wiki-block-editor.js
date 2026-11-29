@@ -55,6 +55,7 @@ const BLOCK_TYPES = [
     { type: 'equation', label: 'Block equation', icon: '∑', group: 'Advanced & inline blocks', description: 'Centers standard LaTeX scientific formulas.', keywords: 'math formula latex' },
     { type: 'diagram', label: 'Diagram', icon: '◇', group: 'Advanced & inline blocks', description: 'Flowcharts, sequence diagrams and more, written in Mermaid.', keywords: 'mermaid flowchart sequence chart graph gantt' },
     { type: 'canvas', label: 'Whiteboard', icon: '⬚', group: 'Advanced & inline blocks', description: 'An infinite board for sticky notes, shapes, arrows, drawing and page cards.', keywords: 'canvas whiteboard board draw sticky miro figjam' },
+    { type: 'mindmap', label: 'Mind map', icon: '🧠', group: 'Advanced & inline blocks', description: 'Ideas branching out from one central topic.', keywords: 'mind map mindmap brainstorm tree ideas outline' },
     { type: 'synced_block', label: 'Synced block', icon: '↻', group: 'Advanced & inline blocks', description: 'Edits here update every duplicated copy of this block.', keywords: 'reusable' },
     { type: 'button', label: 'Button', icon: '▣', group: 'Advanced & inline blocks', description: 'Opens a link or runs an Automation workflow when clicked.', keywords: 'action link automation workflow' },
     { type: '__mention_person', label: 'Mention a person', icon: '@', group: 'Advanced & inline blocks', description: 'Inline flag for a coworker.', keywords: 'mention person user' },
@@ -753,6 +754,7 @@ function createBlockElement(block, state) {
     if (block.type === 'numbered_list_item') el.dataset.number = (block.props && block.props.number) || '';
     if (block.type === 'toggle') el.dataset.open = block.props && block.props.open === 'true' ? 'true' : 'false';
     if (block.type === 'canvas') el.dataset.canvasRichText = JSON.stringify(block.richText || []);
+    if (block.type === 'mindmap') el.dataset.mindmapRichText = JSON.stringify(block.richText || []);
     if (block.type === 'page_link') {
         el.dataset.pageId = (block.props && block.props.pageId) || '';
         el.dataset.pageTitle = (block.props && block.props.pageTitle) || block.richText?.[0]?.text || 'Untitled';
@@ -1011,6 +1013,11 @@ function createBlockBody(block, state) {
 
     if (block.type === 'canvas') {
         body.appendChild(createCanvasBody(block, state));
+        return body;
+    }
+
+    if (block.type === 'mindmap') {
+        body.appendChild(createMindMapBody(block, state));
         return body;
     }
 
@@ -3266,6 +3273,10 @@ function commitBlockPickerItem(state, blockEl, item) {
         convertToCanvas(state, blockEl);
         return;
     }
+    if (item.type === 'mindmap') {
+        convertToMindMap(state, blockEl);
+        return;
+    }
     if (item.type.startsWith('__live_')) {
         convertToLiveBlock(state, blockEl, item.type.slice('__live_'.length));
         return;
@@ -3331,6 +3342,49 @@ function createCanvasBody(block, state) {
         });
     }).catch(() => {
         loading.textContent = "The whiteboard couldn't load - reload the page to try again.";
+    });
+    return host;
+}
+
+function convertToMindMap(state, blockEl) {
+    const block = serializeBlock(blockEl);
+    block.type = 'mindmap';
+    block.richText = [{ text: 'Central idea' }];
+    block.props = { doc: JSON.stringify({ id: 'root', topic: 'Central idea', children: [] }) };
+    const created = createBlockElement(block, state);
+    blockEl.replaceWith(created);
+    refreshBlockPresentation(state.container);
+    notifyChanged(state);
+}
+
+// Mind map blocks (28-11-26). The map lives in sentinel-mindmap.js (jsMind), loaded the first time a
+// page has one; the editor keeps the tree in the block's props and its topics as the rich text. A
+// page whose only block is a mind map fills the page (Wiki.razor's is-canvas-page).
+function createMindMapBody(block, state) {
+    const host = document.createElement('div');
+    host.className = 'wiki-mindmap-host';
+    host.contentEditable = 'false';
+    const props = block.props || {};
+    const loading = document.createElement('div');
+    loading.className = 'wiki-mindmap-loading';
+    loading.textContent = 'Loading mind map…';
+    host.appendChild(loading);
+    import('./sentinel-mindmap.js?v=1').then(module => {
+        host.__mindmap = module.mountMindMap(host, {
+            doc: props.doc,
+            onChange: (docJson, richText) => {
+                const blockEl = host.closest('.wiki-block');
+                if (!blockEl) return;
+                let stored = {};
+                try { stored = JSON.parse(blockEl.dataset.propsJson || '{}'); } catch { stored = {}; }
+                stored.doc = docJson;
+                blockEl.dataset.propsJson = JSON.stringify(stored);
+                blockEl.dataset.mindmapRichText = JSON.stringify(richText);
+                notifyChanged(state);
+            }
+        });
+    }).catch(() => {
+        loading.textContent = "The mind map couldn't load - reload the page to try again.";
     });
     return host;
 }
@@ -4692,6 +4746,11 @@ function serializeBlock(blockEl) {
         let canvasText = [];
         try { canvasText = JSON.parse(blockEl.dataset.canvasRichText || '[]'); } catch { canvasText = []; }
         return { id: blockEl.dataset.blockId, type, indentLevel: Number(blockEl.dataset.indent || 0), richText: canvasText, props };
+    }
+    if (type === 'mindmap') {
+        let topics = [];
+        try { topics = JSON.parse(blockEl.dataset.mindmapRichText || '[]'); } catch { topics = []; }
+        return { id: blockEl.dataset.blockId, type, indentLevel: Number(blockEl.dataset.indent || 0), richText: topics, props };
     }
     if (type === 'table') props.tableJson = JSON.stringify(serializeTableRichText(blockEl));
     if (type === 'columns') {

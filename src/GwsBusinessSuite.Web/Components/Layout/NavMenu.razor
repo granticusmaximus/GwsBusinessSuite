@@ -94,10 +94,6 @@
                     <i class="bi bi-kanban-fill" aria-hidden="true"></i>
                     <span class="gws-nav-link-copy"><span>Boards</span><small>Kanban and sprints</small></span>
                 </NavLink>
-                <NavLink class="gws-nav-link" href="admin/mind-maps" title="Mind Maps">
-                    <i class="bi bi-diagram-2-fill" aria-hidden="true"></i>
-                    <span class="gws-nav-link-copy"><span>Mind Maps</span><small>Visual outlines and roadmaps</small></span>
-                </NavLink>
             </section>
 
             <section class="gws-workspace" id="gws-ws-intelligence" data-workspace="intelligence" data-workspace-label="Intelligence"
@@ -291,6 +287,11 @@
         }
         @if (IsAdmin)
         {
+            @* Mind maps are Sentinel pages since 28-11-26; this opens your Mind maps folder there. *@
+            <a class="gws-command-extra" href="admin/mind-maps" data-command-group="Work">
+                <i class="bi bi-diagram-2-fill" aria-hidden="true"></i>
+                <span class="gws-nav-link-copy"><span>Mind maps</span><small>Your mind maps in Sentinel</small></span>
+            </a>
             <a class="gws-command-extra" href="admin/cms-knowledge" data-command-group="Pages">
                 <i class="bi bi-journal-richtext" aria-hidden="true"></i>
                 <span class="gws-nav-link-copy"><span>Builder Reference</span><small>CMS workflow notes</small></span>

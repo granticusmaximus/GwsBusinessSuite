@@ -80,7 +80,7 @@
 }
 
 .sentinel-row-page-window:focus-visible {
-    outline: 2px solid var(--gws-accent, #f59e0b);
+    outline: 2px solid var(--gws-focus-color);
     outline-offset: 2px;
 }
 

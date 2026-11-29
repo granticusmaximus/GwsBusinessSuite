@@ -420,6 +420,9 @@ public static class DependencyInjection
         services.AddScoped<IBusinessIntelligenceService, BusinessIntelligenceService>();
         services.AddScoped<IBiReportEmailService, BiReportEmailService>();
         services.AddScoped<IMindMapService, MindMapService>();
+        // 28-11-26: old mind maps are copied into Sentinel pages (mindmap blocks), once.
+        services.AddScoped<MindMapPageMigrator>();
+        services.AddHostedService<MindMapPageMigrationBackgroundService>();
         services.AddScoped<IDeveloperApiKeyService, DeveloperApiKeyService>();
         services.AddScoped<IDeveloperApiResourceService, DeveloperApiResourceService>();
         services.AddScoped<IDeveloperApiSentinelReadService, DeveloperApiSentinelReadService>();

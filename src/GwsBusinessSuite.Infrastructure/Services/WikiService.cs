@@ -247,8 +247,9 @@ public sealed class WikiService(
 
         page.Title = editor.Title.Trim();
         page.Slug = uniqueSlug;
-        // Whiteboards are cleaned, size-checked and given their searchable text on every save.
-        if (!string.IsNullOrWhiteSpace(editor.BlocksJson)) editor.BlocksJson = SentinelCanvas.NormalizeBlocksJson(editor.BlocksJson);
+        // Whiteboards and mind maps are cleaned, size-checked and given their searchable text on every save.
+        if (!string.IsNullOrWhiteSpace(editor.BlocksJson))
+            editor.BlocksJson = SentinelMindMap.NormalizeBlocksJson(SentinelCanvas.NormalizeBlocksJson(editor.BlocksJson));
         var contentBlocks = string.IsNullOrWhiteSpace(editor.BlocksJson) ? "[]" : editor.BlocksJson;
         if (page.LockedBy is not null)
         {

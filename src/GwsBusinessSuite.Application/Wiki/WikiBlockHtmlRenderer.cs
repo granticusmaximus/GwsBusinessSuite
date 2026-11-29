@@ -135,6 +135,7 @@ public static class WikiBlockHtmlRenderer
             WikiBlockTypes.Equation => RenderEquation(block, indentStyle),
             WikiBlockTypes.Diagram => RenderDiagram(block, indentStyle),
             WikiBlockTypes.Canvas => RenderCanvas(block, indentStyle),
+            WikiBlockTypes.MindMap => SentinelMindMap.ToHtml(block.Props.GetValueOrDefault("doc")),
             // Live business data is Admin-only and never stored in the page, so a public share
             // (or any other static render) leaves the block out entirely.
             WikiBlockTypes.Business => string.Empty,

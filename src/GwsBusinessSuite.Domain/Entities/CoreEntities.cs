@@ -2383,6 +2383,9 @@ public sealed class MindMap : AuditableEntity
     public required string Title { get; set; }
     public string TreeJson { get; set; } = "{}";
     public int SortOrder { get; set; }
+    // 28-11-26: mind maps became Sentinel pages (a `mindmap` block). The page this map was copied to,
+    // so the copy runs once and the old /admin/mind-maps/{id} address opens it. The row is kept.
+    public Guid? MigratedToWikiPageId { get; set; }
 }
 
 public static class AnalyticsGoalMatchTypes

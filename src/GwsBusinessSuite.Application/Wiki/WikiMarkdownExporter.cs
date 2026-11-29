@@ -103,6 +103,10 @@ public static class WikiMarkdownExporter
             case WikiBlockTypes.Equation:
                 markdown.Append("$$\n").Append(block.PlainText).Append("\n$$\n\n");
                 break;
+            case WikiBlockTypes.MindMap:
+                // A mind map's Markdown form is its outline.
+                markdown.Append(SentinelMindMap.ToMarkdown(block.Props.GetValueOrDefault("doc"))).Append('\n');
+                break;
             case WikiBlockTypes.Canvas:
                 // The board itself has no Markdown form: its words, one bullet per item.
                 markdown.Append("**Whiteboard**\n\n");

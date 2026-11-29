@@ -58,5 +58,19 @@ organized better? ... come back with ideas for me to approve." Nothing is built 
     EachTab_ShouldMatchItsPagesAuthorizePolicy, ForTabPage, Tabs_ShouldFollowRoleMacAppAndHiddenFeatures.
   - Checked locally: 9 pages open in the right workspace, entry current, tabs right; responsive audit
     of 11 tab pages x 4 widths: 0 problems. Guides: USER_GUIDES, CRM, Intelligence, Sentinel, Platform.
-- [ ] Unit B: 14.
+- [x] Unit B: 14 - mind maps are Sentinel pages.
+  - `mindmap` block (WikiBlockTypes.MindMap; SentinelMindMap: normalize/limits, topics as rich text,
+    outline HTML/Markdown) wired into WikiService save, realtime compare, HTML/Markdown/page export,
+    preview; Wiki.razor new-page "Mind map" + full-page mode (is-canvas-page).
+  - sentinel-mindmap.js over the already-loaded jsMind 0.4.6 (support_html off; Tab/Enter/F2/Delete;
+    keys stay in the map; re-centres after layout; full-page height fitted to the window); editor
+    `/mindmap`. Full-page boards and maps get a compact heading (no cover prompt).
+  - MindMap.MigratedToWikiPageId (migration MindMapsToSentinelPages); MindMapPageMigrator copies each
+    owner's maps into their own "Mind maps" folder (SentinelPersonalPages "mind-maps"), at start-up and
+    on opening /admin/mind-maps (now a redirect; /{id} opens that map's page). Old Mind Maps screens
+    removed; MindMapService kept for the example seed (which the migrator then copies).
+  - Sidebar entry removed (Work: Sentinel, Boards); ⌘K "Mind maps".
+  - Tests: SentinelMindMapTests, MindMapPageMigratorTests, SentinelMindMapBrowserTests.
+  - Checked locally: both example maps copied per owner; roadmap page draws 92 topics full page at
+    1440 and 390; new map from the menu saves and reloads; /mindmap inserts a map.
 - [ ] Unit C: 15.
