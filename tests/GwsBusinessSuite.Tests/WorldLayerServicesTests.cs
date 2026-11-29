@@ -135,7 +135,10 @@ public sealed class WorldLayerServicesTests
         var areas = ConflictEventService.Confirmed(events);
         areas.Should().ContainSingle("the Burundi event ended more than 90 days before the newest one").Which.Should().Match<HazardFeature>(a =>
             a.Kind == HazardKinds.ConflictConfirmed && a.Title == "Sudan: Government" && a.Severity == "major"
-            && a.Detail.StartsWith("Latest, 25-09-26") && a.Detail.Contains("35 deaths in 3 events from 01-09-26 to 25-09-26 (state-based, one-sided violence)")
+            // The latest event of the conflict the pin is named and linked by (29-11-26 headline audit: it was
+            // the 25-09-26 event of "One-sided: militia" under "Sudan: Government"'s name and link).
+            && a.Detail.StartsWith("Latest, 20-09-26")
+            && a.Detail.Contains("this and 1 other conflict: 35 deaths in 3 events from 01-09-26 to 25-09-26 (state-based, one-sided violence)")
             && a.Url == "https://ucdp.uu.se/conflict/333");
     }
 

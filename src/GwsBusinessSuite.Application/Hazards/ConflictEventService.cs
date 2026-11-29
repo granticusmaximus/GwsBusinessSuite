@@ -320,10 +320,15 @@ public sealed partial class ConflictEventService(HttpClient httpClient, IMemoryC
                 var last = group.Max(e => e.End);
                 var kinds = string.Join(", ", group.Select(e => e.Violence switch { 1 => "state-based", 2 => "non-state", 3 => "one-sided", _ => null })
                     .Where(k => k is not null).Distinct());
-                var latest = group.OrderByDescending(e => e.End).ThenByDescending(e => e.Deaths).First();
+                // The latest event of the conflict the pin is titled and linked by (29-11-26 headline audit:
+                // it was the area's latest event of any conflict, so the window could describe one war
+                // under another's name and link).
+                var latest = group.Where(e => e.Conflict == main.Conflict && e.ConflictId == main.ConflictId)
+                    .OrderByDescending(e => e.End).ThenByDescending(e => e.Deaths).First();
+                var others = group.Select(e => (e.Conflict, e.ConflictId)).Distinct().Count() - 1;
                 var span = first == last ? $"on {first:dd-MM-yy}" : $"from {first:dd-MM-yy} to {last:dd-MM-yy}";
                 var detail = Describe(latest) + "\n" + string.Create(CultureInfo.InvariantCulture,
-                    $"Here over the last 90 days: {deaths:N0} {(deaths == 1 ? "death" : "deaths")} in {group.Count()} {(group.Count() == 1 ? "event" : "events")} {span}")
+                    $"Here over the last 90 days{(others > 0 ? $", this and {others} other {(others == 1 ? "conflict" : "conflicts")}" : "")}: {deaths:N0} {(deaths == 1 ? "death" : "deaths")} in {group.Count()} {(group.Count() == 1 ? "event" : "events")} {span}")
                     + (kinds.Length > 0 ? $" ({kinds} violence)" : string.Empty) + ". Confirmed by UCDP (Uppsala University), which codes events monthly.";
                 return new HazardFeature(
                     string.Create(CultureInfo.InvariantCulture, $"ucdp-{group.Key.Item1}-{group.Key.Item2}"), HazardKinds.ConflictConfirmed,

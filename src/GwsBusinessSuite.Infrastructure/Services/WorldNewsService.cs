@@ -622,7 +622,16 @@ public sealed partial class WorldNewsService : IDisposable
     {
         var found = await FindAsync(report.Query, report.Days, ct: ct);
         var ordered = OverwatchBrief.Order(found.Stories);
-        return await Task.Run(() => ordered.Select(s => new BriefCoverage(s, Store.LatestSummary(s.Event.Id)?.Text)).ToList(), ct);
+        // The summary, how the coverage compares, and a few reports from different outlets for the
+        // stories the executive summary reads (29-11-26).
+        return await Task.Run(() => ordered.Select((s, i) =>
+        {
+            var summary = Store.LatestSummary(s.Event.Id);
+            var reports = i < OverwatchBrief.MaxStoriesInPrompt
+                ? OverwatchBrief.Voices(Store.ArticlesForEvent(s.Event.Id), OverwatchBrief.ReportsPerStory * 2)
+                : [];
+            return new BriefCoverage(s, summary?.Text, summary?.Comparison, reports);
+        }).ToList(), ct);
     }
 
     // SentinelGPT's executive summary of the report and what the news says about it. Null when the
@@ -895,8 +904,13 @@ public sealed partial class WorldNewsService : IDisposable
     // Off with the place guard (WorldNews:Grouping:PlaceGuard=false), since it applies the same rule.
     public int RecheckRecentMerges(DateTimeOffset now)
     {
-        if (_options.Grouping is not { PlaceGuard: true } || now - _lastMergeCheck < RecentMergeCheck.Every) return 0;
+        if (now - _lastMergeCheck < RecentMergeCheck.Every) return 0;
         _lastMergeCheck = now;
+        // Each recent story's headline from its most typical report, including stories that stopped
+        // growing before that rule (29-11-26 headline audit).
+        var headlines = Store.RepickRecentHeadlines(now - EventClusterer.DefaultWindow);
+        if (headlines > 0) _logger.LogInformation("World News: {Count} stories took a more typical report's headline", headlines);
+        if (_options.Grouping is not { PlaceGuard: true }) return 0;
         var splits = RecentMergeCheck.Run(Store, now);
         if (splits > 0) _logger.LogInformation("World News: the hourly re-check split {Count} wrongly merged stories", splits);
         return splits;

@@ -1181,6 +1181,8 @@ public sealed partial class WorldNewsStore
                 assign.ExecuteNonQuery();
             }
         }
+        // Each changed story's headline: its most typical report's (29-11-26 headline audit).
+        RepickHeadlines(connection, transaction, result.Touched.Select(e => e.Id));
         transaction.Commit();
     }
 
@@ -1216,6 +1218,7 @@ public sealed partial class WorldNewsStore
             command.ExecuteNonQuery();
             CarryGrouping(connection, merge, actor, when);
         }
+        RepickHeadlines(connection, transaction, merges.Select(merge => merge.Keep.Id));
         transaction.Commit();
     }
 

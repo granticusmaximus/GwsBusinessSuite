@@ -1,5 +1,6 @@
 @using System.Globalization
 @using GwsBusinessSuite.Application.GovernmentIntelligence
+@using GwsBusinessSuite.Infrastructure.Services
 @using Microsoft.AspNetCore.WebUtilities
 @inject ILocalEventsService Events
 @inject NavigationManager Navigation
@@ -109,7 +110,7 @@
                                 {
                                     <span class="civic-event-summary">@item.Summary</span>
                                 }
-                                <small class="civic-event-source">@item.Source@(Through(item) is { } through ? $" · {through}" : "")</small>
+                                <small class="civic-event-source">@item.Source@(Through(item) is { } through ? $" · {through}" : "")@(OwnPage(item) ? "" : " · opens its calendar (no page of its own)")</small>
                             </span>
                             <i class="bi bi-arrow-up-right" aria-hidden="true"></i>
                         </a>
@@ -258,6 +259,12 @@
     private string EmptyMessage => _state.Kind.Length > 0 || _state.Town.Length > 0 || _text.Trim().Length > 0
         ? "No events match. Try All events, All towns or fewer words."
         : _state.When is LocalEventsBrowse.Today or LocalEventsBrowse.Day ? "Nothing listed for this day yet." : "Nothing listed for these days yet.";
+
+    // Some listings have no page of their own (Perry's city calendar; a show the Grand links to its home
+    // page): the link opens the source's calendar, and the row says so (29-11-26 headline audit).
+    private static bool OwnPage(CivicEvent item) =>
+        !LocalEventSources.All.Any(source => string.Equals(source.PageUrl, item.Url, StringComparison.OrdinalIgnoreCase))
+        && !(Uri.TryCreate(item.Url, UriKind.Absolute, out var uri) && uri.AbsolutePath is "" or "/");
 
     private static string DateValue(DateOnly day) => day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 
