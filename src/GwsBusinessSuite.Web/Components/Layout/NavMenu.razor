@@ -9,7 +9,7 @@
 @inject NavigationManager Navigation
 @inject IAdminPortalSummaryService SummaryService
 @inject GwsBusinessSuite.Infrastructure.Services.MailUnreadCounter MailUnread
-@inject ISiteSettingsService SiteSettingsService
+@inject NavAudienceProvider Audience
 
 <nav class="gws-nav" aria-label="Primary">
     @* The workspace rail: one button per workspace (today's sidebar groups), which shows that
@@ -36,19 +36,31 @@
     </div>
 
     <div class="gws-subnav">
+        @* 28-11-26 consolidation (Grant approved .claude/plans/nav-consolidation-proposal-2026-11-28.md):
+           six workspaces ordered by use, and pages that answer the same question share one entry with
+           tabs (AdminApps). An app's entry shows when its tabs include one this person can open, and
+           opens the first such tab. Section keys stay as they were (app.js and the Sentinel window
+           use them); only the labels changed. *@
         <section class="gws-workspace" id="gws-ws-home" data-workspace="home" data-workspace-label="Home"
                  aria-label="Home" hidden="@(!IsWorkspace("home"))">
             <h2 class="gws-workspace-title">Home</h2>
-            <NavLink class="gws-nav-link gws-nav-home" href="admin" Match="NavLinkMatch.All" title="Dashboard">
-                <i class="bi bi-grid-1x2-fill" aria-hidden="true"></i>
-                <span class="gws-nav-link-copy"><span>Home</span><small>Your work at a glance</small></span>
-            </NavLink>
+            <a class="@AppLinkClass(AdminApps.Home)" href="@AdminApps.Home.HrefFor(_audience)" aria-current="@AppCurrent(AdminApps.Home)" title="Home">
+                    <i class="bi @AdminApps.Home.Icon" aria-hidden="true"></i>
+                    <span class="gws-nav-link-copy"><span>Home</span><small>Overview, my day and loose ends</small></span>
+                </a>
             @* SentinelGPT (07-11-26): on an iPad it was only the top bar's small sparkles icon (a phone has
                it in the bottom bar), and Grant couldn't find it. Opens the assistant panel (app.js). *@
             <button type="button" class="gws-nav-link gws-nav-button" data-gws-assistant-open title="SentinelGPT">
                 <i class="bi bi-stars" aria-hidden="true"></i>
                 <span class="gws-nav-link-copy"><span>SentinelGPT</span><small>Ask, or tell it what to do</small></span>
             </button>
+            @if (Visible(AdminApps.SentinelGpt))
+            {
+                <a class="@AppLinkClass(AdminApps.SentinelGpt)" href="@AdminApps.SentinelGpt.HrefFor(_audience)" aria-current="@AppCurrent(AdminApps.SentinelGpt)" title="SentinelGPT activity">
+                    <i class="bi @AdminApps.SentinelGpt.Icon" aria-hidden="true"></i>
+                    <span class="gws-nav-link-copy"><span>SentinelGPT activity</span><small>Its changes, memories and health</small></span>
+                </a>
+            }
             @* Mail (31-10-26): each person's own inbox, so it's in Home for every role. *@
             <NavLink class="gws-nav-link" href="admin/mail" title="Mail">
                 <i class="bi bi-envelope" aria-hidden="true"></i>
@@ -57,39 +69,93 @@
             </NavLink>
             @if (!IsAdmin)
             {
-                @* Boards shared with them (K9g); admins have Boards under Knowledge. *@
+                @* Boards shared with them (K9g); admins have Boards under Work. *@
                 <NavLink class="gws-nav-link" href="admin/shared-boards" title="Boards">
                     <i class="bi bi-kanban" aria-hidden="true"></i>
                     <span class="gws-nav-link-copy"><span>Boards</span><small>Shared with you</small></span>
                 </NavLink>
             }
-            <a class="@AppLinkClass(AdminApps.Community)" href="@AdminApps.Community.Href" aria-current="@AppCurrent(AdminApps.Community)" title="Community">
-                <i class="bi @AdminApps.Community.Icon" aria-hidden="true"></i>
-                <span class="gws-nav-link-copy"><span>Community</span><small>@AdminApps.Community.Description</small></span>
-            </a>
+            <a class="@AppLinkClass(AdminApps.Community)" href="@AdminApps.Community.HrefFor(_audience)" aria-current="@AppCurrent(AdminApps.Community)" title="Community">
+                    <i class="bi @AdminApps.Community.Icon" aria-hidden="true"></i>
+                    <span class="gws-nav-link-copy"><span>Community</span><small>@AdminApps.Community.Description</small></span>
+                </a>
         </section>
 
-        <section class="gws-workspace" id="gws-ws-content" data-workspace="content" data-workspace-label="Content &amp; Publishing"
-                 aria-label="Content &amp; Publishing" hidden="@(!IsWorkspace("content"))">
-            <h2 class="gws-workspace-title">Content &amp; Publishing</h2>
-            <h3 class="gws-subnav-section">Write</h3>
-            <NavLink class="gws-nav-link" href="admin/article-editor" title="All Posts">
-                <i class="bi bi-pencil-square" aria-hidden="true"></i>
-                <span class="gws-nav-link-copy"><span>Posts</span><small>Write and publish</small></span>
-            </NavLink>
-            @if (IsNativeApp)
-            {
-                <NavLink class="gws-nav-link" href="admin/content-studio" title="Content Studio">
-                    <i class="bi bi-magic" aria-hidden="true"></i>
-                    <span class="gws-nav-link-copy"><span>Content Studio</span><small>Mac-local article generation</small></span>
-                    @if (_pendingDraftCount > 0) { <span class="gws-nav-count">@_pendingDraftCount</span> }
+        @if (IsAdmin)
+        {
+            <section class="gws-workspace" id="gws-ws-knowledge" data-workspace="knowledge" data-workspace-label="Work"
+                     aria-label="Work" hidden="@(!IsWorkspace("knowledge"))">
+                <h2 class="gws-workspace-title">Work</h2>
+                <NavLink class="gws-nav-link" href="admin/sentinel" title="Sentinel">
+                    <i class="bi bi-journal-bookmark-fill" aria-hidden="true"></i>
+                    <span class="gws-nav-link-copy"><span>Sentinel</span><small>Pages and databases</small></span>
                 </NavLink>
-            }
-            @if (IsAdmin)
+                <NavLink class="gws-nav-link" href="admin/boards" title="Boards">
+                    <i class="bi bi-kanban-fill" aria-hidden="true"></i>
+                    <span class="gws-nav-link-copy"><span>Boards</span><small>Kanban and sprints</small></span>
+                </NavLink>
+                <NavLink class="gws-nav-link" href="admin/mind-maps" title="Mind Maps">
+                    <i class="bi bi-diagram-2-fill" aria-hidden="true"></i>
+                    <span class="gws-nav-link-copy"><span>Mind Maps</span><small>Visual outlines and roadmaps</small></span>
+                </NavLink>
+            </section>
+
+            <section class="gws-workspace" id="gws-ws-intelligence" data-workspace="intelligence" data-workspace-label="Intelligence"
+                     aria-label="Intelligence" hidden="@(!IsWorkspace("intelligence"))">
+                <h2 class="gws-workspace-title">Intelligence</h2>
+                <a class="@AppLinkClass(AdminApps.News)" href="@AdminApps.News.HrefFor(_audience)" aria-current="@AppCurrent(AdminApps.News)" title="News">
+                    <i class="bi @AdminApps.News.Icon" aria-hidden="true"></i>
+                    <span class="gws-nav-link-copy"><span>News</span><small>World, watched topics and civic</small></span>
+                </a>
+                <NavLink class="gws-nav-link" href="admin/osint" title="Overwatch" data-enhance-nav="false">
+                    <i class="bi bi-globe2" aria-hidden="true"></i>
+                    <span class="gws-nav-link-copy"><span>Overwatch</span><small>Live public cameras + weather</small></span>
+                </NavLink>
+                <NavLink class="gws-nav-link" href="admin/threat-intel" title="Threat Intelligence">
+                    <i class="bi bi-shield-exclamation" aria-hidden="true"></i>
+                    <span class="gws-nav-link-copy"><span>Threat Intelligence</span><small>Exploited CVEs, malware, breaches, lookups</small></span>
+                </NavLink>
+            </section>
+        }
+
+        <section class="gws-workspace" id="gws-ws-content" data-workspace="content" data-workspace-label="Publishing"
+                 aria-label="Publishing" hidden="@(!IsWorkspace("content"))">
+            <h2 class="gws-workspace-title">Publishing</h2>
+            <h3 class="gws-subnav-section">Write</h3>
+            <a class="@AppLinkClass(AdminApps.Posts)" href="@AdminApps.Posts.HrefFor(_audience)" aria-current="@AppCurrent(AdminApps.Posts)" title="Posts">
+                    <i class="bi @AdminApps.Posts.Icon" aria-hidden="true"></i>
+                    <span class="gws-nav-link-copy"><span>Posts</span><small>Write, generate, schedule, refresh</small></span>
+                    @if (_pendingDraftCount > 0 && _audience.NativeApp) { <span class="gws-nav-count">@_pendingDraftCount</span> }
+                </a>
+            @if (Visible(AdminApps.Inbox))
             {
-                <NavLink class="gws-nav-link" href="admin/content-calendar" title="Content Calendar">
-                    <i class="bi bi-calendar3" aria-hidden="true"></i>
-                    <span class="gws-nav-link-copy"><span>Content Calendar</span><small>Everything scheduled to go out</small></span>
+                <a class="@AppLinkClass(AdminApps.Inbox)" href="@AdminApps.Inbox.HrefFor(_audience)" aria-current="@AppCurrent(AdminApps.Inbox)" title="Inbox">
+                    <i class="bi @AdminApps.Inbox.Icon" aria-hidden="true"></i>
+                    <span class="gws-nav-link-copy"><span>Inbox</span><small>Comments and form submissions</small></span>
+                    @if (InboxCount > 0) { <span class="gws-nav-count">@InboxCount</span> }
+                </a>
+            }
+            @if (Visible(AdminApps.Pages) || IsContributorOrAbove)
+            {
+                <h3 class="gws-subnav-section">Site</h3>
+            }
+            @if (Visible(AdminApps.Pages))
+            {
+                <a class="@AppLinkClass(AdminApps.Pages)" href="@AdminApps.Pages.HrefFor(_audience)" aria-current="@AppCurrent(AdminApps.Pages)" title="Pages">
+                    <i class="bi @AdminApps.Pages.Icon" aria-hidden="true"></i>
+                    <span class="gws-nav-link-copy"><span>Pages</span><small>Build pages, or draft with SentinelGPT</small></span>
+                    @if (IsAdmin && _pendingAppGenerationCount > 0) { <span class="gws-nav-count">@_pendingAppGenerationCount</span> }
+                </a>
+            }
+            @if (IsContributorOrAbove)
+            {
+                <a class="@AppLinkClass(AdminApps.SiteDesign)" href="@AdminApps.SiteDesign.HrefFor(_audience)" aria-current="@AppCurrent(AdminApps.SiteDesign)" title="Site design">
+                    <i class="bi @AdminApps.SiteDesign.Icon" aria-hidden="true"></i>
+                    <span class="gws-nav-link-copy"><span>Site design</span><small>@AdminApps.SiteDesign.Description</small></span>
+                </a>
+                <NavLink class="gws-nav-link" href="admin/media" title="Media Library">
+                    <i class="bi bi-images" aria-hidden="true"></i>
+                    <span class="gws-nav-link-copy"><span>Media</span><small>Images for posts and pages</small></span>
                 </NavLink>
             }
             <h3 class="gws-subnav-section">Reach</h3>
@@ -104,58 +170,18 @@
                     <span class="gws-nav-link-copy"><span>Localization</span><small>AI-assisted translations</small></span>
                 </NavLink>
             }
-            @if (Shown("comments") || IsContributorOrAbove)
-            {
-                <h3 class="gws-subnav-section">Audience</h3>
-            }
-            @if (Shown("comments"))
-            {
-                <NavLink class="gws-nav-link" href="admin/comments" title="Comments">
-                    <i class="bi bi-chat-left-text" aria-hidden="true"></i>
-                    <span class="gws-nav-link-copy"><span>Comments</span><small>Moderate visitor replies</small></span>
-                    @if (_pendingCommentCount > 0) { <span class="gws-nav-count">@_pendingCommentCount</span> }
-                </NavLink>
-            }
-            @if (IsContributorOrAbove)
-            {
-                <NavLink class="gws-nav-link" href="admin/form-submissions" title="Form Submissions">
-                    <i class="bi bi-inbox" aria-hidden="true"></i>
-                    <span class="gws-nav-link-copy"><span>Form Submissions</span><small>Visitor submissions across every page</small></span>
-                    @if (_unreadFormSubmissionCount > 0) { <span class="gws-nav-count">@_unreadFormSubmissionCount</span> }
-                </NavLink>
-            }
-            @if (IsContributorOrAbove || Shown("app-generation"))
-            {
-                <h3 class="gws-subnav-section">Site</h3>
-            }
-            @if (IsContributorOrAbove)
-            {
-                <NavLink class="gws-nav-link" href="admin/pages" title="Pages">
-                    <i class="bi bi-layout-three-columns" aria-hidden="true"></i>
-                    <span class="gws-nav-link-copy"><span>Pages</span><small>Build and organize pages</small></span>
-                </NavLink>
-                <a class="@AppLinkClass(AdminApps.SiteDesign)" href="@AdminApps.SiteDesign.Href" aria-current="@AppCurrent(AdminApps.SiteDesign)" title="Site design">
-                    <i class="bi @AdminApps.SiteDesign.Icon" aria-hidden="true"></i>
-                    <span class="gws-nav-link-copy"><span>Site design</span><small>@AdminApps.SiteDesign.Description</small></span>
-                </a>
-            }
-            @if (Shown("app-generation"))
-            {
-                <a class="@AppLinkClass(AdminApps.PageBuilder)" href="@AdminApps.PageBuilder.Href" aria-current="@AppCurrent(AdminApps.PageBuilder)" title="SentinelGPT Builder">
-                    <i class="bi @AdminApps.PageBuilder.Icon" aria-hidden="true"></i>
-                    <span class="gws-nav-link-copy"><span>SentinelGPT Builder</span><small>Draft pages and review plans</small></span>
-                    @if (IsAdmin && _pendingAppGenerationCount > 0) { <span class="gws-nav-count">@_pendingAppGenerationCount</span> }
-                </a>
-            }
-            @if (IsContributorOrAbove)
-            {
-                <NavLink class="gws-nav-link" href="admin/media" title="Media Library">
-                    <i class="bi bi-images" aria-hidden="true"></i>
-                    <span class="gws-nav-link-copy"><span>Media</span><small>Images for posts and pages</small></span>
-                </NavLink>
-            }
             @if (IsAdmin)
             {
+                @* Growth & Monetization's two entries (28-11-26: a workspace of its own for two links). *@
+                <h3 class="gws-subnav-section">Audience &amp; revenue</h3>
+                <NavLink class="gws-nav-link" href="admin/growth" title="Growth Studio">
+                    <i class="bi bi-activity" aria-hidden="true"></i>
+                    <span class="gws-nav-link-copy"><span>Growth Studio</span><small>Analytics and social publishing</small></span>
+                </NavLink>
+                <a class="@AppLinkClass(AdminApps.Affiliate)" href="@AdminApps.Affiliate.HrefFor(_audience)" aria-current="@AppCurrent(AdminApps.Affiliate)" title="Affiliate">
+                    <i class="bi @AdminApps.Affiliate.Icon" aria-hidden="true"></i>
+                    <span class="gws-nav-link-copy"><span>Affiliate</span><small>@AdminApps.Affiliate.Description</small></span>
+                </a>
                 <h3 class="gws-subnav-section">Shows</h3>
                 @if (Shown("podcasts"))
                 {
@@ -173,20 +199,20 @@
 
         @if (IsAdmin)
         {
-            <section class="gws-workspace" id="gws-ws-relationships" data-workspace="relationships" data-workspace-label="Relationships"
-                     aria-label="Relationships" hidden="@(!IsWorkspace("relationships"))">
-                <h2 class="gws-workspace-title">Relationships</h2>
-                @if (Shown("crm") || Shown("support") || Shown("email-campaigns"))
+            <section class="gws-workspace" id="gws-ws-relationships" data-workspace="relationships" data-workspace-label="Business"
+                     aria-label="Business" hidden="@(!IsWorkspace("relationships"))">
+                <h2 class="gws-workspace-title">Business</h2>
+                @if (Visible(AdminApps.Crm) || Shown("support") || Shown("email-campaigns"))
                 {
                     <h3 class="gws-subnav-section">Clients</h3>
                 }
-                @if (Shown("crm"))
+                @if (Visible(AdminApps.Crm))
                 {
-                    <a class="@AppLinkClass(AdminApps.Crm)" href="@AdminApps.Crm.Href" aria-current="@AppCurrent(AdminApps.Crm)" title="CRM">
-                        <i class="bi @AdminApps.Crm.Icon" aria-hidden="true"></i>
-                        <span class="gws-nav-link-copy"><span>CRM</span><small>Contacts, deals and deal scores</small></span>
+                    <a class="@AppLinkClass(AdminApps.Crm)" href="@AdminApps.Crm.HrefFor(_audience)" aria-current="@AppCurrent(AdminApps.Crm)" title="Clients">
+                    <i class="bi @AdminApps.Crm.Icon" aria-hidden="true"></i>
+                    <span class="gws-nav-link-copy"><span>Clients</span><small>Contacts, deals, scores, impact</small></span>
                         @if (_dueFollowUpCount > 0) { <span class="gws-nav-count">@_dueFollowUpCount</span> }
-                    </a>
+                </a>
                 }
                 @if (Shown("support"))
                 {
@@ -202,23 +228,13 @@
                         <span class="gws-nav-link-copy"><span>Email Campaigns</span><small>Alert lists and drip sequences</small></span>
                     </NavLink>
                 }
-                @if (Shown("billing") || Shown("scheduling"))
+                <h3 class="gws-subnav-section">Money &amp; reports</h3>
+                @if (Visible(AdminApps.Money))
                 {
-                    <h3 class="gws-subnav-section">Billing &amp; time</h3>
-                }
-                @if (Shown("billing"))
-                {
-                    <NavLink class="gws-nav-link" href="admin/billing" title="Billing">
-                        <i class="bi bi-receipt" aria-hidden="true"></i>
-                        <span class="gws-nav-link-copy"><span>Billing</span><small>Draft and send invoices</small></span>
-                    </NavLink>
-                }
-                @if (Shown("billing"))
-                {
-                    <NavLink class="gws-nav-link" href="admin/time" title="Time Tracking">
-                        <i class="bi bi-stopwatch" aria-hidden="true"></i>
-                        <span class="gws-nav-link-copy"><span>Time Tracking</span><small>Timers and billable hours</small></span>
-                    </NavLink>
+                    <a class="@AppLinkClass(AdminApps.Money)" href="@AdminApps.Money.HrefFor(_audience)" aria-current="@AppCurrent(AdminApps.Money)" title="Money">
+                    <i class="bi @AdminApps.Money.Icon" aria-hidden="true"></i>
+                    <span class="gws-nav-link-copy"><span>Money</span><small>Invoices, time and cash flow</small></span>
+                </a>
                 }
                 @if (Shown("scheduling"))
                 {
@@ -227,118 +243,34 @@
                         <span class="gws-nav-link-copy"><span>Scheduling</span><small>Booking types and bookings</small></span>
                     </NavLink>
                 }
-                <h3 class="gws-subnav-section">Team</h3>
-                <NavLink class="gws-nav-link" href="admin/users" title="User Management">
-                    <i class="bi bi-person-gear" aria-hidden="true"></i>
-                    <span class="gws-nav-link-copy"><span>Users</span><small>Accounts and roles</small></span>
-                </NavLink>
-            </section>
-        }
-
-        @if (IsAdmin)
-        {
-            <section class="gws-workspace" id="gws-ws-knowledge" data-workspace="knowledge" data-workspace-label="Knowledge"
-                     aria-label="Knowledge" hidden="@(!IsWorkspace("knowledge"))">
-                <h2 class="gws-workspace-title">Knowledge</h2>
-                <NavLink class="gws-nav-link" href="admin/sentinel" title="Sentinel">
-                    <i class="bi bi-journal-bookmark-fill" aria-hidden="true"></i>
-                    <span class="gws-nav-link-copy"><span>Sentinel</span><small>Knowledge workspace</small></span>
-                </NavLink>
-                <NavLink class="gws-nav-link" href="admin/boards" title="Boards">
-                    <i class="bi bi-kanban-fill" aria-hidden="true"></i>
-                    <span class="gws-nav-link-copy"><span>Boards</span><small>Kanban and sprints</small></span>
-                </NavLink>
-                <NavLink class="gws-nav-link" href="admin/my-day" title="My day">
-                    <i class="bi bi-sun-fill" aria-hidden="true"></i>
-                    <span class="gws-nav-link-copy"><span>My day</span><small>Your cards on every board</small></span>
-                </NavLink>
-                <NavLink class="gws-nav-link" href="admin/mind-maps" title="Mind Maps">
-                    <i class="bi bi-diagram-2-fill" aria-hidden="true"></i>
-                    <span class="gws-nav-link-copy"><span>Mind Maps</span><small>Visual outlines and roadmaps</small></span>
-                </NavLink>
-                <NavLink class="gws-nav-link" href="admin/sentinelgpt/activity" title="What SentinelGPT did">
-                    <i class="bi bi-clock-history" aria-hidden="true"></i>
-                    <span class="gws-nav-link-copy"><span>SentinelGPT activity</span><small>Its changes, Undo and memories</small></span>
-                </NavLink>
-            </section>
-
-            <section class="gws-workspace" id="gws-ws-intelligence" data-workspace="intelligence" data-workspace-label="Intelligence"
-                     aria-label="Intelligence" hidden="@(!IsWorkspace("intelligence"))">
-                <h2 class="gws-workspace-title">Intelligence</h2>
-                <h3 class="gws-subnav-section">News</h3>
-                <NavLink class="gws-nav-link" href="admin/news-intelligence" title="Media Watch">
-                    <i class="bi bi-newspaper" aria-hidden="true"></i>
-                    <span class="gws-nav-link-copy"><span>Media Watch</span><small>SentinelGPT-curated feeds</small></span>
-                </NavLink>
-                <NavLink class="gws-nav-link" href="admin/world-news" title="World News">
-                    <i class="bi bi-globe-europe-africa" aria-hidden="true"></i>
-                    <span class="gws-nav-link-copy"><span>World News</span><small>Every story, every language, grouped</small></span>
-                </NavLink>
-                <NavLink class="gws-nav-link" href="admin/government-intelligence" title="Civic Watch">
-                    <i class="bi bi-building" aria-hidden="true"></i>
-                    <span class="gws-nav-link-copy"><span>Civic Watch</span><small>Community and government</small></span>
-                </NavLink>
-                <h3 class="gws-subnav-section">Monitoring</h3>
-                <NavLink class="gws-nav-link" href="admin/business-intelligence" title="Business Intelligence">
+                @* Was "BI Dashboards" under Intelligence: it reports on the business's own data. *@
+                <NavLink class="gws-nav-link" href="admin/business-intelligence" title="Reports">
                     <i class="bi bi-bar-chart-line-fill" aria-hidden="true"></i>
-                    <span class="gws-nav-link-copy"><span>BI Dashboards</span><small>Build and pin custom reports</small></span>
+                    <span class="gws-nav-link-copy"><span>Reports</span><small>Build and pin custom reports</small></span>
                 </NavLink>
-                <NavLink class="gws-nav-link" href="admin/osint" title="Overwatch" data-enhance-nav="false">
-                    <i class="bi bi-globe2" aria-hidden="true"></i>
-                    <span class="gws-nav-link-copy"><span>Overwatch</span><small>Live public cameras + weather</small></span>
-                </NavLink>
-                <NavLink class="gws-nav-link" href="admin/threat-intel" title="Threat Intelligence">
-                    <i class="bi bi-shield-exclamation" aria-hidden="true"></i>
-                    <span class="gws-nav-link-copy"><span>Threat Intelligence</span><small>Exploited CVEs, malware, breaches, lookups</small></span>
-                </NavLink>
-            </section>
-
-            <section class="gws-workspace" id="gws-ws-growth" data-workspace="growth" data-workspace-label="Growth &amp; Monetization"
-                     aria-label="Growth &amp; Monetization" hidden="@(!IsWorkspace("growth"))">
-                <h2 class="gws-workspace-title">Growth &amp; Monetization</h2>
-                <NavLink class="gws-nav-link" href="admin/growth" title="Growth Studio">
-                    <i class="bi bi-activity" aria-hidden="true"></i>
-                    <span class="gws-nav-link-copy"><span>Growth Studio</span><small>Analytics and social publishing</small></span>
-                </NavLink>
-                <a class="@AppLinkClass(AdminApps.Affiliate)" href="@AdminApps.Affiliate.Href" aria-current="@AppCurrent(AdminApps.Affiliate)" title="Affiliate">
-                    <i class="bi @AdminApps.Affiliate.Icon" aria-hidden="true"></i>
-                    <span class="gws-nav-link-copy"><span>Affiliate</span><small>@AdminApps.Affiliate.Description</small></span>
-                </a>
             </section>
 
             <section class="gws-workspace" id="gws-ws-platform" data-workspace="platform" data-workspace-label="Platform"
                      aria-label="Platform" hidden="@(!IsWorkspace("platform"))">
                 <h2 class="gws-workspace-title">Platform</h2>
-                <h3 class="gws-subnav-section">Operations</h3>
                 <NavLink class="gws-nav-link" href="admin/automation" title="Workflow Automation">
                     <i class="bi bi-diagram-3-fill" aria-hidden="true"></i>
                     <span class="gws-nav-link-copy"><span>Automation</span><small>Build and run workflows</small></span>
                 </NavLink>
-                <NavLink class="gws-nav-link" href="admin/docker-health" title="Docker Management">
-                    <i class="bi bi-box-seam" aria-hidden="true"></i>
-                    <span class="gws-nav-link-copy"><span>Docker</span><small>Containers and deployment</small></span>
+                <a class="@AppLinkClass(AdminApps.Health)" href="@AdminApps.Health.HrefFor(_audience)" aria-current="@AppCurrent(AdminApps.Health)" title="Health">
+                    <i class="bi @AdminApps.Health.Icon" aria-hidden="true"></i>
+                    <span class="gws-nav-link-copy"><span>Health</span><small>Logs and containers</small></span>
                     @if (_unreadDockerAlertCount > 0) { <span class="gws-nav-count gws-nav-count-danger">@_unreadDockerAlertCount</span> }
-                </NavLink>
-                <NavLink class="gws-nav-link" href="admin/logs" title="Logs">
-                    <i class="bi bi-journal-code" aria-hidden="true"></i>
-                    <span class="gws-nav-link-copy"><span>Logs</span><small>Errors grouped by cause, with traces</small></span>
-                </NavLink>
-                <h3 class="gws-subnav-section">Tools</h3>
+                </a>
+                <a class="@AppLinkClass(AdminApps.TrustAccess)" href="@AdminApps.TrustAccess.HrefFor(_audience)" aria-current="@AppCurrent(AdminApps.TrustAccess)" title="Trust &amp; access">
+                    <i class="bi @AdminApps.TrustAccess.Icon" aria-hidden="true"></i>
+                    <span class="gws-nav-link-copy"><span>Trust &amp; access</span><small>Users, security evidence, privacy</small></span>
+                </a>
                 <NavLink class="gws-nav-link" href="admin/dev-tools" title="Developer Tools">
                     <i class="bi bi-tools" aria-hidden="true"></i>
                     <span class="gws-nav-link-copy"><span>Dev Tools</span><small>Encoders, generators, and testers</small></span>
                 </NavLink>
-                <h3 class="gws-subnav-section">Trust</h3>
-                <NavLink class="gws-nav-link" href="admin/security-audit" title="Security Audit">
-                    <i class="bi bi-shield-check" aria-hidden="true"></i>
-                    <span class="gws-nav-link-copy"><span>Security Audit</span><small>Authentication and access evidence</small></span>
-                </NavLink>
-                <NavLink class="gws-nav-link" href="admin/privacy-operations" title="Privacy Operations">
-                    <i class="bi bi-person-lock" aria-hidden="true"></i>
-                    <span class="gws-nav-link-copy"><span>Privacy Operations</span><small>Requests, retention, and incidents</small></span>
-                </NavLink>
             </section>
-
         }
     </div>
 
@@ -347,10 +279,9 @@
        not currently shown). Same visibility as the entries; Settings is here because its rail
        button isn't a sidebar link, and Mission Control because it is now the dashboard. *@
     <div class="gws-command-extras" hidden>
-        @foreach (var (app, visible) in CommandApps)
+        @foreach (var app in AdminApps.All)
         {
-            if (!visible) continue;
-            foreach (var tab in app.TabsFor(_role))
+            foreach (var tab in app.TabsFor(_audience))
             {
                 <a class="gws-command-extra" href="@tab.Href" data-command-group="@app.Label">
                     <i class="bi @tab.Icon" aria-hidden="true"></i>
@@ -378,17 +309,18 @@
 </nav>
 
 @code {
-    private IReadOnlyList<string> _hiddenNavKeys = [];
+    private NavAudience _audience = new(string.Empty, false, []);
     private string _workspace = NavMenuGroups.Home.Key;
 
     // Hidden, not disabled: the route still resolves, so an existing bookmark keeps working and
     // turning a feature back on is a checkbox in Settings rather than a deploy.
     private bool Shown(string featureKey) =>
-        !_hiddenNavKeys.Contains(featureKey, StringComparer.OrdinalIgnoreCase);
+        !_audience.HiddenFeatures.Contains(featureKey, StringComparer.OrdinalIgnoreCase);
 
-    private string _role = string.Empty;
+    // A merged app's entry shows when it has a tab this person can open.
+    private bool Visible(AdminApp app) => app.TabsFor(_audience).Any();
+
     private string _username = string.Empty;
-    private bool IsNativeApp { get; set; }
     private int _pendingCommentCount;
     private int _unreadDockerAlertCount;
     private int _pendingDraftCount;
@@ -396,29 +328,19 @@
     private int _pendingAppGenerationCount;
     private int _unreadFormSubmissionCount;
 
+    // Inbox's count: what's waiting on the tabs this person sees.
+    private int InboxCount => (Shown("comments") ? _pendingCommentCount : 0) + (IsContributorOrAbove ? _unreadFormSubmissionCount : 0);
+
     protected override async Task OnInitializedAsync()
     {
         var state = await AuthProvider.GetAuthenticationStateAsync();
-        _role = state.User.FindFirst(ClaimTypes.Role)?.Value ?? string.Empty;
         _username = state.User.Identity?.Name ?? string.Empty;
-        IsNativeApp = state.User.HasClaim(claim => claim.Type == "amr" && claim.Value is "device-secret" or "device-key");
+        _audience = await Audience.GetAsync();
 
         // A page in a workspace this role can't see (reached by its address) shows Home instead.
         var workspace = NavMenuGroups.WorkspaceFor(Navigation.ToBaseRelativePath(Navigation.Uri));
         _workspace = VisibleWorkspaces.Contains(workspace) ? workspace.Key : NavMenuGroups.Home.Key;
         if (state.User.Identity?.IsAuthenticated != true) return;
-
-        // Nav visibility is a display preference, so a settings failure must never take the whole
-        // menu down - on error everything simply stays visible.
-        try
-        {
-            var settings = await SiteSettingsService.GetSettingsAsync();
-            _hiddenNavKeys = AdminFeatures.Parse(settings.HiddenNavKeys);
-        }
-        catch (Exception)
-        {
-            _hiddenNavKeys = [];
-        }
 
         var summary = await SummaryService.GetAsync(IsAdmin);
         _pendingCommentCount = summary.PendingComments;
@@ -429,7 +351,7 @@
         _unreadFormSubmissionCount = summary.UnreadFormSubmissions;
     }
 
-    // Non-admins see Home and the Content pages their role can use, as before the rail.
+    // Non-admins see Home and the Publishing pages their role can use, as before the rail.
     private IEnumerable<NavWorkspace> VisibleWorkspaces =>
         NavMenuGroups.Workspaces.Where(workspace => !workspace.AdminOnly || IsAdmin);
 
@@ -442,15 +364,6 @@
     private string? AppCurrent(AdminApp app) =>
         app.Contains(Navigation.ToBaseRelativePath(Navigation.Uri)) ? "page" : null;
 
-    private IEnumerable<(AdminApp App, bool Visible)> CommandApps =>
-    [
-        (AdminApps.Community, true),
-        (AdminApps.Crm, IsAdmin && Shown("crm")),
-        (AdminApps.PageBuilder, Shown("app-generation")),
-        (AdminApps.SiteDesign, IsContributorOrAbove),
-        (AdminApps.Affiliate, IsAdmin)
-    ];
-
-    private bool IsAdmin => _role == AppRoles.Admin;
-    private bool IsContributorOrAbove => _role is AppRoles.Admin or AppRoles.Contributor;
+    private bool IsAdmin => _audience.Role == AppRoles.Admin;
+    private bool IsContributorOrAbove => _audience.Role is AppRoles.Admin or AppRoles.Contributor;
 }

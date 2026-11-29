@@ -15,15 +15,15 @@ public static class AdminFeatures
 {
     public static readonly IReadOnlyList<AdminFeature> All =
     [
-        new("localization", "Localization", "Content & Publishing", "No translations have ever been created."),
-        new("comments", "Comments", "Content & Publishing", "No visitor comment has ever been received."),
-        new("podcasts", "Podcasts", "Content & Publishing", "No episodes stored; a separate podcast app already runs on the host."),
-        new("app-generation", "SentinelGPT Builder", "Content & Publishing", "No generation request has ever been made."),
-        new("crm", "CRM", "Relationships", "No contacts or deals exist."),
-        new("billing", "Billing", "Relationships", "No invoices have been raised."),
-        new("support", "Support", "Relationships", "No ticket has ever been opened."),
-        new("scheduling", "Scheduling", "Relationships", "No bookings or booking types exist."),
-        new("email-campaigns", "Email Campaigns", "Relationships", "No campaign has ever been created."),
+        new("localization", "Localization", "Publishing", "No translations have ever been created."),
+        new("comments", "Comments", "Publishing", "No visitor comment has ever been received."),
+        new("podcasts", "Podcasts", "Publishing", "No episodes stored; a separate podcast app already runs on the host."),
+        new("app-generation", "SentinelGPT Builder", "Publishing", "No generation request has ever been made."),
+        new("crm", "CRM", "Business", "No contacts or deals exist."),
+        new("billing", "Billing", "Business", "No invoices have been raised."),
+        new("support", "Support", "Business", "No ticket has ever been opened."),
+        new("scheduling", "Scheduling", "Business", "No bookings or booking types exist."),
+        new("email-campaigns", "Email Campaigns", "Business", "No campaign has ever been created."),
     ];
 
     // Nothing is hidden by default (changed 2026-10-03 at Grant's request - every area should be

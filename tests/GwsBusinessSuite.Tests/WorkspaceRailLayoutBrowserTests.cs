@@ -14,7 +14,7 @@ public sealed class WorkspaceRailLayoutBrowserTests(PlaywrightBrowserFixture fix
     private static string AppCss => string.Concat(new[] { "lib/bootstrap/dist/css/bootstrap.min.css", "app.css", "css/gws-responsive.css" }.Select(file =>
         File.ReadAllText(Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../../src/GwsBusinessSuite.Web/wwwroot", file)))));
 
-    private static readonly string[] Workspaces = ["Home", "Content", "Relations", "Knowledge", "Intel"];
+    private static readonly string[] Workspaces = ["Home", "Work", "Intel", "Publishing", "Business", "Platform"];
 
     // The rail as NavMenu.razor and RailShortcuts.razor draw it: a button per workspace, then
     // Recent and Settings at the bottom.

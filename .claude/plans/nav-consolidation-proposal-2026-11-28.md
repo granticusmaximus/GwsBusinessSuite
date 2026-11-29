@@ -1,0 +1,62 @@
+# Navigation and consolidation audit (28-11-26, Grant: proposal for approval)
+
+Grant: "consider what areas of the app can be combined into one part ... can the rails be
+organized better? ... come back with ideas for me to approve." Nothing is built until he approves.
+
+## What's there today
+- Rail: 7 workspaces (Home, Content & Publishing, Relationships, Knowledge, Intelligence, Growth &
+  Monetization, Platform) + pinned shortcuts + Settings. Icons only since 07-11-26.
+- 89 admin pages. Sidebar/tab entries: Home 4, Content 13, Relationships 7, Knowledge 5,
+  Intelligence 6, Growth 2, Platform 6.
+- Reachable only from a Home dashboard tile: AI health, Articles to refresh, Cash-flow forecast,
+  Client impact, Loose ends. (Mission Control is a redirect for old links; fine.)
+- Most-used (production log events, Nov): Boards, Home, Sentinel, My day, Overwatch, World News.
+- Pattern already in the app: AdminApps (one sidebar entry, a tab strip, every page keeps its own
+  address, all tabs in ⌘K). Used by Community, CRM, SentinelGPT Builder, Site design, Affiliate.
+
+## Proposed rail (7 -> 6 workspaces), ordered by use
+1. Home: Dashboard (tabs: Overview | My day | Loose ends), SentinelGPT, Mail, Community
+2. Work (was Knowledge): Sentinel, Boards, Mind maps
+3. Intelligence: News (tabs: World | Watched topics | Civic), Overwatch, Threat Intelligence
+4. Publishing (Content + Growth): Posts (All posts | AI studio | Calendar | Refresh),
+   Site (Pages + SentinelGPT Builder, Site design, Media), Inbox (Comments | Form submissions),
+   Reach (SEO, Localization), Audience & revenue (Growth Studio, Affiliate), Shows
+5. Business (was Relationships): Clients (Contacts & deals | Deal scoring | Client impact),
+   Support, Money (Billing | Time | Cash flow), Scheduling, Email campaigns, Reports (Business
+   Intelligence)
+6. Platform: Automation, Health (Logs | Containers), Trust & access (Users | Security audit |
+   Privacy), Developer tools
+- SentinelGPT entry gains tabs: What it did | AI health.
+
+## Ideas (Grant approved all 15 on 28-11-26)
+1. Growth folds into Publishing ("Audience & revenue"): 7 workspaces -> 6.
+2. Rail ordered by use (Home, Work, Intelligence, Publishing, Business, Platform); Knowledge ->
+   "Work", Relationships -> "Business".
+3. Business Intelligence -> Business as "Reports"; User Management -> Platform.
+4. Home tabs: Overview | My day | Loose ends.
+5. Posts tabs: All posts | AI studio | Calendar | Refresh.
+6. News tabs: World | Watched topics | Civic.
+7. SentinelGPT tabs: What it did | AI health.
+8. Clients tabs: Contacts & deals | Deal scoring | Client impact.
+9. Money tabs: Billing | Time | Cash flow.
+10. Inbox tabs: Comments | Form submissions.
+11. Health tabs: Logs | Containers.
+12. Trust & access tabs: Users | Security audit | Privacy.
+13. SentinelGPT Builder becomes a tab on Pages.
+14. Mind maps become a Sentinel page type (separate unit).
+15. One news page: Media Watch and World News share one story list and reader (separate unit).
+
+## Progress
+- [x] Unit A: 1-13 (navigation, tabs, names). Every page keeps its address.
+  - AdminApps: per-tab access (AdminTabAccess = the page's policy), Feature (Settings' hide switch),
+    NativeAppOnly, Exact; NavAudience; HrefFor (first tab this person can open); ForTabPage (tab strip
+    on a tab's own page only). 9 new apps; PageBuilder became Pages; Crm labelled Clients.
+  - NavAudienceProvider (scoped) feeds NavMenu and AppTabs; AppTabs hides when one tab is left.
+    PageHeader shows an app's tabs without each page naming its app.
+  - NavMenuGroups: Home, Work, Intelligence, Publishing, Business, Platform (keys unchanged); Growth gone.
+  - Tests: NavMenuGroupsTests/AdminAppsTests updated + EachApp_ShouldLiveInOneWorkspace,
+    EachTab_ShouldMatchItsPagesAuthorizePolicy, ForTabPage, Tabs_ShouldFollowRoleMacAppAndHiddenFeatures.
+  - Checked locally: 9 pages open in the right workspace, entry current, tabs right; responsive audit
+    of 11 tab pages x 4 widths: 0 problems. Guides: USER_GUIDES, CRM, Intelligence, Sentinel, Platform.
+- [ ] Unit B: 14.
+- [ ] Unit C: 15.

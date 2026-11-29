@@ -69,9 +69,10 @@
         <div class="gws-page-header-filters">@Filters</div>
     }
 </header>
-@if (App is not null)
+@* A page that is one of an app's tabs shows the app's tabs, whether or not it names the app (28-11-26). *@
+@if ((App ?? AdminApps.ForTabPage(Navigation.ToBaseRelativePath(Navigation.Uri))) is { } app)
 {
-    <AppTabs App="App" />
+    <AppTabs App="app" />
 }
 
 @code {

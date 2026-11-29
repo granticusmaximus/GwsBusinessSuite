@@ -116,6 +116,7 @@ builder.Services.AddSingleton<PerformanceTelemetry>();
 builder.Services.AddSingleton<SentinelGptGenerationCoordinator>();
 builder.Services.AddScoped<AssistantContext>();
 builder.Services.AddScoped<ShortcutsState>();
+builder.Services.AddScoped<NavAudienceProvider>();
 builder.Services.AddScoped<ToastState>();
 builder.Services.AddScoped<RecordPreviewService>();
 builder.Services.AddSingleton(BuildStamp.For(typeof(Program).Assembly));
