@@ -153,6 +153,54 @@
     box-shadow: var(--gws-neu-inset-shadow);
 }
 
+/* Watched (28-11-26, the news merge): your topics as chips, each with its Media Watch colour. */
+.world-news-topic-dot {
+    display: inline-block;
+    width: .55rem;
+    height: .55rem;
+    margin-right: .4rem;
+    border-radius: 50%;
+    vertical-align: .05em;
+}
+
+.world-news-topics-manage {
+    margin-left: auto;
+    white-space: nowrap;
+}
+
+/* A watched topic's report: its headline opens the one reader. */
+.world-news-read {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font-weight: 650;
+    text-align: start;
+    text-decoration: underline;
+    text-decoration-color: color-mix(in srgb, currentColor 35%, transparent);
+    text-underline-offset: 3px;
+    overflow-wrap: anywhere;
+}
+
+.world-news-read:hover {
+    color: var(--gws-text-strong);
+}
+
+.world-news-read:focus-visible {
+    outline: 2px solid var(--gws-focus-color);
+    outline-offset: 2px;
+}
+
+.world-news-read-take {
+    margin: 2px 0 0;
+    color: var(--gws-text-soft);
+    font-size: var(--gws-type-md);
+}
+
+.world-news-watched-reports {
+    margin: 0 0 24px;
+}
+
 .world-news-where {
     width: auto;
     min-height: 2rem;
@@ -945,14 +993,19 @@ a.world-news-search-all { text-decoration: none; color: var(--gws-text-soft); }
         display: none;
     }
 
+    /* Four tabs since Watched (28-11-26): each as wide as its word, never broken over two lines,
+       and the strip scrolls sideways on the narrowest phones rather than squeezing them. */
     .world-news-tabs {
         display: flex;
         width: 100%;
+        overflow-x: auto;
+        scrollbar-width: none;
     }
 
     .world-news-tab {
-        flex: 1 1 0;
+        flex: 1 1 auto;
         padding: 0 .5rem;
+        white-space: nowrap;
     }
 
     .world-news-search-wrap {

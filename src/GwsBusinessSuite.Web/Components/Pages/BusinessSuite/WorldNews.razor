@@ -6,12 +6,14 @@
 @using GwsBusinessSuite.Infrastructure.Services
 @using GwsBusinessSuite.WorldNewsKit
 @using GwsBusinessSuite.Application.Assistant
+@using GwsBusinessSuite.Application.NewsIntelligence
 @inject WorldNewsService News
 @inject WorldNewsMapService WorldNewsMap
 @inject ICurrentUserAccessor CurrentUserAccessor
 @inject IJSRuntime JS
 @inject ILogger<WorldNews> Logger
 @inject GwsBusinessSuite.Application.Hazards.ConflictEventService Gdelt
+@inject INewsIntelligenceService NewsIntel
 
 <PageTitle>World News</PageTitle>
 
@@ -90,20 +92,26 @@
             <input type="search" class="form-control world-news-search" placeholder="@SearchPlaceholder" aria-label="Search stories and reports"
                    aria-keyshortcuts="/" @bind="_filter" @bind:event="oninput" @bind:after="ChangeTextFilterAsync" />
         </div>
-        <select class="form-select world-news-range" aria-label="Time range" @bind="_rangeHours" @bind:after="ChangeRangeAsync">
-            @foreach (var range in WorldNewsBrowse.Ranges(_view))
-            {
-                <option value="@range.Hours">@range.Label</option>
-            }
-        </select>
-        <button type="button" class="btn btn-outline-secondary world-news-filters-toggle" aria-expanded="@(_filtersOpen ? "true" : "false")"
-                aria-controls="world-news-filter-panel" @onclick="() => _filtersOpen = !_filtersOpen">
-            <i class="bi bi-sliders me-1" aria-hidden="true"></i>Filters
-            @if (SourceFilterCount > 0)
-            {
-                <span class="world-news-badge" aria-label="@($"{SourceFilterCount} on")">@SourceFilterCount</span>
-            }
-        </button>
+        @if (WorldNewsBrowse.Ranges(_view).Count > 0)
+        {
+            <select class="form-select world-news-range" aria-label="Time range" @bind="_rangeHours" @bind:after="ChangeRangeAsync">
+                @foreach (var range in WorldNewsBrowse.Ranges(_view))
+                {
+                    <option value="@range.Hours">@range.Label</option>
+                }
+            </select>
+        }
+        @if (_view != WorldNewsTab.Watched)
+        {
+            <button type="button" class="btn btn-outline-secondary world-news-filters-toggle" aria-expanded="@(_filtersOpen ? "true" : "false")"
+                    aria-controls="world-news-filter-panel" @onclick="() => _filtersOpen = !_filtersOpen">
+                <i class="bi bi-sliders me-1" aria-hidden="true"></i>Filters
+                @if (SourceFilterCount > 0)
+                {
+                    <span class="world-news-badge" aria-label="@($"{SourceFilterCount} on")">@SourceFilterCount</span>
+                }
+            </button>
+        }
     </Filters>
 </PageHeader>
 
@@ -138,6 +146,26 @@
     </p>
 }
 
+@if (_view == WorldNewsTab.Watched && _topics.Count > 0)
+{
+    @* Your Media Watch topics (28-11-26, the news merge): one at a time, or all of them together. *@
+    <div class="world-news-chips world-news-topics" role="group" aria-label="Your topics">
+        <button type="button" class="world-news-chip @(_topic.Length == 0 ? "is-active" : "")" aria-pressed="@(_topic.Length == 0 ? "true" : "false")"
+                @onclick="() => SetTopicAsync(string.Empty)">All topics</button>
+        @foreach (var topic in _topics)
+        {
+            var id = topic.Id.ToString();
+            <button type="button" class="world-news-chip @(_topic == id ? "is-active" : "")" aria-pressed="@(_topic == id ? "true" : "false")"
+                    @onclick="() => SetTopicAsync(id)">
+                <span class="world-news-topic-dot" style="background: @topic.ColorHex" aria-hidden="true"></span>@topic.Name
+            </button>
+        }
+        <a class="btn btn-sm btn-link world-news-topics-manage" href="admin/news-intelligence" title="Add, change or remove topics, and choose their feeds">
+            <i class="bi bi-gear me-1" aria-hidden="true"></i>Manage topics
+        </a>
+    </div>
+}
+
 <div class="world-news-chips" role="group" aria-label="Kind of story">
     <button type="button" class="world-news-chip @(_kind.Length == 0 ? "is-active" : "")" aria-pressed="@(_kind.Length == 0 ? "true" : "false")"
             @onclick="() => SetKindAsync(string.Empty)">All</button>
@@ -158,7 +186,7 @@
     }
 </div>
 
-@if (_filtersOpen)
+@if (_filtersOpen && _view != WorldNewsTab.Watched)
 {
     <div class="world-news-filter-panel" id="world-news-filter-panel">
         <label>
@@ -589,11 +617,22 @@ else if (_view == WorldNewsTab.Developing)
         </div>
     }
 }
-else if (_events is null)
+else if (_view == WorldNewsTab.Watched && _watched is null)
+{
+    <ListSkeleton Message="Loading your topics…" />
+}
+else if (_view == WorldNewsTab.Watched && _topics.Count == 0)
+{
+    <EmptyState Icon="bi-bookmark-star" Title="No topics yet"
+                Message="Watch a topic and its stories appear here, joined to World News's coverage where it has the story.">
+        <a class="btn btn-sm btn-primary mt-2" href="admin/news-intelligence"><i class="bi bi-plus-lg me-1" aria-hidden="true"></i>Add a topic</a>
+    </EmptyState>
+}
+else if (_view != WorldNewsTab.Watched && _events is null)
 {
     <ListSkeleton Message="Loading world news…" />
 }
-else if (_events.Count == 0)
+else if (_view != WorldNewsTab.Watched && _events is { Count: 0 })
 {
     <EmptyState Icon="bi-globe-europe-africa" Title="No stories yet"
                 Message="@($"The server reads the news every {ReadEvery}. The first read takes a few minutes while every headline is grouped.")">
@@ -604,29 +643,81 @@ else if (_events.Count == 0)
 }
 else
 {
-    <div class="world-news @(_selected is null ? "" : "has-selection")">
-        <div class="world-news-list" aria-label="Latest stories">
-            @if (VisibleEvents.Count == 0)
+    <div class="world-news @(HasSelection ? "has-selection" : "")">
+        <div class="world-news-list" aria-label="@(_view == WorldNewsTab.Watched ? "Your topics' stories" : "Latest stories")">
+            @if (_view == WorldNewsTab.Watched)
             {
-                <EmptyState Icon="bi-search" Message="No stories match those filters." />
+                @if (_watchedError is not null)
+                {
+                    <p class="text-danger small" role="alert">@_watchedError</p>
+                }
+                @if (VisibleWatched.Count == 0)
+                {
+                    <EmptyState Icon="bi-search" Message="@(_watched is { Count: > 0 } ? "No stories match those filters." : "Your topics have no stories yet. They fill in as their feeds are read.")" />
+                }
+                var busiestWatched = VisibleWatched.Count == 0 ? 0 : VisibleWatched.Max(Outlets);
+                @foreach (var story in VisibleWatched.Take(_shown))
+                {
+                    @Row(WatchedHref(story), story.Title, FactsFor(story),
+                        story.Event is { } e ? WorldNewsBrowse.Seen(e.OutletCount, e.Languages.Count) : WorldNewsBrowse.Seen(story.Story.OutletCount, 1),
+                        Time(story.LatestAt), WorldNewsBrowse.ReachPercent(Outlets(story), busiestWatched), story.Key == _watchedPick?.Key,
+                        () => SelectWatchedAsync(story), extra: string.Join(", ", story.Topics),
+                        state: story.Story.IsBreaking ? "Breaking" : null, tone: StatusTone.Danger)
+                }
+                @if (VisibleWatched.Count > _shown)
+                {
+                    <button type="button" class="btn btn-sm btn-outline-secondary world-news-more" @onclick="() => _shown += PageSize">
+                        Show @Math.Min(PageSize, VisibleWatched.Count - _shown) more of @(VisibleWatched.Count - _shown)
+                    </button>
+                }
             }
-            @{ var busiestEvent = VisibleEvents.Count == 0 ? 0 : VisibleEvents.Max(e => e.OutletCount); }
-            @foreach (var e in VisibleEvents.Take(_shown))
+            else
             {
-                @Row(EventHref(e), e.Headline ?? e.Title, FactsFor(e), WorldNewsBrowse.Seen(e.OutletCount, e.Languages.Count),
-                    Time(e.LastSeen), WorldNewsBrowse.ReachPercent(e.OutletCount, busiestEvent), e.Id == _selected?.Id, () => SelectAsync(e))
-            }
-            @* A page of events at a time: all 300 made a 170 KB page, sent again by the live render. *@
-            @if (VisibleEvents.Count > _shown)
-            {
-                <button type="button" class="btn btn-sm btn-outline-secondary world-news-more" @onclick="() => _shown += PageSize">
-                    Show @Math.Min(PageSize, VisibleEvents.Count - _shown) more of @(VisibleEvents.Count - _shown)
-                </button>
+                @if (VisibleEvents.Count == 0)
+                {
+                    <EmptyState Icon="bi-search" Message="No stories match those filters." />
+                }
+                var busiestEvent = VisibleEvents.Count == 0 ? 0 : VisibleEvents.Max(e => e.OutletCount);
+                @foreach (var e in VisibleEvents.Take(_shown))
+                {
+                    @Row(EventHref(e), e.Headline ?? e.Title, FactsFor(e), WorldNewsBrowse.Seen(e.OutletCount, e.Languages.Count),
+                        Time(e.LastSeen), WorldNewsBrowse.ReachPercent(e.OutletCount, busiestEvent), e.Id == _selected?.Id, () => SelectAsync(e))
+                }
+                @* A page of events at a time: all 300 made a 170 KB page, sent again by the live render. *@
+                @if (VisibleEvents.Count > _shown)
+                {
+                    <button type="button" class="btn btn-sm btn-outline-secondary world-news-more" @onclick="() => _shown += PageSize">
+                        Show @Math.Min(PageSize, VisibleEvents.Count - _shown) more of @(VisibleEvents.Count - _shown)
+                    </button>
+                }
             }
         </div>
 
         <section class="world-news-detail" aria-live="polite">
-            @if (_selected is null)
+            @if (_view == WorldNewsTab.Watched && _watchedPick is { Event: null } alone)
+            {
+                @* A watched topic's story World News doesn't carry: its own reports, in the one reader. *@
+                var aloneFacts = FactsFor(alone);
+                <button type="button" class="btn btn-sm btn-outline-secondary world-news-back" @onclick="ClearSelection" aria-keyshortcuts="Escape">
+                    <i class="bi bi-arrow-left me-1" aria-hidden="true"></i>Watched
+                </button>
+                <div class="world-news-row-top">
+                    @KindTag(aloneFacts)
+                    @if (aloneFacts.Place is not null)
+                    {
+                        <span class="world-news-place"><i class="bi bi-geo-alt" aria-hidden="true"></i>@aloneFacts.Place</span>
+                    }
+                </div>
+                <h2 class="world-news-detail-title">@alone.Title</h2>
+                <p class="world-news-detail-meta">
+                    @WorldNewsBrowse.Seen(alone.Story.OutletCount, 1) · @WorldNewsBrowse.Count(alone.Reports.Count, "report") ·
+                    latest @Time(alone.LatestAt) · @string.Join(", ", alone.Topics)
+                </p>
+                <p class="world-news-summary-meta">World News doesn't carry this story yet: these reports come from your topic's own feeds and searches.</p>
+                <h3 class="world-news-language">Reports <span>(@alone.Reports.Count)</span></h3>
+                @TopicReports(alone.Reports)
+            }
+            else if (_selected is null)
             {
                 <EmptyState Icon="bi-hand-index" Message="Pick a story to see every report on it, in every language." />
             }
@@ -634,7 +725,7 @@ else
             {
                 var facts = FactsFor(_selected);
                 <button type="button" class="btn btn-sm btn-outline-secondary world-news-back" @onclick="ClearSelection" aria-keyshortcuts="Escape">
-                    <i class="bi bi-arrow-left me-1" aria-hidden="true"></i>Latest
+                    <i class="bi bi-arrow-left me-1" aria-hidden="true"></i>@(_view == WorldNewsTab.Watched ? "Watched" : "Latest")
                 </button>
                 <div class="world-news-row-top">
                     @KindTag(facts)
@@ -686,6 +777,14 @@ else
                     }
                     <p class="world-news-summary-meta">@SummaryNote</p>
                 </section>
+                @if (_view == WorldNewsTab.Watched && _watchedPick is { Event: not null } joined)
+                {
+                    @* The topic's own reports of this story first, with Media Watch's AI take. *@
+                    <section class="world-news-watched-reports" aria-label="From your topics">
+                        <h3 class="world-news-language">From your topics <span>(@joined.Reports.Count)</span></h3>
+                        @TopicReports(joined.Reports)
+                    </section>
+                }
                 @if (_claims.Count > 0)
                 {
                     <section class="world-news-claims" aria-label="Coverage figures">
@@ -764,6 +863,8 @@ else
 }
 </div>
 
+<NewsReader Item="_readingItem" OnClose="() => _readingItem = null" />
+
 @if (_document is not null)
 {
     <div class="modal-backdrop fade show"></div>
@@ -790,7 +891,7 @@ else
 }
 
 @code {
-    private static readonly WorldNewsTab[] Tabs = [WorldNewsTab.Today, WorldNewsTab.Developing, WorldNewsTab.Latest];
+    private static readonly WorldNewsTab[] Tabs = [WorldNewsTab.Today, WorldNewsTab.Developing, WorldNewsTab.Latest, WorldNewsTab.Watched];
     private static readonly IReadOnlyList<string> ChipKinds = SituationKinds.All.Where(kind => kind != SituationKinds.Other).ToList();
     // The page's own two-pane breakpoint (@container gws-main 900px in WorldNews.razor.css).
     private const int TwoPaneWidth = 900;
@@ -834,6 +935,14 @@ else
     private string? _placeMessage;
     private string? _shareNote;
     private HashSet<string>? _matchedEventIds;
+    // Watched (28-11-26, the news merge): your Media Watch topics, their stories joined to World News's,
+    // the open one, and the report open in the one reader.
+    private IReadOnlyList<WatchedTopicSummary> _topics = [];
+    private IReadOnlyList<WatchedStory>? _watched;
+    private WatchedStory? _watchedPick;
+    private string? _watchedError;
+    private string _topic = string.Empty;
+    private NewsItemDto? _readingItem;
     private readonly Dictionary<string, WorldNewsRowFacts> _facts = new(StringComparer.Ordinal);
 
     private ElementReference _root;
@@ -851,6 +960,8 @@ else
     [SupplyParameterFromQuery(Name = "language")] public string? LanguageQuery { get; set; }
     [SupplyParameterFromQuery(Name = "outlet")] public string? OutletQuery { get; set; }
     [SupplyParameterFromQuery(Name = "watching")] public string? WatchingQuery { get; set; }
+    [SupplyParameterFromQuery(Name = "topic")] public string? TopicQuery { get; set; }
+    [SupplyParameterFromQuery(Name = "story")] public string? StoryQuery { get; set; }
 
     [SupplyParameterFromQuery(Name = "situation")]
     public string? SituationId { get; set; }
@@ -864,7 +975,13 @@ else
     public string? ReadQuery { get; set; }
 
     private WorldNewsBrowseState State => new(_view, _filter, _rangeHours, _kind, _where, _reportCountry, _reportLanguage, _reportOutlet,
-        _view == WorldNewsTab.Latest ? _selected?.Id : null, _view == WorldNewsTab.Developing ? _situation?.Id : null, _watchingOnly);
+        _view is WorldNewsTab.Latest or WorldNewsTab.Watched ? _selected?.Id : null, _view == WorldNewsTab.Developing ? _situation?.Id : null, _watchingOnly,
+        _topic, _view == WorldNewsTab.Watched && _watchedPick is { Event: null } ? _watchedPick.Key : null);
+
+    private string WatchedHref(WatchedStory story) =>
+        WorldNewsBrowse.Url(State with { EventId = story.Event?.Id, Story = story.Event is null ? story.Key : null });
+
+    private bool HasSelection => _selected is not null || (_view == WorldNewsTab.Watched && _watchedPick is not null);
 
     private string EventHref(EventOverview e) => WorldNewsBrowse.Url(State with { Tab = WorldNewsTab.Latest, EventId = e.Id, SituationId = null,
         RangeHours = _view == WorldNewsTab.Latest ? _rangeHours : WorldNewsBrowse.DefaultRangeHours });
@@ -889,6 +1006,17 @@ else
 
     private WorldNewsRowFacts FactsFor(SituationOverview s) =>
         _facts.TryGetValue("s:" + s.Id, out var facts) ? facts : _facts["s:" + s.Id] = WorldNewsBrowse.Facts(s);
+
+    private WorldNewsRowFacts FactsFor(WatchedStory story) => story.Event is { } e ? FactsFor(e)
+        : _facts.TryGetValue(story.Key, out var facts) ? facts : _facts[story.Key] = WorldNewsBrowse.Facts(story.Story.Lead);
+
+    private static int Outlets(WatchedStory story) => story.Event?.OutletCount ?? story.Story.OutletCount;
+
+    // Words, kind and where; World News's source filters don't apply to a topic's own feeds.
+    private IReadOnlyList<WatchedStory> VisibleWatched => (_watched ?? [])
+        .Where(story => WorldNewsBrowse.Matches(story.Title, story.Story.Lead.Title, FactsFor(story), [], [],
+            State with { Country = string.Empty, Language = string.Empty })).ToList();
+
 
     private IReadOnlyList<EventOverview> VisibleEvents => (_events ?? [])
         .Where(e => (_matchedEventIds is not null && _matchedEventIds.Contains(e.Id)
@@ -938,6 +1066,7 @@ else
         {
             WorldNewsTab.Today => (_world?.BiggestStories ?? []).Select(s => FactsFor(s.Event).PlaceCountry),
             WorldNewsTab.Developing => (_situations ?? []).Select(s => FactsFor(s).PlaceCountry),
+            WorldNewsTab.Watched => (_watched ?? []).Select(story => FactsFor(story).PlaceCountry),
             _ => (_events ?? []).Select(e => FactsFor(e).PlaceCountry)
         })
         .OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.CurrentCulture).ToList();
@@ -1004,6 +1133,29 @@ else
             </span>
         </a>;
 
+    // A watched topic's reports: each opens in the one reader (save, clip, follow), with Media Watch's AI
+    // take when it wrote one, else the feed's own description.
+    private RenderFragment TopicReports(IReadOnlyList<NewsItemDto> reports) =>
+        @<ul class="world-news-reports">
+            @foreach (var report in reports)
+            {
+                <li>
+                    <div class="world-news-report">
+                        <button type="button" class="world-news-read" @onclick="() => _readingItem = report">@report.Title</button>
+                        @if (!string.IsNullOrWhiteSpace(report.OllamaSummary))
+                        {
+                            <p class="world-news-read-take" title="Written by AI when your topic read this report: check the article before relying on a detail"><strong>AI take:</strong> @report.OllamaSummary</p>
+                        }
+                        else if (!string.IsNullOrWhiteSpace(report.Description))
+                        {
+                            <p class="world-news-read-take">@report.Description</p>
+                        }
+                        <span class="world-news-report-meta">@report.Source · @report.TopicName · <time>@Time(WatchedNews.SeenAt(report))</time></span>
+                    </div>
+                </li>
+            }
+        </ul>;
+
     private RenderFragment KindTag(WorldNewsRowFacts facts) =>
         @<text>@if (facts.Kind != SituationKinds.Other)
         {
@@ -1031,6 +1183,12 @@ else
         _ = LoadSurgesAsync();
         ApplyQuery();
         await LoadAsync();
+        if (_view == WorldNewsTab.Watched)
+        {
+            var key = StoryQuery ?? EventQuery;
+            if (!string.IsNullOrWhiteSpace(key) && _watched?.FirstOrDefault(story => story.Key == key) is { } pick) await SelectWatchedAsync(pick);
+            return;
+        }
         if (!string.IsNullOrWhiteSpace(EventQuery)
             && (_events?.FirstOrDefault(e => e.Id == EventQuery) ?? await Task.Run(() => News.Store.Event(EventQuery))) is { } linked)
         {
@@ -1063,11 +1221,17 @@ else
         _reportLanguage = LanguageQuery?.Trim() ?? string.Empty;
         _reportOutlet = OutletQuery?.Trim() ?? string.Empty;
         _watchingOnly = _view == WorldNewsTab.Developing && WatchingQuery == "1";
+        _topic = _view == WorldNewsTab.Watched && Guid.TryParse(TopicQuery, out var topic) ? topic.ToString() : string.Empty;
         _filtersOpen = SourceFilterCount > 0;
     }
 
     private async Task LoadAsync()
     {
+        if (_view == WorldNewsTab.Watched)
+        {
+            await LoadWatchedStoriesAsync();
+            return;
+        }
         if (_view == WorldNewsTab.Reports)
         {
             await LoadReportsAsync(reset: true);
@@ -1099,8 +1263,57 @@ else
         }
     }
 
+    // Your topics' stories, joined to World News's (WatchedNews): all of them, or the chosen topic's.
+    private async Task LoadWatchedStoriesAsync()
+    {
+        _watchedError = null;
+        try
+        {
+            _topics = (await NewsIntel.ListTopicsAsync()).Where(topic => topic.IsActive)
+                .OrderBy(topic => topic.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
+            if (_topic.Length > 0 && !_topics.Any(topic => topic.Id.ToString() == _topic)) _topic = string.Empty;
+            var chosen = _topics.Where(topic => _topic.Length == 0 || topic.Id.ToString() == _topic).ToList();
+            var stories = await WatchedNews.StoriesAsync(NewsIntel, chosen, DateTimeOffset.UtcNow);
+            _watched = await Task.Run(() => WatchedNews.Join(News.Store, stories));
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Loading your topics into World News failed");
+            _watched = [];
+            _watchedError = "Your topics couldn't be loaded. Try again in a moment.";
+        }
+        if (_watchedPick is not null && _watched.FirstOrDefault(story => story.Key == _watchedPick.Key) is { } kept) await SelectWatchedAsync(kept);
+        else if (_watchedPick is not null) ClearSelection();
+    }
+
+    private async Task SelectWatchedAsync(WatchedStory story)
+    {
+        _watchedPick = story;
+        _shareNote = null;
+        if (story.Event is { } e)
+        {
+            await SelectAsync(e);
+            return;
+        }
+        _selected = null;
+        _articles = [];
+        _summary = null;
+        _claims = [];
+    }
+
+    private async Task SetTopicAsync(string topic)
+    {
+        _topic = topic;
+        _shown = PageSize;
+        ClearSelection();
+        await LoadAsync();
+        await SelectFirstWhenWideAsync();
+    }
+
     private async Task ShowAsync(WorldNewsTab view)
     {
+        // Watched and Latest each open their own stories, so a story open in one doesn't follow to the other.
+        if (view != _view && (view == WorldNewsTab.Watched || _view == WorldNewsTab.Watched)) ClearSelection();
         // Today always opens on "right now"; the other tabs keep a range they share.
         _rangeHours = view == WorldNewsTab.Today ? WorldNewsBrowse.TodayRangeHours : WorldNewsBrowse.RangeFor(view, _rangeHours);
         _view = view;
@@ -1208,6 +1421,7 @@ else
     private void ClearSelection()
     {
         _selected = null;
+        _watchedPick = null;
         _situation = null;
         _shareNote = null;
     }
@@ -1409,6 +1623,7 @@ else
         if (_wide != true) return;
         if (_view == WorldNewsTab.Latest && _selected is null && VisibleEvents.FirstOrDefault() is { } first) await SelectAsync(first);
         else if (_view == WorldNewsTab.Developing && _situation is null && VisibleSituations.FirstOrDefault() is { } top) await SelectSituationAsync(top);
+        else if (_view == WorldNewsTab.Watched && _watchedPick is null && VisibleWatched.FirstOrDefault() is { } pick) await SelectWatchedAsync(pick);
     }
 
     private async Task ShareAsync(string href, string title)
@@ -1465,10 +1680,15 @@ else
         _pullNoteDismissed = DateTimeOffset.UtcNow;
     }
 
+    // Watched reads every topic's feed, so it isn't reloaded each time World News changes (the status
+    // line still updates); opening the tab or a topic reads it fresh.
     private void OnNewsChanged() => _ = InvokeAsync(async () =>
     {
-        _facts.Clear();
-        await LoadAsync();
+        if (_view != WorldNewsTab.Watched)
+        {
+            _facts.Clear();
+            await LoadAsync();
+        }
         StateHasChanged();
     });
 
@@ -1529,7 +1749,8 @@ else
                 _module = await JS.InvokeAsync<IJSObjectReference>("import", "./js/world-news.js");
                 _keys = await _module.InvokeAsync<IJSObjectReference>("attach", _root);
                 _wide = await _module.InvokeAsync<bool>("isWide", _root, TwoPaneWidth);
-                if (_wide == true && _selected is null && _situation is null && _view is WorldNewsTab.Latest or WorldNewsTab.Developing)
+                if (_wide == true && _selected is null && _situation is null && _watchedPick is null
+                    && _view is WorldNewsTab.Latest or WorldNewsTab.Developing or WorldNewsTab.Watched)
                 {
                     await SelectFirstWhenWideAsync();
                     StateHasChanged();

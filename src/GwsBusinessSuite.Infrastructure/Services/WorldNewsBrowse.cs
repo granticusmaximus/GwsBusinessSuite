@@ -1,12 +1,14 @@
 using System.Globalization;
 using GwsBusinessSuite.Application.Abstractions;
+using GwsBusinessSuite.Application.NewsIntelligence;
 using GwsBusinessSuite.WorldNewsKit;
 
 namespace GwsBusinessSuite.Infrastructure.Services;
 
-// The World News page's three tabs, in the reader's words (12-11-26). Reports is the archive the
-// search box opens, not a tab.
-public enum WorldNewsTab { Today, Developing, Latest, Reports }
+// The World News page's tabs, in the reader's words (12-11-26). Reports is the archive the search box
+// opens, not a tab. Watched (28-11-26, the news merge) is your Media Watch topics' stories, joined to
+// World News's own where it carries them (WatchedNews).
+public enum WorldNewsTab { Today, Developing, Latest, Reports, Watched }
 
 // What a list row shows beside its headline: the kind of story, where the headlines place it,
 // and how widely it's covered.
@@ -25,7 +27,9 @@ public sealed record WorldNewsBrowseState(
     string Outlet = "",
     string? EventId = null,
     string? SituationId = null,
-    bool Watching = false);
+    bool Watching = false,
+    string Topic = "",
+    string? Story = null);
 
 // The World News page's presentation rules, kept out of the component so they can be tested.
 public static class WorldNewsBrowse
@@ -38,6 +42,7 @@ public static class WorldNewsBrowse
         WorldNewsTab.Developing => "developing",
         WorldNewsTab.Latest => "latest",
         WorldNewsTab.Reports => "reports",
+        WorldNewsTab.Watched => "watched",
         _ => "today"
     };
 
@@ -46,6 +51,7 @@ public static class WorldNewsBrowse
         WorldNewsTab.Developing => "Developing",
         WorldNewsTab.Latest => "Latest",
         WorldNewsTab.Reports => "Reports",
+        WorldNewsTab.Watched => "Watched",
         _ => "Today"
     };
 
@@ -57,16 +63,19 @@ public static class WorldNewsBrowse
             "developing" or "situations" => WorldNewsTab.Developing,
             "latest" or "events" => WorldNewsTab.Latest,
             "reports" => WorldNewsTab.Reports,
+            "watched" => WorldNewsTab.Watched,
             "today" or "world" => WorldNewsTab.Today,
             _ when !string.IsNullOrWhiteSpace(situationId) => WorldNewsTab.Developing,
             _ when !string.IsNullOrWhiteSpace(eventId) => WorldNewsTab.Latest,
             _ => WorldNewsTab.Today
         };
 
-    // The ranges each tab offers. Today is "right now"; the archive reaches back a month.
+    // The ranges each tab offers. Today is "right now"; the archive reaches back a month. Watched
+    // shows what your topics keep (Media Watch's retention setting), so it offers none.
     public static IReadOnlyList<(int Hours, string Label)> Ranges(WorldNewsTab tab) => tab switch
     {
         WorldNewsTab.Today => [(3, "Last 3 hours"), (24, "Last 24 hours")],
+        WorldNewsTab.Watched => [],
         WorldNewsTab.Reports => [(24, "Last 24 hours"), (72, "Last 3 days"), (168, "Last 7 days"), (720, "Last 30 days")],
         _ => [(24, "Last 24 hours"), (72, "Last 3 days"), (168, "Last 7 days"), (720, "Last 30 days")]
     };
@@ -99,6 +108,11 @@ public static class WorldNewsBrowse
         Add("event", state.EventId);
         Add("situation", state.SituationId);
         if (state.Watching && state.Tab == WorldNewsTab.Developing) Add("watching", "1");
+        if (state.Tab == WorldNewsTab.Watched)
+        {
+            Add("topic", state.Topic);
+            Add("story", state.Story);
+        }
         return parts.Count == 0 ? "admin/world-news" : "admin/world-news?" + string.Join('&', parts);
     }
 
@@ -121,6 +135,10 @@ public static class WorldNewsBrowse
 
     public static WorldNewsRowFacts Facts(SituationOverview s) =>
         Facts(WorldNewsMapService.KindOf(s), WorldNewsMapService.Named(s));
+
+    // A watched topic's story World News doesn't carry: read from its lead headline the same way.
+    public static WorldNewsRowFacts Facts(NewsItemDto lead) =>
+        Facts(SituationKinds.FromWords(lead.Title), WorldNewsMapService.Locate(lead.Title, lead.Title));
 
     private static WorldNewsRowFacts Facts(string kind, WorldNewsLocation? place) =>
         new(kind, SituationKinds.Label(kind), place?.Label, place?.Country);

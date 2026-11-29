@@ -19,6 +19,7 @@ public sealed class WorldNewsBrowseTests
     [InlineData(null, "e1", null, WorldNewsTab.Latest)]
     [InlineData(null, null, "s1", WorldNewsTab.Developing)]
     [InlineData("nonsense", null, null, WorldNewsTab.Today)]
+    [InlineData("watched", "e1", null, WorldNewsTab.Watched)]
     public void ParseTab_ShouldKeepOldLinksWorking(string? key, string? eventId, string? situationId, WorldNewsTab expected) =>
         WorldNewsBrowse.ParseTab(key, eventId, situationId).Should().Be(expected);
 
@@ -104,5 +105,20 @@ public sealed class WorldNewsBrowseTests
         Matches(new(Where: "Japan")).Should().BeFalse("Where is the country the story is in, not who reported it");
         Matches(new(Country: "Japan")).Should().BeTrue("reported from is the outlets' country");
         Matches(new(Language: "French")).Should().BeFalse();
+    }
+
+    // The news merge (28-11-26): Watched keeps its topic and its open story in the address, and has no
+    // time range (it shows what the topics keep).
+    [Fact]
+    public void Url_ShouldKeepWatchedsTopicAndStory_OnlyOnThatTab()
+    {
+        WorldNewsBrowse.TabKey(WorldNewsTab.Watched).Should().Be("watched");
+        WorldNewsBrowse.TabLabel(WorldNewsTab.Watched).Should().Be("Watched");
+        WorldNewsBrowse.Ranges(WorldNewsTab.Watched).Should().BeEmpty();
+        WorldNewsBrowse.Url(new WorldNewsBrowseState(WorldNewsTab.Watched, RangeHours: 72, Topic: "t1", Story: "wabc"))
+            .Should().Be("admin/world-news?view=watched&topic=t1&story=wabc", "a range Watched doesn't offer isn't kept");
+        WorldNewsBrowse.Url(new WorldNewsBrowseState(WorldNewsTab.Watched, EventId: "e1")).Should().Be("admin/world-news?view=watched&event=e1");
+        WorldNewsBrowse.Url(new WorldNewsBrowseState(WorldNewsTab.Latest, Topic: "t1", Story: "wabc")).Should().Be("admin/world-news?view=latest",
+            "a topic belongs to the Watched tab only");
     }
 }

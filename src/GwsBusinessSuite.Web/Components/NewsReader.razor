@@ -1,0 +1,133 @@
+@using GwsBusinessSuite.Application.NewsIntelligence
+@inject INewsWatchService WatchService
+@inject ICurrentUserAccessor CurrentUserAccessor
+@inject ILogger<NewsReader> Logger
+
+@* The one article reader for the news (28-11-26, the news merge): ArticleReaderModal with its reading
+   tools wired up, so a report from World News or a watched topic can be saved for later, marked
+   finished, clipped to Sentinel with notes, and its writer followed. It reads your saved articles and
+   followed writers itself, the first time it opens, so a page of reports costs nothing until one is read. *@
+<ArticleReaderModal Url="@Item?.Url" Title="@Item?.Title" Summary="@Summary" StartTranslated="@StartTranslated"
+                    Saved="@(Item is not null && SavedEntry(Item.Url) is not null)" Finished="@(Item is not null && SavedEntry(Item.Url)?.FinishedAt is not null)"
+                    ClippedPageId="@ClipId" OnClose="CloseAsync" OnReadLater="ReadLaterAsync" OnFinished="FinishedAsync" Clip="ClipAsync"
+                    OnRead="ReadAsync" Author="@Item?.Author" FollowedAuthors="_followedAuthors" OnFollowAuthor="FollowAuthorAsync" />
+
+@code {
+    // The report to read; null keeps the reader closed.
+    [Parameter] public NewsItemDto? Item { get; set; }
+    [Parameter] public bool StartTranslated { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+    // After a save, finish, clip or follow, for a page that shows counts.
+    [Parameter] public EventCallback OnChanged { get; set; }
+
+    private string _username = string.Empty;
+    private bool _loaded;
+    private IReadOnlyList<SavedArticleView> _saved = [];
+    private IReadOnlyList<string> _followedAuthors = [];
+    private readonly Dictionary<string, Guid> _clipped = new(StringComparer.Ordinal);
+    private string? _openUrl;
+
+    private string? Summary => Item is null ? null : string.IsNullOrWhiteSpace(Item.OllamaSummary) ? Item.Description : Item.OllamaSummary;
+
+    private Guid? ClipId => Item is null ? null
+        : _clipped.TryGetValue(NewsStoryClusterer.UrlHash(Item.Url), out var id) ? id : SavedEntry(Item.Url)?.ClippedWikiPageId;
+
+    private SavedArticleView? SavedEntry(string url)
+    {
+        var hash = NewsStoryClusterer.UrlHash(url);
+        return _saved.FirstOrDefault(saved => NewsStoryClusterer.UrlHash(saved.Url) == hash);
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        var url = Item?.Url;
+        if (url == _openUrl) return;
+        _openUrl = url;
+        if (url is null) return;
+        try
+        {
+            if (!_loaded)
+            {
+                _username = await CurrentUserAccessor.GetCurrentUsernameAsync();
+                if (string.IsNullOrWhiteSpace(_username)) return;
+                var saved = WatchService.ListSavedAsync(_username);
+                var authors = WatchService.ListFollowedAuthorsAsync(_username);
+                _saved = await saved;
+                _followedAuthors = await authors;
+                _loaded = true;
+            }
+            // Read in the one reader counts as read wherever the report appears.
+            await WatchService.MarkReadAsync(_username, [url]);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "The news reader couldn't load your saved articles");
+        }
+    }
+
+    private Task CloseAsync() => OnClose.InvokeAsync();
+
+    private async Task ReadLaterAsync()
+    {
+        if (Item is null || !_loaded) return;
+        await WatchService.SaveArticleAsync(_username, Item);
+        _saved = await WatchService.ListSavedAsync(_username);
+        await OnChanged.InvokeAsync();
+    }
+
+    private async Task FinishedAsync(bool finished)
+    {
+        if (Item is null || !_loaded) return;
+        try
+        {
+            await WatchService.SetFinishedAsync(_username, Item.Url, finished);
+            _saved = await WatchService.ListSavedAsync(_username);
+            await OnChanged.InvokeAsync();
+        }
+        catch (Exception ex) { Logger.LogError(ex, "Marking an article finished failed"); }
+    }
+
+    // The clip carries the readable article and the reader's notes and highlights; clipping again adds
+    // new notes to the same page. Called as a plain function (not an EventCallback), so it redraws itself.
+    private async Task<bool> ClipAsync(ClipExtras extras)
+    {
+        if (Item is null || !_loaded) return false;
+        try
+        {
+            var pageId = await WatchService.ClipToSentinelAsync(_username, Item, extras);
+            _clipped[NewsStoryClusterer.UrlHash(Item.Url)] = pageId;
+            _saved = await WatchService.ListSavedAsync(_username);
+            await OnChanged.InvokeAsync();
+            StateHasChanged();
+            return true;
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Clipping an article to Sentinel failed");
+            return false;
+        }
+    }
+
+    // The reader knows the reading time; a saved article keeps it.
+    private async Task ReadAsync(ReaderArticle article)
+    {
+        if (Item is null || !_loaded || SavedEntry(Item.Url) is not { } saved || saved.ReadingMinutes == article.Minutes) return;
+        await WatchService.SetReadingMinutesAsync(_username, Item.Url, article.Minutes);
+        _saved = await WatchService.ListSavedAsync(_username);
+    }
+
+    private async Task FollowAuthorAsync((string Name, bool Follow) request)
+    {
+        if (!_loaded) return;
+        try
+        {
+            await WatchService.FollowAuthorAsync(_username, request.Name, request.Follow);
+            _followedAuthors = await WatchService.ListFollowedAuthorsAsync(_username);
+            await OnChanged.InvokeAsync();
+        }
+        catch (ArgumentException ex)
+        {
+            Logger.LogInformation(ex, "Following a writer was refused");
+        }
+    }
+}
