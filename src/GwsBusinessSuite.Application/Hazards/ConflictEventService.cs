@@ -18,6 +18,13 @@ public sealed record ConflictLayer(IReadOnlyList<HazardFeature> Reported, IReadO
 //     222 such events over two hours on 07-11-26; the articles rule 108, the lead paragraph 74.)
 //     Machine reading still mistakes some crime, policy talk and names for conflict and places, so
 //     these say "reported", and the page can hide them.
+//     29-11-26 (Grant: "Military force by A Us against American in Washington", linked to an article on
+//     farmers who "battle feds over prairie potholes"): of 161 events those rules kept over 8 hours,
+//     most were crashes, fires, crime and sport ("Ohio State beats Michigan in annual blood battle").
+//     GdeltConflictCheck now also asks the article: its address's words must name conflict, or, when
+//     the address has no words, an armed side or two countries must be involved. 38 of the 161 kept,
+//     nearly all real (Russia-Ukraine strikes, Houthi missiles, Myanmar airstrikes, West Bank raids).
+//     And a pin's words and link now come from the same article.
 //   - Confirmed: UCDP's candidate events (Uppsala University), human-coded each month with deaths.
 //     Its downloads need no token (the API does); the newest monthly file is found on the downloads
 //     page. They run a month or more behind.
@@ -163,7 +170,7 @@ public sealed partial class ConflictEventService(HttpClient httpClient, IMemoryC
     }
 
     public sealed record GdeltEvent(string Code, string Place, double Latitude, double Longitude, int Sources, int Articles, string Url, DateTimeOffset Seen,
-        string Actor1 = "", string Actor2 = "");
+        string Actor1 = "", string Actor2 = "", string Actor1Country = "", string Actor2Country = "", string Actor1Type = "", string Actor2Type = "");
 
     // "<size> <md5> http://data.gdeltproject.org/gdeltv2/20261107211500.export.CSV.zip"
     public static DateTimeOffset? LatestStamp(string index)
@@ -173,8 +180,9 @@ public sealed partial class ConflictEventService(HttpClient httpClient, IMemoryC
             DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var at) ? new DateTimeOffset(at, TimeSpan.Zero) : null;
     }
 
-    // GDELT 2.0's event table: tab-separated, 61 columns. The ones used: IsRootEvent 25, EventCode 26,
-    // EventRootCode 28, QuadClass 29, NumSources 32, NumArticles 33, ActionGeo_Type 51,
+    // GDELT 2.0's event table: tab-separated, 61 columns. The ones used: Actor1Name 6, Actor1CountryCode 7,
+    // Actor1Type1Code 12, Actor2Name 16, Actor2CountryCode 17, Actor2Type1Code 22, IsRootEvent 25,
+    // EventCode 26, EventRootCode 28, QuadClass 29, NumSources 32, NumArticles 33, ActionGeo_Type 51,
     // ActionGeo_FullName 52, ActionGeo_Lat 56, ActionGeo_Long 57, DATEADDED 59, SOURCEURL 60.
     public static IReadOnlyList<GdeltEvent> ParseGdeltExport(string tsv)
     {
@@ -190,8 +198,9 @@ public sealed partial class ConflictEventService(HttpClient httpClient, IMemoryC
                 || !double.TryParse(f[57], NumberStyles.Float, CultureInfo.InvariantCulture, out var lon)) continue;
             if (!DateTime.TryParseExact(f[59], "yyyyMMddHHmmss", CultureInfo.InvariantCulture,
                     DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var added)) continue;
+            if (!GdeltConflictCheck.Plausible(f[60], f[7], f[17], f[12], f[22])) continue;
             events.Add(new GdeltEvent(f[26], f[52], lat, lon, Math.Max(sources, 1), Math.Max(articles, 1), f[60], new DateTimeOffset(added, TimeSpan.Zero),
-                Actor(f[6]), Actor(f[16])));
+                Actor(f[6]), Actor(f[16]), f[7], f[17], f[12], f[22]));
         }
         return events;
     }
@@ -214,27 +223,35 @@ public sealed partial class ConflictEventService(HttpClient httpClient, IMemoryC
         _ => null
     };
 
-    // One pin per place and kind: the events, articles and sources added up, the newest article
-    // linked. Major from 20 articles, moderate from 6.
+    // One pin per place and kind: the events and articles added up. Its words and its link come from
+    // one representative event (29-11-26: they used to come from different articles, so the "who
+    // against whom" of one story sat over the link to another): the one whose article most clearly
+    // names conflict, then the most widely carried. Major from 20 articles, moderate from 6.
     public static IReadOnlyList<HazardFeature> Reported(IEnumerable<GdeltEvent> events) =>
         events.GroupBy(e => (Label(e.Code), Math.Round(e.Latitude, 1), Math.Round(e.Longitude, 1)))
             .Select(group =>
             {
-                var newest = group.MaxBy(e => e.Seen)!;
+                var lead = group.OrderByDescending(e => GdeltConflictCheck.Strength(e.Url))
+                    .ThenByDescending(e => GdeltConflictCheck.Armed(e.Actor1Type, e.Actor2Type) || GdeltConflictCheck.TwoCountries(e.Actor1Country, e.Actor2Country))
+                    .ThenByDescending(e => e.Articles)
+                    .ThenByDescending(e => e.Seen)
+                    .First();
+                var newest = group.Max(e => e.Seen);
                 var articles = group.Sum(e => e.Articles);
-                var place = newest.Place;
+                var place = lead.Place;
                 // 19-11-26 (Grant: say what's going on without opening the link): who against whom, in words.
-                var who = group.Where(e => e.Actor1.Length > 0).GroupBy(e => (e.Actor1, e.Actor2)).MaxBy(g => g.Sum(e => e.Articles))?.Key;
-                var what = who is { } pair
-                    ? $"{group.Key.Item1} by {pair.Actor1}{(pair.Actor2.Length > 0 && pair.Actor2 != pair.Actor1 ? $" against {pair.Actor2}" : "")} in {place}."
-                    : $"{group.Key.Item1} in {place}.";
+                var against = lead.Actor2.Length > 0 && lead.Actor2 != lead.Actor1 ? $" against {lead.Actor2}" : "";
+                var what = lead.Actor1.Length > 0
+                    ? $"{group.Key.Item1} by {lead.Actor1}{against} in {place}."
+                    : lead.Actor2.Length > 0 ? $"{group.Key.Item1} involving {lead.Actor2} in {place}." : $"{group.Key.Item1} in {place}.";
+                var headline = GdeltConflictCheck.Headline(lead.Url) is { } words ? $"\nFrom the article: \u201c{words}\u201d" : "";
                 return new HazardFeature(
                     string.Create(CultureInfo.InvariantCulture, $"gdelt-{group.Key.Item1}-{group.Key.Item2}-{group.Key.Item3}").Replace(' ', '-'),
                     HazardKinds.Conflict, $"{group.Key.Item1} reported - {place}",
-                    what + "\n" + string.Create(CultureInfo.InvariantCulture,
-                        $"{group.Count()} {(group.Count() == 1 ? "report" : "reports")} in {articles} news {(articles == 1 ? "article" : "articles")} in the last day, machine-read by GDELT and not confirmed. The newest article is linked below."),
-                    newest.Latitude, newest.Longitude, articles >= 20 ? "major" : articles >= 6 ? "moderate" : "minor", newest.Url, newest.Seen,
-                    NewsQuery(group.Key.Item1, who?.Actor1, who?.Actor2, place));
+                    what + headline + "\n" + string.Create(CultureInfo.InvariantCulture,
+                        $"{group.Count()} {(group.Count() == 1 ? "report" : "reports")} in {articles} news {(articles == 1 ? "article" : "articles")} in the last day, machine-read by GDELT and not confirmed. The article linked below is the one these words come from."),
+                    lead.Latitude, lead.Longitude, articles >= 20 ? "major" : articles >= 6 ? "moderate" : "minor", lead.Url, newest,
+                    NewsQuery(group.Key.Item1, lead.Actor1.Length > 0 ? lead.Actor1 : null, lead.Actor2.Length > 0 ? lead.Actor2 : null, place));
             })
             .OrderByDescending(f => f.ObservedAt)
             .ToList();
@@ -374,8 +391,22 @@ public sealed partial class ConflictEventService(HttpClient httpClient, IMemoryC
     private static string Shorten(string text, int max) => text.Length <= max ? text : text[..(max - 1)].TrimEnd() + "…";
 
     // GDELT's actor names are upper-case ("ISRAEL", "MILITARY"): shown in title case.
-    private static string Actor(string name) =>
-        string.IsNullOrWhiteSpace(name) ? "" : CultureInfo.InvariantCulture.TextInfo.ToTitleCase(name.Trim().ToLowerInvariant());
+    // GDELT's actor names in words: "RUSSIA" as Russia, "A US" as US (its own leading article
+    // dropped, and a short initialism kept in capitals, not "Us").
+    public static string Actor(string name)
+    {
+        if (string.IsNullOrWhiteSpace(name)) return "";
+        var words = name.Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries).ToList();
+        if (words.Count > 1 && words[0] is "A" or "AN" or "THE") words.RemoveAt(0);
+        return string.Join(' ', words.Select(word => Initialisms.Contains(word)
+            ? word
+            : CultureInfo.InvariantCulture.TextInfo.ToTitleCase(word.ToLowerInvariant())));
+    }
+
+    private static readonly HashSet<string> Initialisms = new(StringComparer.Ordinal)
+    {
+        "US", "USA", "UK", "UN", "EU", "IDF", "ISIS", "NATO", "UAE", "DRC", "RSF", "PKK", "SDF", "YPG", "IRGC", "M23", "ADF", "FBI", "CIA"
+    };
 
     // RFC 4180: quoted fields may hold commas, doubled quotes and line breaks (UCDP's source text does).
     public static IEnumerable<string[]> ReadCsv(TextReader reader)

@@ -5,87 +5,13 @@ using Microsoft.Playwright;
 
 namespace GwsBusinessSuite.Tests;
 
-// Feeds the exact real markup samples captured from Perry, GA's FullCalendar widget and
-// Robins Region Chamber's GrowthZone event cards into the same extraction methods used in
+// Feeds real markup samples captured from the Robins Region Chamber's GrowthZone event cards
+// (Perry's FullCalendar widget was replaced by its iCal feed on 28-11-26) into the same extraction methods used in
 // production (via Page.SetContentAsync, never a live network request), so this stays
 // deterministic and never depends on those sites being reachable/unchanged during a test run.
 [Collection("Playwright")]
 public sealed class LocalEventsScraperServiceTests(PlaywrightBrowserFixture fixture)
 {
-    // FullCalendar's month view renders day-cell dates in a .fc-bg table and event cells
-    // in a sibling .fc-content-skeleton table within the same .fc-row - the two are NOT
-    // nested, they're correlated purely by column position (confirmed against the live
-    // site's real DOM, not guessed). The event is deliberately placed in the 2nd column
-    // (index 1), not the 1st, so this test would fail if the column-correlation logic
-    // regressed to always reading the first date cell.
-    [Fact]
-    public async Task ExtractPerryEventsAsync_ShouldParseTitleTimeAndDate_FromTheSiblingBgTableAtTheSameColumn()
-    {
-        await using var page = await fixture.Browser.NewPageAsync();
-        await page.SetContentAsync("""
-            <div class="fc-row fc-week fc-widget-content">
-              <div class="fc-bg">
-                <table>
-                  <tr>
-                    <td data-date="2026-07-20"></td>
-                    <td data-date="2026-07-21"></td>
-                    <td data-date="2026-07-22"></td>
-                  </tr>
-                </table>
-              </div>
-              <div class="fc-content-skeleton">
-                <table>
-                  <tr>
-                    <td></td>
-                    <td class="fc-event-container">
-                      <a class="fc-day-grid-event fc-h-event fc-event fc-start fc-end">
-                        <div class="fc-content">
-                          <span class="fc-time">7p</span>
-                          <span class="fc-title">City Hall Closed</span>
-                        </div>
-                      </a>
-                    </td>
-                    <td></td>
-                  </tr>
-                </table>
-              </div>
-            </div>
-            """);
-
-        var events = await LocalEventsScraperService.ExtractPerryEventsAsync(page);
-
-        var single = events.Should().ContainSingle().Subject;
-        single.Title.Should().Be("City Hall Closed");
-        single.Url.Should().Be("https://www.perry-ga.gov/calendar-all-events");
-        single.Source.Should().Be("Perry, GA City Calendar");
-        single.StartAt.Should().Be(new DateTimeOffset(2026, 7, 21, 19, 0, 0, TimeSpan.Zero));
-    }
-
-    [Fact]
-    public async Task ExtractPerryEventsAsync_ShouldSkipElements_WithoutAMatchingBgDateCell()
-    {
-        await using var page = await fixture.Browser.NewPageAsync();
-        await page.SetContentAsync("""
-            <div class="fc-row">
-              <div class="fc-content-skeleton">
-                <table>
-                  <tr>
-                    <td class="fc-event-container">
-                      <a class="fc-event">
-                        <div class="fc-content"><span class="fc-title">Orphan Event</span></div>
-                      </a>
-                    </td>
-                  </tr>
-                </table>
-              </div>
-            </div>
-            """);
-
-        var events = await LocalEventsScraperService.ExtractPerryEventsAsync(page);
-
-        events.Should().BeEmpty();
-    }
-
     [Fact]
     public async Task ExtractChamberEventsAsync_ShouldParseTitleUrlStartEndAndImage()
     {
@@ -120,8 +46,9 @@ public sealed class LocalEventsScraperServiceTests(PlaywrightBrowserFixture fixt
         single.Title.Should().Be("8:30 am - Leadership Robins Region Class");
         single.Url.Should().Be("https://chamber.robinsregion.com/events/details/8-30-am-leadership-robins-region-class-9079");
         single.Source.Should().Be("Robins Region Chamber of Commerce");
-        single.StartAt.Should().Be(new DateTimeOffset(2026, 7, 21, 8, 30, 0, TimeSpan.Zero));
-        single.EndAt.Should().Be(new DateTimeOffset(2026, 7, 21, 17, 0, 0, TimeSpan.Zero));
+        // A bare local time is Middle Georgia's (summer time in July), not UTC (fixed 28-11-26).
+        single.StartAt.Should().Be(new DateTimeOffset(2026, 7, 21, 8, 30, 0, TimeSpan.FromHours(-4)));
+        single.EndAt.Should().Be(new DateTimeOffset(2026, 7, 21, 17, 0, 0, TimeSpan.FromHours(-4)));
         single.ImageUrl.Should().Contain("LRR.png");
     }
 

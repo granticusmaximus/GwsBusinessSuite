@@ -2696,6 +2696,34 @@ public sealed class NewsItem : AuditableEntity
     public string? Author { get; set; }
 }
 
+// One event in or around Perry, Warner Robins, Kathleen and Macon (28-11-26), kept so the Civic Watch
+// Events desk can show any date or range, and a source's bad hour doesn't empty the list. One row per
+// Source and SourceKey (the title and start, since some feeds regenerate their ids on every read).
+public sealed class LocalEvent : AuditableEntity
+{
+    public required string Source { get; set; }
+    public required string SourceKey { get; set; }
+    public required string Title { get; set; }
+    public string Url { get; set; } = string.Empty;
+    public DateTimeOffset StartAt { get; set; }
+    public DateTimeOffset? EndAt { get; set; }
+    // Numeric UTC companions for range filters inside SQLite (EndAtUnixSeconds is the start when the
+    // event has no end), set on save by ApplicationDbContext.
+    public long StartAtUnixSeconds { get; set; }
+    public long EndAtUnixSeconds { get; set; }
+    public bool AllDay { get; set; }
+    public string Location { get; set; } = string.Empty;
+    public string City { get; set; } = string.Empty;
+    public double? Latitude { get; set; }
+    public double? Longitude { get; set; }
+    // LocalEventKinds key: music, arts, sports, meetings...
+    public string Kind { get; set; } = string.Empty;
+    public string Summary { get; set; } = string.Empty;
+    public string? ImageUrl { get; set; }
+    // The last refresh that saw it; a source's future events it no longer lists are removed.
+    public DateTimeOffset LastSeenAt { get; set; }
+}
+
 public sealed class PodcastShow : AuditableEntity
 {
     public required string Title { get; set; }
