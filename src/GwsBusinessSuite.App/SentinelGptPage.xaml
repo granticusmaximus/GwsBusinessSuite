@@ -6,13 +6,33 @@
              BackgroundColor="#141210"
              Shell.NavBarIsVisible="False">
 
+    <ContentPage.Resources>
+        <!-- Native counterparts of the admin dark-theme surface, accent and radius tokens in app.css. -->
+        <Color x:Key="AdminRaised">#211E1B</Color>
+        <Color x:Key="AdminInset">#191715</Color>
+        <Color x:Key="AdminEdge">#44403C</Color>
+        <Style x:Key="AdminControl" TargetType="Button">
+            <Setter Property="BackgroundColor" Value="{StaticResource AdminRaised}" />
+            <Setter Property="TextColor" Value="#FAFAF9" />
+            <Setter Property="BorderColor" Value="{StaticResource AdminEdge}" />
+            <Setter Property="BorderWidth" Value="1" />
+            <Setter Property="CornerRadius" Value="8" />
+            <Setter Property="MinimumHeightRequest" Value="34" />
+        </Style>
+        <Style x:Key="AdminAccentControl" TargetType="Button" BasedOn="{StaticResource AdminControl}">
+            <Setter Property="TextColor" Value="#FBBF24" />
+            <Setter Property="FontAttributes" Value="Bold" />
+        </Style>
+    </ContentPage.Resources>
+
     <Grid ColumnDefinitions="220,*">
 
         <Grid Grid.Column="0" RowDefinitions="Auto,Auto,*" BackgroundColor="#1C1917">
-            <Button Grid.Row="0" Text="+ New chat" Margin="10" BackgroundColor="#F59E0B" TextColor="#1C1917"
-                    FontAttributes="Bold" CornerRadius="8" Clicked="OnNewChatClicked" />
+            <Button Grid.Row="0" Text="+ New chat" Margin="12" Style="{StaticResource AdminAccentControl}"
+                    Clicked="OnNewChatClicked" />
             <SearchBar Grid.Row="1" x:Name="HistorySearch" Placeholder="Search chats" TextChanged="OnHistorySearchChanged"
-                       Margin="8,0,8,6" HeightRequest="36" TextColor="#FAFAF9" PlaceholderColor="#78716C" />
+                       Margin="12,0,12,8" HeightRequest="36" BackgroundColor="Transparent"
+                       TextColor="#FAFAF9" PlaceholderColor="#A8A29E" />
             <CollectionView Grid.Row="2" x:Name="HistoryList" SelectionMode="Single" IsGrouped="True"
                              SelectionChanged="OnHistorySelectionChanged" Margin="4,0">
                 <CollectionView.GroupHeaderTemplate>
@@ -48,16 +68,17 @@
                     <Label Text="Deep analysis" TextColor="#A8A29E" FontSize="12" VerticalOptions="Center" />
                     <Switch x:Name="DeepAnalysisSwitch" Toggled="OnDeepAnalysisToggled" />
                 </HorizontalStackLayout>
-                <Button Grid.Column="2" Text="Folder" FontSize="12" Padding="8,4" BackgroundColor="Transparent"
-                        TextColor="#A8A29E" ToolTipProperties.Text="Project folder" Clicked="OnToggleWorkspaceRowClicked" />
-                <Picker x:Name="ModelPicker" Grid.Column="3" TextColor="#FAFAF9" VerticalOptions="Center" WidthRequest="170"
+                <Button Grid.Column="2" Text="Folder" FontSize="12" Padding="8,4" Style="{StaticResource AdminControl}"
+                        ToolTipProperties.Text="Project folder" Clicked="OnToggleWorkspaceRowClicked" />
+                <Picker x:Name="ModelPicker" Grid.Column="3" Title="Local model" TitleColor="#D6D3D1"
+                        TextColor="#FAFAF9" VerticalOptions="Center" WidthRequest="170"
                         SelectedIndexChanged="OnModelChanged" />
-                <Button Grid.Column="4" Text="Models" FontSize="12" Padding="8,4" BackgroundColor="Transparent"
-                        TextColor="#A8A29E" ToolTipProperties.Text="Model library" Clicked="OnToggleModelsClicked" />
-                <Button Grid.Column="5" Text="Settings" FontSize="12" Padding="8,4" BackgroundColor="Transparent"
-                        TextColor="#A8A29E" Clicked="OnToggleSettingsClicked" />
-                <Button Grid.Column="6" Text="Memory" FontSize="12" Padding="8,4" BackgroundColor="Transparent"
-                        TextColor="#D6D3D1" Clicked="OnMemoryClicked" />
+                <Button Grid.Column="4" Text="Models" FontSize="12" Padding="8,4" Style="{StaticResource AdminControl}"
+                        ToolTipProperties.Text="Model library" Clicked="OnToggleModelsClicked" />
+                <Button Grid.Column="5" Text="Settings" FontSize="12" Padding="8,4" Style="{StaticResource AdminControl}"
+                        Clicked="OnToggleSettingsClicked" />
+                <Button Grid.Column="6" Text="Memory" FontSize="12" Padding="8,4" Style="{StaticResource AdminControl}"
+                        Clicked="OnMemoryClicked" />
             </Grid>
 
             <Grid x:Name="SettingsRow" Grid.Row="1" Padding="16,10" ColumnDefinitions="*,Auto" ColumnSpacing="8"
@@ -148,12 +169,14 @@
 
             <CollectionView x:Name="Transcript" Grid.Row="4" Margin="16">
                 <CollectionView.EmptyView>
-                    <VerticalStackLayout Padding="20" Spacing="12" VerticalOptions="Center">
-                        <Label Text="Start a conversation" TextColor="#FAFAF9" FontSize="24" />
-                        <Label Text="Ask a question, run a command, or review what SentinelGPT remembers." TextColor="#D6D3D1" />
-                        <HorizontalStackLayout Spacing="8">
-                            <Button Text="Browse commands" Clicked="OnBrowseCommandsClicked" />
-                            <Button Text="Review memory" Clicked="OnMemoryClicked" />
+                    <VerticalStackLayout Padding="20" Spacing="16" VerticalOptions="Center" HorizontalOptions="Center">
+                        <Label Text="What can I help with?" TextColor="#FAFAF9" FontSize="28"
+                               FontAttributes="Bold" HorizontalTextAlignment="Center" />
+                        <HorizontalStackLayout Spacing="8" HorizontalOptions="Center">
+                            <Button Text="Browse commands" Style="{StaticResource AdminAccentControl}"
+                                    Clicked="OnBrowseCommandsClicked" />
+                            <Button Text="Review memory" Style="{StaticResource AdminControl}"
+                                    Clicked="OnMemoryClicked" />
                         </HorizontalStackLayout>
                     </VerticalStackLayout>
                 </CollectionView.EmptyView>
@@ -162,14 +185,14 @@
                         <Grid Padding="0,6">
 
                             <Border IsVisible="{Binding IsUser}" Padding="14,9" HorizontalOptions="End" MaximumWidthRequest="480"
-                                    BackgroundColor="#0B93F6" Stroke="Transparent" StrokeShape="RoundRectangle 18">
-                                <Label Text="{Binding Text}" TextColor="#FFFFFF" FontSize="14" LineBreakMode="WordWrap" />
+                                    BackgroundColor="#292219" Stroke="#5B4324" StrokeShape="RoundRectangle 12">
+                                <Label Text="{Binding Text}" TextColor="#FAFAF9" FontSize="14" LineBreakMode="WordWrap" />
                             </Border>
 
                             <VerticalStackLayout IsVisible="{Binding IsAssistant}" Spacing="4">
                                 <Border Padding="14,9" HorizontalOptions="Start" MaximumWidthRequest="560"
                                         BackgroundColor="{Binding BubbleColor}"
-                                        Stroke="Transparent" StrokeShape="RoundRectangle 18">
+                                        Stroke="#292524" StrokeShape="RoundRectangle 12">
                                     <Grid>
                                         <!-- The empty-answer window only. TypingIndicatorView
                                              starts and stops itself with IsVisible, so it never
@@ -231,29 +254,34 @@
                 </CollectionView.ItemTemplate>
             </CollectionView>
 
-            <Grid Grid.Row="5" RowDefinitions="Auto,Auto" BackgroundColor="#1C1917">
-                <Border x:Name="CommandMenuPanel" Grid.Row="0" IsVisible="False" Margin="12,0" Padding="4"
-                        BackgroundColor="#231F1D" Stroke="#44403C" StrokeShape="RoundRectangle 10">
-                    <CollectionView x:Name="CommandList" HeightRequest="260" SelectionMode="Single" SelectionChanged="OnCommandSelected">
+            <Grid Grid.Row="5" RowDefinitions="Auto,Auto" BackgroundColor="#1C1917"
+                  MaximumWidthRequest="820" HorizontalOptions="Fill">
+                <Border x:Name="CommandMenuPanel" Grid.Row="0" IsVisible="False" Margin="12,0" Padding="6"
+                        HorizontalOptions="Start" MaximumWidthRequest="560"
+                        BackgroundColor="{StaticResource AdminRaised}" Stroke="{StaticResource AdminEdge}" StrokeShape="RoundRectangle 12">
+                    <CollectionView x:Name="CommandList" HeightRequest="156" SelectionMode="Single" SelectionChanged="OnCommandSelected">
                         <CollectionView.ItemTemplate>
                             <DataTemplate x:DataType="{x:Type local:CommandMenu.Item}">
-                                <Grid Padding="10,7" ColumnDefinitions="130,*,Auto" ColumnSpacing="8">
-                                    <Label Text="{Binding Usage}" TextColor="#F59E0B" FontFamily="Menlo" FontSize="12" />
-                                    <Label Grid.Column="1" Text="{Binding Description}" TextColor="#E7E5E4" FontSize="12" />
-                                    <Label Grid.Column="2" Text="{Binding Tag}" TextColor="#78716C" FontSize="10" />
+                                <Grid Padding="8,6" ColumnDefinitions="Auto,*" ColumnSpacing="12">
+                                    <Label Text="{Binding Name, StringFormat='/{0}'}" TextColor="#FBBF24"
+                                           FontFamily="Menlo" FontSize="12" WidthRequest="100" LineBreakMode="TailTruncation" />
+                                    <Label Grid.Column="1" Text="{Binding Description}" TextColor="#E7E5E4"
+                                           FontSize="12" LineBreakMode="TailTruncation" />
                                 </Grid>
                             </DataTemplate>
                         </CollectionView.ItemTemplate>
                     </CollectionView>
                 </Border>
                 <Grid Grid.Row="1" Padding="12" ColumnDefinitions="*,Auto">
-                <local:ChatEditor x:Name="PromptEditor" Grid.Column="0"
-                        Placeholder="Ask SentinelGPT, or type / for commands" PlaceholderColor="#78716C"
-                        TextColor="#FAFAF9" BackgroundColor="#231F1D"
+                <Border Grid.Column="0" Padding="8,2" BackgroundColor="{StaticResource AdminInset}"
+                        Stroke="{StaticResource AdminEdge}" StrokeShape="RoundRectangle 12">
+                <local:ChatEditor x:Name="PromptEditor"
+                        Placeholder="Ask SentinelGPT, or type / for commands" PlaceholderColor="#A8A29E"
+                        TextColor="#FAFAF9" BackgroundColor="Transparent"
                         AutoSize="TextChanges" MaxLength="8000" HeightRequest="42" />
+                </Border>
                 <Button x:Name="SendButton" Grid.Column="1" Text="Send" Margin="8,0,0,0"
-                        BackgroundColor="#F59E0B" TextColor="#1C1917" FontAttributes="Bold"
-                        CornerRadius="8" Padding="18,0" Clicked="OnSendClicked" />
+                        Style="{StaticResource AdminAccentControl}" Padding="18,0" Clicked="OnSendClicked" />
                 </Grid>
             </Grid>
 
