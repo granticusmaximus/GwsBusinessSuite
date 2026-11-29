@@ -10,6 +10,11 @@ namespace GwsBusinessSuite.Tests;
 [Collection("PlaywrightOverwatchB")]
 public sealed class OverwatchGridScriptBrowserTestsB(PlaywrightBrowserFixture fixture)
 {
+    // How long a click on the globe may take to open its window. The window opens straight from the
+    // click, but the click's pick renders a frame in software WebGL, which took about 5 s on a loaded
+    // CI runner (28-11-26: the ISS window appeared just as a 5 s wait ran out, failing a deploy).
+    private const int GlobePickTimeout = 15000;
+
     // Overwatch's boot screen lifts on this (30-10-26) instead of after a fixed 1.8 s.
     [Fact]
     public async Task ShaderCompileFailure_BeforeViewerIsAvailable_ShouldFallBackWithoutThrowing()
@@ -357,7 +362,7 @@ public sealed class OverwatchGridScriptBrowserTestsB(PlaywrightBrowserFixture fi
         error.Should().BeNull();
         await page.WaitForTimeoutAsync(800);
         await page.Mouse.ClickAsync(400, 300);
-        await page.WaitForSelectorAsync(".tg-incident-panel:has-text('ISS (ZARYA)')", new PageWaitForSelectorOptions { Timeout = 5000 });
+        await page.WaitForSelectorAsync(".tg-incident-panel:has-text('ISS (ZARYA)')", new PageWaitForSelectorOptions { Timeout = GlobePickTimeout });
         var panel = await page.InnerTextAsync(".tg-incident-panel");
         panel.Should().Contain("415 KM").And.Contain("93 MIN").And.Contain("POISK").And.Contain("next orbit");
 
@@ -400,7 +405,7 @@ public sealed class OverwatchGridScriptBrowserTestsB(PlaywrightBrowserFixture fi
             """);
         await page.WaitForTimeoutAsync(800);
         await page.Mouse.ClickAsync(400, 300);
-        await page.WaitForSelectorAsync(".tg-aircraft-panel dd:text('N827DN')", new PageWaitForSelectorOptions { Timeout = 5000 });
+        await page.WaitForSelectorAsync(".tg-aircraft-panel dd:text('N827DN')", new PageWaitForSelectorOptions { Timeout = GlobePickTimeout });
 
         var call = await page.EvaluateAsync<string[]>(
             "window.__invokedMethods.find(c => c.methodName === 'GetAircraftDetailAsync').args.slice(0, 2)");
@@ -444,7 +449,7 @@ public sealed class OverwatchGridScriptBrowserTestsB(PlaywrightBrowserFixture fi
         await page.WaitForTimeoutAsync(800);
         await page.Mouse.ClickAsync(400, 300);
         await page.WaitForFunctionAsync("window.__invokedMethods.some(c => c.methodName === 'OnMapNoteClicked')",
-            null, new PageWaitForFunctionOptions { Timeout = 5000 });
+            null, new PageWaitForFunctionOptions { Timeout = GlobePickTimeout });
         (await page.EvaluateAsync<string>("window.__invokedMethods.find(c => c.methodName === 'OnMapNoteClicked').args[0]")).Should().Be("pin-1");
 
         await page.EvaluateAsync("() => window.tacticalGlobe.setMapNotes('tg-viewport', [], null)");
@@ -680,7 +685,7 @@ public sealed class OverwatchGridScriptBrowserTestsB(PlaywrightBrowserFixture fi
 
         await page.Mouse.ClickAsync(400, 300);
         await page.WaitForFunctionAsync("!!document.querySelector('.tg-incident-panel')",
-            new PageWaitForFunctionOptions { Timeout = 5000 });
+            new PageWaitForFunctionOptions { Timeout = GlobePickTimeout });
 
         (await page.InnerTextAsync(".tg-incident-panel"))
             .Should().Contain("US 36").And.Contain("Closure beneath another marker");
@@ -706,7 +711,7 @@ public sealed class OverwatchGridScriptBrowserTestsB(PlaywrightBrowserFixture fi
         await page.WaitForTimeoutAsync(1000);
 
         await page.Mouse.ClickAsync(400, 300);
-        await page.WaitForFunctionAsync("!!document.querySelector('.tg-incident-panel')", new PageWaitForFunctionOptions { Timeout = 5000 });
+        await page.WaitForFunctionAsync("!!document.querySelector('.tg-incident-panel')", new PageWaitForFunctionOptions { Timeout = GlobePickTimeout });
 
         var panelText = await page.EvaluateAsync<string>("document.querySelector('.tg-incident-panel').textContent");
         panelText.Should().Contain("REPORTED NEWS").And.Contain("NOT A CONFIRMED INCIDENT")
