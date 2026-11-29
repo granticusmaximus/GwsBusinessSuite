@@ -22,12 +22,14 @@
                 </CollectionView.GroupHeaderTemplate>
                 <CollectionView.ItemTemplate>
                     <DataTemplate x:DataType="local:ConversationSummary">
-                        <Grid Padding="8,10" ColumnDefinitions="*,Auto">
+                        <Grid Padding="8,10" ColumnDefinitions="*,Auto,Auto">
                             <VerticalStackLayout Grid.Column="0" Spacing="2">
                                 <Label Text="{Binding Title}" TextColor="#E7E5E4" FontSize="13" LineBreakMode="TailTruncation" />
                                 <Label Text="{Binding Subtitle}" TextColor="#78716C" FontSize="11" LineBreakMode="TailTruncation" />
                             </VerticalStackLayout>
-                            <Button Grid.Column="1" Text="&#x2715;" FontSize="11" Padding="6,2" BackgroundColor="Transparent"
+                            <Button Grid.Column="1" Text="{Binding PinLabel}" FontSize="11" Padding="6,2" BackgroundColor="Transparent"
+                                    TextColor="#D6D3D1" Clicked="OnPinChatClicked" />
+                            <Button Grid.Column="2" Text="&#x2715;" FontSize="11" Padding="6,2" BackgroundColor="Transparent"
                                     TextColor="#78716C" Clicked="OnDeleteConversationClicked" BindingContext="{Binding}" />
                         </Grid>
                     </DataTemplate>
@@ -37,7 +39,7 @@
 
         <Grid Grid.Column="1" RowDefinitions="Auto,Auto,Auto,Auto,*,Auto">
 
-            <Grid Grid.Row="0" Padding="16,12" ColumnDefinitions="*,Auto,Auto,Auto,Auto,Auto" ColumnSpacing="10" BackgroundColor="#1C1917">
+            <Grid Grid.Row="0" Padding="16,12" ColumnDefinitions="*,Auto,Auto,Auto,Auto,Auto,Auto" ColumnSpacing="10" BackgroundColor="#1C1917">
                 <VerticalStackLayout Grid.Column="0" Spacing="2" VerticalOptions="Center">
                     <Label Text="SentinelGPT" TextColor="#FAFAF9" FontAttributes="Bold" FontSize="16" />
                     <Label x:Name="StatusLabel" Text="Connecting to local Ollama..." TextColor="#A8A29E" FontSize="12" />
@@ -46,14 +48,16 @@
                     <Label Text="Deep analysis" TextColor="#A8A29E" FontSize="12" VerticalOptions="Center" />
                     <Switch x:Name="DeepAnalysisSwitch" Toggled="OnDeepAnalysisToggled" />
                 </HorizontalStackLayout>
-                <Button Grid.Column="2" Text="&#x1F4C1;" FontSize="16" Padding="8,4" BackgroundColor="Transparent"
+                <Button Grid.Column="2" Text="Folder" FontSize="12" Padding="8,4" BackgroundColor="Transparent"
                         TextColor="#A8A29E" ToolTipProperties.Text="Project folder" Clicked="OnToggleWorkspaceRowClicked" />
                 <Picker x:Name="ModelPicker" Grid.Column="3" TextColor="#FAFAF9" VerticalOptions="Center" WidthRequest="170"
                         SelectedIndexChanged="OnModelChanged" />
-                <Button Grid.Column="4" Text="&#x2B07;" FontSize="16" Padding="8,4" BackgroundColor="Transparent"
+                <Button Grid.Column="4" Text="Models" FontSize="12" Padding="8,4" BackgroundColor="Transparent"
                         TextColor="#A8A29E" ToolTipProperties.Text="Model library" Clicked="OnToggleModelsClicked" />
-                <Button Grid.Column="5" Text="&#x2699;" FontSize="16" Padding="8,4" BackgroundColor="Transparent"
+                <Button Grid.Column="5" Text="Settings" FontSize="12" Padding="8,4" BackgroundColor="Transparent"
                         TextColor="#A8A29E" Clicked="OnToggleSettingsClicked" />
+                <Button Grid.Column="6" Text="Memory" FontSize="12" Padding="8,4" BackgroundColor="Transparent"
+                        TextColor="#D6D3D1" Clicked="OnMemoryClicked" />
             </Grid>
 
             <Grid x:Name="SettingsRow" Grid.Row="1" Padding="16,10" ColumnDefinitions="*,Auto" ColumnSpacing="8"
@@ -143,6 +147,16 @@
             </Grid>
 
             <CollectionView x:Name="Transcript" Grid.Row="4" Margin="16">
+                <CollectionView.EmptyView>
+                    <VerticalStackLayout Padding="20" Spacing="12" VerticalOptions="Center">
+                        <Label Text="Start a conversation" TextColor="#FAFAF9" FontSize="24" />
+                        <Label Text="Ask a question, run a command, or review what SentinelGPT remembers." TextColor="#D6D3D1" />
+                        <HorizontalStackLayout Spacing="8">
+                            <Button Text="Browse commands" Clicked="OnBrowseCommandsClicked" />
+                            <Button Text="Review memory" Clicked="OnMemoryClicked" />
+                        </HorizontalStackLayout>
+                    </VerticalStackLayout>
+                </CollectionView.EmptyView>
                 <CollectionView.ItemTemplate>
                     <DataTemplate x:DataType="local:ChatMessageViewModel">
                         <Grid Padding="0,6">
@@ -176,7 +190,9 @@
                                 </Border>
                                 <!-- SentinelGPT's agent: its steps, then a card per change with Open/Undo, or
                                      Confirm/Decline (Go/Cancel for a plan) while one waits for you. -->
-                                <Label Text="{Binding Steps}" IsVisible="{Binding HasSteps}" TextColor="#A8A29E" FontSize="11"
+                                <Button Text="What this answer used" IsVisible="{Binding HasSteps}" Clicked="OnAnswerDetailsClicked"
+                                        HorizontalOptions="Start" BackgroundColor="Transparent" TextColor="#D6D3D1" FontSize="12" />
+                                <Label Text="{Binding Steps}" IsVisible="{Binding DetailsExpanded}" TextColor="#A8A29E" FontSize="11"
                                        LineBreakMode="WordWrap" Margin="4,0,0,0" MaximumWidthRequest="560" HorizontalOptions="Start" />
                                 <VerticalStackLayout BindableLayout.ItemsSource="{Binding Actions}" Spacing="4" Margin="4,0,0,0"
                                                      MaximumWidthRequest="560" HorizontalOptions="Start">

@@ -5,7 +5,10 @@ using GwsBusinessSuite.SentinelAgentKit;
 
 namespace GwsBusinessSuite.App;
 
-public sealed record ConversationSummary(string Title, string Subtitle, string Path, bool IsPinned = false);
+public sealed record ConversationSummary(string Title, string Subtitle, string Path, bool IsPinned = false)
+{
+    public string PinLabel => IsPinned ? "Unpin" : "Pin";
+}
 
 public sealed class ConversationGroup(string name, IEnumerable<ConversationSummary> conversations)
     : ObservableCollection<ConversationSummary>(conversations)
@@ -134,6 +137,7 @@ public partial class SentinelGptPage : ContentPage
         }
 
         RefreshHistory();
+        await LoadChatCommandsAsync();
     }
 
     protected override void OnDisappearing()
@@ -372,7 +376,7 @@ public partial class SentinelGptPage : ContentPage
             new CommandMenu.Item("help", "/help", "Show every command", "built in")
         };
         _commandMenu.Clear();
-        foreach (var item in CommandMenu.Matching(e.NewTextValue, CommandMenu.WithSessionCommands(appCommands)))
+        foreach (var item in CommandMenu.Matching(e.NewTextValue, CommandMenu.WithSessionCommands(_serverCommands ?? appCommands)))
             _commandMenu.Add(item);
         CommandMenuPanel.IsVisible = _commandMenu.Count > 0;
     }
@@ -902,6 +906,18 @@ public partial class SentinelGptPage : ContentPage
         }
 
         _goMessage = snapshot.GoMessage;
+        var evidence = new List<string>();
+        if (!string.IsNullOrWhiteSpace(answer.Steps)) evidence.Add(answer.Steps);
+        if (snapshot.Tools is { Count: > 0 } tools)
+            evidence.Add("Tools: " + string.Join(", ", tools.Select(tool => tool.Name).Distinct()));
+        if (snapshot.Recalled is { } recalled)
+        {
+            evidence.AddRange(recalled.Facts.Select(fact => "Remembered fact: " + fact));
+            evidence.AddRange(recalled.Chats.Select(chat => "Earlier chat: " + chat.Question));
+        }
+        evidence.AddRange(snapshot.Actions.Select(action => "Change: " + action.Summary));
+        answer.Steps = string.Join("\n", evidence);
+        if (!string.IsNullOrWhiteSpace(snapshot.Model)) StatusLabel.Text = snapshot.Model + " · App agent";
         answer.Text = snapshot.IsFailed ? $"SentinelGPT couldn't finish: {snapshot.Error}" : snapshot.Answer ?? string.Empty;
         answer.IsError = snapshot.IsFailed;
         answer.IsComplete = true;
@@ -1036,6 +1052,7 @@ public partial class SentinelGptPage : ContentPage
             }
 
             answer.IsComplete = true;
+            StatusLabel.Text = PickerModel() + " · This Mac";
             _currentSessionPath = await _sessions.SaveAsync(
                 _currentSessionPath, PickerModel(), _agent.Messages, CancellationToken.None,
                 workspaceRoot: _workspaceRoot, appConversationId: _appAgentConversation);
@@ -1109,8 +1126,8 @@ public partial class SentinelGptPage : ContentPage
             var texts = item.Conversation.Messages.Where(message => message.Role is "user" or "assistant")
                 .Select(message => message.Content).ToArray();
             return new ChatHistory.Entry(item.Path, ChatHistory.Title(texts.FirstOrDefault()), item.Conversation.UpdatedAt,
-                texts.Length, false, texts);
-        }), search, now);
+                texts.Length, Preferences.Default.Get(PinKey(item.Path), false), texts);
+        }), search ?? HistorySearch.Text, now);
         foreach (var group in arranged)
             _history.Add(new ConversationGroup(group.Name, group.Entries.Select(entry =>
                 new ConversationSummary(entry.Title, ChatHistory.When(entry.UpdatedAt, now), entry.Path, entry.IsPinned))));
@@ -1176,6 +1193,7 @@ public partial class SentinelGptPage : ContentPage
     {
         if ((sender as Button)?.BindingContext is not ConversationSummary summary) return;
         _sessions.Delete(summary.Path);
+        Preferences.Default.Remove(PinKey(summary.Path));
         if (_currentSessionPath == summary.Path)
         {
             _messages.Clear();

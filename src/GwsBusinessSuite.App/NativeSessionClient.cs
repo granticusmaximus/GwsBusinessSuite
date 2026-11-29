@@ -21,9 +21,18 @@ public sealed record AgentChatJob(Guid Id, string PayloadJson);
 public sealed record AgentTurnSnapshot(string Status, IReadOnlyList<string> Steps, IReadOnlyList<AgentActionItem> Actions,
     string? Answer, string? Model, string? Error, string GoMessage)
 {
+    public IReadOnlyList<AgentToolUse>? Tools { get; init; }
+    public AgentRecall? Recalled { get; init; }
     public bool IsRunning => Status == "running";
     public bool IsFailed => Status == "failed";
 }
+
+public sealed record AgentToolUse(string Name);
+public sealed record AgentRecall(IReadOnlyList<string> Facts, int FactCount, IReadOnlyList<AgentPastChat> Chats);
+public sealed record AgentPastChat(Guid ConversationId, DateTimeOffset At, string Question, string Gist);
+public sealed record AgentMemoryFact(Guid Id, string Fact);
+public sealed record AgentMemory(bool RememberFacts, bool RecallChats, IReadOnlyList<AgentMemoryFact> Facts);
+public sealed record AgentCommand(string Name, string Usage, string Description, bool Custom);
 
 // One change or proposal the agent made (the server's SentinelAgentActionView), as a card.
 public sealed record AgentActionItem(Guid Id, string Tool, string Summary, string Status, string? Link, bool CanUndo, bool AwaitingConfirm)
@@ -204,6 +213,34 @@ public sealed class NativeSessionClient(HttpClient httpClient)
     }
 
     private static readonly JsonSerializerOptions WebJson = new(JsonSerializerDefaults.Web);
+
+    public Task<(AgentMemory? Value, string? Error)> ReadAgentMemoryAsync() =>
+        ReadAgentDataAsync<AgentMemory>("memory");
+
+    public Task<(AgentCommand[]? Value, string? Error)> ReadAgentCommandsAsync() =>
+        ReadAgentDataAsync<AgentCommand[]>("commands");
+
+    public Task<(AgentPastChat[]? Value, string? Error)> SearchAgentChatsAsync(string query) =>
+        ReadAgentDataAsync<AgentPastChat[]>("past-chats?q=" + Uri.EscapeDataString(query));
+
+    public async Task<string?> WriteAgentMemoryAsync(string path, object data)
+    {
+        var (json, error) = await PostAsync("/admin/api/native/agent/memory" + path, data, CancellationToken.None);
+        return json is null ? error ?? "Memory could not be updated." : null;
+    }
+
+    private async Task<(T? Value, string? Error)> ReadAgentDataAsync<T>(string path) where T : class
+    {
+        var (json, error) = await GetJsonAsync("/admin/api/native/agent/" + path, CancellationToken.None);
+        try
+        {
+            return (json?.Deserialize<T>(WebJson), error);
+        }
+        catch (JsonException)
+        {
+            return (null, "The server sent something unexpected.");
+        }
+    }
 
     // The SentinelGPT tab's agent turns (30-10-26): started and followed on the server, thinking on
     // this Mac through the relay. No id means "not available"; the tab then answers locally.

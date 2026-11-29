@@ -124,7 +124,6 @@ builder.Services.AddScoped<RecordPreviewService>();
 builder.Services.AddSingleton(BuildStamp.For(typeof(Program).Assembly));
 // Logging plan, Phase 1 (12-11-26): warnings and errors grouped into issues, and traces read
 // back out of the JSON log, for /admin/logs.
-builder.Services.AddSingleton<GwsBusinessSuite.Application.Diagnostics.ILogIssueService, GwsBusinessSuite.Infrastructure.Diagnostics.LogIssueService>();
 builder.Services.AddSingleton<GwsBusinessSuite.Application.Diagnostics.ILogTraceReader>(new GwsBusinessSuite.Infrastructure.Diagnostics.JsonLogTraceReader(
     Path.GetDirectoryName(Path.GetFullPath(SerilogBootstrapper.JsonLogPath(SerilogBootstrapper.LogFilePath(builder.Configuration)))) ?? "."));
 builder.Services.AddHostedService<GwsBusinessSuite.Web.Diagnostics.LogIssueIngestService>();

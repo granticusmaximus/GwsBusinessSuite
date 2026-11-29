@@ -1444,6 +1444,8 @@ public static class DependencyInjection
         services.AddScoped<GwsBusinessSuite.Application.SentinelAgent.ISentinelAgentToolset, Services.SentinelAgent.WorldNewsAgentTools>();
         services.AddScoped<GwsBusinessSuite.Application.SentinelAgent.ISentinelAgentToolset, Services.SentinelAgent.MediaWatchAgentTools>();
         services.AddScoped<GwsBusinessSuite.Application.SentinelAgent.ISentinelAgentToolset, Services.SentinelAgent.CivicAgentTools>();
+        services.AddSingleton<GwsBusinessSuite.Application.Diagnostics.ILogIssueService, Diagnostics.LogIssueService>();
+        services.AddScoped<GwsBusinessSuite.Application.SentinelAgent.ISentinelAgentToolset, Services.SentinelAgent.OperationsAgentTools>();
         services.AddScoped<GwsBusinessSuite.Application.SentinelAgent.SentinelCommandLibrary>();
         // 29-11-26: tools chosen by meaning as well as by words (keeps the areas' vectors).
         services.AddSingleton<GwsBusinessSuite.Application.SentinelAgent.SentinelAreaRouter>();

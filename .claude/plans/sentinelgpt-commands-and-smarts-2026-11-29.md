@@ -77,4 +77,13 @@ then 4, then 5 and 6.
     same server thread. Focused Mac UI tests and a MacCatalyst build pass. Still to finish before marking
     this unit done: pinned-chat persistence/control, the Memory sheet, answer-evidence disclosure, final
     icon/step polish, native visual interaction acceptance, and the full release gate.
-- [ ] Later: routines (4), evaluation set and remaining areas (5, 6).
+- 29-11-26 continuation: Mac pinning, memory controls/search, server command discovery, and
+  answer evidence are wired. Native interaction, toolbar icons and precise Mac/backup attribution remain open.
+- [ ] Unit 4: scheduled routines. The automation engine has a public `/news` node. Personal
+  commands including `/brief` require an owner-only execution and output path because workflows are shared.
+- [ ] Unit 5: 20 synthetic requests score the configured model's classification on AI health.
+  The existing `search_app` uses the hybrid suite search. Production router measurement and
+  trend history remain open.
+- [ ] Unit 6: added admin read-only tools for grouped issues, container health, security and account
+  summary, podcast episodes and affiliate offers. Logs links to the existing trace-copy surface.
+  Live acceptance remains open.
