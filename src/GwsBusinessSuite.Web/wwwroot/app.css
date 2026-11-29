@@ -7405,13 +7405,30 @@ a[download][aria-busy="true"] { opacity: .6; cursor: progress; }
     box-shadow: var(--gws-neu-focus-shadow);
 }
 
-.gws-admin-bar,
 .dropdown-menu,
 .modal-content,
 .offcanvas {
     background-color: var(--gws-glass-bg);
     -webkit-backdrop-filter: var(--gws-glass-filter);
     backdrop-filter: var(--gws-glass-filter);
+}
+
+/* The admin bar's glass is a layer behind it (29-11-26). A backdrop-filter on the bar itself made the
+   bar the containing block for the fixed panels inside it, so the SentinelGPT panel measured itself in
+   the 52px bar and collapsed to nothing, its content spilling over the page (since 19-11-26). */
+.gws-admin-bar {
+    background-color: transparent;
+}
+
+.gws-admin-bar::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    background-color: var(--gws-glass-bg);
+    -webkit-backdrop-filter: var(--gws-glass-filter);
+    backdrop-filter: var(--gws-glass-filter);
+    pointer-events: none;
 }
 
 

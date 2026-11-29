@@ -1,0 +1,224 @@
+@page "/admin/sentinelgpt/commands"
+@rendermode InteractiveServer
+@attribute [Authorize(Policy = "ContentAccess")]
+@using GwsBusinessSuite.Application.SentinelAgent
+@inject SentinelCommandLibrary Library
+@inject IServiceScopeFactory ScopeFactory
+@inject ICurrentUserAccessor CurrentUserAccessor
+@inject ILogger<SentinelGptCommands> Logger
+
+@* SentinelGPT's commands (29-11-26): the built-in ones, and your own. Type "/" in the SentinelGPT
+   panel or the Mac app's SentinelGPT tab to run one. Yours are kept on the server, so they work on
+   every device; they're private to you. *@
+
+<PageTitle>SentinelGPT commands</PageTitle>
+
+<PageHeader Title="SentinelGPT commands" Icon="bi-terminal"
+            Description="Type / in SentinelGPT to run one. Make your own for the things you ask often." />
+
+<div class="sgc">
+    <section class="sgc-card" aria-labelledby="sgc-yours">
+        <div class="sgc-head">
+            <h2 id="sgc-yours">Your commands</h2>
+            @if (_editing is null)
+            {
+                <button type="button" class="btn btn-sm btn-primary" @onclick="NewCommand"><i class="bi bi-plus-lg me-1" aria-hidden="true"></i>New command</button>
+            }
+        </div>
+
+        @if (_editing is not null)
+        {
+            <form class="sgc-form" @onsubmit="SaveAsync" @onsubmit:preventDefault>
+                <label>
+                    Name
+                    <span class="input-group">
+                        <span class="input-group-text">/</span>
+                        <input class="form-control" @bind="_editing.Name" @bind:event="oninput" maxlength="@SentinelCommands.MaxNameLength"
+                               placeholder="weekly-report" aria-describedby="sgc-name-help" />
+                    </span>
+                    <small id="sgc-name-help">One word: letters, numbers and hyphens.</small>
+                </label>
+                <label>
+                    What it's for
+                    <input class="form-control" @bind="_editing.Description" maxlength="@SentinelCommandLibrary.MaxDescription"
+                           placeholder="My week's cards, deals and invoices in one page" />
+                </label>
+                <label>
+                    What SentinelGPT should do
+                    <textarea class="form-control" rows="6" @bind="_editing.Instructions" @bind:event="oninput" maxlength="@SentinelCommandLibrary.MaxInstructions"
+                              placeholder="Find my cards due this week, my open deals and unpaid invoices, and write them up as a short report. {input}"></textarea>
+                    <small>Write <code>{input}</code> where the words after the command go, and <code>{today}</code> for the date. The open page and your selected text always go along.</small>
+                </label>
+                <fieldset class="sgc-areas">
+                    <legend>Tools it may use</legend>
+                    <small>Searching the app, World News and the web, and your memories, are always on.</small>
+                    <div class="sgc-area-list">
+                        @foreach (var area in _areas)
+                        {
+                            var name = area.Name;
+                            <label class="sgc-area">
+                                <input type="checkbox" class="form-check-input" checked="@_editing.Areas.Contains(name)"
+                                       @onchange="e => ToggleArea(name, e.Value is true)" />
+                                <span><strong>@name</strong> <small>@area.About</small></span>
+                            </label>
+                        }
+                    </div>
+                </fieldset>
+                @if (_problem is not null)
+                {
+                    <p class="text-danger small mb-0" role="alert">@_problem</p>
+                }
+                <div class="sgc-actions">
+                    <button type="submit" class="btn btn-primary" disabled="@(_saving || string.IsNullOrWhiteSpace(_editing.Name) || string.IsNullOrWhiteSpace(_editing.Instructions))">
+                        @(_saving ? "Saving…" : "Save")
+                    </button>
+                    <button type="button" class="btn btn-outline-secondary" @onclick="() => _editing = null">Cancel</button>
+                </div>
+            </form>
+        }
+
+        @if (_mine is null)
+        {
+            <LoadingIndicator Message="Loading your commands…" />
+        }
+        else if (_mine.Count == 0 && _editing is null)
+        {
+            <EmptyState Icon="bi-terminal" Title="No commands of your own yet"
+                        Message="Make one for something you ask SentinelGPT often, then run it by typing / and its name." />
+        }
+        else
+        {
+            <ul class="sgc-list">
+                @foreach (var command in _mine)
+                {
+                    <li @key="command.Id">
+                        <div>
+                            <code class="sgc-usage">/@command.Name</code>
+                            <span class="sgc-about">@(command.Description.Length > 0 ? command.Description : "Your command")</span>
+                            <small class="sgc-detail">@Preview(command.Instructions)@(command.Areas.Length > 0 ? $" · uses {command.Areas.Replace(",", ", ")}" : "")</small>
+                        </div>
+                        <div class="sgc-row-actions">
+                            <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => Edit(command)">Edit</button>
+                            <button type="button" class="btn btn-sm btn-outline-danger" @onclick="() => DeleteAsync(command.Id)" aria-label="@($"Delete /{command.Name}")">Delete</button>
+                        </div>
+                    </li>
+                }
+            </ul>
+        }
+    </section>
+
+    <section class="sgc-card" aria-labelledby="sgc-built-in">
+        <h2 id="sgc-built-in">Built in</h2>
+        <ul class="sgc-list">
+            @foreach (var command in SentinelCommands.BuiltIn)
+            {
+                <li>
+                    <div>
+                        <code class="sgc-usage">@command.Usage</code>
+                        <span class="sgc-about">@command.Description</span>
+                    </div>
+                </li>
+            }
+        </ul>
+        <p class="sgc-note small mb-0">
+            They run in the SentinelGPT panel on any page, in the Mac app's SentinelGPT tab, and from ⌘K (type the command
+            and choose Run in SentinelGPT). A command that changes something still shows Undo, and deleting or publishing
+            still asks first.
+        </p>
+    </section>
+</div>
+
+@code {
+    private sealed class Draft
+    {
+        public Guid? Id { get; init; }
+        public string Name { get; set; } = string.Empty;
+        public string Description { get; set; } = string.Empty;
+        public string Instructions { get; set; } = string.Empty;
+        public HashSet<string> Areas { get; init; } = new(StringComparer.OrdinalIgnoreCase);
+    }
+
+    private IReadOnlyList<GwsBusinessSuite.Domain.Entities.SentinelCommandDefinition>? _mine;
+    private IReadOnlyList<SentinelAgentArea> _areas = [];
+    private Draft? _editing;
+    private string? _problem;
+    private bool _saving;
+    private string _username = string.Empty;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _username = await CurrentUserAccessor.GetCurrentUsernameAsync();
+        // The areas a command can ask for: every toolset's, less the ones that are always on.
+        await using (var scope = ScopeFactory.CreateAsyncScope())
+        {
+            _areas = scope.ServiceProvider.GetServices<ISentinelAgentToolset>()
+                .Select(toolset => toolset.Area)
+                .Where(area => !area.Always)
+                .DistinctBy(area => area.Name)
+                .OrderBy(area => area.Name, StringComparer.OrdinalIgnoreCase)
+                .ToList();
+        }
+        _mine = await Library.DefinitionsAsync(_username);
+    }
+
+    private void NewCommand()
+    {
+        _problem = null;
+        _editing = new Draft();
+    }
+
+    private void Edit(GwsBusinessSuite.Domain.Entities.SentinelCommandDefinition command)
+    {
+        _problem = null;
+        _editing = new Draft
+        {
+            Id = command.Id,
+            Name = command.Name,
+            Description = command.Description,
+            Instructions = command.Instructions,
+            Areas = new HashSet<string>(command.Areas.Split(',', StringSplitOptions.RemoveEmptyEntries), StringComparer.OrdinalIgnoreCase)
+        };
+    }
+
+    private void ToggleArea(string name, bool on)
+    {
+        if (_editing is null) return;
+        if (on) _editing.Areas.Add(name);
+        else _editing.Areas.Remove(name);
+    }
+
+    private async Task SaveAsync()
+    {
+        if (_editing is null) return;
+        _saving = true;
+        _problem = null;
+        try
+        {
+            await Library.SaveAsync(_username, _editing.Id, _editing.Name, _editing.Description, _editing.Instructions, _editing.Areas);
+            _editing = null;
+            _mine = await Library.DefinitionsAsync(_username);
+        }
+        catch (ArgumentException ex)
+        {
+            _problem = ex.Message;
+        }
+        catch (Exception ex) when (ex is Microsoft.EntityFrameworkCore.DbUpdateException or InvalidOperationException)
+        {
+            Logger.LogError(ex, "Saving a SentinelGPT command failed");
+            _problem = "The command couldn't be saved. Try again.";
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private async Task DeleteAsync(Guid id)
+    {
+        await Library.DeleteAsync(_username, id);
+        _mine = await Library.DefinitionsAsync(_username);
+        if (_editing?.Id == id) _editing = null;
+    }
+
+    private static string Preview(string text) => text.Length <= 140 ? text : text[..140].TrimEnd() + "…";
+}

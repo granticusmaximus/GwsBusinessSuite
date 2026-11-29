@@ -165,6 +165,8 @@ public interface IAppDbContext : IAsyncDisposable
     DbSet<WatchedTopic> WatchedTopics { get; }
     DbSet<NewsItem> NewsItems { get; }
     DbSet<LocalEvent> LocalEvents { get; }
+    DbSet<SentinelCommandDefinition> SentinelCommandDefinitions { get; }
+    DbSet<SentinelAgentPreference> SentinelAgentPreferences { get; }
     DbSet<PodcastShow> PodcastShows { get; }
     DbSet<PodcastEpisode> PodcastEpisodes { get; }
     DbSet<CmsKnowledgeSource> CmsKnowledgeSources { get; }

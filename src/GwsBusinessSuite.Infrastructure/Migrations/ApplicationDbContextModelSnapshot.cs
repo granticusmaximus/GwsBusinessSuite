@@ -7172,6 +7172,44 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                     b.ToTable("SentinelAgentMemories");
                 });
 
+            modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.SentinelAgentPreference", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CreatedBy")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("OwnerUsername")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("RecallChats")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("RememberFacts")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("OwnerUsername")
+                        .IsUnique();
+
+                    b.ToTable("SentinelAgentPreferences");
+                });
+
             modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.SentinelAiRun", b =>
                 {
                     b.Property<Guid>("Id")
@@ -7335,6 +7373,58 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                     b.HasIndex("Username");
 
                     b.ToTable("SentinelClipTokens");
+                });
+
+            modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.SentinelCommandDefinition", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Areas")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CreatedBy")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Description")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Instructions")
+                        .IsRequired()
+                        .HasMaxLength(4000)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("OwnerUsername")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("OwnerUsername", "Name")
+                        .IsUnique();
+
+                    b.ToTable("SentinelCommandDefinitions");
                 });
 
             modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.SentinelDatabaseTemplate", b =>

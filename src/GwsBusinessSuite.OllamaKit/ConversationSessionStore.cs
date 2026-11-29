@@ -4,8 +4,11 @@ using System.Text.Json;
 
 namespace GwsBusinessSuite.OllamaKit;
 
+// AppConversationId (29-11-26): the chat as the app's SentinelGPT knows it, so a resumed chat carries
+// on the same thread there and an earlier chat it recalls can be opened here.
 public sealed record PersistedConversation(
-    string Model, DateTimeOffset UpdatedAt, IReadOnlyList<OllamaChatMessage> Messages, string? WorkspaceRoot = null);
+    string Model, DateTimeOffset UpdatedAt, IReadOnlyList<OllamaChatMessage> Messages, string? WorkspaceRoot = null,
+    Guid? AppConversationId = null);
 
 // One JSON file per conversation under sessionsDirectory, filename is a sortable timestamp so
 // listing needs no file reads for ordering. Ordinary chats have no "workspace" concept - a
@@ -20,7 +23,7 @@ public sealed class ConversationSessionStore(string sessionsDirectory)
 
     public async Task<string> SaveAsync(
         string? existingPath, string model, IReadOnlyList<OllamaChatMessage> messages, CancellationToken cancellationToken,
-        string? workspaceRoot = null)
+        string? workspaceRoot = null, Guid? appConversationId = null)
     {
         Directory.CreateDirectory(sessionsDirectory);
         var normalizedWorkspaceRoot = workspaceRoot is null ? null : Path.GetFullPath(workspaceRoot);
@@ -29,7 +32,7 @@ public sealed class ConversationSessionStore(string sessionsDirectory)
             normalizedWorkspaceRoot is null
                 ? $"{DateTimeOffset.UtcNow:yyyyMMddHHmmssfff}.json"
                 : $"{ComputeWorkspaceSlug(normalizedWorkspaceRoot)}-{DateTimeOffset.UtcNow:yyyyMMddHHmmssfff}.json");
-        var conversation = new PersistedConversation(model, DateTimeOffset.UtcNow, messages, normalizedWorkspaceRoot);
+        var conversation = new PersistedConversation(model, DateTimeOffset.UtcNow, messages, normalizedWorkspaceRoot, appConversationId);
         await WriteAtomicallyAsync(path, JsonSerializer.Serialize(conversation, SerializerOptions), cancellationToken);
         return path;
     }

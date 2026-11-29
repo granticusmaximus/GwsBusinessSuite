@@ -17,6 +17,14 @@ public sealed class MemoryAgentTools(IAppDbContext db, TimeProvider time) : ISen
 
     public IEnumerable<ISentinelAgentTool> Tools =>
     [
+        // 29-11-26 (remembering conversations better): what was said in earlier chats.
+        new SentinelAgentTool(
+            "search_past_chats",
+            "Search your earlier chats with this person for something said before (\"what did we decide about the website?\"): the date, what they asked and the gist of your answer.",
+            SentinelAgentJson.Schema(("query", "string", "What to look for, in a few words", true)),
+            SentinelAgentRisk.Read, [],
+            args => $"Looking back through earlier chats for \"{args.OptionalText("query")}\"",
+            SearchPastChatsAsync),
         new SentinelAgentTool(
             "remember",
             "Remember a fact or preference the person gives you, for later chats (\"remember that ...\"). One short sentence.",
@@ -34,6 +42,21 @@ public sealed class MemoryAgentTools(IAppDbContext db, TimeProvider time) : ISen
             ForgetAsync,
             UndoForgetAsync)
     ];
+
+    private async Task<SentinelAgentToolResult> SearchPastChatsAsync(JsonObject args, SentinelAgentToolContext context, CancellationToken ct)
+    {
+        var found = await SentinelChatMemory.SearchAsync(db, context.User.Username, args.Text("query"), context.ConversationId, 8, minimumScore: 1, ct);
+        return SentinelAgentToolResult.Of(new
+        {
+            chats = found.Select(f => new
+            {
+                when = f.At.ToLocalTime().ToString("dd-MM-yy HH:mm", System.Globalization.CultureInfo.InvariantCulture),
+                asked = f.Question,
+                youSaid = f.Gist
+            }),
+            note = found.Count == 0 ? "Nothing in earlier chats matches. Try other words." : null
+        });
+    }
 
     private async Task<SentinelAgentToolResult> RememberAsync(JsonObject args, SentinelAgentToolContext context, CancellationToken ct)
     {

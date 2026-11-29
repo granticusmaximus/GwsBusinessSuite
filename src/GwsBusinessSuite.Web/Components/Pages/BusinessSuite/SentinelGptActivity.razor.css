@@ -109,3 +109,12 @@
         min-height: 44px;
     }
 }
+
+/* The two memory switches (29-11-26), shared with the Mac tab's Memory sheet. */
+.sga-memory-settings {
+    display: grid;
+    gap: 0.75rem;
+    margin: 0 0 1rem;
+    padding: 0;
+    border: 0;
+}

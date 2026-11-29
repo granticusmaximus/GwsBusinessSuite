@@ -117,6 +117,8 @@ builder.Services.AddSingleton<SentinelGptGenerationCoordinator>();
 builder.Services.AddScoped<AssistantContext>();
 builder.Services.AddScoped<ShortcutsState>();
 builder.Services.AddScoped<NavAudienceProvider>();
+// SentinelGPT's /open (29-11-26): every admin page, read from the routes.
+builder.Services.AddSingleton<GwsBusinessSuite.Application.SentinelAgent.ISentinelPageDirectory, SentinelPageDirectory>();
 builder.Services.AddScoped<ToastState>();
 builder.Services.AddScoped<RecordPreviewService>();
 builder.Services.AddSingleton(BuildStamp.For(typeof(Program).Assembly));
@@ -1563,9 +1565,9 @@ app.MapPost("/admin/api/native/agent/turns", (NativeAgentTurnRequest request, Ht
 {
     if (NativeAgentUser(httpContext) is not { } user) return Results.BadRequest(new { error = "Missing X-GWS-Native header." });
     if (request.ConversationId == Guid.Empty || string.IsNullOrWhiteSpace(request.Message) || request.Message.Length > 8000
-        || request.Advice?.Length > 40_000)
+        || request.Advice?.Length > 40_000 || request.Attachments?.Length > 200_000)
         return Results.BadRequest(new { error = "Send the chat and the message." });
-    var (id, problem) = turns.Start(user, request.ConversationId, request.Message, request.Model, advice: request.Advice);
+    var (id, problem) = turns.Start(user, request.ConversationId, request.Message, request.Model, advice: request.Advice, attachments: request.Attachments);
     return id is { } turnId ? Results.Json(new { id = turnId }) : Results.Conflict(new { error = problem });
 })
     .RequireAuthorization("ContentAccess")
@@ -1606,6 +1608,81 @@ app.MapPost("/admin/api/native/agent/actions/{id:guid}/{verb}", async (Guid id, 
 })
     .RequireAuthorization("ContentAccess")
     .RequireRateLimiting("admin-mutation");
+
+// The Mac tab's Memory sheet, new-chat screen and "/" menu (29-11-26): what SentinelGPT remembers about
+// this person and its two switches, a search of their earlier chats, and the commands they can run.
+static string NativeGreetingName(string username)
+{
+    var name = username.Split('@')[0].Split('.', '_', '-')[0];
+    return name.Length == 0 ? username : char.ToUpperInvariant(name[0]) + name[1..];
+}
+
+app.MapGet("/admin/api/native/agent/memory", async (HttpContext httpContext, GwsBusinessSuite.Application.SentinelAgent.SentinelAgentRunner runner,
+    CancellationToken cancellationToken) =>
+{
+    if (NativeAgentUser(httpContext) is not { } user) return Results.BadRequest(new { error = "Missing X-GWS-Native header." });
+    var settings = await runner.GetMemorySettingsAsync(user, cancellationToken);
+    var facts = await runner.ListMemoriesAsync(user, cancellationToken);
+    return Results.Json(new { name = NativeGreetingName(user.Username), settings.RememberFacts, settings.RecallChats, facts });
+})
+    .RequireAuthorization("ContentAccess");
+
+app.MapPost("/admin/api/native/agent/memory", async (NativeMemoryFact request, HttpContext httpContext,
+    GwsBusinessSuite.Application.SentinelAgent.SentinelAgentRunner runner, CancellationToken cancellationToken) =>
+{
+    if (NativeAgentUser(httpContext) is not { } user) return Results.BadRequest(new { error = "Missing X-GWS-Native header." });
+    if (string.IsNullOrWhiteSpace(request.Fact) || request.Fact.Trim().Length > 300)
+        return Results.BadRequest(new { error = "Write the fact in a sentence of up to 300 characters." });
+    return Results.Json(await runner.RememberAsync(user, request.Fact, cancellationToken));
+})
+    .RequireAuthorization("ContentAccess")
+    .RequireRateLimiting("admin-mutation");
+
+app.MapPost("/admin/api/native/agent/memory/{id:guid}/forget", async (Guid id, HttpContext httpContext,
+    GwsBusinessSuite.Application.SentinelAgent.SentinelAgentRunner runner, CancellationToken cancellationToken) =>
+{
+    if (NativeAgentUser(httpContext) is not { } user) return Results.BadRequest(new { error = "Missing X-GWS-Native header." });
+    try
+    {
+        await runner.ForgetAsync(user, id, cancellationToken);
+        return Results.Json(new { forgotten = true });
+    }
+    catch (InvalidOperationException ex)
+    {
+        return Results.NotFound(new { error = ex.Message });
+    }
+})
+    .RequireAuthorization("ContentAccess")
+    .RequireRateLimiting("admin-mutation");
+
+app.MapPost("/admin/api/native/agent/memory/settings", async (NativeMemorySettings request, HttpContext httpContext,
+    GwsBusinessSuite.Application.SentinelAgent.SentinelAgentRunner runner, CancellationToken cancellationToken) =>
+{
+    if (NativeAgentUser(httpContext) is not { } user) return Results.BadRequest(new { error = "Missing X-GWS-Native header." });
+    var saved = await runner.SaveMemorySettingsAsync(user, request.RememberFacts, request.RecallChats, cancellationToken);
+    return Results.Json(new { saved.RememberFacts, saved.RecallChats });
+})
+    .RequireAuthorization("ContentAccess")
+    .RequireRateLimiting("admin-mutation");
+
+app.MapGet("/admin/api/native/agent/past-chats", async (string? q, HttpContext httpContext,
+    GwsBusinessSuite.Application.SentinelAgent.SentinelAgentRunner runner, CancellationToken cancellationToken) =>
+{
+    if (NativeAgentUser(httpContext) is not { } user) return Results.BadRequest(new { error = "Missing X-GWS-Native header." });
+    if (string.IsNullOrWhiteSpace(q) || q.Length > 200) return Results.BadRequest(new { error = "Search for a word or two." });
+    return Results.Json(await runner.SearchPastChatsAsync(user, q, cancellationToken));
+})
+    .RequireAuthorization("ContentAccess");
+
+app.MapGet("/admin/api/native/agent/commands", async (HttpContext httpContext,
+    GwsBusinessSuite.Application.SentinelAgent.SentinelCommandLibrary library, CancellationToken cancellationToken) =>
+{
+    if (NativeAgentUser(httpContext) is not { } user) return Results.BadRequest(new { error = "Missing X-GWS-Native header." });
+    var custom = await library.ListAsync(user.Username, cancellationToken);
+    return Results.Json(GwsBusinessSuite.Application.SentinelAgent.SentinelCommands.BuiltIn.Concat(custom)
+        .Select(command => new { command.Name, command.Usage, command.Description, command.Custom }));
+})
+    .RequireAuthorization("ContentAccess");
 
 app.MapGet("/admin/api/native/offline-pages", async (
     HttpContext httpContext,
@@ -5631,7 +5708,9 @@ record NativeWorldNewsEmbedding(string Id, float[] Vector);
 // The Mac's answer to one relayed agent model call: Ollama's /api/chat body, or what went wrong.
 record NativeAgentChatReply(string? Body, string? Error);
 // Advice: Deep Analysis's specialist opinions, when it's on in the Mac app (06-11-26).
-record NativeAgentTurnRequest(Guid ConversationId, string? Message, string? Model, string? Advice = null);
+record NativeAgentTurnRequest(Guid ConversationId, string? Message, string? Model, string? Advice = null, string? Attachments = null);
+record NativeMemoryFact(string? Fact);
+record NativeMemorySettings(bool RememberFacts, bool RecallChats);
 record NativeAgentActionRequest(bool Approve);
 record NativeCameraWatchReading(string? CameraId, string? ModelOutput, string? ImageBase64);
 record NativeContactRequest(string? FullName, string? Email, string? Company);

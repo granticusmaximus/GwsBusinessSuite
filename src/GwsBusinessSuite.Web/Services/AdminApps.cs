@@ -74,9 +74,10 @@ public static class AdminApps
         new("admin/loose-ends", "Loose ends", "Follow-ups, invoices, tickets and deals that slipped", "bi-hourglass-split", AdminTabAccess.Admin)
     ]);
 
-    public static readonly AdminApp SentinelGpt = new("SentinelGPT activity", "Its changes, memories and health", "bi-clock-history",
+    public static readonly AdminApp SentinelGpt = new("SentinelGPT activity", "Its changes, memories, commands and health", "bi-clock-history",
     [
         new("admin/sentinelgpt/activity", "What it did", "Its changes, Undo and memories", "bi-clock-history", AdminTabAccess.Content),
+        new("admin/sentinelgpt/commands", "Commands", "The / commands, and your own", "bi-terminal", AdminTabAccess.Content),
         new("admin/ai-health", "AI health", "The Mac and the AI droplet: up, busy, recent jobs", "bi-heart-pulse", AdminTabAccess.Admin)
     ]);
 

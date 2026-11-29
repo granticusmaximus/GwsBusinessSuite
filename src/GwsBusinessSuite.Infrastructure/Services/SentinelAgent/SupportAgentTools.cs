@@ -17,7 +17,7 @@ public sealed class SupportAgentTools(ISupportTicketService tickets, GwsBusiness
     private const int MessagesShown = 10;
     private const int MessageCharacters = 1_500;
 
-    public SentinelAgentArea Area { get; } = new("support", "support tickets: triage, tags and replies", ["ticket", "support", "sla"]);
+    public SentinelAgentArea Area { get; } = new("support", "support tickets: triage, tags and replies", ["ticket", "support", "sla", "customer", "bug", "broken"]);
 
     public IEnumerable<ISentinelAgentTool> Tools =>
     [

@@ -240,6 +240,8 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
     public DbSet<WatchedTopic> WatchedTopics => Set<WatchedTopic>();
     public DbSet<NewsItem> NewsItems => Set<NewsItem>();
     public DbSet<LocalEvent> LocalEvents => Set<LocalEvent>();
+    public DbSet<SentinelCommandDefinition> SentinelCommandDefinitions => Set<SentinelCommandDefinition>();
+    public DbSet<SentinelAgentPreference> SentinelAgentPreferences => Set<SentinelAgentPreference>();
     public DbSet<PodcastShow> PodcastShows => Set<PodcastShow>();
     public DbSet<PodcastEpisode> PodcastEpisodes => Set<PodcastEpisode>();
     public DbSet<CmsKnowledgeSource> CmsKnowledgeSources => Set<CmsKnowledgeSource>();
@@ -974,6 +976,21 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
         modelBuilder.Entity<NewsItem>().HasIndex(x => new { x.TopicId, x.FetchedAtUnixSeconds });
         modelBuilder.Entity<NewsItem>().HasIndex(x => x.PublishedAtUnixSeconds);
         modelBuilder.Entity<NewsItem>().HasIndex(x => x.Url);
+        modelBuilder.Entity<SentinelCommandDefinition>(entity =>
+        {
+            entity.Property(x => x.OwnerUsername).HasMaxLength(256);
+            entity.Property(x => x.Name).HasMaxLength(30);
+            entity.Property(x => x.Description).HasMaxLength(200);
+            entity.Property(x => x.Instructions).HasMaxLength(4000);
+            entity.Property(x => x.Areas).HasMaxLength(500);
+            entity.HasIndex(x => new { x.OwnerUsername, x.Name }).IsUnique();
+        });
+
+        modelBuilder.Entity<SentinelAgentPreference>(entity =>
+        {
+            entity.Property(x => x.OwnerUsername).HasMaxLength(256);
+            entity.HasIndex(x => x.OwnerUsername).IsUnique();
+        });
         modelBuilder.Entity<LocalEvent>(entity =>
         {
             entity.Property(x => x.Source).HasMaxLength(100);

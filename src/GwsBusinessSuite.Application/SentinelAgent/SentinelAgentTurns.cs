@@ -23,9 +23,16 @@ public sealed class SentinelAgentTurns(SentinelAgentRunner runner, SentinelAgent
     // Raised with the username when one of their jobs finishes unwatched.
     public event Action<string>? JobFinishedUnwatched;
 
+    // A tool the answer used, and whether it reads, changes or waits for Confirm.
+    public sealed record ToolUse(string Name, string Risk);
+
     // GoMessage travels with each snapshot so the app sends exactly what the runner expects after Go.
     public sealed record Snapshot(string Status, IReadOnlyList<string> Steps, IReadOnlyList<SentinelAgentActionView> Actions, string? Answer, string? Model, string? Error)
     {
+        // What this answer used (29-11-26, the Mac tab): its tools, and the facts and earlier chats it recalled.
+        public IReadOnlyList<ToolUse> Tools { get; init; } = [];
+        public SentinelAgentRecalled? Recalled { get; init; }
+
         public string GoMessage => SentinelAgentRunner.GoMessage;
     }
 
@@ -41,6 +48,8 @@ public sealed class SentinelAgentTurns(SentinelAgentRunner runner, SentinelAgent
         private readonly object _gate = new();
         private readonly List<string> _steps = [];
         private readonly List<SentinelAgentActionView> _actions = [];
+        private readonly List<ToolUse> _tools = [];
+        private SentinelAgentRecalled? _recalled;
         private string _status = Statuses.Running;
         private string? _answer;
         private string? _model;
@@ -72,6 +81,11 @@ public sealed class SentinelAgentTurns(SentinelAgentRunner runner, SentinelAgent
                 {
                     case SentinelAgentStep step:
                         _steps.Add(step.Text);
+                        if (step.Tool is { } tool && _tools.TrueForAll(used => used.Name != tool))
+                            _tools.Add(new ToolUse(tool, (step.Risk ?? SentinelAgentRisk.Read).ToString().ToLowerInvariant()));
+                        break;
+                    case SentinelAgentRecalled recalled:
+                        _recalled = recalled;
                         break;
                     case SentinelAgentActed acted:
                         var index = _actions.FindIndex(action => action.Id == acted.Action.Id);
@@ -97,7 +111,7 @@ public sealed class SentinelAgentTurns(SentinelAgentRunner runner, SentinelAgent
 
         public Snapshot Snapshot()
         {
-            lock (_gate) return new Snapshot(_status, _steps.ToList(), _actions.ToList(), _answer, _model, _error);
+            lock (_gate) return new Snapshot(_status, _steps.ToList(), _actions.ToList(), _answer, _model, _error) { Tools = _tools.ToList(), Recalled = _recalled };
         }
     }
 

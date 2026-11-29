@@ -128,6 +128,21 @@
 }
 else
 {
+    <fieldset class="sga-memory-settings" disabled="@_acting">
+        <legend class="visually-hidden">How SentinelGPT remembers</legend>
+        <div class="form-check form-switch">
+            <input id="sga-remember-facts" class="form-check-input" type="checkbox" role="switch" checked="@_settings.RememberFacts"
+                   @onchange="e => SaveSettingsAsync(e.Value is true, _settings.RecallChats)" />
+            <label class="form-check-label" for="sga-remember-facts">Remember lasting facts as we talk
+                <small class="d-block text-body-secondary">Preferences, names and decisions are saved without being asked. Off: only what you ask it to remember.</small></label>
+        </div>
+        <div class="form-check form-switch">
+            <input id="sga-recall-chats" class="form-check-input" type="checkbox" role="switch" checked="@_settings.RecallChats"
+                   @onchange="e => SaveSettingsAsync(_settings.RememberFacts, e.Value is true)" />
+            <label class="form-check-label" for="sga-recall-chats">Recall earlier chats
+                <small class="d-block text-body-secondary">When a new message is about something you've discussed before, it reads the gist of that chat first.</small></label>
+        </div>
+    </fieldset>
     <form class="sga-remember" @onsubmit="RememberAsync" @onsubmit:preventDefault>
         <label class="visually-hidden" for="sga-fact">Something for SentinelGPT to remember</label>
         <input id="sga-fact" class="form-control" maxlength="300" placeholder="Something to remember, e.g. We host on DigitalOcean"
@@ -145,7 +160,12 @@ else
             @foreach (var memory in _memories)
             {
                 <li class="list-group-item">
-                    <span class="sga-memory-fact">@memory.Fact</span>
+                    <span class="sga-memory-fact">@memory.Fact
+                        @if (memory.FromChat is { } chat)
+                        {
+                            <small class="d-block text-body-secondary">From "@chat"</small>
+                        }
+                    </span>
                     <small class="text-body-secondary text-nowrap">@memory.At.ToLocalTime().ToString("dd-MM-yy")</small>
                     <button type="button" class="btn btn-sm btn-outline-secondary" disabled="@_acting" @onclick="() => ForgetAsync(memory)">Forget</button>
                 </li>
@@ -163,6 +183,7 @@ else
     private ActivityTab _tab;
     private IReadOnlyList<SentinelAgentActivity>? _rows;
     private IReadOnlyList<SentinelAgentMemoryView> _memories = [];
+    private SentinelMemorySettings.Values _settings = SentinelMemorySettings.Values.Default;
     private SentinelAgentUser? _user;
     private bool _isAdmin;
     private bool _everyone;
@@ -190,7 +211,11 @@ else
     {
         _rows = await AgentRunner.ListActivityAsync(_user!, _everyone, CancellationToken.None);
         _memories = await AgentRunner.ListMemoriesAsync(_user!, CancellationToken.None);
+        _settings = await AgentRunner.GetMemorySettingsAsync(_user!, CancellationToken.None);
     }
+
+    private Task SaveSettingsAsync(bool rememberFacts, bool recallChats) =>
+        ActAsync(() => AgentRunner.SaveMemorySettingsAsync(_user!, rememberFacts, recallChats, CancellationToken.None));
 
     private async Task ToggleEveryoneAsync(ChangeEventArgs e)
     {

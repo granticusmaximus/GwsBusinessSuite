@@ -5,7 +5,13 @@ using GwsBusinessSuite.SentinelAgentKit;
 
 namespace GwsBusinessSuite.App;
 
-public sealed record ConversationSummary(string Title, string Subtitle, string Path);
+public sealed record ConversationSummary(string Title, string Subtitle, string Path, bool IsPinned = false);
+
+public sealed class ConversationGroup(string name, IEnumerable<ConversationSummary> conversations)
+    : ObservableCollection<ConversationSummary>(conversations)
+{
+    public string Name { get; } = name;
+}
 
 public partial class SentinelGptPage : ContentPage
 {
@@ -29,7 +35,8 @@ public partial class SentinelGptPage : ContentPage
     private static readonly TimeSpan LocalTurnTimeout = TimeSpan.FromMinutes(5);
 
     private readonly ObservableCollection<ChatMessageViewModel> _messages = [];
-    private readonly ObservableCollection<ConversationSummary> _history = [];
+    private readonly ObservableCollection<ConversationGroup> _history = [];
+    private readonly ObservableCollection<CommandMenu.Item> _commandMenu = [];
     private readonly ObservableCollection<BrowsableModelViewModel> _modelLibrary = [];
 
     // Only models this Mac can actually hold a tool-calling chat with - see LoadModelsAsync.
@@ -92,11 +99,13 @@ public partial class SentinelGptPage : ContentPage
         Transcript.ItemsSource = _messages;
         HistoryList.ItemsSource = _history;
         ModelLibrary.ItemsSource = _modelLibrary;
+        CommandList.ItemsSource = _commandMenu;
         PersonaPicker.ItemsSource = AgentPersonas.All.Select(persona => persona.Name).ToList();
         PersonaPicker.SelectedIndex = AgentPersonas.All.ToList().IndexOf(AgentPersonas.Default);
         // Enter sends, Shift+Enter inserts a newline. OnSendClicked already guards re-entry via
         // _sending, so a fast double Enter can't start two turns.
         PromptEditor.SendRequested += (_, _) => OnSendClicked(this, EventArgs.Empty);
+        PromptEditor.TextChanged += OnPromptTextChanged;
     }
 
     protected override async void OnAppearing()
@@ -344,6 +353,38 @@ public partial class SentinelGptPage : ContentPage
         if (SelectedModel is { } model)
             _agent = CreateAgent(model);
         HistoryList.SelectedItem = null;
+    }
+
+    private void OnHistorySearchChanged(object? sender, TextChangedEventArgs e) => RefreshHistory(e.NewTextValue);
+
+    private void OnPromptTextChanged(object? sender, TextChangedEventArgs e)
+    {
+        var appCommands = new[]
+        {
+            new CommandMenu.Item("brief", "/brief", "Your day at a glance", "built in"),
+            new CommandMenu.Item("events", "/events [when] [town] [kind]", "Find local events", "built in"),
+            new CommandMenu.Item("news", "/news <topic>", "Follow a news topic", "built in"),
+            new CommandMenu.Item("story", "/story", "Explain the open story", "built in"),
+            new CommandMenu.Item("watch", "/watch <topic>", "Add a Media Watch topic", "built in"),
+            new CommandMenu.Item("todo", "/todo <text> [due]", "Create a task", "built in"),
+            new CommandMenu.Item("research", "/research <question>", "Research with sources", "built in"),
+            new CommandMenu.Item("open", "/open <page>", "Open an app page", "built in"),
+            new CommandMenu.Item("help", "/help", "Show every command", "built in")
+        };
+        _commandMenu.Clear();
+        foreach (var item in CommandMenu.Matching(e.NewTextValue, CommandMenu.WithSessionCommands(appCommands)))
+            _commandMenu.Add(item);
+        CommandMenuPanel.IsVisible = _commandMenu.Count > 0;
+    }
+
+    private void OnCommandSelected(object? sender, SelectionChangedEventArgs e)
+    {
+        if (e.CurrentSelection.FirstOrDefault() is not CommandMenu.Item command) return;
+        PromptEditor.Text = CommandMenu.Complete(command);
+        CommandList.SelectedItem = null;
+        CommandMenuPanel.IsVisible = false;
+        PromptEditor.Focus();
+        if (!command.NeedsInput) OnSendClicked(this, EventArgs.Empty);
     }
 
     // Switching models deliberately starts a fresh conversation - a half-finished tool-calling
@@ -632,9 +673,17 @@ public partial class SentinelGptPage : ContentPage
             return;
         }
 
+        // SentinelGPT's own commands (29-11-26: /brief, /events, /news, your own...) and /help run on the
+        // app's agent, whose /help also lists this tab's session commands. Only those stay here.
+        if (!SlashCommands.IsSessionCommand(name))
+        {
+            _messages.Remove(_messages[^1]);
+            _ = RunTurnAsync(prompt, appOnly: true);
+            return;
+        }
+
         Notice(name switch
         {
-            SlashCommands.Help => SlashCommands.BuildHelp(),
             SlashCommands.Skills => DescribeSkills(),
             SlashCommands.Agent => SetOrDescribePersona(argument),
             SlashCommands.Models => DescribeModels(),
@@ -746,7 +795,8 @@ public partial class SentinelGptPage : ContentPage
     // only when a skill wraps the message - the transcript should show the question as asked,
     // not the skill boilerplate around it. Retry reuses the wrapped form so a retried turn
     // behaves identically to the first attempt.
-    private async Task RunTurnAsync(string prompt, string? displayText = null)
+    // appOnly: a SentinelGPT command, which only the app's agent knows; it never goes to this Mac's own agent.
+    private async Task RunTurnAsync(string prompt, string? displayText = null, bool appOnly = false)
     {
         _sending = true;
         SendButton.IsEnabled = false;
@@ -777,8 +827,15 @@ public partial class SentinelGptPage : ContentPage
             // out once and goes with the request to whichever agent answers.
             var advisory = _useDeepAnalysis ? await AdvisoryAsync(prompt, answer, _turnCts.Token) : null;
             var localSucceeded = (_devTools is null && await TryRunAppAgentTurnAsync(prompt, answer, _turnCts.Token, advisory))
-                || (_agent is not null && await TryRunLocalTurnAsync(prompt, answer, _turnCts.Token, advisory));
-            if (!localSucceeded)
+                || (!appOnly && _agent is not null && await TryRunLocalTurnAsync(prompt, answer, _turnCts.Token, advisory));
+            if (!localSucceeded && appOnly)
+            {
+                answer.Text = "SentinelGPT's commands run in the app, which isn't reachable right now. Check you're signed in and online, then try again.\n\n" + SlashCommands.BuildHelp();
+                answer.IsError = true;
+                answer.IsComplete = true;
+                answer.RetryPrompt = prompt;
+            }
+            else if (!localSucceeded)
             {
                 answer.Text = "This Mac's local Ollama couldn't answer. Make sure Ollama is running and the selected model is installed, then retry. The macOS app never sends AI work to the AI droplet.";
                 answer.IsError = true;
@@ -854,7 +911,7 @@ public partial class SentinelGptPage : ContentPage
             _agent.LoadConversation((OllamaChatMessage[])[.. _agent.Messages, new OllamaChatMessage("user", prompt), new OllamaChatMessage("assistant", answer.Text)]);
             _currentSessionPath = await _sessions.SaveAsync(
                 _currentSessionPath, snapshot.Model ?? PickerModel(), _agent.Messages, CancellationToken.None,
-                workspaceRoot: _workspaceRoot);
+                workspaceRoot: _workspaceRoot, appConversationId: _appAgentConversation);
             RefreshHistory();
         }
         return true;
@@ -981,7 +1038,7 @@ public partial class SentinelGptPage : ContentPage
             answer.IsComplete = true;
             _currentSessionPath = await _sessions.SaveAsync(
                 _currentSessionPath, PickerModel(), _agent.Messages, CancellationToken.None,
-                workspaceRoot: _workspaceRoot);
+                workspaceRoot: _workspaceRoot, appConversationId: _appAgentConversation);
             RefreshHistory();
             return true;
         }
@@ -1033,7 +1090,7 @@ public partial class SentinelGptPage : ContentPage
         answer.IsApproved = true;
     }
 
-    private void RefreshHistory()
+    private void RefreshHistory(string? search = null)
     {
         _history.Clear();
         // Merged, not either/or: a conversation started while a folder happens to be attached
@@ -1046,12 +1103,17 @@ public partial class SentinelGptPage : ContentPage
             : _sessions.List().Concat(_sessions.ListForWorkspace(_workspaceRoot))
                 .OrderByDescending(item => item.Conversation.UpdatedAt)
                 .ToArray();
-        foreach (var (path, conversation) in conversations)
+        var now = DateTimeOffset.Now;
+        var arranged = ChatHistory.Arrange(conversations.Select(item =>
         {
-            var firstUserMessage = conversation.Messages.FirstOrDefault(m => m.Role == "user")?.Content ?? "New conversation";
-            var title = firstUserMessage.Length > 48 ? firstUserMessage[..48] + "..." : firstUserMessage;
-            _history.Add(new ConversationSummary(title, conversation.UpdatedAt.ToLocalTime().ToString("dd-MM-yy HH:mm"), path));
-        }
+            var texts = item.Conversation.Messages.Where(message => message.Role is "user" or "assistant")
+                .Select(message => message.Content).ToArray();
+            return new ChatHistory.Entry(item.Path, ChatHistory.Title(texts.FirstOrDefault()), item.Conversation.UpdatedAt,
+                texts.Length, false, texts);
+        }), search, now);
+        foreach (var group in arranged)
+            _history.Add(new ConversationGroup(group.Name, group.Entries.Select(entry =>
+                new ConversationSummary(entry.Title, ChatHistory.When(entry.UpdatedAt, now), entry.Path, entry.IsPinned))));
     }
 
     private async void OnHistorySelectionChanged(object? sender, SelectionChangedEventArgs e)
@@ -1062,6 +1124,7 @@ public partial class SentinelGptPage : ContentPage
         if (loaded is null) return;
 
         _currentSessionPath = selected.Path;
+        _appAgentConversation = loaded.AppConversationId ?? Guid.NewGuid();
 
         if (loaded.WorkspaceRoot is { } workspaceRoot)
         {
