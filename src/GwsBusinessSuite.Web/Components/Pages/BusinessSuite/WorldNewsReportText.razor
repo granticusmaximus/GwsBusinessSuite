@@ -1,4 +1,6 @@
+@using GwsBusinessSuite.Application.NewsIntelligence
 @using GwsBusinessSuite.WorldNewsKit
+@using GwsBusinessSuite.Infrastructure.Services
 
 @if (Href is { } href)
 {
@@ -23,19 +25,20 @@ else
 }
 @if (Href is not null)
 {
-    @* Read a report translated (20-11-26): the article from the outlet's page, in English, in the reader. *@
-    <button type="button" class="btn btn-sm btn-link news-report-translate" @onclick="() => _reading = Href">
+    @* Read a report translated (20-11-26): the article from the outlet's page, in English, in the reader.
+       Since the news merge (28-11-26) it's the one news reader, so a report can be saved, clipped and its
+       writer followed, as a watched topic's can. *@
+    <button type="button" class="btn btn-sm btn-link news-report-translate" @onclick="() => _reading = WatchedNews.ToNewsItem(Report) with { Url = Href ?? Report.Url }">
         <i class="bi bi-translate me-1" aria-hidden="true"></i>@(IsEnglish ? "Read article" : "Read it in English")
     </button>
-    <ArticleReaderModal Url="@_reading" Title="@Report.DisplayTitle" Summary="@Report.English?.Summary" StartTranslated="@(!IsEnglish)"
-                        ReadingTools="false" OnClose="() => _reading = null" />
+    <NewsReader Item="_reading" StartTranslated="@(!IsEnglish)" OnClose="() => _reading = null" />
 }
 
 @code {
     [Parameter, EditorRequired] public WorldArticle Report { get; set; } = default!;
     [Parameter] public string? Href { get; set; }
 
-    private string? _reading;
+    private NewsItemDto? _reading;
 
     private bool IsEnglish => HeadlineTranslator.IsEnglish(Report.Language);
 }

@@ -73,4 +73,29 @@ organized better? ... come back with ideas for me to approve." Nothing is built 
   - Tests: SentinelMindMapTests, MindMapPageMigratorTests, SentinelMindMapBrowserTests.
   - Checked locally: both example maps copied per owner; roadmap page draws 92 topics full page at
     1440 and 390; new map from the menu saves and reloads; /mindmap inserts a map.
-- [ ] Unit C: 15.
+- [ ] Unit C: 15 - one news page. Two phases.
+  - [x] Phase 1: World News gets a **Watched** tab, and one reader for every report.
+    - WatchedNews (Infrastructure): StoriesAsync reads each active topic on its own (Media Watch's
+      per-topic cap, so the general pool can't crowd them out) and groups them with NewsStoryClusterer;
+      Join maps each report's address through ArticleNormalizer.IdFor and WorldNewsStore.EventsForArticles
+      (500 at a time) to World News's stories; Merge joins a topic story to the World News story
+      holding most of its reports, gives topic stories in one World News story one row, keeps the
+      rest alone, and orders breaking first, then newest. ToNewsItem gives a World News report Media
+      Watch's shape.
+    - WorldNewsBrowse: WorldNewsTab.Watched ("watched"), no ranges; state Topic and Story (alone
+      rows' "w"+url hash) kept in the address on that tab only.
+    - WorldNews.razor: topic chips + Manage topics; Watched rows through Row(); a joined row opens
+      the World News event detail plus "From your topics"; an alone row opens its own detail. Not
+      reloaded on every News.Changed (it reads every topic's feed). Phone tabs: nowrap, scroll
+      sideways if ever needed.
+    - NewsReader (Components): ArticleReaderModal with Media Watch's tools (read later, finished,
+      clip with notes, reading time, follow writer, mark read), loading its own state on first open.
+      WorldNewsReportText uses it, so World News reports gain the tools.
+    - Tests: WatchedNewsTests (7, incl. Join over a real WorldNewsStore), WorldNewsBrowseTests.
+    - Checked locally (seeded scratch topics): joined, merged-across-topics and alone rows; deep link
+      reload; reader tools on both kinds; topic chip; Latest unaffected; Chromium + WebKit at 1440,
+      390, 360, no page errors.
+  - [ ] Phase 2: Media Watch's topic editing, Saved, Trends, Web search and Settings as panels of
+    the news page; /admin/news-intelligence redirects; NewsIntelligence.razor removed; News app
+    tabs and guides updated. NewsIntelligence.razor's own reader handlers go with it (NewsReader
+    replaces them).
