@@ -31,7 +31,7 @@ public sealed class ResearchAgentTools(
         {
             yield return new SentinelAgentTool(
                 "search_app",
-                "Search everything in the app at once: contacts, companies, deals, support tickets, blog posts, site pages, Sentinel pages, boards and more. Returns titles, what kind each is, and a short description. Use it to research before writing or changing anything.",
+                "Search across the app using keywords and meaning: contacts, companies, deals, support tickets, blog posts, site pages, accessible Sentinel pages, boards and more. Returns titles, record types and short descriptions. Use it before writing or changing anything.",
                 SentinelAgentJson.Schema(("query", "string", "What to look for; 't:contact acme' limits it to one kind", true)),
                 SentinelAgentRisk.Read, AdminOnly,
                 args => $"Searching the app for \"{args.OptionalText("query")}\"",

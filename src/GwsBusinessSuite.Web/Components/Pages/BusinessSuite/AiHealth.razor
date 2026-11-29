@@ -4,6 +4,10 @@
 @implements IDisposable
 @using Microsoft.AspNetCore.Authorization
 @using GwsBusinessSuite.Infrastructure.Services
+@using GwsBusinessSuite.Application.SentinelAgent
+@using GwsBusinessSuite.Application.Abstractions
+@using GwsBusinessSuite.Application.Settings
+@using GwsBusinessSuite.Application.Wiki
 @inject IServiceProvider Services
 
 @* AI health (19-11-26): SentinelGPT's two machines at a glance. Which is up, what each is doing,
@@ -13,6 +17,27 @@
 <PageTitle>AI health</PageTitle>
 
 <PageHeader Title="AI health" Icon="bi-cpu" Description="SentinelGPT's Mac and AI droplet: which is up, what each is doing, and how recent jobs went." />
+
+<RecordSection Title="Model routing evaluation">
+    <button class="btn btn-outline-primary" disabled="@_evaluating" @onclick="EvaluateAsync">Run routing evaluation</button>
+    @if (_evaluating)
+    {
+        <LoadingIndicator />
+    }
+    @if (_evaluationMessage is not null)
+    {
+        <p role="status">@_evaluationMessage</p>
+    }
+    @if (_evaluation is not null)
+    {
+        <ul>
+            @foreach (var result in _evaluation.Where(result => !result.Passed))
+            {
+                <li>@result.Example.Request Expected @result.Example.Expected, received @result.Actual.</li>
+            }
+        </ul>
+    }
+</RecordSection>
 
 @if (_monitor is null || _jobs is null)
 {
@@ -83,6 +108,39 @@ else
 }
 
 @code {
+    private bool _evaluating;
+    private string? _evaluationMessage;
+    private IReadOnlyList<SentinelRoutingEvaluation.Result>? _evaluation;
+
+    private async Task EvaluateAsync()
+    {
+        if (_evaluating) return;
+        _evaluating = true;
+        _evaluation = null;
+        _evaluationMessage = null;
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(_cts.Token);
+        timeout.CancelAfter(TimeSpan.FromMinutes(3));
+        try
+        {
+            await using var scope = Services.CreateAsyncScope();
+            var settings = await scope.ServiceProvider.GetRequiredService<ISiteSettingsService>().GetSettingsAsync(timeout.Token);
+            var model = string.IsNullOrWhiteSpace(settings.OllamaModelOverride) ? SentinelGptDefaults.Model : settings.OllamaModelOverride;
+            _evaluation = await SentinelRoutingEvaluation.RunAsync(scope.ServiceProvider.GetRequiredService<IOllamaService>(), model, timeout.Token);
+            _evaluationMessage = $"{model} scored {_evaluation.Count(result => result.Passed)}/{_evaluation.Count}.";
+        }
+        catch (OperationCanceledException)
+        {
+            if (!_cts.IsCancellationRequested) _evaluationMessage = "The evaluation timed out.";
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or HttpRequestException)
+        {
+            _evaluationMessage = "The configured model could not complete the evaluation.";
+        }
+        finally
+        {
+            _evaluating = false;
+        }
+    }
     private OllamaFailoverMonitor? _monitor;
     private OllamaJobLog? _jobs;
     private PeriodicTimer? _timer;

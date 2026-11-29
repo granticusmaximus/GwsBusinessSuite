@@ -12,6 +12,13 @@ public sealed class ChatMessageViewModel(bool isUser) : INotifyPropertyChanged
     private bool _isComplete;
     private string? _retryPrompt;
     private string _steps = string.Empty;
+    private bool _detailsExpanded;
+
+    public bool DetailsExpanded
+    {
+        get => _detailsExpanded;
+        set { _detailsExpanded = value; OnPropertyChanged(); }
+    }
 
     public event PropertyChangedEventHandler? PropertyChanged;
 

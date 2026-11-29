@@ -276,6 +276,31 @@ public sealed class SentinelAgentTests
     }
 
     [Fact]
+    public async Task PublicRoutine_ShouldRejectAHallucinatedMutation()
+    {
+        await using var harness = await Harness.CreateAsync();
+        var model = new ScriptedModel(
+            _ => new OllamaChatResponse("", [new OllamaToolCall("create_todo_list", """{"name":"Unsafe"}""")]),
+            _ => Say("Public report"));
+        var result = await harness.Runner.RunAsync(new SentinelAgentRequest(
+            Guid.NewGuid(), Admin, "/news rail", null, model, "test", ReadOnly: true), _ => Task.CompletedTask, default);
+        result.Actions.Should().BeEmpty();
+        model.Tools.SelectMany(tools => tools).Select(tool => tool.Name)
+            .Should().NotContain(["create_todo_list", "search_app", SentinelAgentRunner.UndoToolName]);
+    }
+
+    [Fact]
+    public async Task RoutingEvaluation_ShouldScoreAllExamplesWithoutTools()
+    {
+        var model = new ScriptedModel(SentinelRoutingEvaluation.Examples
+            .Select(example => (Func<IReadOnlyList<OllamaChatMessage>, OllamaChatResponse>)(_ => Say(example.Expected)))
+            .ToArray());
+        var results = await SentinelRoutingEvaluation.RunAsync(model, "test", default);
+        results.Should().HaveCount(20).And.OnlyContain(result => result.Passed);
+        model.Tools.Should().OnlyContain(tools => tools.Count == 0);
+    }
+
+    [Fact]
     public async Task Agent_ShouldOnlyOfferTheToolsTheUsersRoleAllows()
     {
         await using var harness = await Harness.CreateAsync();

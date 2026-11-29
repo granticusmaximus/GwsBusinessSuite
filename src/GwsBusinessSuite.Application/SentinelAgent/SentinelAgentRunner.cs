@@ -29,7 +29,8 @@ public sealed record SentinelAgentRequest(
     // the Mac app attaches a folder). Their content, not instructions; not kept either.
     string? Attachments = null,
     // Areas whose tools this turn offers whatever its words say (a command's, SentinelCommands).
-    IReadOnlyCollection<string>? Areas = null);
+    IReadOnlyCollection<string>? Areas = null,
+    bool ReadOnly = false);
 
 public sealed record SentinelAgentActionView(Guid Id, string Tool, string Summary, string Status, string? Link, bool CanUndo)
 {
@@ -96,9 +97,13 @@ public sealed partial class SentinelAgentRunner(IServiceScopeFactory scopes, Tim
         await using var scope = ScopeFor(request.User);
         var db = scope.ServiceProvider.GetRequiredService<IAppDbContext>();
         var tools = ToolsFor(scope.ServiceProvider, request.User);
+        if (request.ReadOnly)
+            tools = tools.Where(pair => pair.Value.Risk == SentinelAgentRisk.Read
+                && pair.Key == "search_world_news")
+                .ToDictionary(StringComparer.Ordinal);
         var context = new SentinelAgentToolContext(request.User, request.ConversationId);
         // "Go" on a job's plan, or "carry on": the saved job picks up where it stopped (Jobs.cs).
-        if (await ResumeJobAsync(scope.ServiceProvider, db, tools, context, request, onEvent, cancellationToken) is { } resumed) return resumed;
+        if (!request.ReadOnly && await ResumeJobAsync(scope.ServiceProvider, db, tools, context, request, onEvent, cancellationToken) is { } resumed) return resumed;
         // What the person typed ("/brief"), kept as the turn's question rather than a command's recipe.
         var typed = request.Message.Trim();
 
@@ -106,7 +111,7 @@ public sealed partial class SentinelAgentRunner(IServiceScopeFactory scopes, Tim
         // with the areas it needs offered, so they work the same way every time.
         if (SentinelCommands.TryParse(request.Message, out var commandName, out var commandInput))
         {
-            var custom = await SentinelCommandLibrary.ListAsync(db, request.User.Username, cancellationToken);
+            var custom = request.ReadOnly ? [] : await SentinelCommandLibrary.ListAsync(db, request.User.Username, cancellationToken);
             var command = SentinelCommands.Find(commandName, custom);
             if (command is null) return new SentinelAgentTurn(SentinelCommands.UnknownText(commandName, custom), [], request.ModelName);
             if (command.Direct)
@@ -123,12 +128,18 @@ public sealed partial class SentinelAgentRunner(IServiceScopeFactory scopes, Tim
         }
 
         SentinelAgentRecalled? recalled = null;
-        var messages = new List<OllamaChatMessage> { new("system", await SystemPromptAsync(db, request, cancellationToken, used => recalled = used)) };
+        var systemPrompt = request.ReadOnly
+            ? "This is a scheduled public-news report. Use only public reporting. Cite sources and never claim to have changed records."
+            : await SystemPromptAsync(db, request, cancellationToken, used => recalled = used);
+        var messages = new List<OllamaChatMessage> { new("system", systemPrompt) };
         if (recalled is { } used && (used.Facts.Count > 0 || used.Chats.Count > 0)) await onEvent(used);
-        var history = await HistoryAsync(db, request, cancellationToken);
+        var history = request.ReadOnly ? [] : await HistoryAsync(db, request, cancellationToken);
         messages.AddRange(history);
         messages.Add(new OllamaChatMessage("user", request.Message.Trim()));
         var areas = AreasFor(scope.ServiceProvider, request.User);
+        if (request.ReadOnly)
+            areas = areas.Select(area => area with { Tools = area.Tools.Where(tool => tools.ContainsKey(tool.Name)).ToList() })
+                .Where(area => area.Tools.Count > 0).ToList();
         var offered = await OfferedAreasAsync(db, request, areas, history, cancellationToken);
         // And by meaning (29-11-26): the area the request is closest to, when its words name none.
         if (request.Areas is null && scope.ServiceProvider.GetService<SentinelAreaRouter>() is { } router
@@ -193,8 +204,9 @@ public sealed partial class SentinelAgentRunner(IServiceScopeFactory scopes, Tim
                 }
                 else if (call.Name == PlanJobToolName)
                 {
-                    jobAsked = true;
-                    result = SentinelAgentJson.Serialize(new { status = "planning the job now" });
+                    jobAsked = !request.ReadOnly;
+                    result = jobAsked ? SentinelAgentJson.Serialize(new { status = "planning the job now" })
+                        : Problem("This run is read-only.");
                 }
                 else
                 {
@@ -224,6 +236,7 @@ public sealed partial class SentinelAgentRunner(IServiceScopeFactory scopes, Tim
         // "I couldn't finish that in 8 steps".
         if (jobAsked || answer is null)
         {
+            if (request.ReadOnly) throw new InvalidOperationException("SentinelGPT did not finish the read-only run.");
             return await RunJobAsync(new JobStart(scope.ServiceProvider, db, tools, context, request, actions, messages), onEvent, cancellationToken);
         }
         // The model finished without a word: say what it did, or ask.
@@ -635,10 +648,10 @@ public sealed partial class SentinelAgentRunner(IServiceScopeFactory scopes, Tim
     private static List<OllamaToolDefinition> Definitions(
         IReadOnlyDictionary<string, ISentinelAgentTool> tools, IReadOnlyList<AgentArea> areas, IReadOnlySet<string> offered)
     {
-        var definitions = new List<ISentinelAgentTool> { tools[PlanToolName], tools[UndoToolName] }
+        var definitions = new[] { PlanToolName, UndoToolName }.Where(tools.ContainsKey).Select(name => tools[name])
             .Select(tool => new OllamaToolDefinition(tool.Name, tool.Description, tool.ParametersJson))
             .ToList();
-        definitions.Add(PlanJobDefinition);
+        if (tools.ContainsKey(PlanToolName)) definitions.Add(PlanJobDefinition);
         var others = areas.Where(area => !offered.Contains(area.Area.Name)).ToList();
         definitions.Add(new OllamaToolDefinition(
             DiscoverCapabilitiesToolName,
