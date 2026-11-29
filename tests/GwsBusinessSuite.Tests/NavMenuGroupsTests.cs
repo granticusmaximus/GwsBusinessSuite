@@ -35,8 +35,14 @@ public class NavMenuGroupsTests
         ["admin/comments", "content"],
         ["admin/cms-knowledge", "content"],
         ["admin/form-submissions", "content"],
+        ["admin/article-refresh", "content"],
+        // Growth & Monetization folded into Publishing (28-11-26).
+        ["admin/growth", "content"],
+        ["admin/cj-ads", "content"],
+        ["admin/affiliate-suggestions", "content"],
+        ["admin/affiliate-analytics", "content"],
 
-        // Relationships
+        // Business (key "relationships")
         ["admin/crm", "relationships"],
         ["admin/crm/contacts/7a1b", "relationships"],
         ["admin/deal-scoring", "relationships"],
@@ -46,7 +52,9 @@ public class NavMenuGroupsTests
         ["admin/scheduling", "relationships"],
         ["admin/email-campaigns", "relationships"],
         ["admin/email-campaigns/alerts", "relationships"],
-        ["admin/users", "relationships"],
+        ["admin/client-impact", "relationships"],
+        ["admin/cash-flow", "relationships"],
+        ["admin/business-intelligence", "relationships"],
 
         // Home: the dashboard, Community, and routes no workspace claims (Settings has its own rail button).
         ["admin", "home"],
@@ -60,8 +68,12 @@ public class NavMenuGroupsTests
         ["admin/settings", "home"],
         ["admin/account/touch-id", "home"],
         ["admin/mission-control", "home"],
+        ["admin/my-day", "home"],
+        ["admin/loose-ends", "home"],
+        ["admin/sentinelgpt/activity", "home"],
+        ["admin/ai-health", "home"],
 
-        // Knowledge - admin/wiki has no sidebar link of its own (Wiki.razor also routes at admin/sentinel).
+        // Work (key "knowledge") - admin/wiki has no sidebar link of its own (Wiki.razor also routes at admin/sentinel).
         ["admin/sentinel", "knowledge"],
         ["admin/sentinel/present", "knowledge"],
         ["admin/wiki", "knowledge"],
@@ -70,17 +82,10 @@ public class NavMenuGroupsTests
         // Intelligence
         ["admin/news-intelligence", "intelligence"],
         ["admin/government-intelligence", "intelligence"],
-        ["admin/business-intelligence", "intelligence"],
         ["admin/osint", "intelligence"],
         ["admin/osint/directions", "intelligence"],
         ["admin/threat-intel", "intelligence"],
         ["admin/world-news", "intelligence"],
-
-        // Growth
-        ["admin/growth", "growth"],
-        ["admin/cj-ads", "growth"],
-        ["admin/affiliate-suggestions", "growth"],
-        ["admin/affiliate-analytics", "growth"],
 
         // Platform
         ["admin/automation", "platform"],
@@ -90,6 +95,8 @@ public class NavMenuGroupsTests
         ["admin/dev-tools", "platform"],
         ["admin/security-audit", "platform"],
         ["admin/privacy-operations", "platform"],
+        ["admin/logs", "platform"],
+        ["admin/users", "platform"],
     ];
 
     [Theory]
@@ -99,6 +106,7 @@ public class NavMenuGroupsTests
 
     [Theory]
     [InlineData("ADMIN/CRM", "relationships")]
+    [InlineData("admin/sentinelgpt/activity", "home")]
     [InlineData("/admin/osint?camera=12", "intelligence")]
     [InlineData("admin/not-a-page", "home")]
     [InlineData("", "home")]
@@ -113,6 +121,13 @@ public class NavMenuGroupsTests
             .Should().Equal("home", "content");
         NavMenuGroups.Workspaces[0].Should().BeSameAs(NavMenuGroups.Home);
     }
+
+    // 28-11-26 (Grant): six workspaces, ordered by use; the keys app.js and saved state use are unchanged.
+    [Fact]
+    public void Workspaces_ShouldBeTheSixApproved_InOrderOfUse() =>
+        NavMenuGroups.Workspaces.Select(workspace => (workspace.Key, workspace.Label)).Should().Equal(
+            ("home", "Home"), ("knowledge", "Work"), ("intelligence", "Intelligence"),
+            ("content", "Publishing"), ("relationships", "Business"), ("platform", "Platform"));
 
     // Every link in a workspace's sub-nav section must belong to that workspace, or opening the
     // page would show a different workspace than the one the link was clicked in.
@@ -137,10 +152,11 @@ public class NavMenuGroupsTests
         links.Should().BeGreaterThan(30);
     }
 
-    // "@AdminApps.Crm.Href" -> "admin/crm"
+    // "@AdminApps.Crm.Href" or "@AdminApps.Crm.HrefFor(_audience)" -> "admin/crm" (every tab of an
+    // app is in one workspace; AdminAppsTests checks that).
     private static string Resolve(string href)
     {
-        var app = Regex.Match(href, @"^@AdminApps\.(?<name>\w+)\.Href$");
+        var app = Regex.Match(href, @"^@AdminApps\.(?<name>\w+)\.(Href|HrefFor\(\w+\))$");
         if (!app.Success) return href;
         var field = typeof(AdminApps).GetField(app.Groups["name"].Value);
         field.Should().NotBeNull(href);
@@ -151,28 +167,92 @@ public class NavMenuGroupsTests
 // The merged admin apps: one sidebar entry each, a tab per page.
 public class AdminAppsTests
 {
+    private static NavAudience As(string role, bool nativeApp = false, params string[] hidden) => new(role, nativeApp, hidden);
+
     [Theory]
-    [InlineData("admin/app-generation-queue", "SentinelGPT Builder")]
-    [InlineData("admin/deal-scoring?x=1", "CRM")]
+    [InlineData("admin/app-generation-queue", "Pages")]
+    [InlineData("admin/deal-scoring?x=1", "Clients")]
+    [InlineData("admin/crm/contacts/7a1b", "Clients")]
     [InlineData("admin/community/profile/jdoe", "Community")]
     [InlineData("Admin/Appearance/Menus/", "Site design")]
     [InlineData("admin/affiliate-analytics#top", "Affiliate")]
+    [InlineData("admin", "Home")]
+    [InlineData("admin/loose-ends", "Home")]
+    [InlineData("admin/ai-health", "SentinelGPT activity")]
+    [InlineData("admin/government-intelligence", "News")]
+    [InlineData("admin/content-studio", "Posts")]
+    [InlineData("admin/form-submissions", "Inbox")]
+    [InlineData("admin/cash-flow", "Money")]
+    [InlineData("admin/docker-health", "Health")]
+    [InlineData("admin/users", "Trust & access")]
     public void Contains_ShouldClaimEveryTabsPage_ForExactlyOneApp(string path, string expected) =>
         AdminApps.All.Where(app => app.Contains(path)).Select(app => app.Label).Should().Equal(expected);
 
     [Theory]
     [InlineData("admin/crm-import")]
     [InlineData("admin/app-generation-queue-old")]
-    [InlineData("admin")]
-    public void Contains_ShouldNotClaimLookalikePaths(string path) =>
+    [InlineData("admin/settings")]
+    [InlineData("admin/sentinel")]
+    public void Contains_ShouldNotClaimLookalikePaths_OrHomesChildren(string path) =>
         AdminApps.All.Should().NotContain(app => app.Contains(path));
 
+    // The tab strip shows on a tab's own page only; a page under one (a contact) keeps its own header.
+    [Theory]
+    [InlineData("admin/crm", "Clients")]
+    [InlineData("/admin/logs?level=error", "Health")]
+    [InlineData("admin", "Home")]
+    [InlineData("admin/crm/contacts/7a1b", null)]
+    [InlineData("admin/world-news/brief", null)]
+    public void ForTabPage_ShouldMatchOnlyATabsOwnPage(string path, string? expected) =>
+        AdminApps.ForTabPage(path)?.Label.Should().Be(expected);
+
     [Fact]
-    public void Tabs_ShouldHideAdminOnlyPages_FromOtherRoles()
+    public void Tabs_ShouldFollowRoleMacAppAndHiddenFeatures()
     {
-        AdminApps.Community.TabsFor(AppRoles.Author).Select(tab => tab.Label).Should().Equal("Directory", "Activity", "Messages");
-        AdminApps.Community.TabsFor(AppRoles.Admin).Should().HaveCount(4);
-        AdminApps.PageBuilder.TabsFor(AppRoles.Contributor).Should().ContainSingle().Which.Href.Should().Be(AdminApps.PageBuilder.Href);
+        AdminApps.Community.TabsFor(As(AppRoles.Author)).Select(tab => tab.Label).Should().Equal("Directory", "Activity", "Messages");
+        AdminApps.Community.TabsFor(As(AppRoles.Admin)).Should().HaveCount(4);
+        AdminApps.Pages.TabsFor(As(AppRoles.Author)).Select(tab => tab.Href).Should().Equal("admin/app-generation");
+        AdminApps.Pages.HrefFor(As(AppRoles.Author)).Should().Be("admin/app-generation", "an author can't open Pages itself");
+        AdminApps.Posts.TabsFor(As(AppRoles.Admin)).Select(tab => tab.Label).Should().Equal("All posts", "Calendar", "Refresh");
+        AdminApps.Posts.TabsFor(As(AppRoles.Admin, nativeApp: true)).Select(tab => tab.Label).Should().Contain("AI studio");
+        AdminApps.Inbox.TabsFor(As(AppRoles.Contributor, false, "comments")).Select(tab => tab.Label).Should().Equal("Form submissions");
+        AdminApps.Money.HrefFor(As(AppRoles.Admin, false, "billing")).Should().BeNull("the whole app is hidden in Settings");
+        AdminApps.Home.TabsFor(As(AppRoles.Contributor)).Select(tab => tab.Label).Should().Equal("Overview");
         AdminApps.All.SelectMany(app => app.Tabs).Select(tab => tab.Href).Should().OnlyHaveUniqueItems();
+    }
+
+    // Every app's tabs open in one workspace, so its sidebar entry has one home.
+    [Fact]
+    public void EachApp_ShouldLiveInOneWorkspace() =>
+        AdminApps.All.Should().OnlyContain(app => app.Tabs.Select(tab => NavMenuGroups.WorkspaceFor(tab.Href).Key).Distinct().Count() == 1);
+
+    // A tab must never offer a page that refuses the person: its access is the page's own policy.
+    [Fact]
+    public void EachTab_ShouldMatchItsPagesAuthorizePolicy()
+    {
+        var pages = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../../src/GwsBusinessSuite.Web/Components"));
+        var policies = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var file in Directory.EnumerateFiles(pages, "*.razor", SearchOption.AllDirectories))
+        {
+            var text = File.ReadAllText(file);
+            var policy = Regex.Match(text, @"\[Authorize\(Policy = ""(?<policy>\w+)""\)\]").Groups["policy"].Value;
+            foreach (Match route in Regex.Matches(text, @"@page ""/(?<route>admin[^""{]*)"""))
+                policies[route.Groups["route"].Value.TrimEnd('/')] = policy;
+        }
+        foreach (var tab in AdminApps.All.SelectMany(app => app.Tabs))
+        {
+            policies.Should().ContainKey(tab.Href, $"{tab.Label} is a page");
+            var expected = policies[tab.Href] switch
+            {
+                "AdminOnly" => AdminTabAccess.Admin,
+                "ContributorAccess" => AdminTabAccess.Contributor,
+                "ContentAccess" or "NativeContentStudioAccess" => AdminTabAccess.Content,
+                _ => AdminTabAccess.Everyone
+            };
+            // A tab may be stricter than its page (Civic is open to every role but sits in the admins'
+            // Intelligence workspace), never looser.
+            tab.Access.Should().BeOneOf(Enumerable.Range((int)expected, 4 - (int)expected).Cast<AdminTabAccess>(), $"{tab.Href} is {policies[tab.Href]}");
+            if (policies[tab.Href] == "NativeContentStudioAccess") tab.NativeAppOnly.Should().BeTrue(tab.Href);
+        }
     }
 }
