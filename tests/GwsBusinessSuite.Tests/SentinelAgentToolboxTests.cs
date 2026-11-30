@@ -44,6 +44,11 @@ public sealed class SentinelAgentToolboxTests(ITestOutputHelper output)
                 "read_link", "search_channel", "list_channels"]);
         tools.Where(tool => tool.Risk == SentinelAgentRisk.Change).Should().OnlyContain(tool => tool.Capability.Operation != SentinelAgentOperation.Read);
         tools.Single(tool => tool.Name == "send_invoice").Capability.Operation.Should().Be(SentinelAgentOperation.Communicate);
+        var triage = tools.Single(tool => tool.Name == "set_log_issue_status");
+        triage.Risk.Should().Be(SentinelAgentRisk.Confirm);
+        new SentinelAgentUser("grantwatson", ["Admin"]).MayUse(triage).Should().BeTrue();
+        new SentinelAgentUser("another-admin", ["Admin"]).MayUse(triage).Should().BeFalse();
+        new SentinelAgentUser("grantwatson", ["Author"]).MayUse(triage).Should().BeFalse();
         var definitionCharacters = tools.Sum(tool => tool.Name.Length + tool.Description.Length + tool.ParametersJson.Length);
         output.WriteLine($"{tools.Count} tools, {definitionCharacters} characters of definitions.");
         scope.Dispose();
