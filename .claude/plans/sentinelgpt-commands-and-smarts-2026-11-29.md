@@ -92,6 +92,12 @@ then 4, then 5 and 6.
     and xmark image buttons in the chat list, chevron on "What this answer used". `SfSymbolImageSource`
     now draws each symbol/colour/size once.
   - Still open: native visual acceptance on screen (Claude has no screen control in these sessions).
+  - 29-11-26 (Grant's screenshot): toolbar/composer buttons showed a smaller lighter box inside a bordered
+    frame: the Mac-idiom push-button bezel (#2D2B29) inside MAUI's frame. `FilledButton` +
+    `FilledButtonHandler` (UIBehavioralStyle.Pad) now fill the whole button with #2D2B29
+    (`AdminControlFill`); New chat, Folder, Models, Settings, Memory, Send, Browse commands, Review memory.
+    The chat search's black surround was UISearchBar's own bar: minimal style + empty background image,
+    field #2D2B29 (`FlattenChatSearch`).
 - [x] Unit 4: scheduled routines. The automation engine has a public `/news` node. Personal
   commands including `/brief` require an owner-only execution and output path because workflows are shared.
   - 29-11-26 (Claude): built that owner-only path outside Automations. `SentinelRoutine` (migration
