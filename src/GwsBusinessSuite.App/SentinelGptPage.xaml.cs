@@ -41,7 +41,7 @@ public partial class SentinelGptPage : ContentPage
 
     private readonly ObservableCollection<ChatMessageViewModel> _messages = [];
     private readonly ObservableCollection<ConversationGroup> _history = [];
-    private readonly ObservableCollection<CommandMenu.Item> _commandMenu = [];
+    private readonly ObservableCollection<CommandMenuItem> _commandMenu = [];
     private readonly ObservableCollection<BrowsableModelViewModel> _modelLibrary = [];
 
     // Only models this Mac can actually hold a tool-calling chat with - see LoadModelsAsync.
@@ -369,15 +369,15 @@ public partial class SentinelGptPage : ContentPage
     {
         var appCommands = new[]
         {
-            new CommandMenu.Item("brief", "/brief", "Your day at a glance", "built in"),
-            new CommandMenu.Item("events", "/events [when] [town] [kind]", "Find local events", "built in"),
-            new CommandMenu.Item("news", "/news <topic>", "Follow a news topic", "built in"),
-            new CommandMenu.Item("story", "/story", "Explain the open story", "built in"),
-            new CommandMenu.Item("watch", "/watch <topic>", "Add a Media Watch topic", "built in"),
-            new CommandMenu.Item("todo", "/todo <text> [due]", "Create a task", "built in"),
-            new CommandMenu.Item("research", "/research <question>", "Research with sources", "built in"),
-            new CommandMenu.Item("open", "/open <page>", "Open an app page", "built in"),
-            new CommandMenu.Item("help", "/help", "Show every command", "built in")
+            new CommandMenuItem("brief", "/brief", "Your day at a glance", "built in"),
+            new CommandMenuItem("events", "/events [when] [town] [kind]", "Find local events", "built in"),
+            new CommandMenuItem("news", "/news <topic>", "Follow a news topic", "built in"),
+            new CommandMenuItem("story", "/story", "Explain the open story", "built in"),
+            new CommandMenuItem("watch", "/watch <topic>", "Add a Media Watch topic", "built in"),
+            new CommandMenuItem("todo", "/todo <text> [due]", "Create a task", "built in"),
+            new CommandMenuItem("research", "/research <question>", "Research with sources", "built in"),
+            new CommandMenuItem("open", "/open <page>", "Open an app page", "built in"),
+            new CommandMenuItem("help", "/help", "Show every command", "built in")
         };
         _commandMenu.Clear();
         foreach (var item in CommandMenu.Matching(e.NewTextValue, CommandMenu.WithSessionCommands(_serverCommands ?? appCommands)))
@@ -387,7 +387,7 @@ public partial class SentinelGptPage : ContentPage
 
     private void OnCommandSelected(object? sender, SelectionChangedEventArgs e)
     {
-        if (e.CurrentSelection.FirstOrDefault() is not CommandMenu.Item command) return;
+        if (e.CurrentSelection.FirstOrDefault() is not CommandMenuItem command) return;
         PromptEditor.Text = CommandMenu.Complete(command);
         CommandList.SelectedItem = null;
         CommandMenuPanel.IsVisible = false;

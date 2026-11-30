@@ -2,6 +2,7 @@
 <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
              xmlns:local="clr-namespace:GwsBusinessSuite.App"
+             xmlns:kit="clr-namespace:GwsBusinessSuite.SentinelAgentKit;assembly=GwsBusinessSuite.SentinelAgentKit"
              x:Class="GwsBusinessSuite.App.SentinelGptPage"
              BackgroundColor="#141210"
              Shell.NavBarIsVisible="False">
@@ -21,6 +22,8 @@
             <Setter Property="BorderWidth" Value="1" />
             <Setter Property="CornerRadius" Value="8" />
             <Setter Property="MinimumHeightRequest" Value="34" />
+            <!-- Without the Mac bezel a button sizes to its title, which otherwise wraps ("Browse / commands"). -->
+            <Setter Property="LineBreakMode" Value="NoWrap" />
         </Style>
         <Style x:Key="AdminAccentControl" TargetType="local:FilledButton" BasedOn="{StaticResource AdminControl}">
             <Setter Property="TextColor" Value="#FBBF24" />
@@ -178,9 +181,9 @@
                         <Label Text="What can I help with?" TextColor="#FAFAF9" FontSize="28"
                                FontAttributes="Bold" HorizontalTextAlignment="Center" />
                         <HorizontalStackLayout Spacing="8" HorizontalOptions="Center">
-                            <local:FilledButton Text="Browse commands" Style="{StaticResource AdminAccentControl}"
+                            <local:FilledButton Text="Browse commands" Style="{StaticResource AdminAccentControl}" Padding="16,8"
                                     Clicked="OnBrowseCommandsClicked" />
-                            <local:FilledButton Text="Review memory" Style="{StaticResource AdminControl}"
+                            <local:FilledButton Text="Review memory" Style="{StaticResource AdminControl}" Padding="16,8"
                                     Clicked="OnMemoryClicked" />
                         </HorizontalStackLayout>
                     </VerticalStackLayout>
@@ -263,11 +266,11 @@
             <Grid Grid.Row="5" RowDefinitions="Auto,Auto" BackgroundColor="#1C1917"
                   MaximumWidthRequest="820" HorizontalOptions="Fill">
                 <Border x:Name="CommandMenuPanel" Grid.Row="0" IsVisible="False" Margin="12,0" Padding="6"
-                        HorizontalOptions="Start" MaximumWidthRequest="560"
+                        HorizontalOptions="Start" WidthRequest="560" MaximumWidthRequest="560"
                         BackgroundColor="{StaticResource AdminRaised}" Stroke="{StaticResource AdminEdge}" StrokeShape="RoundRectangle 12">
                     <CollectionView x:Name="CommandList" HeightRequest="156" SelectionMode="Single" SelectionChanged="OnCommandSelected">
                         <CollectionView.ItemTemplate>
-                            <DataTemplate x:DataType="{x:Type local:CommandMenu.Item}">
+                            <DataTemplate x:DataType="kit:CommandMenuItem">
                                 <Grid Padding="8,6" ColumnDefinitions="Auto,*" ColumnSpacing="12">
                                     <Label Text="{Binding Name, StringFormat='/{0}'}" TextColor="#FBBF24"
                                            FontFamily="Menlo" FontSize="12" WidthRequest="100" LineBreakMode="TailTruncation" />
