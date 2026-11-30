@@ -4,7 +4,7 @@ namespace GwsBusinessSuite.App;
 
 public partial class SentinelGptPage
 {
-    private CommandMenu.Item[]? _serverCommands;
+    private CommandMenuItem[]? _serverCommands;
 
     private static string PinKey(string path) => "SentinelGPT.Pin." + Path.GetFileName(path);
 
@@ -19,7 +19,7 @@ public partial class SentinelGptPage
     {
         _serverCommands = null;
         var (commands, _) = await _session.ReadAgentCommandsAsync();
-        _serverCommands = commands?.Select(command => new CommandMenu.Item(
+        _serverCommands = commands?.Select(command => new CommandMenuItem(
             command.Name, command.Usage, command.Description, command.Custom ? "yours" : "built in")).ToArray();
     }
 

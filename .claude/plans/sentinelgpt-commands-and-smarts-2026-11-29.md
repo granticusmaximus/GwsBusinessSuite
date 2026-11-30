@@ -98,6 +98,12 @@ then 4, then 5 and 6.
     (`AdminControlFill`); New chat, Folder, Models, Settings, Memory, Send, Browse commands, Review memory.
     The chat search's black surround was UISearchBar's own bar: minimal style + empty background image,
     field #2D2B29 (`FlattenChatSearch`).
+  - 29-11-26 (second screenshot): icons were 2x (stream images read at 1 px/pt; now saved as @2x files),
+    empty-state titles wrapped (NoWrap + padding), the "/" menu collapsed to a sliver (WidthRequest 560).
+    Native Clients had failed on every push since 25b1c278: XamlC can't resolve the nested
+    `local:CommandMenu.Item`; it's now top-level `CommandMenuItem` (`kit:` xmlns). The deploy of e68b6619
+    failed on the spinner guard (Run now used spinner-border; now InlineProgress). Note: verify-release's
+    Debug Mac build doesn't run XamlC, so it didn't catch the CommandMenu error; CI's Release build does.
 - [x] Unit 4: scheduled routines. The automation engine has a public `/news` node. Personal
   commands including `/brief` require an owner-only execution and output path because workflows are shared.
   - 29-11-26 (Claude): built that owner-only path outside Automations. `SentinelRoutine` (migration

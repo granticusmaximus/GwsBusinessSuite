@@ -193,7 +193,7 @@
                             <button type="button" class="btn btn-sm btn-outline-secondary" disabled="@running" @onclick="() => RunNowAsync(routine.Id)">
                                 @if (running)
                                 {
-                                    <span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>
+                                    <InlineProgress CssClass="me-1" />
                                     <span>Running…</span>
                                 }
                                 else
