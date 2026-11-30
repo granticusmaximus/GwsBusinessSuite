@@ -213,6 +213,76 @@
         }
     </section>
 
+    <section class="sgc-card" aria-labelledby="sgc-watch">
+        <h2 id="sgc-watch">Tell me when…</h2>
+        <p class="sgc-note small">
+            SentinelGPT checks each of these every 10 minutes, as you and only reading, and tells you once (the bell, and your
+            phone if it gets notifications) when it happens. You can also just say "tell me when …" in SentinelGPT.
+        </p>
+        <form class="sgc-form" @onsubmit="AddQuestionAsync" @onsubmit:preventDefault>
+            <label>
+                Tell me when
+                <input class="form-control" @bind="_question" @bind:event="oninput" maxlength="@SentinelStandingQuestions.MaxLength"
+                       placeholder="the Smith invoice is paid" />
+            </label>
+            <label class="sgc-area">
+                <input type="checkbox" class="form-check-input" @bind="_questionRepeats" />
+                <span>Every time it happens, not just the first</span>
+            </label>
+            @if (_questionProblem is not null)
+            {
+                <p class="text-danger small mb-0" role="alert">@_questionProblem</p>
+            }
+            <div class="sgc-actions">
+                <button type="submit" class="btn btn-primary" disabled="@(_saving || string.IsNullOrWhiteSpace(_question))">Watch for it</button>
+            </div>
+        </form>
+        @if (_questionMessage is not null)
+        {
+            <p class="small mb-2" role="status">@_questionMessage</p>
+        }
+        @if (_questions is { Count: > 0 })
+        {
+            <ul class="sgc-list">
+                @foreach (var question in _questions)
+                {
+                    var checking = _checking.Contains(question.Id);
+                    <li @key="question.Id">
+                        <div>
+                            <span class="sgc-usage">@question.Question</span>
+                            <span class="sgc-about">@QuestionState(question)</span>
+                            @if (question.LastWhy is { } why)
+                            {
+                                <small class="sgc-detail">Last found: @why</small>
+                            }
+                        </div>
+                        <div class="sgc-row-actions">
+                            @if (question.IsActive)
+                            {
+                                <button type="button" class="btn btn-sm btn-outline-secondary" disabled="@checking" @onclick="() => CheckQuestionAsync(question.Id)">
+                                    @if (checking)
+                                    {
+                                        <InlineProgress CssClass="me-1" />
+                                        <span>Checking…</span>
+                                    }
+                                    else
+                                    {
+                                        <span>Check now</span>
+                                    }
+                                </button>
+                            }
+                            <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => SetQuestionActiveAsync(question.Id, !question.IsActive)">
+                                @(question.IsActive ? "Pause" : "Watch again")
+                            </button>
+                            <button type="button" class="btn btn-sm btn-outline-danger" @onclick="() => DeleteQuestionAsync(question.Id)"
+                                    aria-label="@($"Stop watching for {question.Question}")">Delete</button>
+                        </div>
+                    </li>
+                }
+            </ul>
+        }
+    </section>
+
     <section class="sgc-card" aria-labelledby="sgc-built-in">
         <h2 id="sgc-built-in">Built in</h2>
         <ul class="sgc-list">
@@ -271,6 +341,83 @@
     private string? _routineProblem;
     private string? _routineMessage;
     private readonly HashSet<Guid> _running = [];
+
+    // Standing questions (30-11-26).
+    private IReadOnlyList<GwsBusinessSuite.Domain.Entities.SentinelStandingQuestion>? _questions;
+    private string _question = string.Empty;
+    private bool _questionRepeats;
+    private string? _questionProblem;
+    private string? _questionMessage;
+    private readonly HashSet<Guid> _checking = [];
+
+    private async Task ReloadQuestionsAsync()
+    {
+        await using var scope = ScopeFactory.CreateAsyncScope();
+        _questions = await SentinelStandingQuestions.ListAsync(scope.ServiceProvider.GetRequiredService<IAppDbContext>(), _username, CancellationToken.None);
+    }
+
+    private async Task AddQuestionAsync()
+    {
+        _saving = true;
+        _questionProblem = null;
+        try
+        {
+            await using (var scope = ScopeFactory.CreateAsyncScope())
+            {
+                await SentinelStandingQuestions.AddAsync(scope.ServiceProvider.GetRequiredService<IAppDbContext>(), _username, _question, _questionRepeats,
+                    DateTimeOffset.UtcNow, CancellationToken.None);
+            }
+            _question = string.Empty;
+            _questionRepeats = false;
+            await ReloadQuestionsAsync();
+        }
+        catch (ArgumentException ex)
+        {
+            _questionProblem = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private async Task CheckQuestionAsync(Guid id)
+    {
+        if (!_checking.Add(id)) return;
+        _questionMessage = null;
+        try
+        {
+            var fired = await RoutineRunner.CheckQuestionNowAsync(_username, id);
+            _questionMessage = fired ? "It's happened. The bell has it." : "Not yet. It keeps checking every 10 minutes.";
+        }
+        finally
+        {
+            _checking.Remove(id);
+            await ReloadQuestionsAsync();
+        }
+    }
+
+    private async Task SetQuestionActiveAsync(Guid id, bool active)
+    {
+        await using (var scope = ScopeFactory.CreateAsyncScope())
+            await SentinelStandingQuestions.SetActiveAsync(scope.ServiceProvider.GetRequiredService<IAppDbContext>(), _username, id, active,
+                DateTimeOffset.UtcNow, CancellationToken.None);
+        await ReloadQuestionsAsync();
+    }
+
+    private async Task DeleteQuestionAsync(Guid id)
+    {
+        await using (var scope = ScopeFactory.CreateAsyncScope())
+            await SentinelStandingQuestions.DeleteAsync(scope.ServiceProvider.GetRequiredService<IAppDbContext>(), _username, id, CancellationToken.None);
+        await ReloadQuestionsAsync();
+    }
+
+    private static string QuestionState(GwsBusinessSuite.Domain.Entities.SentinelStandingQuestion question) =>
+        question.FiredAt is { } fired && !question.IsActive
+            ? $"Happened {fired.ToLocalTime():dd-MM-yy HH:mm}"
+            : !question.IsActive ? "Paused"
+            : question.LastCheckedAt is { } at ? $"Watching{(question.Repeat ? " (every time)" : "")}, last checked {at.ToLocalTime():dd-MM-yy HH:mm}"
+            : $"Watching{(question.Repeat ? " (every time)" : "")}, not checked yet";
     private string? _problem;
     private bool _saving;
     private string _username = string.Empty;
@@ -290,6 +437,7 @@
         }
         _mine = await Library.DefinitionsAsync(_username);
         _routines = await RoutineLibrary.ListAsync(_username);
+        await ReloadQuestionsAsync();
     }
 
     private void NewRoutine()

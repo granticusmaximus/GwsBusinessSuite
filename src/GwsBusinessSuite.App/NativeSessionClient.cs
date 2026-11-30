@@ -435,6 +435,14 @@ public sealed class NativeSessionClient(HttpClient httpClient)
     }
 
     // POSTs JSON with the WebView's session; the parsed JSON on success, or a message to show.
+    // Try another model (30-11-26): the answer counts as a miss for the person to review in the app.
+    public async Task<string?> RecordMissAsync(Guid conversationId, string question, string answer, string? model,
+        CancellationToken cancellationToken = default)
+    {
+        var (_, error) = await PostAsync("/admin/api/native/agent/misses", new { conversationId, question, answer, model }, cancellationToken);
+        return error;
+    }
+
     // The Mac's model scorecard for the server's Auto (30-11-26). Null once sent; the error otherwise.
     public async Task<string?> SendModelScoresAsync(string ollamaAddress, IReadOnlyList<GwsBusinessSuite.OllamaKit.OllamaModelInfo> models,
         IReadOnlyList<GwsBusinessSuite.OllamaKit.ModelScore> scores, long memoryBudgetBytes, CancellationToken cancellationToken = default)

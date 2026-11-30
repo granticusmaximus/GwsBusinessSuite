@@ -56,6 +56,8 @@ public class AppDelegate : NSApplicationDelegate
 
     public override void DidFinishLaunching(NSNotification notification)
     {
+        // Ask SentinelGPT / Summarize with SentinelGPT in every app's Services menu (Info.plist NSServices).
+        NSApplication.SharedApplication.ServicesProvider = this;
         _statusItem = NSStatusBar.SystemStatusBar.CreateStatusItem(NSStatusItemLength.Variable);
         ConfigureIcon();
         Render();
@@ -334,6 +336,39 @@ public class AppDelegate : NSApplicationDelegate
     }
 
     // The installed Mac app (scripts/install-gws-mac.sh); the browser when it isn't installed.
+    // ---- Services (30-11-26, plan sentinelgpt-model-intelligence unit 10) ----
+    // Text selected in any app, then right-click > Services > Ask SentinelGPT: the Mac app's SentinelGPT
+    // tab opens with the text in its box, ready to send (nothing is sent until the person presses Send).
+
+    [Export("askSentinelGpt:userData:error:")]
+    public void AskSentinelGpt(NSPasteboard pasteboard, NSString userData, out NSString? error) =>
+        SendToSentinelGpt(pasteboard, summarize: false, out error);
+
+    [Export("summarizeWithSentinelGpt:userData:error:")]
+    public void SummarizeWithSentinelGpt(NSPasteboard pasteboard, NSString userData, out NSString? error) =>
+        SendToSentinelGpt(pasteboard, summarize: true, out error);
+
+    private static void SendToSentinelGpt(NSPasteboard pasteboard, bool summarize, out NSString? error)
+    {
+        var text = pasteboard.GetStringForType(NSPasteboardType.String.GetConstant()!);
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            error = new NSString("Select some text first.");
+            return;
+        }
+        error = null;
+        NSWorkspace.SharedWorkspace.OpenUrl(new NSUrl(SentinelLink(summarize ? "Summarize this:\n\n" + text : text)));
+    }
+
+    // The same link as GwsBusinessSuite.SentinelAgentKit.SentinelLink.Ask, which the Mac app reads (this
+    // small app doesn't reference the kit): gwssuite://sentinelgpt?ask=..., at most 8,000 characters.
+    public static string SentinelLink(string text)
+    {
+        var trimmed = text.Trim();
+        if (trimmed.Length > 8000) trimmed = trimmed[..8000];
+        return "gwssuite://sentinelgpt?ask=" + Uri.EscapeDataString(trimmed);
+    }
+
     private static void OpenMacApp()
     {
         var appUrl = NSWorkspace.SharedWorkspace.UrlForApplication("net.gwsapp.businesssuite");

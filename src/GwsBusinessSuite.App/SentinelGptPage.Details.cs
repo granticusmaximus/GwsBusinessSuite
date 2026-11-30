@@ -117,6 +117,9 @@ public partial class SentinelGptPage
         if (retried.RetryLabel != TryAnotherModel || retried.AnsweredBy is not { } model || retried.AnsweredJob is not { } job) return;
         _modelFeedback.Record(model, job, DateTimeOffset.Now);
         _tryAnotherThan = model;
+        // And on the person's Misses list in the app, to mark and test again (unit 9).
+        if (retried.RetryPrompt is { } question)
+            _ = _session.RecordMissAsync(_appAgentConversation, question, retried.Text, model);
     }
 
     private static string PinKey(string path) => "SentinelGPT.Pin." + Path.GetFileName(path);
@@ -146,7 +149,8 @@ public partial class SentinelGptPage
                      (FolderButton, "folder", "#FAFAF9"),
                      (ModelsButton, "square.stack.3d.up", "#FAFAF9"),
                      (SettingsButton, "gearshape", "#FAFAF9"),
-                     (MemoryButton, "brain.head.profile", "#FAFAF9")
+                     (MemoryButton, "brain.head.profile", "#FAFAF9"),
+                     (PictureButton, "photo", "#FAFAF9")
                  })
         {
             button.ImageSource = SfSymbolImageSource.Get(symbol, color, 13);
@@ -242,6 +246,120 @@ public partial class SentinelGptPage
         var scores = _modelScores.Load().Values.ToList();
         foreach (var row in _modelLibrary)
             row.Score = scores.FirstOrDefault(score => OllamaModelInstaller.HasModel([score.Model], row.Name));
+    }
+
+    // ---- Ask from anywhere (30-11-26, unit 10) ----
+
+    // A question from the menu-bar app's Services (SentinelLaunch): into the box, ready to send.
+    private void TakeLaunchedQuestion()
+    {
+        if (SentinelLaunch.Take() is not { } question) return;
+        PromptEditor.Text = question;
+        PromptEditor.Focus();
+    }
+
+    // The picture going with the next message, base64 JPEG.
+    private string? _picture;
+
+    private async void OnAttachPictureClicked(object? sender, EventArgs e)
+    {
+        var picture = PictureAttachment.FromClipboard();
+        if (picture is null)
+        {
+            try
+            {
+                var file = await FilePicker.Default.PickAsync(new PickOptions { PickerTitle = "Choose a picture", FileTypes = FilePickerFileType.Images });
+                if (file is not null) picture = PictureAttachment.FromFile(file.FullPath);
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or IOException or PermissionException or NotSupportedException)
+            {
+                StatusLabel.Text = $"Couldn't open the picture: {ex.Message}";
+            }
+        }
+        if (picture is null)
+        {
+            StatusLabel.Text = "No picture: press Control-Shift-Command-4 to copy part of the screen, or choose an image.";
+            return;
+        }
+        _picture = picture;
+        PictureChip.IsVisible = true;
+        PromptEditor.Focus();
+    }
+
+    private void OnRemovePictureClicked(object? sender, EventArgs e)
+    {
+        _picture = null;
+        PictureChip.IsVisible = false;
+    }
+
+    private string? TakePicture()
+    {
+        var picture = _picture;
+        _picture = null;
+        PictureChip.IsVisible = false;
+        return picture;
+    }
+
+    // The model on this Mac to read a picture with: Auto's pick for pictures, else the chosen model if it
+    // can, else the smallest one that can. Null when none can.
+    private OllamaModelInfo? PictureModel(out string reason)
+    {
+        if (AutoSelected && ModelAuto.Choose(PromptKind.Vision, _models, _modelScores.Load(), [], ModelScoreReport.MemoryBudget(), requireTools: false)
+                is { } choice && _models.FirstOrDefault(model => model.Name == choice.Model) is { } chosen)
+        {
+            reason = choice.Reason;
+            return chosen;
+        }
+        if (SelectedModel is { SupportsVision: true } selected)
+        {
+            reason = "the chosen model reads pictures";
+            return selected;
+        }
+        reason = "the model on this Mac that reads pictures";
+        return _models.Where(model => model.SupportsVision).OrderBy(model => model.SizeBytes ?? long.MaxValue).FirstOrDefault();
+    }
+
+    // A question about a picture: answered on this Mac only (its own Ollama address, no fallback), so
+    // the picture never leaves it. The chat keeps a note of it as text for follow-ups.
+    private async Task RunPictureTurnAsync(string prompt, string picture, ChatMessageViewModel answer, CancellationToken token)
+    {
+        if (PictureModel(out var reason) is not { } model)
+        {
+            answer.Text = "No model on this Mac can read pictures. Open Models and install one marked \"vision\" (for example gemma4 or llava).";
+            answer.IsError = true;
+            answer.IsComplete = true;
+            return;
+        }
+        try
+        {
+            using var local = new OllamaClient(_ollama.PrimaryAddress);
+            var result = await local.ChatAsync(model.Name,
+            [
+                new OllamaChatMessage("system",
+                    "You are SentinelGPT on the person's Mac. Answer their question about the picture they attached: describe what matters for it, "
+                    + "copy any text in it exactly, and say plainly when something can't be made out. The picture stays on this Mac."),
+                new OllamaChatMessage("user", prompt) { Images = [picture] }
+            ], [], token, think: model.SupportsThinking ? false : null);
+            answer.Text = result.Content.Trim();
+            answer.ModelNote = $"Model: {model.Name}, {reason}";
+            answer.Steps = answer.ModelNote;
+            answer.IsComplete = true;
+            StatusLabel.Text = $"{model.Name} · This Mac (picture)";
+            if (_agent is not null)
+            {
+                _agent.LoadConversation((OllamaChatMessage[])[.. _agent.Messages, new OllamaChatMessage("user", "[Picture] " + prompt),
+                    new OllamaChatMessage("assistant", answer.Text)]);
+                _currentSessionPath = await _sessions.SaveAsync(_currentSessionPath, model.Name, _agent.Messages, CancellationToken.None,
+                    workspaceRoot: _workspaceRoot, appConversationId: _appAgentConversation);
+                RefreshHistory();
+            }
+        }
+        catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or TaskCanceledException)
+        {
+            answer.Text = $"This Mac's model couldn't read the picture: {ex.Message}";
+            answer.IsError = true;
+            answer.IsComplete = true;
+        }
     }
 
     private void OnBrowseCommandsClicked(object? sender, EventArgs e)

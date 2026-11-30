@@ -120,6 +120,19 @@ public sealed class MacSentinelGptTests : IDisposable
     }
 
     [Fact]
+    public void SentinelLink_ShouldCarryAQuestionIntoTheApp_AndNothingElse()
+    {
+        var link = SentinelLink.Ask("  What does this mean? 50% off & free\nfor members  ");
+        link.Should().StartWith("gwssuite://sentinelgpt?ask=");
+        SentinelLink.Read(new Uri(link)).Should().Be("What does this mean? 50% off & free\nfor members");
+        SentinelLink.Read(new Uri(SentinelLink.Summarize("The council approved the budget."))).Should().Be("Summarize this:\n\nThe council approved the budget.");
+        SentinelLink.Read(new Uri(SentinelLink.Ask(new string('a', 9000))))!.Length.Should().Be(SentinelLink.MaxText);
+        SentinelLink.Read(new Uri("gwssuite://somewhere-else?ask=hi")).Should().BeNull();
+        SentinelLink.Read(new Uri("https://sentinelgpt?ask=hi")).Should().BeNull();
+        SentinelLink.Read(new Uri("gwssuite://sentinelgpt?ask=")).Should().BeNull();
+    }
+
+    [Fact]
     public void AnswerOrigin_ShouldNameEveryMachineThatAnswered_FromTheServersSnapshot()
     {
         // What the server sends (SentinelAgentTurns.Snapshot.RanOn), read the way the Mac app reads it.

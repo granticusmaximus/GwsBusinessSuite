@@ -75,5 +75,18 @@
 	</dict>
 	<key>XSAppIconAssets</key>
 	<string>Assets.xcassets/appicon.appiconset</string>
+	<!-- gwssuite://sentinelgpt?ask=... opens SentinelGPT with a question ready (30-11-26, the menu-bar
+	     app's Services: Ask SentinelGPT on text selected in any app). SentinelLink builds and reads it. -->
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>net.gwsapp.suite.sentinelgpt</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>gwssuite</string>
+			</array>
+		</dict>
+	</array>
 </dict>
 </plist>

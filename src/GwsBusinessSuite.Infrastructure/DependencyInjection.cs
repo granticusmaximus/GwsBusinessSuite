@@ -1449,6 +1449,8 @@ public static class DependencyInjection
         services.AddScoped<GwsBusinessSuite.Application.SentinelAgent.ISentinelAgentToolset, Services.SentinelAgent.CivicAgentTools>();
         services.AddSingleton<GwsBusinessSuite.Application.Diagnostics.ILogIssueService, Diagnostics.LogIssueService>();
         services.AddScoped<GwsBusinessSuite.Application.SentinelAgent.ISentinelAgentToolset, Services.SentinelAgent.OperationsAgentTools>();
+        // 30-11-26: "tell me when ..." standing questions (checked by SentinelRoutineRunner).
+        services.AddScoped<GwsBusinessSuite.Application.SentinelAgent.ISentinelAgentToolset, Services.SentinelAgent.StandingQuestionAgentTools>();
         services.AddScoped<GwsBusinessSuite.Application.SentinelAgent.SentinelCommandLibrary>();
         // 29-11-26: routines, a person's commands run for them on a schedule into a private page.
         services.AddScoped<GwsBusinessSuite.Application.SentinelAgent.SentinelRoutineLibrary>();
@@ -1460,6 +1462,8 @@ public static class DependencyInjection
         services.AddHostedService(sp => sp.GetRequiredService<SentinelRoutineRunner>());
         // 29-11-26: tools chosen by meaning as well as by words (keeps the areas' vectors).
         services.AddSingleton<GwsBusinessSuite.Application.SentinelAgent.SentinelAreaRouter>();
+        // 30-11-26: earlier chats recalled by meaning as well as words (keeps the exchanges' vectors).
+        services.AddSingleton<GwsBusinessSuite.Application.SentinelAgent.SentinelRecallIndex>();
         services.AddScoped<IQuickNoteService, QuickNoteService>();
         services.AddScoped<IDailyNoteService, DailyNoteService>();
         services.AddScoped<ISentinelWebClipService, SentinelWebClipService>();

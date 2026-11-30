@@ -108,6 +108,14 @@ public static partial class SentinelChatMemory
             .Where(word => word.Length >= 4 && !Stop.Contains(word))
             .ToHashSet(StringComparer.Ordinal);
 
+    // One past exchange as recalled: the question as asked, the gist of the answer.
+    public static PastExchange Exchange(Guid conversationId, DateTimeOffset at, string question, string answer, int score) =>
+        new(conversationId, at, Limit(Flat(question), QuestionLength), Gist(answer), score);
+
+    // Meaning first (closest first), then words, each exchange once, at most max (30-11-26).
+    public static IReadOnlyList<PastExchange> Merge(IReadOnlyList<PastExchange> byMeaning, IReadOnlyList<PastExchange> byWords, int max) =>
+        byMeaning.Concat(byWords).DistinctBy(exchange => exchange.Question).Take(max).ToList();
+
     private static string Flat(string text) => Spaces().Replace(text ?? string.Empty, " ").Trim();
 
     private static string Limit(string text, int max) => text.Length <= max ? text : text[..max].TrimEnd() + "…";

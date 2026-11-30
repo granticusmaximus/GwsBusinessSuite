@@ -124,6 +124,8 @@ public partial class SentinelGptPage : ContentPage
         MacToolbarActions.Reload = null;
         MacToolbarActions.SyncSelectedTab?.Invoke("SentinelGptPage");
 #endif
+        SentinelLaunch.Requested += TakeLaunchedQuestion;
+        TakeLaunchedQuestion();
         if (_models.Count == 0)
             await LoadModelsAsync();
 
@@ -147,6 +149,7 @@ public partial class SentinelGptPage : ContentPage
     protected override void OnDisappearing()
     {
         base.OnDisappearing();
+        SentinelLaunch.Requested -= TakeLaunchedQuestion;
         _turnCts?.Cancel();
     }
 
@@ -825,6 +828,7 @@ public partial class SentinelGptPage : ContentPage
     // appOnly: a SentinelGPT command, which only the app's agent knows; it never goes to this Mac's own agent.
     private async Task RunTurnAsync(string prompt, string? displayText = null, bool appOnly = false)
     {
+        var picture = TakePicture();
         _sending = true;
         SendButton.IsEnabled = false;
         _turnCts?.Dispose();
@@ -833,7 +837,7 @@ public partial class SentinelGptPage : ContentPage
         foreach (var previous in _messages)
             previous.RetryPrompt = null;
 
-        _messages.Add(new ChatMessageViewModel(isUser: true) { Text = displayText ?? prompt, IsComplete = true });
+        _messages.Add(new ChatMessageViewModel(isUser: true) { Text = (picture is null ? "" : "[Picture] ") + (displayText ?? prompt), IsComplete = true });
         var answer = new ChatMessageViewModel(isUser: false);
         // One subscription covers every way this turn's answer can update (deep-analysis status,
         // each streamed delta, a fallback message, or an error) - simpler than scrolling from each
@@ -848,6 +852,11 @@ public partial class SentinelGptPage : ContentPage
 
         try
         {
+            if (picture is not null)
+            {
+                await RunPictureTurnAsync(prompt, picture, answer, _turnCts.Token);
+                return;
+            }
             var auto = await UseAutoModelAsync(prompt, appOnly, answer, _turnCts.Token);
             // In the app first (it can make changes there), unless a folder is attached - that's this
             // Mac's own agent's work. Deep Analysis no longer skips the app (06-11-26: with it on,

@@ -244,6 +244,8 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
     public DbSet<SentinelAgentPreference> SentinelAgentPreferences => Set<SentinelAgentPreference>();
     public DbSet<SentinelRoutine> SentinelRoutines => Set<SentinelRoutine>();
     public DbSet<SentinelRoutingScore> SentinelRoutingScores => Set<SentinelRoutingScore>();
+    public DbSet<SentinelMiss> SentinelMisses => Set<SentinelMiss>();
+    public DbSet<SentinelStandingQuestion> SentinelStandingQuestions => Set<SentinelStandingQuestion>();
     public DbSet<PodcastShow> PodcastShows => Set<PodcastShow>();
     public DbSet<PodcastEpisode> PodcastEpisodes => Set<PodcastEpisode>();
     public DbSet<CmsKnowledgeSource> CmsKnowledgeSources => Set<CmsKnowledgeSource>();
@@ -1001,6 +1003,24 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
             entity.HasIndex(x => x.OwnerUsername);
         });
         modelBuilder.Entity<SentinelRoutingScore>(entity => entity.Property(x => x.Model).HasMaxLength(200));
+        modelBuilder.Entity<SentinelMiss>(entity =>
+        {
+            entity.Property(x => x.OwnerUsername).HasMaxLength(256);
+            entity.Property(x => x.Question).HasMaxLength(500);
+            entity.Property(x => x.Answer).HasMaxLength(500);
+            entity.Property(x => x.Model).HasMaxLength(200);
+            entity.Property(x => x.Kind).HasMaxLength(30);
+            entity.Property(x => x.ExpectedArea).HasMaxLength(60);
+            entity.Property(x => x.ExpectedNote).HasMaxLength(500);
+            entity.HasIndex(x => x.OwnerUsername);
+        });
+        modelBuilder.Entity<SentinelStandingQuestion>(entity =>
+        {
+            entity.Property(x => x.OwnerUsername).HasMaxLength(256);
+            entity.Property(x => x.Question).HasMaxLength(300);
+            entity.Property(x => x.LastWhy).HasMaxLength(300);
+            entity.HasIndex(x => x.OwnerUsername);
+        });
         modelBuilder.Entity<LocalEvent>(entity =>
         {
             entity.Property(x => x.Source).HasMaxLength(100);

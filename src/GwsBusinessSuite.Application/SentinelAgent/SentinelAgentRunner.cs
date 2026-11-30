@@ -30,7 +30,11 @@ public sealed record SentinelAgentRequest(
     string? Attachments = null,
     // Areas whose tools this turn offers whatever its words say (a command's, SentinelCommands).
     IReadOnlyCollection<string>? Areas = null,
-    bool ReadOnly = false);
+    // The public-news automation (29-11-26): World News search only, a public-report prompt.
+    bool ReadOnly = false,
+    // A person's own scheduled run (30-11-26: routines, standing questions): every read tool they have,
+    // their own commands and prompt, and nothing that changes anything.
+    bool ReadsOnly = false);
 
 public sealed record SentinelAgentActionView(Guid Id, string Tool, string Summary, string Status, string? Link, bool CanUndo)
 {
@@ -97,15 +101,23 @@ public sealed partial class SentinelAgentRunner(IServiceScopeFactory scopes, Tim
         await using var scope = ScopeFor(request.User);
         var db = scope.ServiceProvider.GetRequiredService<IAppDbContext>();
         var tools = ToolsFor(scope.ServiceProvider, request.User);
+        var noChanges = request.ReadOnly || request.ReadsOnly;
         if (request.ReadOnly)
             tools = tools.Where(pair => pair.Value.Risk == SentinelAgentRisk.Read
                 && pair.Key == "search_world_news")
                 .ToDictionary(StringComparer.Ordinal);
+        else if (request.ReadsOnly)
+            tools = tools.Where(pair => pair.Value.Risk == SentinelAgentRisk.Read).ToDictionary(StringComparer.Ordinal);
         var context = new SentinelAgentToolContext(request.User, request.ConversationId);
         // "Go" on a job's plan, or "carry on": the saved job picks up where it stopped (Jobs.cs).
-        if (!request.ReadOnly && await ResumeJobAsync(scope.ServiceProvider, db, tools, context, request, onEvent, cancellationToken) is { } resumed) return resumed;
+        if (!noChanges && await ResumeJobAsync(scope.ServiceProvider, db, tools, context, request, onEvent, cancellationToken) is { } resumed) return resumed;
         // What the person typed ("/brief"), kept as the turn's question rather than a command's recipe.
         var typed = request.Message.Trim();
+        // "That's wrong": the previous answer in this chat is a miss for the person to look at (unit 9).
+        if (!noChanges && SentinelMisses.SaysWrong(typed)
+            && await PreviousRunAsync(db, request.ConversationId, request.User.Username, null, cancellationToken) is { } wrong)
+            await SentinelMisses.RecordAsync(db, request.User.Username, request.ConversationId, wrong.Instruction, wrong.Output, wrong.Model,
+                SentinelMisses.SaidWrong, time, cancellationToken);
 
         // Commands (29-11-26): /help, /commands and /open answer at once; the rest become their recipe,
         // with the areas it needs offered, so they work the same way every time.
@@ -130,14 +142,16 @@ public sealed partial class SentinelAgentRunner(IServiceScopeFactory scopes, Tim
         SentinelAgentRecalled? recalled = null;
         var systemPrompt = request.ReadOnly
             ? "This is a scheduled public-news report. Use only public reporting. Cite sources and never claim to have changed records."
-            : await SystemPromptAsync(db, request, cancellationToken, used => recalled = used);
+            : await SystemPromptAsync(db, request, cancellationToken, used => recalled = used, scope.ServiceProvider);
+        if (request.ReadsOnly)
+            systemPrompt += "\n\nThis is a scheduled run for the person, with nobody watching: look things up and report what you find. You can't change anything in this run, so don't offer to.";
         var messages = new List<OllamaChatMessage> { new("system", systemPrompt) };
         if (recalled is { } used && (used.Facts.Count > 0 || used.Chats.Count > 0)) await onEvent(used);
-        var history = request.ReadOnly ? [] : await HistoryAsync(db, request, cancellationToken);
+        var history = noChanges ? [] : await HistoryAsync(db, request, cancellationToken);
         messages.AddRange(history);
         messages.Add(new OllamaChatMessage("user", request.Message.Trim()));
         var areas = AreasFor(scope.ServiceProvider, request.User);
-        if (request.ReadOnly)
+        if (noChanges)
             areas = areas.Select(area => area with { Tools = area.Tools.Where(tool => tools.ContainsKey(tool.Name)).ToList() })
                 .Where(area => area.Tools.Count > 0).ToList();
         var offered = await OfferedAreasAsync(db, request, areas, history, cancellationToken);
@@ -151,12 +165,26 @@ public sealed partial class SentinelAgentRunner(IServiceScopeFactory scopes, Tim
 
         // Look things up first (30-11-26): for a question about the person's own data, the best matches
         // from the suite search go in front of the model, just before the question.
+        var lookedUp = 0;
         if (request.Areas is null && !request.ReadOnly && SentinelLookFirst.Wanted(typed, offered)
             && scope.ServiceProvider.GetService<GwsBusinessSuite.Application.SuiteSearch.ISuiteSearchService>() is { } suiteSearch
             && await SentinelLookFirst.FindAsync(suiteSearch, typed, request.User.Username, cancellationToken) is { Count: > 0 } found)
         {
             messages.Insert(messages.Count - 1, new OllamaChatMessage("system", SentinelLookFirst.Describe(found)));
+            lookedUp++;
             await onEvent(new SentinelAgentStep($"Looked in the app first: {found.Count} {(found.Count == 1 ? "match" : "matches")}"));
+        }
+
+        // Who and what it means (30-11-26): each name in the message matched to the person's records, so
+        // the model picks the right Davis, asks when two could be meant, and never invents a contact.
+        if (!request.ReadOnly && SentinelEntities.Names(typed) is { Count: > 0 } names
+            && scope.ServiceProvider.GetService<GwsBusinessSuite.Application.SuiteSearch.ISuiteSearchService>() is { } nameSearch
+            && await SentinelEntities.ResolveAsync(nameSearch, names, request.User.Username, cancellationToken) is { Count: > 0 } cards)
+        {
+            messages.Insert(messages.Count - 1, new OllamaChatMessage("system", SentinelEntities.Describe(cards)));
+            if (cards.Any(card => card.Matches.Count > 0)) lookedUp++;
+            await onEvent(new SentinelAgentStep("Matched " + string.Join(", ", cards.Select(card =>
+                $"{card.Name} ({(card.Matches.Count == 0 ? "not in the app" : card.Matches.Count == 1 ? card.Matches[0].Category : card.Matches.Count + " possible")})"))));
         }
 
         var actions = new List<SentinelAgentActionView>();
@@ -214,7 +242,7 @@ public sealed partial class SentinelAgentRunner(IServiceScopeFactory scopes, Tim
                 }
                 else if (call.Name == PlanJobToolName)
                 {
-                    jobAsked = !request.ReadOnly;
+                    jobAsked = !noChanges;
                     result = jobAsked ? SentinelAgentJson.Serialize(new { status = "planning the job now" })
                         : Problem("This run is read-only.");
                 }
@@ -246,7 +274,7 @@ public sealed partial class SentinelAgentRunner(IServiceScopeFactory scopes, Tim
         // "I couldn't finish that in 8 steps".
         if (jobAsked || answer is null)
         {
-            if (request.ReadOnly) throw new InvalidOperationException("SentinelGPT did not finish the read-only run.");
+            if (noChanges) throw new InvalidOperationException("SentinelGPT did not finish the read-only run.");
             return await RunJobAsync(new JobStart(scope.ServiceProvider, db, tools, context, request, actions, messages), onEvent, cancellationToken);
         }
         // The model finished without a word: say what it did, or ask.
@@ -256,6 +284,7 @@ public sealed partial class SentinelAgentRunner(IServiceScopeFactory scopes, Tim
                 ? "Done: " + string.Join("; ", actions.Select(action => action.Summary)) + "."
                 : "I'm not sure what you'd like me to do. Could you say a bit more?";
         }
+        answer = await CheckFiguresAsync(request, messages, answer, lookedUp, onEvent, cancellationToken);
         answer = SentinelAgentCompletionVerifier.Verify(request.Message, answer, actions);
 
         db.SentinelAiRuns.Add(new SentinelAiRun
@@ -271,6 +300,38 @@ public sealed partial class SentinelAgentRunner(IServiceScopeFactory scopes, Tim
         });
         await db.SaveChangesAsync(cancellationToken);
         return new SentinelAgentTurn(answer, actions, request.ModelName);
+    }
+
+    // Check the answer against what was found (30-11-26, unit 8): after a turn with tool results or app
+    // lookups, each figure in the answer must appear in them (or in what the person said). One not found
+    // is put back to the model once to correct; if it still can't be found, the answer says so.
+    // lookedUp: the app lookups that found records this turn (look first, names matched); tool results count too.
+    private static async Task<string> CheckFiguresAsync(SentinelAgentRequest request, List<OllamaChatMessage> messages, string answer,
+        int lookedUp, Func<SentinelAgentEvent, Task> onEvent, CancellationToken cancellationToken)
+    {
+        var found = messages.Count(message => message.Role == "tool") + lookedUp;
+        if (found == 0 || SentinelClaimCheck.Figures(answer).Count == 0) return answer;
+
+        // What the turn had: the system prompt (today, memories), the lookups, the person's words and the
+        // tool results. Not the model's own earlier answers, which could carry an unchecked figure along.
+        var sources = messages.Where(message => message.Role is "system" or "user" or "tool").Select(message => message.Content).ToList();
+        var check = SentinelClaimCheck.Check(answer, sources);
+        if (check.Passed)
+        {
+            await onEvent(new SentinelAgentStep($"Checked the answer's figures against {found} {(found == 1 ? "source" : "sources")}"));
+            return answer;
+        }
+
+        List<OllamaChatMessage> correction = [.. messages, new("assistant", answer), new("user", SentinelClaimCheck.CorrectionRequest(check.Unconfirmed))];
+        var corrected = (await request.Model.ChatAsync(request.ModelName, correction, [], cancellationToken)).Content.Trim();
+        if (corrected.Length > 0 && SentinelClaimCheck.Check(corrected, sources) is var recheck && recheck.Unconfirmed.Count < check.Unconfirmed.Count)
+        {
+            await onEvent(new SentinelAgentStep($"Corrected the answer: {string.Join(", ", check.Unconfirmed.Except(recheck.Unconfirmed))} wasn't in what was found"));
+            (answer, check) = (corrected, recheck);
+        }
+        if (check.Passed) return answer;
+        await onEvent(new SentinelAgentStep($"Couldn't confirm {string.Join(", ", check.Unconfirmed)} against what was found"));
+        return answer + "\n\n" + SentinelClaimCheck.Note(check.Unconfirmed);
     }
 
     // The person's answer to a Confirm card. Approving runs exactly the call that was shown.
@@ -325,6 +386,96 @@ public sealed partial class SentinelAgentRunner(IServiceScopeFactory scopes, Tim
         return View(action, tool);
     }
 
+    // ---- Misses (30-11-26, unit 9): the person's own, for them to mark and test again ----
+
+    // The person's previous exchange in this chat, for a miss.
+    private static async Task<SentinelAiRun?> PreviousRunAsync(IAppDbContext db, Guid conversationId, string username, DateTimeOffset? before,
+        CancellationToken cancellationToken) =>
+        (await db.SentinelAiRuns.AsNoTracking()
+            .Where(run => run.ConversationId == conversationId && run.CreatedBy == username && run.Action == SentinelAiActions.Agent)
+            .ToListAsync(cancellationToken))
+        .Where(run => before is null || run.CreatedAt <= before)
+        .OrderByDescending(run => run.CreatedAt.UtcTicks)
+        .FirstOrDefault();
+
+    // From the Mac app's Try another model.
+    public async Task RecordMissAsync(SentinelAgentUser user, Guid conversationId, string question, string answer, string? model, string kind,
+        CancellationToken cancellationToken)
+    {
+        await using var scope = ScopeFor(user);
+        await SentinelMisses.RecordAsync(scope.ServiceProvider.GetRequiredService<IAppDbContext>(), user.Username, conversationId, question, answer,
+            model, kind, time, cancellationToken);
+    }
+
+    public async Task<IReadOnlyList<SentinelMissView>> ListMissesAsync(SentinelAgentUser user, CancellationToken cancellationToken)
+    {
+        await using var scope = ScopeFor(user);
+        var rows = await scope.ServiceProvider.GetRequiredService<IAppDbContext>().SentinelMisses.AsNoTracking()
+            .Where(miss => miss.OwnerUsername == user.Username).OrderBy(miss => miss.Id).ToListAsync(cancellationToken);
+        return rows.OrderByDescending(miss => miss.CreatedAt.UtcTicks)
+            .Select(miss => new SentinelMissView(miss.Id, miss.CreatedAt, miss.Question, miss.Answer, miss.Model, miss.Kind, miss.ExpectedArea,
+                miss.ExpectedNote, miss.LastPassed, miss.LastTestedAt))
+            .ToList();
+    }
+
+    // The areas a miss can be marked with: this person's, less the ones always offered.
+    public IReadOnlyList<SentinelAreaChoice> MissAreaChoices(SentinelAgentUser user)
+    {
+        using var scope = ScopeFor(user);
+        return AreasFor(scope.ServiceProvider, user).Where(area => !area.Area.Always)
+            .Select(area => new SentinelAreaChoice(area.Area.Name, area.Area.About)).DistinctBy(area => area.Name)
+            .OrderBy(area => area.Name, StringComparer.OrdinalIgnoreCase).ToList();
+    }
+
+    public async Task MarkMissAsync(SentinelAgentUser user, Guid missId, string? expectedArea, string? note, CancellationToken cancellationToken)
+    {
+        await using var scope = ScopeFor(user);
+        var db = scope.ServiceProvider.GetRequiredService<IAppDbContext>();
+        var miss = await db.SentinelMisses.FirstOrDefaultAsync(row => row.Id == missId && row.OwnerUsername == user.Username, cancellationToken)
+            ?? throw new InvalidOperationException("That miss isn't there any more.");
+        miss.ExpectedArea = string.IsNullOrWhiteSpace(expectedArea) ? null : expectedArea.Trim();
+        miss.ExpectedNote = string.IsNullOrWhiteSpace(note) ? null : note.Trim().Length <= 500 ? note.Trim() : note.Trim()[..500];
+        miss.LastPassed = null;
+        miss.LastTestedAt = null;
+        miss.UpdatedAt = time.GetUtcNow();
+        miss.UpdatedBy = user.Username;
+        await db.SaveChangesAsync(cancellationToken);
+    }
+
+    public async Task DeleteMissAsync(SentinelAgentUser user, Guid missId, CancellationToken cancellationToken)
+    {
+        await using var scope = ScopeFor(user);
+        await scope.ServiceProvider.GetRequiredService<IAppDbContext>().SentinelMisses
+            .Where(miss => miss.Id == missId && miss.OwnerUsername == user.Username).ExecuteDeleteAsync(cancellationToken);
+    }
+
+    // Each marked miss through today's routing (the areas its words name, and by meaning when the
+    // embedding model answers): passed when the area that should have handled it is offered (or, for
+    // "none", no routed area is). The result stays on the miss, so it's tracked from run to run.
+    public async Task<(int Passed, int Tested)> TestMissesAsync(SentinelAgentUser user, CancellationToken cancellationToken)
+    {
+        await using var scope = ScopeFor(user);
+        var db = scope.ServiceProvider.GetRequiredService<IAppDbContext>();
+        var areas = AreasFor(scope.ServiceProvider, user);
+        var router = scope.ServiceProvider.GetService<SentinelAreaRouter>();
+        var embeddings = scope.ServiceProvider.GetService<IOllamaService>();
+        var marked = await db.SentinelMisses.Where(miss => miss.OwnerUsername == user.Username && miss.ExpectedArea != null)
+            .OrderBy(miss => miss.Id).ToListAsync(cancellationToken);
+        var passed = 0;
+        foreach (var miss in marked)
+        {
+            var offered = areas.Where(area => !area.Area.Always && area.Area.IsNamedIn(miss.Question)).Select(area => area.Area.Name)
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+            if (router is not null && embeddings is not null)
+                offered.UnionWith(await router.AreasForAsync(miss.Question, areas.Select(area => area.Area).ToList(), embeddings, cancellationToken));
+            miss.LastPassed = SentinelMisses.Passes(miss.ExpectedArea!, offered);
+            miss.LastTestedAt = time.GetUtcNow();
+            if (miss.LastPassed == true) passed++;
+        }
+        await db.SaveChangesAsync(cancellationToken);
+        return (passed, marked.Count);
+    }
+
     private async Task<ISentinelAgentTool> UndoCoreAsync(
         IAppDbContext db, IReadOnlyDictionary<string, ISentinelAgentTool> tools, SentinelAgentAction action, SentinelAgentUser user, CancellationToken cancellationToken)
     {
@@ -345,6 +496,10 @@ public sealed partial class SentinelAgentRunner(IServiceScopeFactory scopes, Tim
         action.UpdatedAt = time.GetUtcNow();
         action.UpdatedBy = user.Username;
         await db.SaveChangesAsync(cancellationToken);
+        // Undoing what SentinelGPT did is a miss for the turn that did it (unit 9).
+        if (await PreviousRunAsync(db, action.ConversationId, user.Username, action.CreatedAt.AddMinutes(10), cancellationToken) is { } run)
+            await SentinelMisses.RecordAsync(db, user.Username, action.ConversationId, run.Instruction, run.Output, run.Model,
+                SentinelMisses.Undone, time, cancellationToken);
         return tool;
     }
 
@@ -762,7 +917,7 @@ public sealed partial class SentinelAgentRunner(IServiceScopeFactory scopes, Tim
 
     // recalled: told what the prompt drew on (facts matching the request, earlier chats), for the person to see.
     private async Task<string> SystemPromptAsync(IAppDbContext db, SentinelAgentRequest request, CancellationToken cancellationToken,
-        Action<SentinelAgentRecalled>? recalled = null)
+        Action<SentinelAgentRecalled>? recalled = null, IServiceProvider? services = null)
     {
         var now = time.GetUtcNow().ToLocalTime();
         var settings = await SentinelMemorySettings.GetAsync(db, request.User.Username, cancellationToken);
@@ -832,6 +987,13 @@ public sealed partial class SentinelAgentRunner(IServiceScopeFactory scopes, Tim
         {
             pastChats = await SentinelChatMemory.SearchAsync(db, request.User.Username, request.Message, request.ConversationId,
                 SentinelChatMemory.RecalledExchanges, minimumScore: 2, cancellationToken);
+            // And by meaning (30-11-26, unit 7): "my landlord" finds the chat about "rent with Mr. Davis".
+            if (services?.GetService<SentinelRecallIndex>() is { } index && services.GetService<IOllamaService>() is { } embeddings)
+            {
+                var byMeaning = await index.FindAsync(db, embeddings, request.User.Username, request.Message, request.ConversationId,
+                    SentinelChatMemory.RecalledExchanges, cancellationToken);
+                pastChats = SentinelChatMemory.Merge(byMeaning.Select(match => match.Exchange).ToList(), pastChats, SentinelChatMemory.RecalledExchanges);
+            }
             if (SentinelChatMemory.Lines(pastChats) is { } lines)
                 prompt.AppendLine().AppendLine("From earlier chats with this person (may help; search_past_chats finds more):").AppendLine(lines);
         }

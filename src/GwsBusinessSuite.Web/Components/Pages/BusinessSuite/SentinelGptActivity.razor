@@ -22,6 +22,8 @@
                     aria-pressed="@(_tab == ActivityTab.Changes ? "true" : "false")" @onclick="() => _tab = ActivityTab.Changes">Changes</button>
             <button type="button" class="btn @(_tab == ActivityTab.Memories ? "btn-primary" : "btn-outline-secondary")"
                     aria-pressed="@(_tab == ActivityTab.Memories ? "true" : "false")" @onclick="() => _tab = ActivityTab.Memories">Memories (@_memories.Count)</button>
+            <button type="button" class="btn @(_tab == ActivityTab.Misses ? "btn-primary" : "btn-outline-secondary")"
+                    aria-pressed="@(_tab == ActivityTab.Misses ? "true" : "false")" @onclick="() => _tab = ActivityTab.Misses">Misses (@_misses.Count)</button>
         </div>
     </Actions>
     <Filters>
@@ -59,7 +61,72 @@
     <div class="alert alert-danger" role="alert">@_error</div>
 }
 
-@if (_tab == ActivityTab.Changes)
+@if (_tab == ActivityTab.Misses)
+{
+    @* Learn from misses (30-11-26): turns you showed were wrong, yours only. Mark what should have
+       happened and test them again whenever SentinelGPT's model or routing changes. *@
+    <p class="text-body-secondary small">
+        Answers you said were wrong, changes you undid, and answers you asked another model for. Only you see these.
+        Choose which part of the app should have handled each one (or "just answer"), then <strong>Test my misses</strong>
+        checks whether SentinelGPT would now reach for the right tools.
+    </p>
+    <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+        <button type="button" class="btn btn-outline-primary" disabled="@(_acting || !_misses.Any(miss => miss.ExpectedArea is not null))"
+                @onclick="TestMissesAsync">Test my misses</button>
+        @if (_missTest is { } result)
+        {
+            <span role="status" class="small">@result</span>
+        }
+    </div>
+    @if (_misses.Count == 0)
+    {
+        <EmptyState Icon="bi-bullseye" Title="No misses"
+                    Message="When you tell SentinelGPT an answer was wrong, undo one of its changes, or try another model, it shows here." />
+    }
+    else
+    {
+        <ul class="list-group sga-misses">
+            @foreach (var miss in _misses)
+            {
+                (string Area, string Note) draft = _missDrafts.TryGetValue(miss.Id, out var edited) ? edited : (miss.ExpectedArea ?? string.Empty, miss.ExpectedNote ?? string.Empty);
+                <li class="list-group-item" @key="miss.Id">
+                    <div class="d-flex flex-wrap justify-content-between gap-2">
+                        <strong>@miss.Question</strong>
+                        <small class="text-body-secondary text-nowrap">@SentinelMisses.KindLabel(miss.Kind) · @miss.At.ToLocalTime().ToString("dd-MM-yy HH:mm")</small>
+                    </div>
+                    @if (miss.Answer.Length > 0)
+                    {
+                        <small class="d-block text-body-secondary">It said: @miss.Answer@(miss.Model is { } model ? $" ({model})" : "")</small>
+                    }
+                    <div class="sga-miss-mark">
+                        <label class="visually-hidden" for="@($"miss-area-{miss.Id}")">Should have used</label>
+                        <select id="@($"miss-area-{miss.Id}")" class="form-select form-select-sm" value="@draft.Area"
+                                @onchange="e => _missDrafts[miss.Id] = (e.Value?.ToString() ?? string.Empty, draft.Note)">
+                            <option value="">Should have used…</option>
+                            <option value="@SentinelMisses.NoTools">Just answer (no tools)</option>
+                            @foreach (var area in _areaChoices)
+                            {
+                                <option value="@area.Name">@area.Name: @area.About</option>
+                            }
+                        </select>
+                        <label class="visually-hidden" for="@($"miss-note-{miss.Id}")">What should have happened</label>
+                        <input id="@($"miss-note-{miss.Id}")" class="form-control form-control-sm" maxlength="500" placeholder="What should have happened (optional)"
+                               value="@draft.Note" @onchange="e => _missDrafts[miss.Id] = (draft.Area, e.Value?.ToString() ?? string.Empty)" />
+                        <button type="button" class="btn btn-sm btn-primary" disabled="@_acting" @onclick="() => MarkMissAsync(miss.Id)">Save</button>
+                        <button type="button" class="btn btn-sm btn-outline-secondary" disabled="@_acting" @onclick="() => DeleteMissAsync(miss.Id)">Remove</button>
+                    </div>
+                    @if (miss.LastTestedAt is { } tested)
+                    {
+                        <small class="d-block @(miss.LastPassed == true ? "text-success" : "text-danger")">
+                            @(miss.LastPassed == true ? "Passes" : "Still misses") (tested @tested.ToLocalTime().ToString("dd-MM-yy HH:mm"))
+                        </small>
+                    }
+                </li>
+            }
+        </ul>
+    }
+}
+else if (_tab == ActivityTab.Changes)
 {
     @if (_rows is null)
     {
@@ -175,7 +242,12 @@ else
 }
 
 @code {
-    private enum ActivityTab { Changes, Memories }
+    private enum ActivityTab { Changes, Memories, Misses }
+
+    private IReadOnlyList<SentinelMissView> _misses = [];
+    private IReadOnlyList<SentinelAreaChoice> _areaChoices = [];
+    private readonly Dictionary<Guid, (string Area, string Note)> _missDrafts = [];
+    private string? _missTest;
 
     [SupplyParameterFromQuery(Name = "tab")]
     public string? TabName { get; set; }
@@ -200,7 +272,12 @@ else
 
     protected override async Task OnInitializedAsync()
     {
-        _tab = string.Equals(TabName, "memories", StringComparison.OrdinalIgnoreCase) ? ActivityTab.Memories : ActivityTab.Changes;
+        _tab = TabName?.ToLowerInvariant() switch
+        {
+            "memories" => ActivityTab.Memories,
+            "misses" => ActivityTab.Misses,
+            _ => ActivityTab.Changes
+        };
         var principal = (await AuthState.GetAuthenticationStateAsync()).User;
         _user = new SentinelAgentUser(await CurrentUserAccessor.GetCurrentUsernameAsync(), AppRoles.All.Where(principal.IsInRole).ToList());
         _isAdmin = principal.IsInRole(AppRoles.Admin);
@@ -212,7 +289,29 @@ else
         _rows = await AgentRunner.ListActivityAsync(_user!, _everyone, CancellationToken.None);
         _memories = await AgentRunner.ListMemoriesAsync(_user!, CancellationToken.None);
         _settings = await AgentRunner.GetMemorySettingsAsync(_user!, CancellationToken.None);
+        _misses = await AgentRunner.ListMissesAsync(_user!, CancellationToken.None);
+        if (_areaChoices.Count == 0) _areaChoices = AgentRunner.MissAreaChoices(_user!);
     }
+
+    private Task MarkMissAsync(Guid id)
+    {
+        var miss = _misses.First(row => row.Id == id);
+        var (area, note) = _missDrafts.TryGetValue(id, out var draft) ? draft : (miss.ExpectedArea ?? string.Empty, miss.ExpectedNote ?? string.Empty);
+        _missDrafts.Remove(id);
+        return ActAsync(() => AgentRunner.MarkMissAsync(_user!, id, area, note, CancellationToken.None));
+    }
+
+    private Task DeleteMissAsync(Guid id)
+    {
+        _missDrafts.Remove(id);
+        return ActAsync(() => AgentRunner.DeleteMissAsync(_user!, id, CancellationToken.None));
+    }
+
+    private Task TestMissesAsync() => ActAsync(async () =>
+    {
+        var (passed, tested) = await AgentRunner.TestMissesAsync(_user!, CancellationToken.None);
+        _missTest = $"{passed} of {tested} marked misses now reach for the right tools.";
+    });
 
     private Task SaveSettingsAsync(bool rememberFacts, bool recallChats) =>
         ActAsync(() => AgentRunner.SaveMemorySettingsAsync(_user!, rememberFacts, recallChats, CancellationToken.None));

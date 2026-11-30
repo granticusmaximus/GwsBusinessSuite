@@ -2755,6 +2755,41 @@ public sealed class SentinelRoutingScore : AuditableEntity
     public int Total { get; set; }
 }
 
+// A SentinelGPT miss (30-11-26, plan sentinelgpt-model-intelligence unit 9): a turn its owner showed was
+// wrong (said so, undid its change, or asked another model). Private to its owner. Marked with what should
+// have happened (ExpectedArea: the tool area that should have handled it, or "none" for a plain answer),
+// it's re-tested against the current routing (LastPassed, LastTestedAt).
+public sealed class SentinelMiss : AuditableEntity
+{
+    public required string OwnerUsername { get; set; }
+    public Guid ConversationId { get; set; }
+    public required string Question { get; set; }
+    public string Answer { get; set; } = string.Empty;
+    public string? Model { get; set; }
+    public required string Kind { get; set; }
+    public string? ExpectedArea { get; set; }
+    public string? ExpectedNote { get; set; }
+    public bool? LastPassed { get; set; }
+    public DateTimeOffset? LastTestedAt { get; set; }
+}
+
+// A standing question (30-11-26, plan sentinelgpt-model-intelligence unit 11): "tell me when the Smith
+// invoice is paid". Checked read-only as its owner every few minutes; when the answer turns to yes it
+// tells them once (the bell and Web Push), then stops, unless Repeat. Private to its owner.
+public sealed class SentinelStandingQuestion : AuditableEntity
+{
+    public required string OwnerUsername { get; set; }
+    public required string Question { get; set; }
+    public bool Repeat { get; set; }
+    public bool IsActive { get; set; } = true;
+    public DateTimeOffset? LastCheckedAt { get; set; }
+    public bool? LastYes { get; set; }
+    public string? LastWhy { get; set; }
+    public DateTimeOffset? FiredAt { get; set; }
+    // A new id each time it fires, so the bell and Web Push treat each one as its own notice.
+    public Guid? FiredId { get; set; }
+}
+
 // A SentinelGPT routine (29-11-26): one of a person's commands run for them on a schedule, read-only,
 // with the answer written to a private Sentinel page of theirs (PageId). Days is a bit per weekday,
 // Monday = 1 to Sunday = 64 (SentinelRoutineSchedule); MinuteOfDay is the server's local time.

@@ -29,5 +29,46 @@
 	<!-- Menu-bar-only utility: no Dock icon, no Cmd+Tab entry, no main window. -->
 	<key>LSUIElement</key>
 	<true/>
+	<!-- Services (30-11-26): text selected in any app, right-click > Services. NSRequiredContext turns
+	     them on without a trip to System Settings. AppDelegate.AskSentinelGpt / SummarizeWithSentinelGpt. -->
+	<key>NSServices</key>
+	<array>
+		<dict>
+			<key>NSMenuItem</key>
+			<dict>
+				<key>default</key>
+				<string>Ask SentinelGPT</string>
+			</dict>
+			<key>NSMessage</key>
+			<string>askSentinelGpt</string>
+			<key>NSPortName</key>
+			<string>Sentinel</string>
+			<key>NSSendTypes</key>
+			<array>
+				<string>NSStringPboardType</string>
+				<string>public.utf8-plain-text</string>
+			</array>
+			<key>NSRequiredContext</key>
+			<dict/>
+		</dict>
+		<dict>
+			<key>NSMenuItem</key>
+			<dict>
+				<key>default</key>
+				<string>Summarize with SentinelGPT</string>
+			</dict>
+			<key>NSMessage</key>
+			<string>summarizeWithSentinelGpt</string>
+			<key>NSPortName</key>
+			<string>Sentinel</string>
+			<key>NSSendTypes</key>
+			<array>
+				<string>NSStringPboardType</string>
+				<string>public.utf8-plain-text</string>
+			</array>
+			<key>NSRequiredContext</key>
+			<dict/>
+		</dict>
+	</array>
 </dict>
 </plist>
