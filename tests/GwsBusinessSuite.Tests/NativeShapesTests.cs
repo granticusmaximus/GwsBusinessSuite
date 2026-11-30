@@ -14,6 +14,25 @@ public sealed class NativeShapesTests
     private static object?[] L(params object?[] values) => values;
 
     [Fact]
+    public void ScreenGrouping_JoinsNearbyPinsAcrossCells_AndKeepsCallouts()
+    {
+        var first = O(("id", "west"), ("lat", 1d), ("lon", 59d));
+        var second = O(("id", "east"), ("lat", 1d), ("lon", 61d));
+        var third = O(("id", "center"), ("lat", 1d), ("lon", 62d));
+        var callout = O(("id", "selected"), ("lat", 1d), ("lon", 60d), ("callout", "Selected"));
+        var offscreen = O(("id", "hidden"), ("lat", 1d), ("lon", 150d));
+        var (range, minimum) = NativeShapes.ScreenGrouping(NativeOverwatchOperations.SetCameraPins);
+
+        var result = NativeShapes.GroupOnScreen([first, second, third, callout, offscreen],
+            (lat, lon) => lon < 100 ? (lon, lat) : null, range, minimum, "cameras");
+
+        Assert.Contains(callout, result);
+        Assert.Contains(offscreen, result);
+        var cluster = Assert.Single(result, item => Equals(item["id"], "group:west"));
+        Assert.Equal(3, cluster["count"]);
+    }
+
+    [Fact]
     public void WeatherAlerts_ShouldDrawEachRingAsAnArea()
     {
         var alert = O(("id", "a1"), ("eventName", "Flood Warning"),

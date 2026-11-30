@@ -140,7 +140,8 @@ public sealed class NativeOverwatchMacMapBridgeTests
         bridge.Should().Contain("case \"zoomBy\": ZoomBy(arguments); return;");
         bridge.Should().Contain("_map.SetCenterCoordinate(target, false)");
         bridge.Should().Contain("MKMapCamera.CameraLookingAtCenterCoordinate(center, distance, camera.Pitch, camera.Heading)");
-        bridge.Should().Contain("Task.Delay(250, debounce.Token)");
+        bridge.Should().Contain("Task.Delay(250, cancellationToken)");
+        bridge.Should().Contain("if (!cancellationToken.IsCancellationRequested) RegroupVisiblePins();");
         bridge.Should().Contain("owner.RegionDidChange(mapView.Region)");
     }
 
