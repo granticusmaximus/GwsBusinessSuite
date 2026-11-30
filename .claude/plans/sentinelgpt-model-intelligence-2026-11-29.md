@@ -373,4 +373,4 @@ Units 1, 4, 5 and 6 each stand alone if Grant wants quick wins first.
   system screenshot shortcut instead, which needs no permission and works today (a ScreenCaptureKit
   capture couldn't be tested here). Tests: link round trip and refusals. Services and pictures need a
   check on screen.
-- [ ] verify-release's Mac build matches CI (Release, XAML compiled) (next).
+- [x] verify-release's Mac build matches CI (Release, XAML compiled), added in `2388c972`.

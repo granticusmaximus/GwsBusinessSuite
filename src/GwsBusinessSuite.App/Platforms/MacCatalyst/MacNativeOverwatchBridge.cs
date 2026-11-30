@@ -30,25 +30,17 @@ internal sealed class MacNativeOverwatchBridge : WKScriptMessageHandler
     private bool _pickPointMode;
     private bool _hasInitialRegion;
     private readonly HoloStreetOverlay _streets = new();
-    private const double GroupCellsAcross = 14;
     private readonly Dictionary<string, object?[]> _ungrouped = new(StringComparer.Ordinal);
-    private double _groupedAtSpan;
     private IReadOnlySet<string>? _focus;
 
-    // A zoom of more than half again either way regroups the crowded layers.
     // Any move that ends (the fly-to arriving, or a drag cutting it short) drops the target, so 3D
     // never jumps back to an old destination.
     internal void ArrivedIfFlying() => _flyTarget = null;
 
-    internal void RegroupIfZoomed()
+    private void RegroupVisiblePins()
     {
-        var span = _map.Region.Span.LongitudeDelta;
-        if (_groupedAtSpan <= 0 || (span < _groupedAtSpan * 1.5 && span > _groupedAtSpan / 1.5)) return;
         foreach (var (operation, arguments) in _ungrouped.ToList())
-        {
-            _signatures.Remove(operation);
             Render(operation, arguments);
-        }
     }
 
     // Focus one layer (OverwatchFocus): the rest dim to a quarter, pins and areas alike.
@@ -400,13 +392,20 @@ internal sealed class MacNativeOverwatchBridge : WKScriptMessageHandler
         if (payload is null) { Clear(operation); return; }
         var shapedItems = NativeShapes.Items(payload);
         if (operation == "setCameraPins") shapedItems = shapedItems.Take(MaximumNativeCameraPins);
-        // Crowds become counts, regrouped when the zoom changes (NativeShapes.Group, Holo Wireframe).
+        // Match the web globe's screen-space grouping after the camera settles.
         if (NativeShapes.Groupable.Contains(operation))
         {
             _ungrouped[operation] = arguments;
-            var span = _map.Region.Span;
-            _groupedAtSpan = span.LongitudeDelta;
-            shapedItems = NativeShapes.Group(shapedItems.ToList(), span.LongitudeDelta / GroupCellsAcross, span.LatitudeDelta / GroupCellsAcross, NativeShapes.GroupNoun(operation));
+            var (range, minimum) = NativeShapes.ScreenGrouping(operation);
+            var visible = _map.VisibleMapRect;
+            var bounds = _map.Bounds;
+            shapedItems = NativeShapes.GroupOnScreen(shapedItems.ToList(), (lat, lon) =>
+            {
+                var coordinate = new CLLocationCoordinate2D(lat, lon);
+                if (!visible.Contains(MKMapPoint.FromCoordinate(coordinate))) return null;
+                var point = _map.ConvertCoordinate(coordinate, _map);
+                return bounds.Contains(point) ? ((double)point.X, (double)point.Y) : null;
+            }, range, minimum, NativeShapes.GroupNoun(operation));
         }
         var items = shapedItems.Select(item =>
             (Key: NativeShapes.Identity(operation, item), Fingerprint: JsonSerializer.Serialize(item), Item: item)).ToList();
@@ -731,7 +730,7 @@ internal sealed class MacNativeOverwatchBridge : WKScriptMessageHandler
             && AsDouble(box[0], out var south) && AsDouble(box[1], out var west) && AsDouble(box[2], out var north) && AsDouble(box[3], out var east))
         {
             var pad = Math.Max(0.002, Math.Max(north - south, east - west) * 0.25);
-            _map.SetRegion(new MKCoordinateRegion(new CLLocationCoordinate2D((north + south) / 2, (east + west) / 2),
+            _map.SetRegion(new MKCoordinateRegion(new CLLocationCoordinate2D((north + south) / 2, NormalizeLongitude((east + west) / 2)),
                 new MKCoordinateSpan(Math.Min(170, north - south + pad * 2), Math.Min(350, east - west + pad * 2))), true);
             MapLog("count disc: zooming to its pins");
             return;
@@ -839,6 +838,7 @@ internal sealed class MacNativeOverwatchBridge : WKScriptMessageHandler
 
     private void Clear(string operation)
     {
+        _ungrouped.Remove(operation);
         _signatures.Remove(operation);
         if (_annotations.Remove(operation, out var annotations) && annotations.Count > 0)
         {
@@ -1173,6 +1173,7 @@ internal sealed class MacNativeOverwatchBridge : WKScriptMessageHandler
         _regionChangeDebounce?.Cancel();
         _regionChangeDebounce?.Dispose();
         var debounce = _regionChangeDebounce = new CancellationTokenSource();
+        var cancellationToken = debounce.Token;
         var north = Math.Min(90, region.Center.Latitude + region.Span.LatitudeDelta / 2);
         var south = Math.Max(-90, region.Center.Latitude - region.Span.LatitudeDelta / 2);
         var east = NormalizeLongitude(region.Center.Longitude + region.Span.LongitudeDelta / 2);
@@ -1181,7 +1182,12 @@ internal sealed class MacNativeOverwatchBridge : WKScriptMessageHandler
         {
             try
             {
-                await Task.Delay(250, debounce.Token);
+                await Task.Delay(250, cancellationToken);
+                await MainThread.InvokeOnMainThreadAsync(() =>
+                {
+                    if (!cancellationToken.IsCancellationRequested) RegroupVisiblePins();
+                });
+                if (cancellationToken.IsCancellationRequested) return;
                 await SendAsync($"window.gwsNativeOverwatch && window.gwsNativeOverwatch.regionChanged({north}, {south}, {east}, {west})");
             }
             catch (OperationCanceledException) { }
@@ -1569,7 +1575,6 @@ internal sealed class MacNativeOverwatchBridge : WKScriptMessageHandler
         {
             owner.ArrivedIfFlying();
             owner.UpdateHolo();
-            owner.RegroupIfZoomed();
             owner.RegionDidChange(mapView.Region);
             owner.ScheduleCameraReport();
         }

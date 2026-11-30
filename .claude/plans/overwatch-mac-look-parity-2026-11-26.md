@@ -199,3 +199,6 @@ and every single version of the app." Continues .claude/plans/responsive-full-au
       Emscripten manifest (sdk-manifests/11.0.100) with the 10.0.402 workload set. Each client job now
       writes a global.json pinning the .NET 10 SDK setup-dotnet installed (10.0.404, the same pair as
       the last green run on 24-11). actionlint clean; proven only on the next push (no push access).
+- 30-11-26: wired Claude's screen-space clustering into the Mac map for cameras, incidents,
+  World News and conflict pins. It recomputes on camera settle, preserves callouts and clears
+  cached pins when a layer is removed. Native click-through remains to be verified.

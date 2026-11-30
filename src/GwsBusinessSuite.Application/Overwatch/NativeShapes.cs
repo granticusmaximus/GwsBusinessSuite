@@ -179,6 +179,86 @@ public static class NativeShapes
         return output;
     }
 
+    // Grouping by distance on screen, as the web globe does it (Cesium's EntityCluster, 30-11-26: the
+    // Mac's latitude/longitude grid split close pins at cell edges and squashed cells near the globe's
+    // edge, so its discs overlapped where the web's never do). Same pixel range and minimum per layer
+    // as tactical-globe.js's clustering settings.
+    public static (double PixelRange, int MinimumSize) ScreenGrouping(string operation) => operation switch
+    {
+        NativeOverwatchOperations.SetCameraPins => (60, 3),
+        NativeOverwatchOperations.SetTrafficIncidents => (45, 4),
+        NativeOverwatchOperations.SetWorldNews => (50, 3),
+        NativeOverwatchOperations.SetConflict => (45, 3),
+        _ => (50, 3),
+    };
+
+    // Each pin, in order, gathers every pin not yet taken within pixelRange of it on screen (a square,
+    // like Cesium's box query); at least minimumSize of them become one count at their middle, fewer
+    // leave that pin on its own. project gives a point's screen position, or null when it isn't on
+    // screen (behind the globe or out of view): those, and pins with a callout, stay as they are.
+    public static IReadOnlyList<Dictionary<string, object?>> GroupOnScreen(IReadOnlyList<Dictionary<string, object?>> items,
+        Func<double, double, (double X, double Y)?> project, double pixelRange, int minimumSize, string noun)
+    {
+        var output = new List<Dictionary<string, object?>>();
+        var points = new List<(Dictionary<string, object?> Item, double Lat, double Lon, double X, double Y)>();
+        foreach (var item in items)
+        {
+            if (!TryPoint(item, out var lat, out var lon) || TextValue(item, "callout") is { Length: > 0 } || project(lat, lon) is not { } screen)
+            {
+                output.Add(item);
+                continue;
+            }
+            points.Add((item, lat, lon, screen.X, screen.Y));
+        }
+        if (pixelRange <= 0 || minimumSize < 2) return [.. output, .. points.Select(point => point.Item)];
+
+        var cells = new Dictionary<(long X, long Y), List<int>>();
+        for (var i = 0; i < points.Count; i++)
+        {
+            var key = ((long)Math.Floor(points[i].X / pixelRange), (long)Math.Floor(points[i].Y / pixelRange));
+            if (!cells.TryGetValue(key, out var list)) cells[key] = list = [];
+            list.Add(i);
+        }
+        var taken = new bool[points.Count];
+        for (var i = 0; i < points.Count; i++)
+        {
+            if (taken[i]) continue;
+            var (x, y) = ((long)Math.Floor(points[i].X / pixelRange), (long)Math.Floor(points[i].Y / pixelRange));
+            var members = new List<int>();
+            for (var dx = -1L; dx <= 1; dx++)
+            for (var dy = -1L; dy <= 1; dy++)
+            {
+                if (!cells.TryGetValue((x + dx, y + dy), out var near)) continue;
+                members.AddRange(near.Where(j => !taken[j] && Math.Abs(points[j].X - points[i].X) <= pixelRange && Math.Abs(points[j].Y - points[i].Y) <= pixelRange));
+            }
+            if (members.Count < minimumSize)
+            {
+                taken[i] = true;
+                output.Add(points[i].Item);
+                continue;
+            }
+            members.Sort();
+            foreach (var j in members) taken[j] = true;
+            var group = members.Select(j => points[j]).ToList();
+            var first = group[0];
+            // Keep neighboring pins together across ±180° for both the marker and its zoom bounds.
+            var longitudes = group.Select(member => first.Lon + WrapLongitude(member.Lon - first.Lon)).ToArray();
+            output.Add(new Dictionary<string, object?>(StringComparer.Ordinal)
+            {
+                // Named after its first pin, so a group that keeps its members keeps its id.
+                ["id"] = "group:" + (TextValue(first.Item, "id") is { Length: > 0 } id ? id : FormattableString.Invariant($"{first.Lat:F4},{first.Lon:F4}")),
+                ["lat"] = group.Average(m => m.Lat),
+                ["lon"] = WrapLongitude(longitudes.Average()),
+                ["count"] = group.Count,
+                ["title"] = FormattableString.Invariant($"{group.Count} {noun}"),
+                ["groupBounds"] = new object?[] { group.Min(m => m.Lat), longitudes.Min(), group.Max(m => m.Lat), longitudes.Max() },
+            });
+        }
+        return output;
+    }
+
+    private static double WrapLongitude(double longitude) => (longitude + 540) % 360 - 180;
+
     public static string GroupNoun(string operation) => operation switch
     {
         NativeOverwatchOperations.SetCameraPins => "cameras",
