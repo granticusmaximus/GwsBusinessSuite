@@ -140,6 +140,23 @@ public sealed class ChatMessageViewModel(bool isUser) : INotifyPropertyChanged
 
     // A filled glyph once approved mirrors SF Symbols' own outline/filled convention for a
     // toggled state (the same visual language as Apple's own "liked" indicators).
+    // Copy (29-11-26): a Mac Label can't be selected, so each message copies whole. The icon turns
+    // into a checkmark for a moment after a copy.
+    private bool _justCopied;
+
+    public bool JustCopied
+    {
+        get => _justCopied;
+        set
+        {
+            _justCopied = value;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(CopyIconSource));
+        }
+    }
+
+    public ImageSource? CopyIconSource => SfSymbolImageSource.Get(JustCopied ? "checkmark" : "doc.on.doc", "#78716C", 13);
+
     public ImageSource? ApproveIconSource =>
         SfSymbolImageSource.Get(IsApproved ? "hand.thumbsup.fill" : "hand.thumbsup", "#78716C");
 

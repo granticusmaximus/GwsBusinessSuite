@@ -104,6 +104,9 @@ then 4, then 5 and 6.
     `local:CommandMenu.Item`; it's now top-level `CommandMenuItem` (`kit:` xmlns). The deploy of e68b6619
     failed on the spinner guard (Run now used spinner-border; now InlineProgress). Note: verify-release's
     Debug Mac build doesn't run XamlC, so it didn't catch the CommandMenu error; CI's Release build does.
+  - 29-11-26 (third screenshot): chat text couldn't be copied (a Mac Label can't be selected). Each message
+    now copies whole: a Copy icon under answers (checkmark for 1.5 s) and right-click > Copy on any bubble.
+    Selecting part of a message would need a read-only UITextView handler for the Markdown spans: not built.
 - [x] Unit 4: scheduled routines. The automation engine has a public `/news` node. Personal
   commands including `/brief` require an owner-only execution and output path because workflows are shared.
   - 29-11-26 (Claude): built that owner-only path outside Automations. `SentinelRoutine` (migration

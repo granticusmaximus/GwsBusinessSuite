@@ -183,6 +183,18 @@ public partial class SentinelGptPage
         layout.Children.Add(button);
     }
 
+    // The Copy button under an answer, or Copy in a message's right-click menu.
+    private async void OnCopyMessageClicked(object? sender, EventArgs e)
+    {
+        var message = (sender as BindableObject)?.BindingContext as ChatMessageViewModel
+            ?? (sender as MenuFlyoutItem)?.CommandParameter as ChatMessageViewModel;
+        if (message is null || string.IsNullOrEmpty(message.Text)) return;
+        await Clipboard.Default.SetTextAsync(message.Text);
+        message.JustCopied = true;
+        await Task.Delay(1500);
+        message.JustCopied = false;
+    }
+
     private void OnAnswerDetailsClicked(object? sender, EventArgs e)
     {
         if (sender is Button { BindingContext: ChatMessageViewModel answer })
