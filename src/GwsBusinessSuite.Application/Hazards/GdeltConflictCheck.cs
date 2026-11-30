@@ -10,8 +10,8 @@ namespace GwsBusinessSuite.Application.Hazards;
 //   - an address with words (4 or more) must name conflict: a clear word (strike, missile, troops,
 //     militants...), or a looser one (war, attack, forces, killed...) when an armed side or two
 //     countries are involved. "Battle" and "fight" aren't conflict words: they're the metaphors.
-//   - an address without words (an id) needs an armed side (military, rebels, insurgents,
-//     unidentified armed forces, separatists) or two countries.
+//   - historical talks and commemorations are not current incidents.
+//   - an address without enough words cannot corroborate the machine classification.
 public static partial class GdeltConflictCheck
 {
     // CAMEO actor types that bear arms.
@@ -21,10 +21,17 @@ public static partial class GdeltConflictCheck
     {
         var actors = Armed(actor1Type, actor2Type) || TwoCountries(actor1Country, actor2Country);
         var words = Words(url);
-        if (words.Count < 4) return actors;
+        if (words.Count < 4) return false;
         var text = string.Join(' ', words);
+        if (HistoricalTopic().IsMatch(text) && HistoricalCoverage().IsMatch(text)) return false;
         return ClearWords().IsMatch(text) || (actors && LooseWords().IsMatch(text));
     }
+
+    [GeneratedRegex(@"\b(wwii|ww2|world war ii|second world war|wwi|ww1|first world war)\b")]
+    private static partial Regex HistoricalTopic();
+
+    [GeneratedRegex(@"\b(presents?|talk|lecture|historian|exhibition|exhibit|commemoration|anniversary|museum)\b")]
+    private static partial Regex HistoricalCoverage();
 
     public static bool Armed(string type1, string type2) => ArmedTypes.Contains(type1) || ArmedTypes.Contains(type2);
 
@@ -60,7 +67,7 @@ public static partial class GdeltConflictCheck
         if (segments.Length == 0) return [];
         var last = Extension().Replace(Uri.UnescapeDataString(segments[^1]).ToLowerInvariant(), string.Empty);
         return Separators().Split(last)
-            .Where(token => token.Length > 1 && token.All(char.IsLetter))
+            .Where(token => token.Length > 1 && (token.All(char.IsLetter) || token is "ww1" or "ww2"))
             .ToList();
     }
 
