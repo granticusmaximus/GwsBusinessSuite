@@ -18,6 +18,10 @@ public sealed class GdeltConflictCheckTests
     [InlineData("https://example.com/politics/offensive-launched-target-regs-gun-suppressors", "USA", "", "", "")]
     // No words in the address, and only police: nothing says this is conflict.
     [InlineData("https://www.nbcwashington.com/news/local/4188841/", "", "", "", "COP")]
+    [InlineData("https://hometownsour.ce/sun_sailor/article_c26b9f2e-186f-5a76-a4ee-fb0e5a88ca73.html", "USA", "USA", "MIL", "")]
+    [InlineData("https://example.com/wings-of-the-north-presents-talk-on-wwii-royal-air-force-fighter-pilots-and-air-strikes", "USA", "GBR", "MIL", "")]
+    [InlineData("https://timesofindia.indiatimes.com/world/articleshow/136258054.cms", "IRN", "USA", "", "")]
+    [InlineData("https://example.com/news/articles/a1842404.html", "YEM", "", "", "MIL")]
     public void Plausible_ShouldDropWhatIsntConflict(string url, string country1, string country2, string type1, string type2) =>
         GdeltConflictCheck.Plausible(url, country1, country2, type1, type2).Should().BeFalse();
 
@@ -29,9 +33,6 @@ public sealed class GdeltConflictCheckTests
     // Looser words with an armed side or two countries.
     [InlineData("https://example.com/world/at-least-9-reported-killed-across-ukraine-while-russia-downs-near-record-number-of-drones", "RUS", "UKR", "", "")]
     [InlineData("https://example.com/world/armed-gang-killed-14-in-new-nigerian-village-raid", "", "NGA", "UAF", "CVL")]
-    // No words in the address: two countries, or an armed side, are enough.
-    [InlineData("https://timesofindia.indiatimes.com/world/articleshow/136258054.cms", "IRN", "USA", "", "")]
-    [InlineData("https://example.com/news/articles/a1842404.html", "YEM", "", "", "MIL")]
     public void Plausible_ShouldKeepConflict(string url, string country1, string country2, string type1, string type2) =>
         GdeltConflictCheck.Plausible(url, country1, country2, type1, type2).Should().BeTrue();
 
