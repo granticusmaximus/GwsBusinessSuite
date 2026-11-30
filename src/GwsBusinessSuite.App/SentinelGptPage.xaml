@@ -28,7 +28,7 @@
     <Grid ColumnDefinitions="220,*">
 
         <Grid Grid.Column="0" RowDefinitions="Auto,Auto,*" BackgroundColor="#1C1917">
-            <Button Grid.Row="0" Text="+ New chat" Margin="12" Style="{StaticResource AdminAccentControl}"
+            <Button x:Name="NewChatButton" Grid.Row="0" Text="New chat" Margin="12" Style="{StaticResource AdminAccentControl}"
                     Clicked="OnNewChatClicked" />
             <SearchBar Grid.Row="1" x:Name="HistorySearch" Placeholder="Search chats" TextChanged="OnHistorySearchChanged"
                        Margin="12,0,12,8" HeightRequest="36" BackgroundColor="Transparent"
@@ -47,10 +47,12 @@
                                 <Label Text="{Binding Title}" TextColor="#E7E5E4" FontSize="13" LineBreakMode="TailTruncation" />
                                 <Label Text="{Binding Subtitle}" TextColor="#78716C" FontSize="11" LineBreakMode="TailTruncation" />
                             </VerticalStackLayout>
-                            <Button Grid.Column="1" Text="{Binding PinLabel}" FontSize="11" Padding="6,2" BackgroundColor="Transparent"
-                                    TextColor="#D6D3D1" Clicked="OnPinChatClicked" />
-                            <Button Grid.Column="2" Text="&#x2715;" FontSize="11" Padding="6,2" BackgroundColor="Transparent"
-                                    TextColor="#78716C" Clicked="OnDeleteConversationClicked" BindingContext="{Binding}" />
+                            <ImageButton Grid.Column="1" Source="{Binding PinIconSource}" ToolTipProperties.Text="{Binding PinLabel}"
+                                         SemanticProperties.Description="{Binding PinLabel}" WidthRequest="24" HeightRequest="24"
+                                         Padding="5" BackgroundColor="Transparent" Clicked="OnPinChatClicked" />
+                            <ImageButton Grid.Column="2" Source="{Binding DeleteIconSource}" ToolTipProperties.Text="Delete chat"
+                                         SemanticProperties.Description="Delete chat" WidthRequest="24" HeightRequest="24"
+                                         Padding="6" BackgroundColor="Transparent" Clicked="OnDeleteConversationClicked" />
                         </Grid>
                     </DataTemplate>
                 </CollectionView.ItemTemplate>
@@ -68,16 +70,16 @@
                     <Label Text="Deep analysis" TextColor="#A8A29E" FontSize="12" VerticalOptions="Center" />
                     <Switch x:Name="DeepAnalysisSwitch" Toggled="OnDeepAnalysisToggled" />
                 </HorizontalStackLayout>
-                <Button Grid.Column="2" Text="Folder" FontSize="12" Padding="8,4" Style="{StaticResource AdminControl}"
+                <Button x:Name="FolderButton" Grid.Column="2" Text="Folder" FontSize="12" Padding="8,4" Style="{StaticResource AdminControl}"
                         ToolTipProperties.Text="Project folder" Clicked="OnToggleWorkspaceRowClicked" />
                 <Picker x:Name="ModelPicker" Grid.Column="3" Title="Local model" TitleColor="#D6D3D1"
                         TextColor="#FAFAF9" VerticalOptions="Center" WidthRequest="170"
                         SelectedIndexChanged="OnModelChanged" />
-                <Button Grid.Column="4" Text="Models" FontSize="12" Padding="8,4" Style="{StaticResource AdminControl}"
+                <Button x:Name="ModelsButton" Grid.Column="4" Text="Models" FontSize="12" Padding="8,4" Style="{StaticResource AdminControl}"
                         ToolTipProperties.Text="Model library" Clicked="OnToggleModelsClicked" />
-                <Button Grid.Column="5" Text="Settings" FontSize="12" Padding="8,4" Style="{StaticResource AdminControl}"
+                <Button x:Name="SettingsButton" Grid.Column="5" Text="Settings" FontSize="12" Padding="8,4" Style="{StaticResource AdminControl}"
                         Clicked="OnToggleSettingsClicked" />
-                <Button Grid.Column="6" Text="Memory" FontSize="12" Padding="8,4" Style="{StaticResource AdminControl}"
+                <Button x:Name="MemoryButton" Grid.Column="6" Text="Memory" FontSize="12" Padding="8,4" Style="{StaticResource AdminControl}"
                         Clicked="OnMemoryClicked" />
             </Grid>
 
@@ -214,6 +216,7 @@
                                 <!-- SentinelGPT's agent: its steps, then a card per change with Open/Undo, or
                                      Confirm/Decline (Go/Cancel for a plan) while one waits for you. -->
                                 <Button Text="What this answer used" IsVisible="{Binding HasSteps}" Clicked="OnAnswerDetailsClicked"
+                                        ImageSource="{Binding DetailsIconSource}" ContentLayout="Left,6"
                                         HorizontalOptions="Start" BackgroundColor="Transparent" TextColor="#D6D3D1" FontSize="12" />
                                 <Label Text="{Binding Steps}" IsVisible="{Binding DetailsExpanded}" TextColor="#A8A29E" FontSize="11"
                                        LineBreakMode="WordWrap" Margin="4,0,0,0" MaximumWidthRequest="560" HorizontalOptions="Start" />

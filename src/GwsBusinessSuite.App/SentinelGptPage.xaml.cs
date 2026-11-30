@@ -8,6 +8,8 @@ namespace GwsBusinessSuite.App;
 public sealed record ConversationSummary(string Title, string Subtitle, string Path, bool IsPinned = false)
 {
     public string PinLabel => IsPinned ? "Unpin" : "Pin";
+    public ImageSource? PinIconSource => SfSymbolImageSource.Get(IsPinned ? "pin.fill" : "pin", IsPinned ? "#FBBF24" : "#A8A29E", 12);
+    public ImageSource? DeleteIconSource => SfSymbolImageSource.Get("xmark", "#78716C", 11);
 }
 
 public sealed class ConversationGroup(string name, IEnumerable<ConversationSummary> conversations)
@@ -99,6 +101,7 @@ public partial class SentinelGptPage : ContentPage
         _session = session;
 
         InitializeComponent();
+        ShowToolbarIcons();
         Transcript.ItemsSource = _messages;
         HistoryList.ItemsSource = _history;
         ModelLibrary.ItemsSource = _modelLibrary;
@@ -916,8 +919,9 @@ public partial class SentinelGptPage : ContentPage
             evidence.AddRange(recalled.Chats.Select(chat => "Earlier chat: " + chat.Question));
         }
         evidence.AddRange(snapshot.Actions.Select(action => "Change: " + action.Summary));
+        if (AnswerOrigin.Evidence(snapshot.RanOn) is { } ranOn) evidence.Add(ranOn);
         answer.Steps = string.Join("\n", evidence);
-        if (!string.IsNullOrWhiteSpace(snapshot.Model)) StatusLabel.Text = snapshot.Model + " · App agent";
+        if (!string.IsNullOrWhiteSpace(snapshot.Model)) StatusLabel.Text = AnswerOrigin.StatusLine(snapshot.Model, snapshot.RanOn);
         answer.Text = snapshot.IsFailed ? $"SentinelGPT couldn't finish: {snapshot.Error}" : snapshot.Answer ?? string.Empty;
         answer.IsError = snapshot.IsFailed;
         answer.IsComplete = true;
@@ -1191,7 +1195,7 @@ public partial class SentinelGptPage : ContentPage
 
     private void OnDeleteConversationClicked(object? sender, EventArgs e)
     {
-        if ((sender as Button)?.BindingContext is not ConversationSummary summary) return;
+        if ((sender as BindableObject)?.BindingContext is not ConversationSummary summary) return;
         _sessions.Delete(summary.Path);
         Preferences.Default.Remove(PinKey(summary.Path));
         if (_currentSessionPath == summary.Path)

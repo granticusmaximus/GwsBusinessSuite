@@ -356,6 +356,7 @@ public sealed class FailoverOllamaService(
             {
                 var answer = await call(primary, linked.Token);
                 jobs?.Record(operation, model, OllamaMachines.Mac, Stopwatch.GetElapsedTime(started), OllamaJobOutcomes.Answered);
+                NoteAnswer(operation, OllamaMachines.Mac);
                 return answer;
             }
             catch (Exception ex) when (!ct.IsCancellationRequested && ex is not NotSupportedException)
@@ -381,6 +382,7 @@ public sealed class FailoverOllamaService(
         {
             var answer = await attempt();
             jobs?.Record(operation, model, machine, Stopwatch.GetElapsedTime(started), OllamaJobOutcomes.Answered);
+            NoteAnswer(operation, machine);
             return answer;
         }
         catch (Exception ex)
@@ -432,7 +434,11 @@ public sealed class FailoverOllamaService(
             {
                 try { await stream.DisposeAsync(); }
                 catch (Exception ex) when (ex is HttpRequestException or IOException or OperationCanceledException) { }
-                if (finished) jobs?.Record(operation, model, OllamaMachines.Mac, Stopwatch.GetElapsedTime(started), OllamaJobOutcomes.Answered);
+                if (finished)
+                {
+                    jobs?.Record(operation, model, OllamaMachines.Mac, Stopwatch.GetElapsedTime(started), OllamaJobOutcomes.Answered);
+                    NoteAnswer(operation, OllamaMachines.Mac);
+                }
                 else if (!fellBack && !yielded) jobs?.Record(operation, model, OllamaMachines.Mac, Stopwatch.GetElapsedTime(started),
                     ct.IsCancellationRequested ? OllamaJobOutcomes.Cancelled : OllamaJobOutcomes.Failed);
             }
@@ -449,7 +455,17 @@ public sealed class FailoverOllamaService(
         {
             jobs?.Record(operation, model, OllamaMachines.Droplet, Stopwatch.GetElapsedTime(dropletStarted),
                 dropletFinished ? OllamaJobOutcomes.Answered : ct.IsCancellationRequested ? OllamaJobOutcomes.Cancelled : OllamaJobOutcomes.Failed);
+            if (dropletFinished) NoteAnswer(operation, OllamaMachines.Droplet);
         }
+    }
+
+    // Tells the work in progress which machine answered (OllamaMachineTrail). Only answers count:
+    // embeddings always run on the droplet by design, and a warm-up or model list answers nothing,
+    // so neither may make an answer look as if the backup wrote it.
+    private static void NoteAnswer(string operation, string machine)
+    {
+        if (operation is "embed" or "warm-up" or "model list") return;
+        OllamaMachineTrail.Note(machine == OllamaMachines.Droplet ? OllamaMachineTrail.Backup : OllamaMachineTrail.ServerMac);
     }
 
     // Runs again on the droplet. A connection failure (or the monitor losing the Mac) marks the Mac

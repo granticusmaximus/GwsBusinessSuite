@@ -13,6 +13,7 @@
 @inject GwsBusinessSuite.Infrastructure.Services.WorldNewsService WorldNews
 @inject GwsBusinessSuite.Application.Boards.IBoardNotificationService BoardNotifications
 @inject GwsBusinessSuite.Application.SentinelAgent.SentinelAgentTurns AgentTurns
+@inject GwsBusinessSuite.Infrastructure.Services.SentinelRoutineRunner Routines
 @inject GwsBusinessSuite.Application.Boards.BoardNotificationNotifier BoardNotifier
 @inject GwsBusinessSuite.Application.Abstractions.ICurrentUserAccessor CurrentUserAccessor
 @inject INotificationInboxStateService InboxStates
@@ -205,7 +206,9 @@
         var worldNewsAlerts = WorldNews.Store.Alerts(_currentUsername).Select(ToInboxItem);
         var boardAlerts = await LoadBoardAlertsAsync();
         var jobAlerts = AgentTurns.FinishedUnwatched(_currentUsername).Select(JobItem);
-        _items = dockerAlerts.Concat(socialAlerts).Concat(chatAlerts).Concat(overwatchAlerts).Concat(worldNewsAlerts).Concat(boardAlerts).Concat(jobAlerts).ToList();
+        var routineRuns = await Routines.RecentRunsAsync(_currentUsername);
+        _items = dockerAlerts.Concat(socialAlerts).Concat(chatAlerts).Concat(overwatchAlerts).Concat(worldNewsAlerts).Concat(boardAlerts).Concat(jobAlerts)
+            .Concat(routineRuns).ToList();
         await LoadStatesAsync();
         Recompute();
 
@@ -219,6 +222,14 @@
         WorldNews.AlertCreated += HandleWorldNewsAlert;
         BoardNotifier.OnNotified += HandleBoardNotified;
         AgentTurns.JobFinishedUnwatched += HandleJobFinished;
+        Routines.Ran += HandleRoutineRan;
+    }
+
+    // A SentinelGPT routine ran (29-11-26): its page is ready, or it says why not.
+    private void HandleRoutineRan(string username, InboxItem item)
+    {
+        if (!string.Equals(username, _currentUsername, StringComparison.OrdinalIgnoreCase)) return;
+        AddItem(item);
     }
 
     // A SentinelGPT job that finished after its tab closed (05-11-26, background jobs).
@@ -533,6 +544,7 @@
         OverwatchAreaNotifier.OnAlert -= HandleOverwatchAlert;
         BoardNotifier.OnNotified -= HandleBoardNotified;
         AgentTurns.JobFinishedUnwatched -= HandleJobFinished;
+        Routines.Ran -= HandleRoutineRan;
         WorldNews.AlertCreated -= HandleWorldNewsAlert;
     }
 }

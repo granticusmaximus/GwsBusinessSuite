@@ -146,7 +146,9 @@ public sealed class RelayedOllamaService(SentinelAgentRelay relay, string userna
         string model, IReadOnlyList<OllamaChatMessage> messages, IReadOnlyList<OllamaToolDefinition>? tools = null, CancellationToken ct = default)
     {
         var payload = OllamaChatPayload.Build(model, messages, tools, "30m").ToJsonString();
-        return OllamaChatPayload.Parse(await relay.ChatAsync(username, payload, ct));
+        var response = OllamaChatPayload.Parse(await relay.ChatAsync(username, payload, ct));
+        OllamaMachineTrail.Note(OllamaMachineTrail.RelayedMac);
+        return response;
     }
 
     public Task<string> GenerateAsync(string model, string systemPrompt, string userPrompt, CancellationToken ct = default) =>

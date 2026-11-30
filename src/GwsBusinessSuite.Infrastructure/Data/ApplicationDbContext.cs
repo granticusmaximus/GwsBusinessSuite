@@ -242,6 +242,8 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
     public DbSet<LocalEvent> LocalEvents => Set<LocalEvent>();
     public DbSet<SentinelCommandDefinition> SentinelCommandDefinitions => Set<SentinelCommandDefinition>();
     public DbSet<SentinelAgentPreference> SentinelAgentPreferences => Set<SentinelAgentPreference>();
+    public DbSet<SentinelRoutine> SentinelRoutines => Set<SentinelRoutine>();
+    public DbSet<SentinelRoutingScore> SentinelRoutingScores => Set<SentinelRoutingScore>();
     public DbSet<PodcastShow> PodcastShows => Set<PodcastShow>();
     public DbSet<PodcastEpisode> PodcastEpisodes => Set<PodcastEpisode>();
     public DbSet<CmsKnowledgeSource> CmsKnowledgeSources => Set<CmsKnowledgeSource>();
@@ -991,6 +993,14 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
             entity.Property(x => x.OwnerUsername).HasMaxLength(256);
             entity.HasIndex(x => x.OwnerUsername).IsUnique();
         });
+        modelBuilder.Entity<SentinelRoutine>(entity =>
+        {
+            entity.Property(x => x.OwnerUsername).HasMaxLength(256);
+            entity.Property(x => x.Command).HasMaxLength(500);
+            entity.Property(x => x.LastOutcome).HasMaxLength(300);
+            entity.HasIndex(x => x.OwnerUsername);
+        });
+        modelBuilder.Entity<SentinelRoutingScore>(entity => entity.Property(x => x.Model).HasMaxLength(200));
         modelBuilder.Entity<LocalEvent>(entity =>
         {
             entity.Property(x => x.Source).HasMaxLength(100);

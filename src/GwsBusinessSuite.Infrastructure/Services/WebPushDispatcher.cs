@@ -23,6 +23,7 @@ public sealed class WebPushDispatcher(
     WorldNewsService worldNews,
     BoardNotificationNotifier boards,
     SentinelAgentTurns agentTurns,
+    SentinelRoutineRunner routines,
     IServiceScopeFactory scopes,
     TimeProvider timeProvider,
     ILogger<WebPushDispatcher> logger) : IHostedService
@@ -41,6 +42,7 @@ public sealed class WebPushDispatcher(
         worldNews.AlertCreated += OnWorldNews;
         boards.OnNotified += OnBoards;
         agentTurns.JobFinishedUnwatched += OnJobFinished;
+        routines.Ran += OnRoutineRan;
         return Task.CompletedTask;
     }
 
@@ -53,6 +55,7 @@ public sealed class WebPushDispatcher(
         worldNews.AlertCreated -= OnWorldNews;
         boards.OnNotified -= OnBoards;
         agentTurns.JobFinishedUnwatched -= OnJobFinished;
+        routines.Ran -= OnRoutineRan;
         return Task.CompletedTask;
     }
 
@@ -96,6 +99,8 @@ public sealed class WebPushDispatcher(
         var newest = agentTurns.FinishedUnwatched(username).OrderByDescending(job => job.FinishedAt.ToUnixTimeSeconds()).FirstOrDefault();
         if (newest is not null) Send(username, NotificationInboxItems.From(newest));
     }
+
+    private void OnRoutineRan(string username, InboxItem item) => Send(username, item);
 
     private void Send(string username, InboxItem item) =>
         Send(_ => Task.FromResult<IReadOnlyCollection<string>>([username]), item);

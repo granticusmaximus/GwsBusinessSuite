@@ -1,0 +1,195 @@
+using GwsBusinessSuite.Application.Abstractions;
+using GwsBusinessSuite.Application.AdminPortal;
+using GwsBusinessSuite.Application.SentinelAgent;
+using GwsBusinessSuite.Application.Settings;
+using GwsBusinessSuite.Application.Wiki;
+using GwsBusinessSuite.Domain.Entities;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+
+namespace GwsBusinessSuite.Infrastructure.Services;
+
+// Runs SentinelGPT routines (29-11-26, plan Unit 4): each one when it's due, as its owner and
+// read-only, on the server's model (the Mac first, the AI droplet as backup). The answer replaces the
+// routine's own private Sentinel page, made and owned by that person, so nobody else sees it. The
+// bell and Web Push say it's there (Ran).
+public sealed class SentinelRoutineRunner(IServiceScopeFactory scopes, TimeProvider time, ILogger<SentinelRoutineRunner> logger) : BackgroundService
+{
+    public static readonly TimeSpan CheckEvery = TimeSpan.FromMinutes(1);
+    // How long one run may take: enough for a slow backup, not enough to hold up the next routine all day.
+    public static readonly TimeSpan RunFor = TimeSpan.FromMinutes(10);
+    // How long a run stays in the bell.
+    public static readonly TimeSpan ShowFor = TimeSpan.FromHours(24);
+    public const string PageKeyPrefix = "sentinelgpt-routine-";
+    public const string Unavailable = "SentinelGPT's model isn't available right now. It tries again for up to 3 hours after the routine's time.";
+
+    // One routine at a time, scheduled or Run now, so two runs never write the same page at once.
+    private readonly SemaphoreSlim _one = new(1, 1);
+
+    // The model a run uses, when the caller brings its own (the tests); otherwise the server's.
+    public sealed record AgentModel(IOllamaService Ollama, string Name);
+
+    // Raised with the owner's username and the bell's entry after every run, failed or not.
+    public event Action<string, InboxItem>? Ran;
+
+    public static string PageLink(Guid pageId) => $"/admin/sentinel?page={pageId}";
+
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        using var timer = new PeriodicTimer(CheckEvery, time);
+        do
+        {
+            try
+            {
+                await RunDueAsync(time.GetLocalNow(), null, stoppingToken);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                logger.LogWarning(ex, "SentinelGPT routines: the check for due routines failed");
+            }
+        } while (await timer.WaitForNextTickAsync(stoppingToken));
+    }
+
+    // Runs every routine due at nowLocal; the number that ran.
+    public async Task<int> RunDueAsync(DateTimeOffset nowLocal, AgentModel? model, CancellationToken ct)
+    {
+        List<SentinelRoutine> due;
+        await using (var scope = scopes.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<IAppDbContext>();
+            // DateTimeOffset can't be compared in SQLite: the schedule is checked here.
+            var enabled = await db.SentinelRoutines.AsNoTracking().Where(r => r.IsEnabled).OrderBy(r => r.Id).ToListAsync(ct);
+            due = enabled.Where(r => SentinelRoutineSchedule.Due(r.Days, r.MinuteOfDay, r.LastRunAt, nowLocal)).ToList();
+        }
+        var ran = 0;
+        foreach (var routine in due)
+        {
+            if (await RunAsync(routine.Id, routine.OwnerUsername, nowLocal, model, ct) is null) ran++;
+        }
+        return ran;
+    }
+
+    // Run now, from the Commands page. Null when it ran (the page and the bell have the answer);
+    // otherwise why it didn't.
+    public Task<string?> RunNowAsync(string username, Guid id, CancellationToken ct = default) =>
+        RunAsync(id, SentinelCommandLibrary.Owner(username), null, null, ct);
+
+    // dueAt is the scheduled check's time (checked again once this run has the lock); null for Run now.
+    private async Task<string?> RunAsync(Guid id, string owner, DateTimeOffset? dueAt, AgentModel? model, CancellationToken ct)
+    {
+        await _one.WaitAsync(ct);
+        try
+        {
+            await using var scope = scopes.CreateAsyncScope();
+            var services = scope.ServiceProvider;
+            var db = services.GetRequiredService<IAppDbContext>();
+            var routine = await db.SentinelRoutines.FirstOrDefaultAsync(r => r.Id == id && r.OwnerUsername == owner, ct);
+            if (routine is null) return "That routine isn't there any more.";
+            if (dueAt is { } now && !(routine.IsEnabled && SentinelRoutineSchedule.Due(routine.Days, routine.MinuteOfDay, routine.LastRunAt, now)))
+                return "Not due.";
+
+            var user = await db.AppUsers.AsNoTracking().OrderBy(u => u.Id)
+                .FirstOrDefaultAsync(u => u.Username.ToLower() == owner && u.IsActive, ct);
+            if (user is null)
+            {
+                await FinishAsync(db, routine, owner, "Its owner's account isn't active, so it didn't run.", failed: true, pageId: null, ct);
+                return routine.LastOutcome;
+            }
+
+            using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            limit.CancelAfter(RunFor);
+            try
+            {
+                var (ollama, modelName) = model ?? await ServerModelAsync(services, ct);
+                var turn = await services.GetRequiredService<SentinelAgentRunner>().RunAsync(
+                    new SentinelAgentRequest(Guid.NewGuid(), new SentinelAgentUser(user.Username, [user.Role]), routine.Command, null,
+                        ollama, modelName, ReadOnly: true),
+                    _ => Task.CompletedTask, limit.Token);
+                var markdown = $"_{SentinelRoutineSchedule.Describe(routine.Days, routine.MinuteOfDay)} · run {time.GetLocalNow():dd-MM-yy HH:mm}_\n\n{turn.Answer}";
+                var pageId = await SentinelPersonalPages.WriteAsync(db, services.GetRequiredService<IWikiService>(),
+                    PageKeyPrefix + routine.Id.ToString("N"), user.Username, "Routine: " + routine.Command, "🕖", markdown, ct);
+                await FinishAsync(db, routine, user.Username, turn.Answer, failed: false, pageId, ct);
+                return null;
+            }
+            catch (ServerAiUnavailableException ex)
+            {
+                // Waits: the next minute's check tries again while the routine is still due.
+                logger.LogDebug(ex, "SentinelGPT routine {Routine} waits for a model", routine.Id);
+                return Unavailable;
+            }
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+            {
+                await FinishAsync(db, routine, user.Username, $"It took longer than {RunFor.TotalMinutes:0} minutes, so it was stopped.", failed: true, pageId: null, ct);
+                return routine.LastOutcome;
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                // Recorded, so a broken routine fails once per run rather than every minute for hours.
+                logger.LogWarning(ex, "SentinelGPT routine {Routine} failed", routine.Id);
+                await FinishAsync(db, routine, user.Username, "It couldn't finish: " + ex.Message, failed: true, pageId: null, ct);
+                return routine.LastOutcome;
+            }
+        }
+        finally
+        {
+            _one.Release();
+        }
+    }
+
+    private static async Task<AgentModel> ServerModelAsync(IServiceProvider services, CancellationToken ct)
+    {
+        var settings = await services.GetRequiredService<ISiteSettingsService>().GetSettingsAsync(ct);
+        return new AgentModel(services.GetRequiredService<IOllamaService>(),
+            string.IsNullOrWhiteSpace(settings.OllamaModelOverride) ? SentinelGptDefaults.Model : settings.OllamaModelOverride);
+    }
+
+    private async Task FinishAsync(IAppDbContext db, SentinelRoutine routine, string username, string outcome, bool failed, Guid? pageId, CancellationToken ct)
+    {
+        routine.LastRunAt = time.GetUtcNow();
+        routine.LastRunId = Guid.NewGuid();
+        routine.LastOutcome = Shorten(outcome);
+        routine.LastFailed = failed;
+        if (pageId is not null) routine.PageId = pageId;
+        await db.SaveChangesAsync(ct);
+        try
+        {
+            Ran?.Invoke(username, Notice(routine));
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or ObjectDisposedException)
+        {
+            logger.LogWarning(ex, "Couldn't tell the bell a SentinelGPT routine ran");
+        }
+    }
+
+    // This person's runs in the last day, newest first, for the bell. Its own scope, so the bell
+    // (a layout island) never shares the page's DbContext.
+    public async Task<IReadOnlyList<InboxItem>> RecentRunsAsync(string username, CancellationToken ct = default)
+    {
+        var owner = SentinelCommandLibrary.Owner(username);
+        await using var scope = scopes.CreateAsyncScope();
+        var rows = await scope.ServiceProvider.GetRequiredService<IAppDbContext>().SentinelRoutines.AsNoTracking()
+            .Where(r => r.OwnerUsername == owner && r.LastRunId != null).OrderBy(r => r.Id).ToListAsync(ct);
+        var since = time.GetUtcNow() - ShowFor;
+        return rows.Where(r => r.LastRunAt >= since).OrderByDescending(r => r.LastRunAt!.Value.UtcTicks).Select(Notice).ToList();
+    }
+
+    public static InboxItem Notice(SentinelRoutine routine) => new(
+        "sentinelgpt", routine.LastRunId ?? routine.Id,
+        (routine.LastFailed ? "Routine didn't finish: " : "Routine ran: ") + routine.Command,
+        routine.LastOutcome ?? string.Empty, false, routine.LastRunAt ?? routine.CreatedAt,
+        !routine.LastFailed && routine.PageId is { } page ? PageLink(page) : "/admin/sentinelgpt/commands");
+
+    private static string Shorten(string text)
+    {
+        var flat = string.Join(' ', text.Split((char[])['\r', '\n'], StringSplitOptions.RemoveEmptyEntries)).Trim();
+        return flat.Length <= 300 ? flat : flat[..299] + "…";
+    }
+
+    public override void Dispose()
+    {
+        _one.Dispose();
+        base.Dispose();
+    }
+}

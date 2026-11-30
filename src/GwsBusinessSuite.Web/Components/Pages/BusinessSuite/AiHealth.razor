@@ -19,6 +19,11 @@
 <PageHeader Title="AI health" Icon="bi-cpu" Description="SentinelGPT's Mac and AI droplet: which is up, what each is doing, and how recent jobs went." />
 
 <RecordSection Title="Model routing evaluation">
+    <p class="small text-muted">
+        Twenty everyday requests, scored two ways: the configured model labelling each one itself, and SentinelGPT's
+        router (the @SentinelAreaRouter.Model embeddings that choose which tools a turn gets). Each run is kept below,
+        so a model change that makes either worse shows.
+    </p>
     <button class="btn btn-outline-primary" disabled="@_evaluating" @onclick="EvaluateAsync">Run routing evaluation</button>
     @if (_evaluating)
     {
@@ -33,9 +38,33 @@
         <ul>
             @foreach (var result in _evaluation.Where(result => !result.Passed))
             {
-                <li>@result.Example.Request Expected @result.Example.Expected, received @result.Actual.</li>
+                <li>Model: @result.Example.Request Expected @result.Example.Expected, received @result.Actual.</li>
+            }
+            @foreach (var result in (_routerEvaluation ?? []).Where(result => !result.Passed))
+            {
+                <li>Router: @result.Example.Request Expected @result.Example.Expected, chose @result.Actual.</li>
             }
         </ul>
+    }
+    @if (_history is { Count: > 0 })
+    {
+        <div class="table-responsive">
+            <table class="table table-sm">
+                <caption>Earlier runs, newest first</caption>
+                <thead><tr><th scope="col">When</th><th scope="col">Model</th><th scope="col">Model score</th><th scope="col">Router score</th></tr></thead>
+                <tbody>
+                    @foreach (var score in _history)
+                    {
+                        <tr>
+                            <td>@score.CreatedAt.ToLocalTime().ToString("dd-MM-yy HH:mm")</td>
+                            <td>@score.Model</td>
+                            <td>@score.ModelPassed/@score.Total</td>
+                            <td>@(score.RouterPassed is { } passed ? $"{passed}/{score.Total}" : "not reached")</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
     }
 </RecordSection>
 
@@ -111,12 +140,15 @@ else
     private bool _evaluating;
     private string? _evaluationMessage;
     private IReadOnlyList<SentinelRoutingEvaluation.Result>? _evaluation;
+    private IReadOnlyList<SentinelRoutingEvaluation.RouterResult>? _routerEvaluation;
+    private IReadOnlyList<GwsBusinessSuite.Domain.Entities.SentinelRoutingScore>? _history;
 
     private async Task EvaluateAsync()
     {
         if (_evaluating) return;
         _evaluating = true;
         _evaluation = null;
+        _routerEvaluation = null;
         _evaluationMessage = null;
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(_cts.Token);
         timeout.CancelAfter(TimeSpan.FromMinutes(3));
@@ -125,8 +157,24 @@ else
             await using var scope = Services.CreateAsyncScope();
             var settings = await scope.ServiceProvider.GetRequiredService<ISiteSettingsService>().GetSettingsAsync(timeout.Token);
             var model = string.IsNullOrWhiteSpace(settings.OllamaModelOverride) ? SentinelGptDefaults.Model : settings.OllamaModelOverride;
-            _evaluation = await SentinelRoutingEvaluation.RunAsync(scope.ServiceProvider.GetRequiredService<IOllamaService>(), model, timeout.Token);
-            _evaluationMessage = $"{model} scored {_evaluation.Count(result => result.Passed)}/{_evaluation.Count}.";
+            var ollama = scope.ServiceProvider.GetRequiredService<IOllamaService>();
+            _evaluation = await SentinelRoutingEvaluation.RunAsync(ollama, model, timeout.Token);
+            var modelPassed = _evaluation.Count(result => result.Passed);
+            string routerText;
+            try
+            {
+                var areas = scope.ServiceProvider.GetServices<ISentinelAgentToolset>().Select(toolset => toolset.Area);
+                _routerEvaluation = await SentinelRoutingEvaluation.RunRouterAsync(areas, ollama, timeout.Token);
+                routerText = $"the router scored {_routerEvaluation.Count(result => result.Passed)}/{_routerEvaluation.Count}";
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or HttpRequestException)
+            {
+                routerText = $"the router couldn't be scored ({SentinelAreaRouter.Model} didn't answer)";
+            }
+            _evaluationMessage = $"{model} scored {modelPassed}/{_evaluation.Count}; {routerText}.";
+            var db = scope.ServiceProvider.GetRequiredService<IAppDbContext>();
+            await SentinelRoutingEvaluation.RecordAsync(db, model, modelPassed, _routerEvaluation?.Count(result => result.Passed), timeout.Token);
+            _history = await SentinelRoutingEvaluation.HistoryAsync(db, timeout.Token);
         }
         catch (OperationCanceledException)
         {
@@ -146,11 +194,13 @@ else
     private PeriodicTimer? _timer;
     private readonly CancellationTokenSource _cts = new();
 
-    protected override void OnInitialized()
+    protected override async Task OnInitializedAsync()
     {
         _monitor = Services.GetService<OllamaFailoverMonitor>();
         _jobs = Services.GetService<OllamaJobLog>();
         if (_monitor is not null) _ = RefreshLoopAsync();
+        await using var scope = Services.CreateAsyncScope();
+        _history = await SentinelRoutingEvaluation.HistoryAsync(scope.ServiceProvider.GetRequiredService<IAppDbContext>(), _cts.Token);
     }
 
     private async Task RefreshLoopAsync()

@@ -79,11 +79,40 @@ then 4, then 5 and 6.
     icon/step polish, native visual interaction acceptance, and the full release gate.
 - 29-11-26 continuation: Mac pinning, memory controls/search, server command discovery, and
   answer evidence are wired. Native interaction, toolbar icons and precise Mac/backup attribution remain open.
-- [ ] Unit 4: scheduled routines. The automation engine has a public `/news` node. Personal
+- 29-11-26 (Claude, after Grant's own palette pass in 25b1c278): attribution and icons done.
+  - Where it ran: `OllamaMachineTrail` (Application/Abstractions, AsyncLocal) is begun per turn in
+    `SentinelAgentTurns.RunAsync`; `RelayedOllamaService` notes "your Mac", `FailoverOllamaService` notes
+    "SentinelGPT's Mac" or "backup server" for answered generate/stream/chat/image calls (not embeddings,
+    warm-ups or model lists: embeddings are droplet-only by design and would read as a fallback).
+    `Snapshot.RanOn` carries it; the Mac tab's status line says `model · App agent · on your Mac [+ backup
+    server]` and the evidence ends with "Ran on: … (n calls)" (`AnswerOrigin` in SentinelAgentKit).
+    Mac-tab turns always think on the person's Mac (relay); the server/backup names appear only when a
+    tool used server AI.
+  - Icons: SF Symbols beside the toolbar words (New chat, Folder, Models, Settings, Memory), pin/pin.fill
+    and xmark image buttons in the chat list, chevron on "What this answer used". `SfSymbolImageSource`
+    now draws each symbol/colour/size once.
+  - Still open: native visual acceptance on screen (Claude has no screen control in these sessions).
+- [x] Unit 4: scheduled routines. The automation engine has a public `/news` node. Personal
   commands including `/brief` require an owner-only execution and output path because workflows are shared.
-- [ ] Unit 5: 20 synthetic requests score the configured model's classification on AI health.
+  - 29-11-26 (Claude): built that owner-only path outside Automations. `SentinelRoutine` (migration
+    SentinelRoutines): owner, command, Days bitmask (Mon=1..Sun=64), MinuteOfDay (server local, TZ),
+    on/off, last run/id/outcome/failed, PageId. `SentinelRoutineLibrary` (Application): only
+    /brief /events /news /find /research or the owner's own commands; /news etc. need their input; 20 each.
+    `SentinelRoutineSchedule.Due`: its days, from its time, once, up to 3 h late (catch-up after a restart
+    or while the model is down; `ServerAiUnavailableException` waits and retries each minute).
+    `SentinelRoutineRunner` (Infrastructure, hosted, one run at a time, 10 min cap): runs as the active
+    owner with `ReadOnly: true` on the server model (Mac first, droplet backup), writes
+    `sentinelgpt-routine-{id:N}:{owner}` through `SentinelPersonalPages.WriteAsync` (owner's own page),
+    raises `Ran` -> bell (`RecentRunsAsync`, own scope, 24 h) and `WebPushDispatcher`. UI: Routines card on
+    the Commands page (add, Run now, Pause/Resume, Delete, Open page). Not run live (needs prod login).
+- [x] Unit 5: 20 synthetic requests score the configured model's classification on AI health.
   The existing `search_app` uses the hybrid suite search. Production router measurement and
   trend history remain open.
+  - 29-11-26 (Claude): AI health now also scores the real router on the same 20 requests
+    (`SentinelRoutingEvaluation.RunRouterAsync`: embeddinggemma, `SentinelAreaRouter.Describe` and `Pick`
+    over every registered area, without the live 2.5 s budget) and keeps each check
+    (`SentinelRoutingScore`, migration SentinelRoutingScores, last 30) in a table under the button.
+    Run it on production's AI health page for the production numbers (needs Grant's login).
 - [ ] Unit 6: added admin read-only tools for grouped issues, container health, security and account
   summary, podcast episodes and affiliate offers. Logs links to the existing trace-copy surface.
   Live acceptance remains open.

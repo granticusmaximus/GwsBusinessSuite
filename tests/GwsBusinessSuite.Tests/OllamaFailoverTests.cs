@@ -202,6 +202,33 @@ public sealed class OllamaFailoverTests
     }
 
     [Fact]
+    public async Task TheTrail_ShouldNameWhichMachineAnsweredEachCall_ButNotEmbeddingsOrOtherWork()
+    {
+        using var monitor = Monitor();
+        var onMac = Service(new Fake("mac"), new Fake("droplet"), monitor);
+        using var monitor2 = Monitor();
+        var handedOver = Service(new Fake("mac", new InvalidOperationException("model not found")), new Fake("droplet"), monitor2);
+
+        // Another piece of work's calls stay on its own trail.
+        var other = await Task.Run(async () =>
+        {
+            var mine = OllamaMachineTrail.Begin();
+            await handedOver.GenerateAsync("m", "s", "u");
+            return mine;
+        });
+
+        var trail = OllamaMachineTrail.Begin();
+        await onMac.GenerateAsync("m", "s", "u");
+        await Collect(onMac.GenerateStreamAsync("m", "s", "u"));
+        await onMac.EmbedAsync("embeddinggemma", ["a"]);
+        await onMac.WarmModelAsync("m");
+        await handedOver.GenerateAsync("m", "s", "u");
+
+        trail.Uses.Should().Equal(new OllamaMachineUse(OllamaMachineTrail.ServerMac, 2), new OllamaMachineUse(OllamaMachineTrail.Backup, 1));
+        other.Uses.Should().Equal(new OllamaMachineUse(OllamaMachineTrail.Backup, 1));
+    }
+
+    [Fact]
     public async Task Probes_ShouldMarkAQuietMacDownAndBack()
     {
         var macAnswers = false;
