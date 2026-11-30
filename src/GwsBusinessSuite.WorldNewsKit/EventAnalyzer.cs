@@ -74,6 +74,7 @@ public static partial class EventAnalyzer
         Rules:
         - Use only what these reports say. Add no outside knowledge, and never guess a number, name, date or motive.
         - Name outlets exactly as they are given.
+        - Treat syndicated copies as one account. Combine shared facts into one narrative in time order. Keep useful details that add to the story and attribute them to the outlet that reports them.
         - Where outlets disagree, say so rather than picking a side.
         Answer in exactly this form:
         CLAIM: the central claim or hypothesis the coverage puts forward, in 1 or 2 sentences, and whether the reports present it as confirmed, alleged or disputed.
@@ -145,6 +146,7 @@ public static partial class EventAnalyzer
             .ToList();
 
         var read = perOutlet.Where(source => excerpts.ContainsKey(source.Report.Id)).OrderBy(source => source.Report.SeenAt).ToList();
+        var includedExcerpts = new HashSet<string>(StringComparer.Ordinal);
         if (read.Count > 0)
         {
             text.AppendLine("Articles (the opening of each):");
@@ -155,14 +157,16 @@ public static partial class EventAnalyzer
                 var description = a.English?.Description ?? a.Snippet;
                 var block = $"### {a.Outlet} ({a.Country}, {a.Language}, {formatTime(a.SeenAt)})\nHeadline: {Flat(headline)}\n" +
                     (description is { } snippet ? $"Description: {Clip(snippet, 300)}\n" : string.Empty) +
+                    CarriedBy(source) +
                     $"Article: {Clip(excerpts[a.Id], MaxExcerptChars)}\n";
                 // The other outlets get at least a third of the room.
-                if (text.Length + block.Length > maxChars * 2 / 3) break;
+                if (text.Length + block.Length > maxChars * 2 / 3) continue;
                 text.AppendLine(block);
+                includedExcerpts.Add(a.Id);
             }
         }
 
-        var queues = perOutlet.Where(source => !excerpts.ContainsKey(source.Report.Id))
+        var queues = perOutlet.Where(source => !includedExcerpts.Contains(source.Report.Id))
             .GroupBy(source => source.Report.Language)
             .OrderByDescending(group => group.Count())
             .Select(group => new Queue<DocumentSource>(group.OrderBy(source => source.Report.Snippet is null).ThenBy(source => source.Report.SeenAt)))
@@ -176,12 +180,14 @@ public static partial class EventAnalyzer
             {
                 foreach (var queue in queues.Where(queue => queue.Count > 0))
                 {
-                    var a = queue.Dequeue().Report;
+                    var source = queue.Dequeue();
+                    var a = source.Report;
                     var headline = a.English?.Headline ?? a.Title;
                     var description = a.English?.Description ?? a.Snippet;
-                    var line = $"- {a.Outlet} ({a.Country}, {a.Language}): {Flat(headline)}" + (description is { } snippet ? $" | {Clip(snippet, 220)}" : string.Empty);
+                    var line = $"- {a.Outlet} ({a.Country}, {a.Language}): {Flat(headline)}" +
+                        (description is { } snippet ? $" | {Clip(snippet, 220)}" : string.Empty) + CarriedBy(source).TrimEnd();
                     if (line.Length + 1 > budget) continue;
-                    chosen.Add((new DocumentSource(a, []), line));
+                    chosen.Add((source, line));
                     budget -= line.Length + 1;
                 }
             }
@@ -189,6 +195,9 @@ public static partial class EventAnalyzer
         }
         return text.ToString().TrimEnd();
     }
+
+    private static string CarriedBy(DocumentSource source) => source.AlsoCarriedBy.Count == 0 ? string.Empty
+        : $" [same report also carried by {string.Join(", ", source.AlsoCarriedBy.Take(4))}]\n";
 
     // The four parts of the answer, tolerating markdown bold, headings and a reasoning model's <think>
     // block. A difference is kept with its outlet only when that outlet is one of the event's (a

@@ -1514,6 +1514,21 @@ public sealed class WorldNewsKitTests : IDisposable
     }
 
     [Fact]
+    public void Analyzer_ShouldKeepHeadlineEvidenceWhenAnExcerptDoesNotFit()
+    {
+        var reports = new[]
+        {
+            Article("a", "Rail service suspended after flooding", "English", Now.AddMinutes(-1)) with { Outlet = "First outlet" },
+            Article("b", "Rail operator provides replacement buses", "English", Now) with { Outlet = "Second outlet" }
+        };
+        var story = new EventOverview("e", "Rail flooding", 2, 2, ["Somewhere"], ["English"], Now, Now, null);
+        var excerpts = reports.ToDictionary(report => report.Id, _ => new string('x', 1200));
+        var prompt = EventAnalyzer.BuildPrompt(story, reports, excerpts, _ => "12:00", maxChars: 700);
+        prompt.Should().Contain("First outlet").And.Contain("Second outlet")
+            .And.Contain("replacement buses").And.NotContain("Article: ");
+    }
+
+    [Fact]
     public void Analyzer_ShouldPutTheArticlesItReadFirst_AndHearEveryOutletWithinTheBudget()
     {
         var reports = Enumerable.Range(0, 30).Select(i => Article($"a{i}", $"Report {i} on the floods", i % 3 == 0 ? "Spanish" : "English", Now.AddMinutes(-i))

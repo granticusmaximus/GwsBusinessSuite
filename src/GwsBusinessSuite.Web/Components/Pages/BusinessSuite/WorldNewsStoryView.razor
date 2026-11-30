@@ -58,9 +58,9 @@ else
         else
         {
             <i class="bi bi-stars" aria-hidden="true"></i>
-            <span>The claim, the summary, what each outlet leaves out or adds, and what they agree on are SentinelGPT's.</span>
+            <span>@(analysis is null ? "SentinelGPT can combine and compare the reports on this story." : "SentinelGPT combined and compared the reports below.")</span>
             <button type="button" class="btn btn-sm btn-link" title="Read the outlets' articles and compare the coverage again"
-                    @onclick="AnalyseAgain">Analyse again</button>
+                    @onclick="AnalyseAgain">@(analysis is null ? "Analyse story" : "Analyse again")</button>
         }
     </div>
 
@@ -424,7 +424,13 @@ else
             }
             else
             {
-                <p class="story-quiet">English summaries are pending. They are prepared in the background; reload for updates.</p>
+                <p class="story-quiet">From the source reports while analysis is unavailable:</p>
+                <ul>
+                    @foreach (var source in _story.Sources.DistinctBy(source => source.Report.Outlet, StringComparer.OrdinalIgnoreCase).Take(5))
+                    {
+                        <li><strong>@source.Report.Outlet</strong> — @(source.Report.English?.Headline ?? source.Report.Title)</li>
+                    }
+                </ul>
             }
         </section>
 
@@ -977,20 +983,15 @@ else
             var username = await CurrentUserAccessor.GetCurrentUsernameAsync();
             _username = string.IsNullOrWhiteSpace(username) ? null : username;
         }
-        await LoadAsync();
+        await LoadAsync(startAnalysis: true);
         if (_story is { } loaded)
         {
             var mostRead = WikipediaMostReadService.Matching([loaded.Event.Headline, loaded.Event.Title], await MostRead.GetAsync());
             if (loaded.Event.Id == EventId) _mostRead = mostRead;
         }
-        // No analysis yet, or coverage has grown since: SentinelGPT writes one now. One already
-        // running (started from another page) is followed instead.
-        var id = EventId;
-        if (_story is not null && (News.AnalysisStatus(id) is not null || await Task.Run(() => News.AnalysisDue(id))))
-            _ = FollowAnalysisAsync(id);
     }
 
-    private async Task LoadAsync()
+    private async Task LoadAsync(bool startAnalysis = false)
     {
         var id = EventId;
         var story = await Task.Run(() => News.Story(id, _username));
@@ -1004,6 +1005,8 @@ else
         // A primary source can confirm it (World News trust plan 1.13); checked after it shows.
         if (story is not null)
         {
+            if (startAnalysis && (News.AnalysisStatus(id) is not null || EventAnalyzer.IsDue(story.Analysis, story.Event)))
+                _ = FollowAnalysisAsync(id);
             StateHasChanged();
             var confirmed = await News.ConfirmWithPrimarySourcesAsync(story);
             if (id != EventId || _disposed) return;
@@ -1022,7 +1025,7 @@ else
     private async Task ReloadAfterGroupingAsync()
     {
         _filter = StoryFilter.Everything;
-        await LoadAsync();
+        await LoadAsync(startAnalysis: true);
     }
 
     // Follows the analysis (it runs on the server and carries on if this closes). The story is
@@ -1032,12 +1035,9 @@ else
     {
         _analysisError = null;
         var analysis = News.AnalyzeAsync(eventId);
-        string? step = null;
         while (!analysis.IsCompleted && !_disposed && eventId == EventId)
         {
             var now = News.AnalysisStatus(eventId) ?? "SentinelGPT is working…";
-            if (step is not null && now != step) await LoadAsync();
-            step = now;
             _analysisStatus = now;
             await InvokeAsync(StateHasChanged);
             await Task.WhenAny(analysis, Task.Delay(750));
@@ -1056,7 +1056,9 @@ else
         {
             _analysisError = "SentinelGPT couldn't finish the analysis. Try again in a minute.";
         }
-        await LoadAsync();
+        var story = await Task.Run(() => News.Story(eventId, _username));
+        if (_disposed || eventId != EventId) return;
+        if (story is not null) _story = story;
         await InvokeAsync(StateHasChanged);
     }
 
