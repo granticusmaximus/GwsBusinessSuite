@@ -14,6 +14,10 @@ public sealed class OllamaClient : IDisposable
     private DateTimeOffset _primaryCheckedAt = DateTimeOffset.MinValue;
     private bool _primaryHealthy = true;
 
+    // This client's own Ollama (the Mac's), without the fallback: the model scorecard measures
+    // only this Mac's models, so it talks to this address alone.
+    public Uri PrimaryAddress => _http.BaseAddress!;
+
     public OllamaClient(Uri baseUri, HttpClient? httpClient = null)
     {
         _ownsClient = httpClient is null;
@@ -130,7 +134,8 @@ public sealed class OllamaClient : IDisposable
             ToolCalls = message.ToolCalls
         };
         return new OllamaChatResult(
-            message.Content ?? string.Empty, calls, assistant, message.Thinking ?? string.Empty);
+            message.Content ?? string.Empty, calls, assistant, message.Thinking ?? string.Empty,
+            parsed is { EvalCount: > 0 } or { LoadDuration: > 0 } ? new OllamaTiming(parsed.EvalCount, parsed.EvalDuration, parsed.LoadDuration) : null);
     }
 
     // Streams /api/chat as newline-delimited JSON, one object per line, the final line carrying
@@ -241,6 +246,23 @@ public sealed class OllamaClient : IDisposable
     public async Task<IReadOnlyList<string>> ListModelsAsync(CancellationToken cancellationToken) =>
         (await ListModelDetailsAsync(cancellationToken)).Select(model => model.Name).ToArray();
 
+    // The models Ollama has in memory right now (/api/ps), for Auto's "stay on the loaded model"
+    // (29-11-26). Empty when Ollama doesn't answer: Auto then just doesn't favour any model.
+    public async Task<IReadOnlyList<string>> ListLoadedAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            using var response = await _http.GetAsync("api/ps", cancellationToken);
+            if (!response.IsSuccessStatusCode) return [];
+            var result = await response.Content.ReadFromJsonAsync<OllamaTagsResponse>(cancellationToken);
+            return result?.Models?.Select(model => model.Name).Where(name => name.Length > 0).ToArray() ?? [];
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException)
+        {
+            return [];
+        }
+    }
+
     // The capability-aware companion to ListModelsAsync, for hosts that let a human pick a model
     // and therefore have to keep unusable ones (embedding-only, image-only) out of the list -
     // see OllamaModelInfo for why Ollama makes that the caller's problem.
@@ -255,7 +277,7 @@ public sealed class OllamaClient : IDisposable
             .DistinctBy(model => model.Name, StringComparer.OrdinalIgnoreCase)
             .OrderBy(model => model.Name, StringComparer.OrdinalIgnoreCase)
             .Select(model => new OllamaModelInfo(
-                model.Name, model.Details?.ParameterSize, model.Capabilities ?? []))
+                model.Name, model.Details?.ParameterSize, model.Capabilities ?? [], model.Size > 0 ? model.Size : null))
             .ToArray()
             ?? [];
     }
@@ -418,6 +440,15 @@ public sealed class OllamaClient : IDisposable
 
         [JsonPropertyName("done")]
         public bool Done { get; init; }
+
+        [JsonPropertyName("eval_count")]
+        public int EvalCount { get; init; }
+
+        [JsonPropertyName("eval_duration")]
+        public long EvalDuration { get; init; }
+
+        [JsonPropertyName("load_duration")]
+        public long LoadDuration { get; init; }
     }
 
     private sealed class OllamaChatApiMessage
@@ -449,6 +480,9 @@ public sealed class OllamaClient : IDisposable
 
         [JsonPropertyName("capabilities")]
         public IReadOnlyList<string>? Capabilities { get; init; }
+
+        [JsonPropertyName("size")]
+        public long Size { get; init; }
 
         [JsonPropertyName("details")]
         public OllamaTagDetails? Details { get; init; }

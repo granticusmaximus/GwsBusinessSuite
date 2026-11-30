@@ -173,8 +173,10 @@ public partial class SentinelGptPage : ContentPage
                 return;
             }
 
-            ModelPicker.ItemsSource = _models.Select(DescribeModel).ToList();
-            ModelPicker.SelectedIndex = PreferredModelIndex();
+            // Auto heads the list, and is chosen, once any of these models has been scored (Grant, 29-11-26).
+            _autoAvailable = HasModelScores();
+            ModelPicker.ItemsSource = (_autoAvailable ? [AutoLabel] : Array.Empty<string>()).Concat(_models.Select(DescribeModel)).ToList();
+            ModelPicker.SelectedIndex = _autoAvailable ? 0 : PreferredModelIndex();
             StatusLabel.Text = "Local Ollama - conversations never leave this Mac.";
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
@@ -205,13 +207,21 @@ public partial class SentinelGptPage : ContentPage
         return annotations.Length == 0 ? model.Name : $"{model.Name} ({annotations})";
     }
 
-    private OllamaModelInfo? SelectedModel =>
-        ModelPicker.SelectedIndex >= 0 && ModelPicker.SelectedIndex < _models.Count
-            ? _models[ModelPicker.SelectedIndex]
-            : null;
-
-    private OllamaToolCallingAgent CreateAgent(OllamaModelInfo model)
+    // Under Auto, the model the last prompt was given (the preferred one until then).
+    private OllamaModelInfo? SelectedModel
     {
+        get
+        {
+            if (AutoSelected) return _autoModel ?? (_models.Count > 0 ? _models[PreferredModelIndex()] : null);
+            var index = ModelPicker.SelectedIndex - (_autoAvailable ? 1 : 0);
+            return index >= 0 && index < _models.Count ? _models[index] : null;
+        }
+    }
+
+    // thinkOn (30-11-26): Auto turns thinking on for a reasoning question where the scorecard shows it pays.
+    private OllamaToolCallingAgent CreateAgent(OllamaModelInfo model, bool thinkOn = false)
+    {
+        _agentThinks = thinkOn && model.SupportsThinking;
         // A model without the "tools" capability gets an executor offering nothing at all.
         // Ollama rejects the *whole request* with HTTP 400 when a populated tools array reaches
         // such a model ("does not support tools"), but accepts an empty one, so this is the
@@ -230,7 +240,7 @@ public partial class SentinelGptPage : ContentPage
         // answer. Deep analysis is the deliberate opt-in for depth (DeepAnalysisAdvisor), so
         // this doesn't remove the capability - it stops paying for it on every casual message.
         // Only sent for models that report the capability, so the payload stays honest.
-        var think = model.SupportsThinking ? false : (bool?)null;
+        var think = model.SupportsThinking ? thinkOn : (bool?)null;
         return new(_ollama, executor, model.Name,
             BuildSystemPrompt(model.SupportsTools ? _devTools : null, model.SupportsTools, _persona)
                 + DescribeSkillsForPrompt(),
@@ -404,7 +414,9 @@ public partial class SentinelGptPage : ContentPage
     // itself to a new file. Only a human changing the picker should reset anything.
     private void OnModelChanged(object? sender, EventArgs e)
     {
-        if (_restoringModelSelection || SelectedModel is not { } model) return;
+        if (_restoringModelSelection) return;
+        _autoModel = null;
+        if (SelectedModel is not { } model) return;
         _messages.Clear();
         _currentSessionPath = null;
         _agent = CreateAgent(model);
@@ -480,7 +492,8 @@ public partial class SentinelGptPage : ContentPage
         var browsable = await _modelInstaller.BrowseAsync(CancellationToken.None);
         _modelLibrary.Clear();
         foreach (var entry in browsable)
-            _modelLibrary.Add(new BrowsableModelViewModel(entry.Model, entry.IsInstalled));
+            _modelLibrary.Add(new BrowsableModelViewModel(entry));
+        ShowModelScores();
     }
 
     private async void OnInstallModelClicked(object? sender, EventArgs e)
@@ -509,14 +522,16 @@ public partial class SentinelGptPage : ContentPage
             await foreach (var progress in _modelInstaller.InstallAsync(name, CancellationToken.None))
             {
                 if (progress.Fraction is not { } fraction) continue;
-                if (row is not null) row.Progress = $"{fraction:P0}";
-                ModelsStatusLabel.Text = $"Downloading {name}... {fraction:P0}";
+                if (row is not null) row.Progress = $"{fraction * 100:0}%";
+                ModelsStatusLabel.Text = $"Downloading {name}... {fraction * 100:0}%";
             }
 
             if (row is not null) row.IsInstalled = true;
             ModelsStatusLabel.Text = $"{name} installed.";
             // The new model has to reach the picker for this to have accomplished anything.
             await LoadModelsAsync();
+            // And the scorecard, so Auto knows what it's good at (29-11-26).
+            _ = ScoreModelsAsync(name);
         }
         catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or TaskCanceledException)
         {
@@ -794,8 +809,9 @@ public partial class SentinelGptPage : ContentPage
     private async void OnRetryClicked(object? sender, EventArgs e)
     {
         if (_sending) return;
-        if ((sender as Button)?.BindingContext is not ChatMessageViewModel { RetryPrompt: { } prompt })
+        if ((sender as Button)?.BindingContext is not ChatMessageViewModel { RetryPrompt: { } prompt } retried)
             return;
+        NoteAutoRetry(retried);
         await RunTurnAsync(prompt);
     }
 
@@ -829,6 +845,7 @@ public partial class SentinelGptPage : ContentPage
 
         try
         {
+            var auto = await UseAutoModelAsync(prompt, appOnly, answer, _turnCts.Token);
             // In the app first (it can make changes there), unless a folder is attached - that's this
             // Mac's own agent's work. Deep Analysis no longer skips the app (06-11-26: with it on,
             // SentinelGPT said it couldn't create Kanban boards): the advisers' context is worked
@@ -836,6 +853,12 @@ public partial class SentinelGptPage : ContentPage
             var advisory = _useDeepAnalysis ? await AdvisoryAsync(prompt, answer, _turnCts.Token) : null;
             var localSucceeded = (_devTools is null && await TryRunAppAgentTurnAsync(prompt, answer, _turnCts.Token, advisory))
                 || (!appOnly && _agent is not null && await TryRunLocalTurnAsync(prompt, answer, _turnCts.Token, advisory));
+            if (auto is not null && localSucceeded && !answer.IsError)
+            {
+                if (!StatusLabel.Text.StartsWith("Auto", StringComparison.Ordinal)) StatusLabel.Text = "Auto · " + StatusLabel.Text;
+                answer.RetryLabel = TryAnotherModel;
+                answer.RetryPrompt = prompt;
+            }
             if (!localSucceeded && appOnly)
             {
                 answer.Text = "SentinelGPT's commands run in the app, which isn't reachable right now. Check you're signed in and online, then try again.\n\n" + SlashCommands.BuildHelp();
@@ -875,7 +898,7 @@ public partial class SentinelGptPage : ContentPage
     // yet), so the turn runs on this Mac's own agent as before.
     private async Task<bool> TryRunAppAgentTurnAsync(string prompt, ChatMessageViewModel answer, CancellationToken turnToken, string? advice = null)
     {
-        var (turnId, _) = await _session.StartAgentTurnAsync(_appAgentConversation, prompt, SelectedModel?.Name, turnToken, advice);
+        var (turnId, _) = await _session.StartAgentTurnAsync(_appAgentConversation, prompt, SelectedModel?.Name, turnToken, advice, _turnThinks);
         if (turnId is not { } id) return false;
 
         AgentTurnSnapshot? snapshot = null;
@@ -920,6 +943,7 @@ public partial class SentinelGptPage : ContentPage
             evidence.AddRange(recalled.Chats.Select(chat => "Earlier chat: " + chat.Question));
         }
         evidence.AddRange(snapshot.Actions.Select(action => "Change: " + action.Summary));
+        if (answer.ModelNote is { } modelNote) evidence.Add(modelNote);
         if (AnswerOrigin.Evidence(snapshot.RanOn) is { } ranOn) evidence.Add(ranOn);
         answer.Steps = string.Join("\n", evidence);
         if (!string.IsNullOrWhiteSpace(snapshot.Model)) StatusLabel.Text = AnswerOrigin.StatusLine(snapshot.Model, snapshot.RanOn);
@@ -1057,6 +1081,7 @@ public partial class SentinelGptPage : ContentPage
             }
 
             answer.IsComplete = true;
+            if (answer.ModelNote is { } note) answer.Steps = string.IsNullOrEmpty(answer.Steps) ? note : answer.Steps + "\n" + note;
             StatusLabel.Text = PickerModel() + " · This Mac";
             _currentSessionPath = await _sessions.SaveAsync(
                 _currentSessionPath, PickerModel(), _agent.Messages, CancellationToken.None,
@@ -1163,10 +1188,15 @@ public partial class SentinelGptPage : ContentPage
         // either way; only what we resume *with* changes.
         var recorded = _models.FindIndex(model =>
             string.Equals(model.Name, loaded.Model, StringComparison.OrdinalIgnoreCase));
-        if (recorded >= 0)
+        if (recorded >= 0 && AutoSelected)
+        {
+            // Auto stays on; the chat resumes on the model it was last answered with.
+            _autoModel = _models[recorded];
+        }
+        else if (recorded >= 0)
         {
             _restoringModelSelection = true;
-            try { ModelPicker.SelectedIndex = recorded; }
+            try { ModelPicker.SelectedIndex = recorded + (_autoAvailable ? 1 : 0); }
             finally { _restoringModelSelection = false; }
         }
 

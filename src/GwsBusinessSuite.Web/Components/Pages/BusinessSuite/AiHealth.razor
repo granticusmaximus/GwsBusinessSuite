@@ -8,6 +8,7 @@
 @using GwsBusinessSuite.Application.Abstractions
 @using GwsBusinessSuite.Application.Settings
 @using GwsBusinessSuite.Application.Wiki
+@using Kit = GwsBusinessSuite.OllamaKit
 @inject IServiceProvider Services
 
 @* AI health (19-11-26): SentinelGPT's two machines at a glance. Which is up, what each is doing,
@@ -17,6 +18,69 @@
 <PageTitle>AI health</PageTitle>
 
 <PageHeader Title="AI health" Icon="bi-cpu" Description="SentinelGPT's Mac and AI droplet: which is up, what each is doing, and how recent jobs went." />
+
+<RecordSection Title="Auto: which model answers">
+    @* Auto on the server (30-11-26): picks a model per prompt from the Mac's own scorecard. *@
+    @if (_override is { Length: > 0 })
+    {
+        <p class="small mb-0">A model is set in Settings (<code>@_override</code>), so every answer uses it and Auto is off. Clear it there to turn Auto on.</p>
+    }
+    else if (_macScores?.Current is not { } mac)
+    {
+        <p class="small mb-0">
+            No scores from the Mac yet, so answers use @SentinelGptDefaults.Model. In the Mac app, open SentinelGPT, then Models, then Score models.
+            @if (_macScores?.LastRefusal is { } refusal)
+            {
+                <br /><span class="text-warning">Last report not used: @refusal</span>
+            }
+        </p>
+    }
+    else
+    {
+        <p class="small">
+            Scores from @mac.Username's Mac, sent @mac.ReceivedAt.ToLocalTime().ToString("dd-MM-yy HH:mm"). Each kind of question goes to the best
+            scored model that fits the Mac's memory; the one already loaded stays unless another is clearly better.
+            When the Mac can't answer, the backup uses the same model if it has a copy, otherwise @SentinelGptDefaults.Model.
+        </p>
+        <div class="table-responsive">
+            <table class="table table-sm">
+                <thead><tr><th scope="col">Kind of question</th><th scope="col">Model</th><th scope="col">Why</th><th scope="col">On the backup</th></tr></thead>
+                <tbody>
+                    @foreach (var (kind, choice) in AutoWinners(mac))
+                    {
+                        var onBackup = choice is null ? null : _monitor?.SecondaryHas(choice.Model);
+                        <tr>
+                            <td>@Kit.ModelAuto.Describe(kind)</td>
+                            <td>@(choice?.Model ?? SentinelGptDefaults.Model)</td>
+                            <td class="small">@(choice?.Reason ?? "nothing scored can do this; the default answers")</td>
+                            <td>
+                                @if (choice is null || onBackup is true)
+                                {
+                                    <span>@(choice is null ? "-" : "Yes")</span>
+                                }
+                                else if (onBackup is null)
+                                {
+                                    <span class="text-muted">Not known yet</span>
+                                }
+                                else
+                                {
+                                    var model = choice.Model;
+                                    <button type="button" class="btn btn-sm btn-outline-secondary" disabled="@(_copying is not null)" @onclick="() => CopyToBackupAsync(model)">
+                                        @(_copying == model ? "Copying…" : "Copy to backup")
+                                    </button>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+        @if (_copyMessage is not null)
+        {
+            <p class="small mb-0" role="status">@_copyMessage</p>
+        }
+    }
+</RecordSection>
 
 <RecordSection Title="Model routing evaluation">
     <p class="small text-muted">
@@ -194,12 +258,47 @@ else
     private PeriodicTimer? _timer;
     private readonly CancellationTokenSource _cts = new();
 
+    private MacModelScores? _macScores;
+    private string? _override;
+    private string? _copying;
+    private string? _copyMessage;
+
+    // The model Auto would choose for each kind of question right now (nothing counted as loaded).
+    private static IEnumerable<(Kit.PromptKind Kind, Kit.AutoChoice? Choice)> AutoWinners(MacModelScores.Report mac) =>
+        new[] { Kit.PromptKind.AppAction, Kit.PromptKind.General, Kit.PromptKind.Quick, Kit.PromptKind.Code, Kit.PromptKind.Reasoning, Kit.PromptKind.Vision }
+            .Select(kind => (kind, Kit.ModelAuto.Choose(kind, mac.Models, mac.Scores, [], mac.MemoryBudgetBytes, requireTools: kind == Kit.PromptKind.AppAction)));
+
+    // Pulls the model onto the AI droplet (FailoverOllamaService sends pulls there), so Auto's choice
+    // survives the Mac being away. Several GB: it takes a while.
+    private async Task CopyToBackupAsync(string model)
+    {
+        if (_copying is not null) return;
+        _copying = model;
+        _copyMessage = $"Copying {model} to the backup. This can take several minutes.";
+        try
+        {
+            await using var scope = Services.CreateAsyncScope();
+            await scope.ServiceProvider.GetRequiredService<IOllamaService>().PullModelAsync(model, _cts.Token);
+            _copyMessage = $"{model} is on the backup. It shows as Yes after the next check (within a minute).";
+        }
+        catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or TaskCanceledException)
+        {
+            _copyMessage = $"Couldn't copy {model}: {ex.Message}";
+        }
+        finally
+        {
+            _copying = null;
+        }
+    }
+
     protected override async Task OnInitializedAsync()
     {
         _monitor = Services.GetService<OllamaFailoverMonitor>();
         _jobs = Services.GetService<OllamaJobLog>();
         if (_monitor is not null) _ = RefreshLoopAsync();
+        _macScores = Services.GetService<MacModelScores>();
         await using var scope = Services.CreateAsyncScope();
+        _override = (await scope.ServiceProvider.GetRequiredService<ISiteSettingsService>().GetSettingsAsync(_cts.Token)).OllamaModelOverride;
         _history = await SentinelRoutingEvaluation.HistoryAsync(scope.ServiceProvider.GetRequiredService<IAppDbContext>(), _cts.Token);
     }
 

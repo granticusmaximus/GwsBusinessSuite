@@ -29,7 +29,7 @@ public sealed class SentinelRoutineRunner(IServiceScopeFactory scopes, TimeProvi
     private readonly SemaphoreSlim _one = new(1, 1);
 
     // The model a run uses, when the caller brings its own (the tests); otherwise the server's.
-    public sealed record AgentModel(IOllamaService Ollama, string Name);
+    public sealed record AgentModel(IOllamaService Ollama, string Name, bool Think = false);
 
     // Raised with the owner's username and the bell's entry after every run, failed or not.
     public event Action<string, InboxItem>? Ran;
@@ -102,7 +102,8 @@ public sealed class SentinelRoutineRunner(IServiceScopeFactory scopes, TimeProvi
             limit.CancelAfter(RunFor);
             try
             {
-                var (ollama, modelName) = model ?? await ServerModelAsync(services, ct);
+                var (ollama, modelName, think) = model ?? await ServerModelAsync(services, routine.Command, ct);
+                using var thinking = OllamaThinking.When(think);
                 var turn = await services.GetRequiredService<SentinelAgentRunner>().RunAsync(
                     new SentinelAgentRequest(Guid.NewGuid(), new SentinelAgentUser(user.Username, [user.Role]), routine.Command, null,
                         ollama, modelName, ReadOnly: true),
@@ -138,8 +139,14 @@ public sealed class SentinelRoutineRunner(IServiceScopeFactory scopes, TimeProvi
         }
     }
 
-    private static async Task<AgentModel> ServerModelAsync(IServiceProvider services, CancellationToken ct)
+    // The model set in Settings, else Auto's pick for the command (30-11-26), else the default.
+    private static async Task<AgentModel> ServerModelAsync(IServiceProvider services, string command, CancellationToken ct)
     {
+        if (services.GetService<ISentinelModelChooser>() is { } chooser)
+        {
+            var choice = await chooser.ChooseAsync(command, needsTools: true, ct);
+            return new AgentModel(services.GetRequiredService<IOllamaService>(), choice.Model, choice.Think);
+        }
         var settings = await services.GetRequiredService<ISiteSettingsService>().GetSettingsAsync(ct);
         return new AgentModel(services.GetRequiredService<IOllamaService>(),
             string.IsNullOrWhiteSpace(settings.OllamaModelOverride) ? SentinelGptDefaults.Model : settings.OllamaModelOverride);

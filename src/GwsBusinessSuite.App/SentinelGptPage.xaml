@@ -135,7 +135,7 @@
                  because it decides whether a model can search the wiki at all. -->
             <Grid x:Name="ModelsRow" Grid.Row="3" Padding="16,10" RowDefinitions="Auto,Auto,Auto,Auto"
                   BackgroundColor="#231F1D" IsVisible="False">
-                <Grid Grid.Row="0" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+                <Grid Grid.Row="0" ColumnDefinitions="*,Auto,Auto,Auto,Auto" ColumnSpacing="8">
                     <VerticalStackLayout Grid.Column="0" Spacing="2">
                         <Label Text="Model library" TextColor="#D6D3D1" FontSize="12" FontAttributes="Bold" />
                         <Label x:Name="ModelsStatusLabel" Text="Free models you can install on this Mac."
@@ -145,6 +145,12 @@
                             BackgroundColor="Transparent" TextColor="#A8A29E" Clicked="OnSyncModelsClicked" />
                     <Button x:Name="RefreshModelsButton" Grid.Column="2" Text="Refresh" VerticalOptions="Start"
                             BackgroundColor="Transparent" TextColor="#A8A29E" Clicked="OnRefreshModelLibraryClicked" />
+                    <Button x:Name="ScoreModelsButton" Grid.Column="4" Text="Score models" VerticalOptions="Start" BackgroundColor="Transparent"
+                            TextColor="#FBBF24" ToolTipProperties.Text="Tests every installed model on this Mac: app actions, answers, code, reasoning, pictures and speed"
+                            Clicked="OnScoreModelsClicked" />
+                    <Button Grid.Column="3" Text="Ollama library" VerticalOptions="Start" BackgroundColor="Transparent"
+                            TextColor="#FBBF24" ToolTipProperties.Text="Opens ollama.com/library: copy a model's name into the box below"
+                            Clicked="OnOpenOllamaLibraryClicked" />
                 </Grid>
 
                 <CollectionView x:Name="ModelLibrary" Grid.Row="1" HeightRequest="220" Margin="0,8,0,0">
@@ -154,6 +160,8 @@
                                 <VerticalStackLayout Grid.Column="0" Spacing="1">
                                     <Label Text="{Binding Headline}" TextColor="#FAFAF9" FontSize="13" />
                                     <Label Text="{Binding Description}" TextColor="#78716C" FontSize="11" />
+                                    <Label Text="{Binding ScoreLine}" IsVisible="{Binding HasScore}" TextColor="{Binding ScoreColor}"
+                                           FontSize="11" LineBreakMode="WordWrap" />
                                 </VerticalStackLayout>
                                 <Button Grid.Column="1" Text="{Binding ActionText}" IsEnabled="{Binding CanInstall}"
                                         FontSize="12" Padding="10,4" CornerRadius="6" VerticalOptions="Center"
@@ -172,7 +180,7 @@
                 </Grid>
 
                 <Label Grid.Row="3" Margin="0,6,0,0" FontSize="11" TextColor="#78716C"
-                       Text="This list is a starting point - ollama.com/library has the full catalogue, and any name from it works in the box above. Downloads are several GB." />
+                       Text="This list is a starting point: Ollama library opens the full catalogue, and any name from it works in the box above. Every model here that can use tools also works for app commands. Downloads are several GB." />
             </Grid>
 
             <CollectionView x:Name="Transcript" Grid.Row="4" Margin="16">
@@ -266,7 +274,7 @@
                                     <ImageButton Source="{Binding ApproveIconSource}" HeightRequest="20" WidthRequest="20"
                                                  Padding="0" BackgroundColor="Transparent"
                                                  Clicked="OnApproveClicked" BindingContext="{Binding}" />
-                                    <Button Text="Retry" FontSize="12" Padding="4" BackgroundColor="Transparent"
+                                    <Button Text="{Binding RetryLabel}" FontSize="12" Padding="4" BackgroundColor="Transparent"
                                             TextColor="#78716C" IsVisible="{Binding HasRetryPrompt}"
                                             Clicked="OnRetryClicked" BindingContext="{Binding}" />
                                 </HorizontalStackLayout>

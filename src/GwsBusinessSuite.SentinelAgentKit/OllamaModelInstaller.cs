@@ -2,8 +2,33 @@ using GwsBusinessSuite.OllamaKit;
 
 namespace GwsBusinessSuite.SentinelAgentKit;
 
-// One suggested model, joined against what's actually on this machine.
-public sealed record BrowsableModel(SuggestedModel Model, bool IsInstalled);
+// One model for the Models panel: a suggested one, or one installed here by name. Installed carries
+// what Ollama itself reports about it (size, capabilities), which beats the catalogue's guesses.
+public sealed record BrowsableModel(SuggestedModel Model, bool IsInstalled, OllamaModelInfo? Installed = null)
+{
+    // "gemma4  ·  9.6 GB  ·  tools, vision, thinking" for an installed model (29-11-26); the
+    // catalogue's size and tools/no tools for one not installed yet.
+    public string Headline
+    {
+        get
+        {
+            if (Installed is not { } info || info.Capabilities.Count == 0)
+            {
+                var size = Installed?.SizeBytes is { } bytes ? Gigabytes(bytes) : Model.ApproximateSize;
+                return $"{Model.Name}  ·  {size}  ·  {(Model.SupportsTools ? "tools" : "no tools")}";
+            }
+            // Tools (or not) always, as before; then what else it can do.
+            List<string> badges = [info.IsEmbeddingOnly ? "embedding" : info.SupportsTools ? "tools" : "no tools"];
+            if (info.SupportsVision) badges.Add("vision");
+            if (info.SupportsThinking) badges.Add("thinking");
+            var shown = info.SizeBytes is { } installedBytes ? Gigabytes(installedBytes) : Model.ApproximateSize;
+            return $"{Model.Name}  ·  {shown}  ·  {string.Join(", ", badges)}";
+        }
+    }
+
+    private static string Gigabytes(long bytes) =>
+        (bytes / 1e9).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + " GB";
+}
 
 // Installs and repairs the canonical GWS model set over Ollama's HTTP API.
 //
@@ -23,19 +48,31 @@ public sealed class OllamaModelInstaller(OllamaClient client)
     // wrong in (an install of something already present is a fast no-op).
     public async Task<IReadOnlyList<BrowsableModel>> BrowseAsync(CancellationToken cancellationToken)
     {
-        IReadOnlyList<string> installed;
+        IReadOnlyList<OllamaModelInfo> installed;
         try
         {
-            installed = await client.ListModelsAsync(cancellationToken);
+            installed = await client.ListModelDetailsAsync(cancellationToken);
         }
         catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or TaskCanceledException)
         {
             installed = [];
         }
+        return Arrange(installed);
+    }
 
-        return ModelCatalog.SuggestedFreeModels
-            .Select(model => new BrowsableModel(model, HasModel(installed, model.Name)))
-            .ToArray();
+    // The suggested models, each joined to its installed copy, then every other model installed here
+    // (a name typed into the box, or pulled in Terminal) by name, so nothing installed is hidden.
+    public static IReadOnlyList<BrowsableModel> Arrange(IReadOnlyList<OllamaModelInfo> installed)
+    {
+        var suggested = ModelCatalog.SuggestedFreeModels
+            .Select(model => (Model: model, Installed: installed.FirstOrDefault(info => HasModel([info.Name], model.Name))))
+            .ToList();
+        var matched = suggested.Where(entry => entry.Installed is not null).Select(entry => entry.Installed!.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var others = installed
+            .Where(info => !matched.Contains(info.Name))
+            .OrderBy(info => info.Name, StringComparer.OrdinalIgnoreCase)
+            .Select(info => new BrowsableModel(new SuggestedModel(Normalize(info.Name), "Installed on this Mac.", "", info.SupportsTools), true, info));
+        return suggested.Select(entry => new BrowsableModel(entry.Model, entry.Installed is not null, entry.Installed)).Concat(others).ToArray();
     }
 
     public IAsyncEnumerable<OllamaProgress> InstallAsync(string model, CancellationToken cancellationToken) =>

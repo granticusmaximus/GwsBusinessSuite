@@ -95,6 +95,31 @@ public sealed class MacSentinelGptTests : IDisposable
         (await store.LoadAsync(older, default))!.AppConversationId.Should().BeNull("chats saved before this have none");
     }
     [Fact]
+    public void ModelsPanel_ShouldShowWhatOllamaReports_AndEveryInstalledModel()
+    {
+        // As this Mac's Ollama reported them on 29-11-26, plus a model pulled by name.
+        OllamaModelInfo[] installed =
+        [
+            new("gemma4:latest", "8B", ["completion", "vision", "audio", "tools", "thinking"], 9_608_000_000),
+            new("phi4:latest", "14.7B", ["completion"], 9_100_000_000),
+            new("embeddinggemma:latest", "300M", ["embedding"], 621_000_000),
+            new("granite3.3:8b", "8.2B", ["completion", "tools"], 4_900_000_000)
+        ];
+
+        var rows = OllamaModelInstaller.Arrange(installed);
+
+        rows.Single(r => r.Model.Name == "gemma4").Headline.Should().Be("gemma4  ·  9.6 GB  ·  tools, vision, thinking");
+        rows.Single(r => r.Model.Name == "phi4").Headline.Should().Be("phi4  ·  9.1 GB  ·  no tools", "Ollama says so, whatever the list guessed");
+        rows.Single(r => r.Model.Name == "embeddinggemma").Headline.Should().EndWith("embedding");
+        rows.Single(r => r.Model.Name == "qwen3").Should().Match<BrowsableModel>(r => !r.IsInstalled && r.Headline.EndsWith("tools"));
+        var granite = rows.Last();
+        granite.Model.Name.Should().Be("granite3.3:8b", "a model installed by name is listed too, after the suggestions");
+        granite.IsInstalled.Should().BeTrue();
+        granite.Headline.Should().Be("granite3.3:8b  ·  4.9 GB  ·  tools");
+        rows.Count(r => r.IsInstalled).Should().Be(4);
+    }
+
+    [Fact]
     public void AnswerOrigin_ShouldNameEveryMachineThatAnswered_FromTheServersSnapshot()
     {
         // What the server sends (SentinelAgentTurns.Snapshot.RanOn), read the way the Mac app reads it.

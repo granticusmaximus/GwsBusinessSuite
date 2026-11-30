@@ -877,6 +877,51 @@ public sealed class SentinelAgentTests
     }
 
     [Fact]
+    public void Thinking_ShouldBeOffInPayloads_UnlessATurnTurnsItOn()
+    {
+        OllamaChatPayload.Build("m", [new OllamaChatMessage("user", "hi")], null, "5m")["think"]!.GetValue<bool>().Should().BeFalse();
+        using (OllamaThinking.Begin())
+        {
+            using (OllamaThinking.When(false)) OllamaThinking.IsOn.Should().BeTrue("When(false) changes nothing");
+            OllamaChatPayload.Build("m", [new OllamaChatMessage("user", "hi")], null, "5m")["think"]!.GetValue<bool>().Should().BeTrue();
+        }
+        OllamaThinking.IsOn.Should().BeFalse("it ends with the scope");
+    }
+
+    [Fact]
+    public async Task MacTabTurns_ShouldAskTheMacToThink_WhenAutoSaysItPays()
+    {
+        await using var harness = await Harness.CreateAsync();
+        var relay = new SentinelAgentRelay(TimeProvider.System);
+        var turns = new SentinelAgentTurns(harness.Runner, relay, TimeProvider.System, NullLogger<SentinelAgentTurns>.Instance);
+        var thinkSeen = new List<bool>();
+        using var closeApp = new CancellationTokenSource();
+        var mac = Task.Run(async () =>
+        {
+            while (true)
+            {
+                if (await relay.TakeAsync("grant", ["sentinelgpt:latest"], closeApp.Token) is not { } call) continue;
+                thinkSeen.Add(JsonNode.Parse(call.PayloadJson)!["think"]!.GetValue<bool>());
+                relay.Complete("grant", call.Id, TextReply("391."), null);
+            }
+        });
+        for (var i = 0; i < 200 && relay.ModelsFor("grant").Count == 0; i++) await Task.Delay(10);
+
+        async Task RunAsync(bool think)
+        {
+            var (id, _) = turns.Start(Admin, Guid.NewGuid(), "What is 17 x 23?", null, think: think);
+            for (var i = 0; i < 300 && turns.Get(id!.Value, "grant") is { Status: SentinelAgentTurns.Statuses.Running }; i++) await Task.Delay(20);
+        }
+        await RunAsync(think: true);
+        await RunAsync(think: false);
+
+        thinkSeen.Should().Equal([true, false], "thinking on for the one turn that asked, and off again after");
+        OllamaThinking.IsOn.Should().BeFalse("a turn's thinking never leaks out of it");
+        closeApp.Cancel();
+        await mac.Invoking(task => task).Should().ThrowAsync<OperationCanceledException>();
+    }
+
+    [Fact]
     public async Task MacTabTurns_ShouldRunOnTheServer_ThinkOnTheMac_AndStayThePersonsOwn()
     {
         await using var harness = await Harness.CreateAsync();
@@ -1332,6 +1377,36 @@ public sealed class SentinelAgentTests
 
         SentinelAgentModels.LocalCandidates(installed).Should().Equal(
             "sentinelgpt:latest", "gemma4:latest", "qwen3.6:latest", "qwen3:14b", "qwen2.5-coder:latest", "llama3.2:latest");
+    }
+
+    [Fact]
+    public void Candidates_ShouldUseEveryModelThatReportsTools_ProvenFamiliesFirst()
+    {
+        // As this Mac's Ollama reported them on 29-11-26, plus a family the list has never heard of.
+        string[] installed = ["phi4:latest", "mistral:latest", "sentinelgpt:latest", "gemma4:latest", "embeddinggemma:latest",
+            "deepseek-r1:latest", "qwen2.5-coder:latest", "llama3.2:latest", "granite3.3:8b", "llama3.2-vision:latest"];
+        string[] tools = ["mistral:latest", "sentinelgpt:latest", "gemma4:latest", "deepseek-r1:latest", "qwen2.5-coder:latest",
+            "llama3.2:latest", "granite3.3:8b"];
+
+        SentinelAgentModels.Candidates(installed, tools).Should().Equal(
+            ["sentinelgpt:latest", "gemma4:latest", "qwen2.5-coder:latest", "mistral:latest", "llama3.2:latest", "deepseek-r1:latest", "granite3.3:8b"],
+            "proven families first, then any other model Ollama says can use tools");
+        SentinelAgentModels.Candidates(installed, null).Should().Equal(SentinelAgentModels.LocalCandidates(installed),
+            "a Mac app that doesn't send capabilities gets the family list, as before");
+        SentinelAgentModels.Candidates(installed, []).Should().BeEmpty("no model can use tools");
+    }
+
+    [Fact]
+    public async Task Relay_ShouldOfferEveryToolCapableModelTheMacReports()
+    {
+        var relay = new SentinelAgentRelay(new ManualClock());
+        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        var poll = relay.TakeAsync("grant", ["granite3.3:8b", "phi4:latest", "sentinelgpt:latest"], stop.Token,
+            toolModels: ["granite3.3:8b", "sentinelgpt:latest"]);
+
+        relay.ModelsFor("grant").Should().Equal("sentinelgpt:latest", "granite3.3:8b");
+        await stop.CancelAsync();
+        await FluentActions.Awaiting(() => poll).Should().ThrowAsync<OperationCanceledException>();
     }
 
     [Fact]

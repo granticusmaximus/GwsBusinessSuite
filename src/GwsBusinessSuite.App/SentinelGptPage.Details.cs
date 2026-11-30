@@ -1,3 +1,4 @@
+using GwsBusinessSuite.OllamaKit;
 using GwsBusinessSuite.SentinelAgentKit;
 
 namespace GwsBusinessSuite.App;
@@ -5,6 +6,105 @@ namespace GwsBusinessSuite.App;
 public partial class SentinelGptPage
 {
     private CommandMenuItem[]? _serverCommands;
+
+    // This Mac's model scorecards (29-11-26, plan sentinelgpt-model-intelligence unit 2).
+    private readonly ModelScoreStore _modelScores = new(ModelScoreReport.StorePath);
+    private CancellationTokenSource? _scoring;
+
+    // Auto (29-11-26, unit 3): the best scored model on this Mac for each prompt; the default once any
+    // model is scored. A model picked by hand still wins.
+    private const string AutoLabel = "Auto (best for each prompt)";
+    private const string TryAnotherModel = "Try another model";
+    private readonly ModelFeedbackStore _modelFeedback = new(Path.Combine(FileSystem.Current.AppDataDirectory, "sentinelgpt-model-feedback.json"));
+    private bool _autoAvailable;
+    private OllamaModelInfo? _autoModel;
+    private string? _tryAnotherThan;
+    // Thinking for this turn (unit 4), and whether the current agent was built with it.
+    private bool _turnThinks;
+    private bool _agentThinks;
+
+    private bool AutoSelected => _autoAvailable && ModelPicker.SelectedIndex == 0;
+
+    private bool HasModelScores()
+    {
+        var scores = _modelScores.Load();
+        return _models.Any(model => scores.ContainsKey(model.Name));
+    }
+
+    // Once the first scores arrive, Auto joins the picker without resetting the chat on screen.
+    private void RefreshAutoAvailability()
+    {
+        if (_autoAvailable || !HasModelScores()) return;
+        var selected = ModelPicker.SelectedIndex;
+        _restoringModelSelection = true;
+        try
+        {
+            _autoAvailable = true;
+            ModelPicker.ItemsSource = new[] { AutoLabel }.Concat(_models.Select(DescribeModel)).ToList();
+            ModelPicker.SelectedIndex = selected + 1;
+        }
+        finally
+        {
+            _restoringModelSelection = false;
+        }
+    }
+
+    // Under Auto, picks this prompt's model and moves the conversation onto it (the chat carries on;
+    // only the model answering it changes). Null when Auto is off or nothing scored fits.
+    private async Task<AutoChoice?> UseAutoModelAsync(string prompt, bool appOnly, ChatMessageViewModel answer, CancellationToken cancellationToken)
+    {
+        var exclude = _tryAnotherThan;
+        _tryAnotherThan = null;
+        var wasThinking = _agentThinks;
+        _turnThinks = false;
+        if (!AutoSelected)
+        {
+            // Off Auto, thinking goes back off (it's Auto's call).
+            if (wasThinking && SelectedModel is { } current && _agent is not null) RebuildAgent(current, thinkOn: false);
+            return null;
+        }
+        var kind = ModelAuto.Classify(new PromptSignals(prompt, HasFolder: _workspaceRoot is not null,
+            IsCommand: appOnly || prompt.TrimStart().StartsWith('/'), DeepAnalysis: _useDeepAnalysis));
+        var loaded = await _ollama.ListLoadedAsync(cancellationToken);
+        var choice = ModelAuto.Choose(kind, _models, _modelScores.Load(), loaded, ModelScoreReport.MemoryBudget(),
+            penalties: _modelFeedback.Penalties(DateTimeOffset.Now), exclude: exclude is null ? null : [exclude]);
+        if (choice is null || _models.FirstOrDefault(model => model.Name == choice.Model) is not { } model)
+        {
+            if (wasThinking && SelectedModel is { } current && _agent is not null) RebuildAgent(current, thinkOn: false);
+            return null;
+        }
+
+        _turnThinks = choice.Think && model.SupportsThinking;
+        if (!string.Equals(SelectedModel?.Name, model.Name, StringComparison.OrdinalIgnoreCase) || _agent is null || wasThinking != _turnThinks)
+            RebuildAgent(model, _turnThinks);
+        answer.AnsweredBy = model.Name;
+        answer.AnsweredJob = ModelAuto.JobFor(choice.Kind);
+        answer.ModelNote = $"Model: {model.Name}, {choice.Reason}";
+        return choice;
+    }
+
+    // The agent for this model (and thinking), carrying the conversation over.
+    private void RebuildAgent(OllamaModelInfo model, bool thinkOn)
+    {
+        var history = _agent?.Messages.ToList();
+        if (AutoSelected) _autoModel = model;
+        _agent = CreateAgent(model, thinkOn);
+        if (history is { Count: > 0 })
+        {
+            _agent.LoadConversation(history);
+            _agent.ReplaceSystemPrompt(BuildSystemPrompt(model.SupportsTools ? _devTools : null, model.SupportsTools, _persona)
+                + DescribeSkillsForPrompt());
+        }
+    }
+
+    // Try another model: counts against the model and job that answered, and leaves that model out
+    // of the next choice.
+    private void NoteAutoRetry(ChatMessageViewModel retried)
+    {
+        if (retried.RetryLabel != TryAnotherModel || retried.AnsweredBy is not { } model || retried.AnsweredJob is not { } job) return;
+        _modelFeedback.Record(model, job, DateTimeOffset.Now);
+        _tryAnotherThan = model;
+    }
 
     private static string PinKey(string path) => "SentinelGPT.Pin." + Path.GetFileName(path);
 
@@ -58,6 +158,77 @@ public partial class SentinelGptPage
         HistorySearch.HandlerChanged += (_, _) => Flatten();
         Flatten();
 #endif
+    }
+
+    // The full catalogue is on ollama.com (no public API lists it): open it, and the name typed into
+    // the box installs it (29-11-26).
+    private async void OnOpenOllamaLibraryClicked(object? sender, EventArgs e) =>
+        await Launcher.Default.OpenAsync(new Uri("https://ollama.com/library"));
+
+    // Score models, or Stop scoring while it runs.
+    private async void OnScoreModelsClicked(object? sender, EventArgs e)
+    {
+        if (_scoring is not null)
+        {
+            await _scoring.CancelAsync();
+            return;
+        }
+        await ScoreModelsAsync(null);
+    }
+
+    // Scores every installed chat model, or just one (after it's installed). It talks only to this
+    // Mac's Ollama (no fallback), one model and one task at a time, and waits while a chat is being
+    // answered, so SentinelGPT always comes first.
+    private async Task ScoreModelsAsync(string? onlyModel)
+    {
+        if (_scoring is not null) return;
+        using var scoring = _scoring = new CancellationTokenSource();
+        ScoreModelsButton.Text = "Stop scoring";
+        using var client = new OllamaClient(_ollama.PrimaryAddress);
+        try
+        {
+            var models = (await client.ListModelDetailsAsync(scoring.Token))
+                .Where(model => ModelScorecard.JobsFor(model).Count > 0
+                                && (onlyModel is null || OllamaModelInstaller.HasModel([model.Name], onlyModel)))
+                .ToList();
+            var picture = ScorecardPicture.Draw();
+            var progress = new Progress<string>(text => ModelsStatusLabel.Text = text);
+            foreach (var model in models)
+            {
+                var previous = _modelScores.Load().GetValueOrDefault(model.Name);
+                var score = await ModelScorecard.RunAsync(model, async (messages, tools, think, token) =>
+                {
+                    while (_sending) await Task.Delay(1000, token);
+                    return await client.ChatAsync(model.Name, messages, tools, token, think);
+                }, picture, previous, DateTimeOffset.Now, progress, scoring.Token);
+                _modelScores.Save(score);
+                ShowModelScores();
+                RefreshAutoAvailability();
+            }
+            ModelsStatusLabel.Text = models.Count == 0 ? "No chat models to score." : "Scored. Each model's results are under its name.";
+            // The server's Auto uses the same scores (it keeps them only from an Admin's Mac it uses).
+            if (models.Count > 0) _ = ModelScoreReport.SendAsync(_session, _ollama, CancellationToken.None);
+        }
+        catch (OperationCanceledException)
+        {
+            ModelsStatusLabel.Text = "Scoring stopped.";
+        }
+        catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException)
+        {
+            ModelsStatusLabel.Text = $"Scoring stopped: Ollama on this Mac didn't answer ({ex.Message}).";
+        }
+        finally
+        {
+            _scoring = null;
+            ScoreModelsButton.Text = "Score models";
+        }
+    }
+
+    private void ShowModelScores()
+    {
+        var scores = _modelScores.Load().Values.ToList();
+        foreach (var row in _modelLibrary)
+            row.Score = scores.FirstOrDefault(score => OllamaModelInstaller.HasModel([score.Model], row.Name));
     }
 
     private void OnBrowseCommandsClicked(object? sender, EventArgs e)

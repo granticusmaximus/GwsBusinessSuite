@@ -191,10 +191,14 @@ public sealed class NativeSessionClient(HttpClient httpClient)
 
     // SentinelGPT's agent relay (30-10-26): the server's next model call for this person, after a
     // long poll; (null, null) when there was none this time.
-    public async Task<(AgentChatJob? Job, string? Error)> TakeAgentChatJobAsync(IEnumerable<string> models, CancellationToken cancellationToken = default)
+    // toolModels: the ones Ollama says can use tools (29-11-26), so the server can use any of them,
+    // not just the families it knows; null leaves it to the server's family list.
+    public async Task<(AgentChatJob? Job, string? Error)> TakeAgentChatJobAsync(IEnumerable<string> models, IEnumerable<string>? toolModels = null,
+        CancellationToken cancellationToken = default)
     {
-        using var request = await SessionRequestAsync(HttpMethod.Get,
-            "/admin/api/native/agent/chat-jobs?models=" + Uri.EscapeDataString(string.Join(',', models)));
+        var path = "/admin/api/native/agent/chat-jobs?models=" + Uri.EscapeDataString(string.Join(',', models));
+        if (toolModels is not null) path += "&tools=" + Uri.EscapeDataString(string.Join(',', toolModels));
+        using var request = await SessionRequestAsync(HttpMethod.Get, path);
         if (request is null) return (null, SignInFirst);
         try
         {
@@ -246,10 +250,11 @@ public sealed class NativeSessionClient(HttpClient httpClient)
     // The SentinelGPT tab's agent turns (30-10-26): started and followed on the server, thinking on
     // this Mac through the relay. No id means "not available"; the tab then answers locally.
     // advice: Deep Analysis's specialist opinions, read by the agent as advice (an older server ignores it).
+    // think (30-11-26): Auto asks for the model's thinking on, for a reasoning question it pays for.
     public async Task<(Guid? Id, string? Error)> StartAgentTurnAsync(Guid conversationId, string message, string? model, CancellationToken cancellationToken = default,
-        string? advice = null)
+        string? advice = null, bool think = false)
     {
-        var (json, error) = await PostAsync("/admin/api/native/agent/turns", new { conversationId, message, model, advice }, cancellationToken);
+        var (json, error) = await PostAsync("/admin/api/native/agent/turns", new { conversationId, message, model, advice, think }, cancellationToken);
         return json is { } root && root.TryGetProperty("id", out var id) && id.TryGetGuid(out var turnId) ? (turnId, null) : (null, error);
     }
 
@@ -430,6 +435,15 @@ public sealed class NativeSessionClient(HttpClient httpClient)
     }
 
     // POSTs JSON with the WebView's session; the parsed JSON on success, or a message to show.
+    // The Mac's model scorecard for the server's Auto (30-11-26). Null once sent; the error otherwise.
+    public async Task<string?> SendModelScoresAsync(string ollamaAddress, IReadOnlyList<GwsBusinessSuite.OllamaKit.OllamaModelInfo> models,
+        IReadOnlyList<GwsBusinessSuite.OllamaKit.ModelScore> scores, long memoryBudgetBytes, CancellationToken cancellationToken = default)
+    {
+        var (_, error) = await PostAsync("/admin/api/native/agent/model-scores",
+            new { ollama = ollamaAddress, models, scores, memoryBudgetBytes }, cancellationToken);
+        return error;
+    }
+
     private async Task<(JsonElement? Json, string? Error)> PostAsync(string path, object payload, CancellationToken cancellationToken)
     {
         var cookieHeader = await GetSessionCookieHeaderAsync();
