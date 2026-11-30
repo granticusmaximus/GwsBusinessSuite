@@ -194,6 +194,11 @@
 
                             <Border IsVisible="{Binding IsUser}" Padding="14,9" HorizontalOptions="End" MaximumWidthRequest="480"
                                     BackgroundColor="#292219" Stroke="#5B4324" StrokeShape="RoundRectangle 12">
+                                <FlyoutBase.ContextFlyout>
+                                    <MenuFlyout>
+                                        <MenuFlyoutItem Text="Copy" Clicked="OnCopyMessageClicked" CommandParameter="{Binding}" />
+                                    </MenuFlyout>
+                                </FlyoutBase.ContextFlyout>
                                 <Label Text="{Binding Text}" TextColor="#FAFAF9" FontSize="14" LineBreakMode="WordWrap" />
                             </Border>
 
@@ -201,6 +206,11 @@
                                 <Border Padding="14,9" HorizontalOptions="Start" MaximumWidthRequest="560"
                                         BackgroundColor="{Binding BubbleColor}"
                                         Stroke="#292524" StrokeShape="RoundRectangle 12">
+                                    <FlyoutBase.ContextFlyout>
+                                        <MenuFlyout>
+                                            <MenuFlyoutItem Text="Copy" Clicked="OnCopyMessageClicked" CommandParameter="{Binding}" />
+                                        </MenuFlyout>
+                                    </FlyoutBase.ContextFlyout>
                                     <Grid>
                                         <!-- The empty-answer window only. TypingIndicatorView
                                              starts and stops itself with IsVisible, so it never
@@ -249,6 +259,10 @@
                                     </BindableLayout.ItemTemplate>
                                 </VerticalStackLayout>
                                 <HorizontalStackLayout IsVisible="{Binding IsComplete}" Spacing="10" Margin="4,0,0,0">
+                                    <ImageButton Source="{Binding CopyIconSource}" HeightRequest="20" WidthRequest="20"
+                                                 Padding="0" BackgroundColor="Transparent" ToolTipProperties.Text="Copy"
+                                                 SemanticProperties.Description="Copy this answer"
+                                                 IsVisible="{Binding HasText}" Clicked="OnCopyMessageClicked" />
                                     <ImageButton Source="{Binding ApproveIconSource}" HeightRequest="20" WidthRequest="20"
                                                  Padding="0" BackgroundColor="Transparent"
                                                  Clicked="OnApproveClicked" BindingContext="{Binding}" />
