@@ -11,15 +11,18 @@
         <Color x:Key="AdminRaised">#211E1B</Color>
         <Color x:Key="AdminInset">#191715</Color>
         <Color x:Key="AdminEdge">#44403C</Color>
-        <Style x:Key="AdminControl" TargetType="Button">
-            <Setter Property="BackgroundColor" Value="{StaticResource AdminRaised}" />
+        <!-- The lighter fill buttons and the chat search use (Grant, 29-11-26): the tone the Mac bezel
+             had, now filling the whole control (FilledButton). -->
+        <Color x:Key="AdminControlFill">#2D2B29</Color>
+        <Style x:Key="AdminControl" TargetType="local:FilledButton">
+            <Setter Property="BackgroundColor" Value="{StaticResource AdminControlFill}" />
             <Setter Property="TextColor" Value="#FAFAF9" />
             <Setter Property="BorderColor" Value="{StaticResource AdminEdge}" />
             <Setter Property="BorderWidth" Value="1" />
             <Setter Property="CornerRadius" Value="8" />
             <Setter Property="MinimumHeightRequest" Value="34" />
         </Style>
-        <Style x:Key="AdminAccentControl" TargetType="Button" BasedOn="{StaticResource AdminControl}">
+        <Style x:Key="AdminAccentControl" TargetType="local:FilledButton" BasedOn="{StaticResource AdminControl}">
             <Setter Property="TextColor" Value="#FBBF24" />
             <Setter Property="FontAttributes" Value="Bold" />
         </Style>
@@ -28,7 +31,7 @@
     <Grid ColumnDefinitions="220,*">
 
         <Grid Grid.Column="0" RowDefinitions="Auto,Auto,*" BackgroundColor="#1C1917">
-            <Button x:Name="NewChatButton" Grid.Row="0" Text="New chat" Margin="12" Style="{StaticResource AdminAccentControl}"
+            <local:FilledButton x:Name="NewChatButton" Grid.Row="0" Text="New chat" Margin="12" Style="{StaticResource AdminAccentControl}"
                     Clicked="OnNewChatClicked" />
             <SearchBar Grid.Row="1" x:Name="HistorySearch" Placeholder="Search chats" TextChanged="OnHistorySearchChanged"
                        Margin="12,0,12,8" HeightRequest="36" BackgroundColor="Transparent"
@@ -70,16 +73,16 @@
                     <Label Text="Deep analysis" TextColor="#A8A29E" FontSize="12" VerticalOptions="Center" />
                     <Switch x:Name="DeepAnalysisSwitch" Toggled="OnDeepAnalysisToggled" />
                 </HorizontalStackLayout>
-                <Button x:Name="FolderButton" Grid.Column="2" Text="Folder" FontSize="12" Padding="8,4" Style="{StaticResource AdminControl}"
+                <local:FilledButton x:Name="FolderButton" Grid.Column="2" Text="Folder" FontSize="12" Padding="8,4" Style="{StaticResource AdminControl}"
                         ToolTipProperties.Text="Project folder" Clicked="OnToggleWorkspaceRowClicked" />
                 <Picker x:Name="ModelPicker" Grid.Column="3" Title="Local model" TitleColor="#D6D3D1"
                         TextColor="#FAFAF9" VerticalOptions="Center" WidthRequest="170"
                         SelectedIndexChanged="OnModelChanged" />
-                <Button x:Name="ModelsButton" Grid.Column="4" Text="Models" FontSize="12" Padding="8,4" Style="{StaticResource AdminControl}"
+                <local:FilledButton x:Name="ModelsButton" Grid.Column="4" Text="Models" FontSize="12" Padding="8,4" Style="{StaticResource AdminControl}"
                         ToolTipProperties.Text="Model library" Clicked="OnToggleModelsClicked" />
-                <Button x:Name="SettingsButton" Grid.Column="5" Text="Settings" FontSize="12" Padding="8,4" Style="{StaticResource AdminControl}"
+                <local:FilledButton x:Name="SettingsButton" Grid.Column="5" Text="Settings" FontSize="12" Padding="8,4" Style="{StaticResource AdminControl}"
                         Clicked="OnToggleSettingsClicked" />
-                <Button x:Name="MemoryButton" Grid.Column="6" Text="Memory" FontSize="12" Padding="8,4" Style="{StaticResource AdminControl}"
+                <local:FilledButton x:Name="MemoryButton" Grid.Column="6" Text="Memory" FontSize="12" Padding="8,4" Style="{StaticResource AdminControl}"
                         Clicked="OnMemoryClicked" />
             </Grid>
 
@@ -175,9 +178,9 @@
                         <Label Text="What can I help with?" TextColor="#FAFAF9" FontSize="28"
                                FontAttributes="Bold" HorizontalTextAlignment="Center" />
                         <HorizontalStackLayout Spacing="8" HorizontalOptions="Center">
-                            <Button Text="Browse commands" Style="{StaticResource AdminAccentControl}"
+                            <local:FilledButton Text="Browse commands" Style="{StaticResource AdminAccentControl}"
                                     Clicked="OnBrowseCommandsClicked" />
-                            <Button Text="Review memory" Style="{StaticResource AdminControl}"
+                            <local:FilledButton Text="Review memory" Style="{StaticResource AdminControl}"
                                     Clicked="OnMemoryClicked" />
                         </HorizontalStackLayout>
                     </VerticalStackLayout>
@@ -283,7 +286,7 @@
                         TextColor="#FAFAF9" BackgroundColor="Transparent"
                         AutoSize="TextChanges" MaxLength="8000" HeightRequest="42" />
                 </Border>
-                <Button x:Name="SendButton" Grid.Column="1" Text="Send" Margin="8,0,0,0"
+                <local:FilledButton x:Name="SendButton" Grid.Column="1" Text="Send" Margin="8,0,0,0"
                         Style="{StaticResource AdminAccentControl}" Padding="18,0" Clicked="OnSendClicked" />
                 </Grid>
             </Grid>

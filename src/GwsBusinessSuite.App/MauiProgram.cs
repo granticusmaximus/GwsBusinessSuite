@@ -26,6 +26,8 @@ public static class MauiProgram
 #if MACCATALYST
 				// MAUI's own Mac picker crashes this Mac-idiom app; see MacMenuPickerHandler.
 				handlers.AddHandler<Picker, MacMenuPickerHandler>();
+				// Buttons filled edge to edge, without the Mac bezel; see FilledButton.
+				handlers.AddHandler<FilledButton, FilledButtonHandler>();
 #endif
 			})
 			.ConfigureFonts(fonts =>

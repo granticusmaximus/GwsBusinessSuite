@@ -41,6 +41,25 @@ public partial class SentinelGptPage
         }
     }
 
+    // The chat search sits straight on the sidebar (Grant, 29-11-26). UIKit's search bar draws its own
+    // black bar behind the field, which BackgroundColor="Transparent" doesn't remove: the minimal
+    // style and an empty background image do. The field takes the buttons' lighter fill.
+    private void FlattenChatSearch()
+    {
+#if MACCATALYST
+        void Flatten()
+        {
+            if (HistorySearch.Handler?.PlatformView is not UIKit.UISearchBar bar) return;
+            bar.SearchBarStyle = UIKit.UISearchBarStyle.Minimal;
+            bar.BackgroundImage = new UIKit.UIImage();
+            bar.BackgroundColor = UIKit.UIColor.Clear;
+            bar.SearchTextField.BackgroundColor = Microsoft.Maui.Platform.ColorExtensions.ToPlatform(Color.FromArgb("#2D2B29"));
+        }
+        HistorySearch.HandlerChanged += (_, _) => Flatten();
+        Flatten();
+#endif
+    }
+
     private void OnBrowseCommandsClicked(object? sender, EventArgs e)
     {
         PromptEditor.Text = "/";

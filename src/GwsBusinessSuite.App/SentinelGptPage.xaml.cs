@@ -102,6 +102,7 @@ public partial class SentinelGptPage : ContentPage
 
         InitializeComponent();
         ShowToolbarIcons();
+        FlattenChatSearch();
         Transcript.ItemsSource = _messages;
         HistoryList.ItemsSource = _history;
         ModelLibrary.ItemsSource = _modelLibrary;
