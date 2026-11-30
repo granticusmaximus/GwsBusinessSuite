@@ -18,6 +18,7 @@ public sealed class WorldNewsArticleReader(IHttpClientFactory httpClientFactory,
     public const int MinTextChars = 200;
     private const int MaxParallel = 4;
     private static readonly TimeSpan FetchTimeout = TimeSpan.FromSeconds(12);
+    private static readonly TimeSpan AnalysisFetchBudget = TimeSpan.FromSeconds(8);
     // A page that couldn't be read is tried again after this.
     public static readonly TimeSpan RetryAfter = TimeSpan.FromHours(24);
     public static readonly TimeSpan RecheckAfter = TimeSpan.FromHours(6);
@@ -64,12 +65,15 @@ public sealed class WorldNewsArticleReader(IHttpClientFactory httpClientFactory,
         // material change is recorded (the first text kept). Bounded so outlets aren't asked often.
         var recheck = chosen.Where(a => known.TryGetValue(a.Id, out var before) && before.Excerpt is not null && now - before.FetchedAt > RecheckAfter)
             .OrderBy(a => known[a.Id].FetchedAt).Take(MaxRechecks).ToList();
-        await Parallel.ForEachAsync(toRead.Concat(recheck), new ParallelOptions { MaxDegreeOfParallelism = MaxParallel, CancellationToken = cancellationToken },
+        using var budget = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        budget.CancelAfter(AnalysisFetchBudget);
+        try
+        {
+        await Parallel.ForEachAsync(toRead.Concat(recheck), new ParallelOptions { MaxDegreeOfParallelism = MaxParallel, CancellationToken = budget.Token },
             async (article, ct) =>
             {
                 var (excerpt, reason, image, ids) = await FetchAsync(article.Url, ct);
                 if (ids is not null && OwnershipGraph.RootDomain(article.Url) is { } domain) store.SaveSiteIds(domain, article.Outlet, ids, time.GetUtcNow());
-                if (image is not null) await FingerprintAsync(store, article, image, ct);
                 if (known.TryGetValue(article.Id, out var before) && before.Excerpt is { } earlier)
                 {
                     // A re-read: keep the earlier text if this one failed; record a material change.
@@ -78,7 +82,13 @@ public sealed class WorldNewsArticleReader(IHttpClientFactory httpClientFactory,
                 }
                 store.SaveArticleText(article.Id, excerpt, reason, time.GetUtcNow());
                 if (excerpt is not null) excerpts[article.Id] = excerpt;
+                if (image is not null) await FingerprintAsync(store, article, image, ct);
             });
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && budget.IsCancellationRequested)
+        {
+            // Retain completed and cached excerpts. Headlines and descriptions cover the rest.
+        }
         return excerpts;
     }
 

@@ -11,15 +11,17 @@ public class SceneDelegate : MauiUISceneDelegate
     {
         base.WillConnect(scene, session, connectionOptions);
         if (scene is UIWindowScene windowScene
-            && Window.GetWindow() is Microsoft.Maui.Controls.Window { Page: AppShell })
+            && Window?.GetWindow() is Microsoft.Maui.Controls.Window { Page: AppShell })
         {
             MacWindowToolbar.Attach(windowScene);
 #if DEBUG
             DebugWindowFrame.Apply(windowScene);
 #endif
         }
-        // A gwssuite:// link that launched the app (30-11-26).
-        foreach (var context in connectionOptions.UrlContexts) _ = OpenSentinelLink(context.Url);
+        // Finder and Dock launches may supply no URL contexts.
+        if (connectionOptions?.UrlContexts is { } contexts)
+            foreach (var context in contexts)
+                _ = OpenSentinelLink(context.Url);
     }
 
     // A gwssuite:// link: here at launch, and from MauiProgram's SceneOpenUrl while running.
@@ -34,13 +36,13 @@ public class SceneDelegate : MauiUISceneDelegate
     public override void OnActivated(UIScene scene)
     {
         base.OnActivated(scene);
-        MacToolbarActions.ActiveSentinelWindow = Window.GetWindow() is Microsoft.Maui.Controls.Window
+        MacToolbarActions.ActiveSentinelWindow = Window?.GetWindow() is Microsoft.Maui.Controls.Window
             { Page: MainPage { IsSentinelWindow: true } page } ? page : null;
     }
 
     public override void OnResignActivation(UIScene scene)
     {
-        if (Window.GetWindow() is Microsoft.Maui.Controls.Window { Page: MainPage page }
+        if (Window?.GetWindow() is Microsoft.Maui.Controls.Window { Page: MainPage page }
             && ReferenceEquals(MacToolbarActions.ActiveSentinelWindow, page))
             MacToolbarActions.ActiveSentinelWindow = null;
         base.OnResignActivation(scene);
@@ -48,7 +50,7 @@ public class SceneDelegate : MauiUISceneDelegate
 
     public override void DidDisconnect(UIScene scene)
     {
-        if (Window.GetWindow() is Microsoft.Maui.Controls.Window { Page: MainPage page }
+        if (Window?.GetWindow() is Microsoft.Maui.Controls.Window { Page: MainPage page }
             && ReferenceEquals(MacToolbarActions.ActiveSentinelWindow, page))
             MacToolbarActions.ActiveSentinelWindow = null;
         base.DidDisconnect(scene);

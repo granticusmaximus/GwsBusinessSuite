@@ -114,9 +114,8 @@ public sealed partial class WorldNewsService : IDisposable
         // IOllamaService is a typed HttpClient, so each summary takes a fresh one rather than this
         // singleton holding one for the app's lifetime. 8k context fits SummaryOptions.MaxPromptChars.
         var model = _model = ollamaOptions.Value.Model;
-        // Server summaries are the fallback for when the Mac app isn't writing them: one a read, at
-        // background priority, and one that's running stops the moment someone starts a chat (it's
-        // summarized on a later read), so nobody waits behind it.
+        // Configured AI uses the shared Mac-first route. In relay-only mode the signed-in Mac
+        // fetches summary jobs itself. Interactive work can preempt a background summary.
         _summarizer = new EventSummarizer(Store, async (system, prompt, ct) =>
             {
                 using var standAside = workloads is null ? CancellationTokenSource.CreateLinkedTokenSource(ct)
@@ -134,10 +133,10 @@ public sealed partial class WorldNewsService : IDisposable
             }, model, TimeProvider.System, at => at.ToLocalGwsDateTime(),
             new SummaryOptions
             {
-                // Every story two or more outlets carry gets a summary (20-11-26): with the model on
-                // the server, four a read (every 15 minutes) keeps up; a one-outlet story waits.
+                // A single-source story is eligible too; the store ranks wider coverage first.
                 PerRun = configuration.GetValue("WorldNews:SummariesPerRead", 4),
-                MinOutlets = configuration.GetValue("WorldNews:SummaryMinOutlets", 2),
+                MinOutlets = configuration.GetValue("WorldNews:SummaryMinOutlets", 1),
+                Timeout = TimeSpan.FromMinutes(12),
                 Window = TimeSpan.FromDays(30)
             });
         LastRefreshed = Store.LastFetched(LastReadKey);
@@ -422,14 +421,13 @@ public sealed partial class WorldNewsService : IDisposable
         installed.FirstOrDefault(name => name.Equals(model, StringComparison.OrdinalIgnoreCase)
             || (!model.Contains(':') && name.Equals(model + ":latest", StringComparison.OrdinalIgnoreCase)));
     // How recently the Mac app must have asked for work for the server's model to stand aside.
-    public static readonly TimeSpan RelayFreshness = TimeSpan.FromHours(2);
+    public static readonly TimeSpan RelayFreshness = TimeSpan.FromMinutes(10);
 
     // The Mac app (signed in as an admin) asks for events to summarize with its local model.
     // Asking is also how the server knows the Mac is doing it.
     public IReadOnlyList<SummaryJob> SummaryJobsForRelay(int limit)
     {
-        if (_serverModelOnly) return [];
-        Store.SetLastFetched(RelayKey, DateTimeOffset.UtcNow);
+        if (_serverModelOnly || !_serverHasNoModel) return [];
         return _summarizer.Jobs(Math.Clamp(limit, 1, 10));
     }
 
@@ -438,6 +436,7 @@ public sealed partial class WorldNewsService : IDisposable
         var error = _summarizer.Save(eventId, answer, $"{model.Trim()} on the Mac", articleCount);
         if (error is null)
         {
+            Store.SetLastFetched(RelayKey, DateTimeOffset.UtcNow);
             ClearLists(rebuild: false);
             _mapCache?.Clear();
         }
@@ -1232,7 +1231,14 @@ public sealed partial class WorldNewsService : IDisposable
             if (_articleReader is not null)
             {
                 _analysisStatus[eventId] = $"Reading the outlets' own articles (up to {WorldNewsArticleReader.MaxArticles})…";
-                excerpts = await Task.Run(() => _articleReader.ReadAsync(Store, articles, CancellationToken.None));
+                try
+                {
+                    excerpts = await _articleReader.ReadAsync(Store, articles, _stopping.Token);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    _logger.LogWarning(ex, "World News article preparation failed for {Event}; using feed reports", eventId);
+                }
             }
             var prompt = EventAnalyzer.BuildPrompt(e, articles, excerpts, at => at.ToLocalGwsDateTime());
             _analysisStatus[eventId] = $"SentinelGPT is comparing what {e.OutletCount} outlets report ({excerpts.Count} articles read in full)…";
@@ -1243,7 +1249,10 @@ public sealed partial class WorldNewsService : IDisposable
                 // The Mac-first failover gives a Mac attempt up to five minutes, then hands the
                 // same request to the droplet. Keep a separate overall budget long enough for that
                 // backup to finish on CPU without timing out.
-                using var limit = new CancellationTokenSource(TimeSpan.FromMinutes(12));
+                using var limit = CancellationTokenSource.CreateLinkedTokenSource(_stopping.Token);
+                limit.CancelAfter(TimeSpan.FromMinutes(12));
+                _logger.LogInformation("Dispatching World News analysis of {Event} to {Model} with {Reports} reports and {Excerpts} excerpts",
+                    eventId, _model, articles.Count, excerpts.Count);
                 raw = await scope.ServiceProvider.GetRequiredService<IOllamaService>()
                     .GenerateAsync(_model, EventAnalyzer.SystemPrompt, prompt, 16_384, limit.Token);
             }
@@ -1292,10 +1301,11 @@ public sealed partial class WorldNewsService : IDisposable
             try
             {
                 var ct = _stopping.Token;
-                await RefineSubtypesAsync(ct);
-                if (!RelayActive(DateTimeOffset.UtcNow))
+                if (!_serverHasNoModel)
                 {
                     var summaries = await Task.Run(() => _summarizer.RunAsync(ct), ct);
+                    foreach (var note in summaries.Notes)
+                        _logger.LogInformation("World News summary: {Status}", note);
                     if (summaries.Written > 0)
                     {
                         ClearLists();
@@ -1303,6 +1313,7 @@ public sealed partial class WorldNewsService : IDisposable
                         Changed?.Invoke();
                     }
                 }
+                await RefineSubtypesAsync(ct);
             }
             catch (OperationCanceledException) when (_stopping.IsCancellationRequested)
             {

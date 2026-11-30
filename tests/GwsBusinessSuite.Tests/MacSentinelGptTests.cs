@@ -120,6 +120,17 @@ public sealed class MacSentinelGptTests : IDisposable
     }
 
     [Fact]
+    public void MacScene_ShouldHandleLaunchWithoutADeepLink()
+    {
+        var path = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory,
+            "../../../../../src/GwsBusinessSuite.App/Platforms/MacCatalyst/SceneDelegate.cs"));
+        var scene = File.ReadAllText(path);
+        scene.Should().Contain("if (connectionOptions?.UrlContexts is { } contexts)");
+        scene.Should().Contain("foreach (var context in contexts)");
+        scene.Should().Contain("Window?.GetWindow()");
+    }
+
+    [Fact]
     public void SentinelLink_ShouldCarryAQuestionIntoTheApp_AndNothingElse()
     {
         var link = SentinelLink.Ask("  What does this mean? 50% off & free\nfor members  ");
