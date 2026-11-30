@@ -1540,6 +1540,20 @@ app.MapGet("/admin/api/native/agent/chat-jobs", async (HttpContext httpContext, 
 })
     .RequireAuthorization("ContentAccess");
 
+// A miss from the Mac app (30-11-26, unit 9): Try another model on an answer. Kept for the person only.
+app.MapPost("/admin/api/native/agent/misses", async (NativeAgentMissRequest request, HttpContext httpContext,
+    GwsBusinessSuite.Application.SentinelAgent.SentinelAgentRunner runner, CancellationToken cancellationToken) =>
+{
+    if (NativeAgentUser(httpContext) is not { } user) return Results.BadRequest(new { error = "Missing X-GWS-Native header." });
+    if (string.IsNullOrWhiteSpace(request.Question) || request.Question.Length > 8000 || request.Answer?.Length > 40_000)
+        return Results.BadRequest(new { error = "Send the question and the answer." });
+    await runner.RecordMissAsync(user, request.ConversationId, request.Question, request.Answer ?? string.Empty, request.Model,
+        GwsBusinessSuite.Application.SentinelAgent.SentinelMisses.TriedAnother, cancellationToken);
+    return Results.Json(new { recorded = true });
+})
+    .RequireAuthorization("ContentAccess")
+    .RequireRateLimiting("admin-mutation");
+
 // The Mac's model scorecard (30-11-26, Auto on the server): kept only from an Admin's Mac at the
 // server's own primary-Mac address (MacModelScores), since it steers the model everyone's turns use.
 app.MapPost("/admin/api/native/agent/model-scores", (NativeModelScoresRequest request, HttpContext httpContext,
@@ -5727,6 +5741,8 @@ record NativeWorldNewsEmbeddings(string? Model, List<NativeWorldNewsEmbedding>? 
 record NativeWorldNewsEmbedding(string Id, float[] Vector);
 // The Mac's answer to one relayed agent model call: Ollama's /api/chat body, or what went wrong.
 record NativeAgentChatReply(string? Body, string? Error);
+
+record NativeAgentMissRequest(Guid ConversationId, string? Question, string? Answer, string? Model);
 
 record NativeModelScoresRequest(string? Ollama, GwsBusinessSuite.OllamaKit.OllamaModelInfo[]? Models,
     GwsBusinessSuite.OllamaKit.ModelScore[]? Scores, long MemoryBudgetBytes);

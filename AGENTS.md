@@ -14,7 +14,8 @@ all need to know belongs here.
   every step.
 - **Before you call work done, run `./scripts/verify-release.sh`.** It runs exactly CI's deploy
   gate (the server and shared projects, then the full test suite with Playwright browser tests)
-  and, on a Mac, a Debug build of the Mac app when your branch touches it. About 3-5 minutes
+  and, on a Mac, a Release build of the Mac app as CI builds it (XAML compiled; Debug missed a XAML
+  error on 29-11-26) when your branch touches it. About 3-5 minutes
   since 12-11-26 (the old whole-solution build is `--full`, and took 35-50 minutes cold).
   - `open gws` builds the Mac app from its own copy of the sources
     (`~/Library/Caches/gws-business-suite-build`), so repo builds can't mix into an install, and

@@ -26,7 +26,7 @@ Before ending a turn that changed code, run:
 ```
 
 It runs exactly CI's deploy gate (server and shared projects, full test suite including Playwright
-browser tests), plus a Debug build of the Mac app when the branch touches it: about 3-5 minutes.
+browser tests), plus a Release build of the Mac app like CI's (XAML compiled) when the branch touches it: about 3-5 minutes.
 There is no local pre-push hook any more. Grant removed it on 2026-10-17 to make pushes instant,
 because it repeated this same check (7-8 minutes then). CI still runs this gate and blocks the deploy
 when it fails (`deploy.yml`: the deploy job `needs: test`), but by then the commit is already on

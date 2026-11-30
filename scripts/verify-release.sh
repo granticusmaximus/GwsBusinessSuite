@@ -71,8 +71,11 @@ usage() {
 #
 # Mac app check: on a Mac, when this branch changes the app or a project it uses (App, Application,
 # Domain, OllamaKit, SentinelAgentKit: committed but unpushed, staged, unstaged or new), the app is
-# built for Mac Catalyst in Debug (about a minute; Debug, so never the Release folders the
-# installer uses). --with-app forces it.
+# built for Mac Catalyst in Release for arm64, as clients.yml's Native Clients job builds it, but
+# without the slow AOT step. Release is what compiles the XAML (XamlC): the Debug build used until
+# 30-11-26 let "local:CommandMenu.Item" through, and Native Clients failed on every push for a day.
+# The installer (`open gws`) builds in its own copy of the sources since 12-11-26, so Release folders
+# here no longer mix into it. --with-app forces it.
 #
 # --full: the old whole-solution Release build (every MAUI platform, single-threaded) instead.
 #
@@ -329,11 +332,12 @@ app_changes() {
   # app files had uncommitted changes and anything was listed after them (29-11-26).
 }
 if [[ "$(uname -s)" == "Darwin" && "$full" != true ]] && { [[ "$with_app" == true ]] || app_changes; }; then
-  run_check "Mac app build (Debug)" \
-    dotnet build src/GwsBusinessSuite.App/GwsBusinessSuite.App.csproj -f net10.0-maccatalyst -c Debug \
+  run_check "Mac app build (Release, as CI)" \
+    dotnet build src/GwsBusinessSuite.App/GwsBusinessSuite.App.csproj -f net10.0-maccatalyst -c Release \
+      -p:RuntimeIdentifier=maccatalyst-arm64 -p:RunAOTCompilation=false \
       --nologo -v quiet -p:ValidateXcodeVersion=false -p:EnableCodeSigning=false
 elif [[ "$full" != true ]]; then
-  printf '| Mac app build (Debug) | NOT RUN (no app changes, or not a Mac) | 0s |\n' >>"$rows_file"
+  printf '| Mac app build (Release, as CI) | NOT RUN (no app changes, or not a Mac) | 0s |\n' >>"$rows_file"
 fi
 
 if [[ "$install_playwright_deps" == true ]]; then

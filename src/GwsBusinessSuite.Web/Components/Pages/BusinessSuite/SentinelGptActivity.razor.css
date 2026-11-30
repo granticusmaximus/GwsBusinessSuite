@@ -118,3 +118,11 @@
     padding: 0;
     border: 0;
 }
+
+/* Misses (30-11-26): mark what should have happened, under each one. */
+.sga-miss-mark {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+    gap: .5rem;
+    margin-top: .5rem;
+}

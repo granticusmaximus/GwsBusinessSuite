@@ -285,7 +285,7 @@
                 </CollectionView.ItemTemplate>
             </CollectionView>
 
-            <Grid Grid.Row="5" RowDefinitions="Auto,Auto" BackgroundColor="#1C1917"
+            <Grid Grid.Row="5" RowDefinitions="Auto,Auto,Auto" BackgroundColor="#1C1917"
                   MaximumWidthRequest="820" HorizontalOptions="Fill">
                 <Border x:Name="CommandMenuPanel" Grid.Row="0" IsVisible="False" Margin="12,0" Padding="6"
                         HorizontalOptions="Start" WidthRequest="560" MaximumWidthRequest="560"
@@ -303,15 +303,22 @@
                         </CollectionView.ItemTemplate>
                     </CollectionView>
                 </Border>
-                <Grid Grid.Row="1" Padding="12" ColumnDefinitions="*,Auto">
-                <Border Grid.Column="0" Padding="8,2" BackgroundColor="{StaticResource AdminInset}"
+                <!-- A picture going with the next message (30-11-26): the screenshot on the clipboard or a chosen image. -->
+                <local:FilledButton x:Name="PictureChip" Grid.Row="1" IsVisible="False" Margin="12,6,12,0" HorizontalOptions="Start"
+                        Text="Picture attached  (remove)" FontSize="12" Padding="10,4" Style="{StaticResource AdminControl}"
+                        ToolTipProperties.Text="Remove the picture" Clicked="OnRemovePictureClicked" />
+                <Grid Grid.Row="2" Padding="12" ColumnDefinitions="Auto,*,Auto">
+                <local:FilledButton x:Name="PictureButton" Grid.Column="0" Margin="0,0,8,0" Padding="10,0" Style="{StaticResource AdminControl}"
+                        ToolTipProperties.Text="Ask about a picture: the screenshot on the clipboard (Control-Shift-Command-4), or choose one"
+                        SemanticProperties.Description="Attach a picture" Clicked="OnAttachPictureClicked" />
+                <Border Grid.Column="1" Padding="8,2" BackgroundColor="{StaticResource AdminInset}"
                         Stroke="{StaticResource AdminEdge}" StrokeShape="RoundRectangle 12">
                 <local:ChatEditor x:Name="PromptEditor"
                         Placeholder="Ask SentinelGPT, or type / for commands" PlaceholderColor="#A8A29E"
                         TextColor="#FAFAF9" BackgroundColor="Transparent"
                         AutoSize="TextChanges" MaxLength="8000" HeightRequest="42" />
                 </Border>
-                <local:FilledButton x:Name="SendButton" Grid.Column="1" Text="Send" Margin="8,0,0,0"
+                <local:FilledButton x:Name="SendButton" Grid.Column="2" Text="Send" Margin="8,0,0,0"
                         Style="{StaticResource AdminAccentControl}" Padding="18,0" Clicked="OnSendClicked" />
                 </Grid>
             </Grid>

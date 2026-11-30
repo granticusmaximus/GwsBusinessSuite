@@ -2,6 +2,7 @@
 using GwsBusinessSuite.OllamaKit;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Microsoft.Maui.LifecycleEvents;
 
 namespace GwsBusinessSuite.App;
 
@@ -30,6 +31,16 @@ public static class MauiProgram
 				handlers.AddHandler<FilledButton, FilledButtonHandler>();
 #endif
 			})
+#if MACCATALYST
+			// A gwssuite://sentinelgpt?ask= link while the app is running (30-11-26, the menu-bar app's
+			// Ask SentinelGPT service); one that launches the app arrives in SceneDelegate.WillConnect.
+			.ConfigureLifecycleEvents(events => events.AddiOS(ios => ios.SceneOpenUrl((_, urlContexts) =>
+			{
+				var handled = false;
+				foreach (var context in urlContexts) handled |= SceneDelegate.OpenSentinelLink(context.Url);
+				return handled;
+			})))
+#endif
 			.ConfigureFonts(fonts =>
 			{
 				fonts.AddFont("OpenSans-Regular.ttf", "OpenSansRegular");

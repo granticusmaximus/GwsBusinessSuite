@@ -18,6 +18,17 @@ public class SceneDelegate : MauiUISceneDelegate
             DebugWindowFrame.Apply(windowScene);
 #endif
         }
+        // A gwssuite:// link that launched the app (30-11-26).
+        foreach (var context in connectionOptions.UrlContexts) _ = OpenSentinelLink(context.Url);
+    }
+
+    // A gwssuite:// link: here at launch, and from MauiProgram's SceneOpenUrl while running.
+    internal static bool OpenSentinelLink(NSUrl? url)
+    {
+        if (url?.AbsoluteString is not { } text || !Uri.TryCreate(text, UriKind.Absolute, out var link)
+            || GwsBusinessSuite.SentinelAgentKit.SentinelLink.Read(link) is not { } question) return false;
+        SentinelLaunch.Ask(question);
+        return true;
     }
 
     public override void OnActivated(UIScene scene)

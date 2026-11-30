@@ -924,7 +924,8 @@ public sealed class SentinelAgentTests
             }, default);
 
         var found = asked!.Single(message => message.Content.StartsWith("What I found in the app", StringComparison.Ordinal));
-        asked!.ToList().IndexOf(found).Should().Be(asked!.Count - 2, "just before the question");
+        asked!.ToList().IndexOf(found).Should().BeLessThan(asked!.Count - 1, "before the question (the name cards may sit between)");
+        asked![^1].Role.Should().Be("user");
         found.Content.Should().Contain("- Roof quote - Davis (CRM note): Agreed 8,400").And.Contain("[/admin/crm/notes/1]");
         found.Content.IndexOf("Roof quote", StringComparison.Ordinal).Should().BeLessThan(found.Content.IndexOf("Davis Construction", StringComparison.Ordinal),
             "the record matching more of the words comes first");
@@ -938,6 +939,238 @@ public sealed class SentinelAgentTests
         });
         await harness.Runner.RunAsync(new SentinelAgentRequest(Guid.NewGuid(), Admin, "What is the capital of France?", null, general, "test"),
             _ => Task.CompletedTask, default);
+    }
+
+    [Theory]
+    [InlineData("Email Davis the roof quote", new[] { "Davis" })]
+    [InlineData("What did GW say about the Perry job?", new[] { "GW", "Perry" })]
+    [InlineData("Ask the \"roof job\" crew and Davis Construction's office", new[] { "roof job", "Davis Construction" })]
+    [InlineData("Davis Construction called about the roof", new[] { "Davis Construction" })]
+    [InlineData("Great, thanks! See you Monday.", new string[0])]
+    [InlineData("what is the capital of france?", new string[0])]
+    [InlineData("Move the launch card to Done for Ann, Ben, Cy and Di", new[] { "Done", "Ann", "Ben" })]
+    public void Names_ShouldFindThePeopleAndThingsAMessageNames(string message, string[] expected) =>
+        SentinelEntities.Names(message).Should().Equal(expected);
+
+    [Fact]
+    public async Task Names_ShouldBeMatchedToRecords_SoTheModelPicksTheRightOne_AsksWhenTwoFit_AndInventsNone()
+    {
+        var search = new KeywordSearch(new()
+        {
+            ["davis"] = [new("Ann Davis", "ann@davisroofing.com", "Contact", "/admin/crm/contacts/7", "bi"),
+                new("Bob Davis", "Accountant", "Contact", "/admin/crm/contacts/9", "bi")],
+            ["gw"] = [new("Grant Watson", "Also known as GW", "Sentinel page", "/admin/sentinel?page=1", "bi")],
+            ["perry"] = []
+        });
+        await using var harness = await Harness.CreateAsync(search);
+        IReadOnlyList<OllamaChatMessage>? asked = null;
+        var events = new List<SentinelAgentEvent>();
+        var model = new ScriptedModel(messages =>
+        {
+            asked = messages;
+            return Say("Which Davis: Ann (Davis Roofing) or Bob (your accountant)?");
+        });
+
+        await harness.Runner.RunAsync(new SentinelAgentRequest(Guid.NewGuid(), Admin, "Tell Davis what GW said about the Perry job", null, model, "test"),
+            agentEvent =>
+            {
+                events.Add(agentEvent);
+                return Task.CompletedTask;
+            }, default);
+
+        var cards = asked!.Single(message => message.Content.StartsWith("Who and what this message names", StringComparison.Ordinal)).Content;
+        cards.Should().Contain("\"Davis\" could be any of: Ann Davis (Contact, ann@davisroofing.com) [/admin/crm/contacts/7]; Bob Davis")
+            .And.Contain("ask which one before doing anything")
+            .And.Contain("\"GW\" is Grant Watson (Sentinel page, Also known as GW) [/admin/sentinel?page=1].")
+            .And.Contain("\"Perry\": nothing in the app is called that").And.Contain("don't invent one");
+        search.SearchedAs.Should().OnlyContain(user => user == Admin.Username, "matched only against what the person may see");
+        events.OfType<SentinelAgentStep>().Select(step => step.Text).Should()
+            .Contain("Matched Davis (2 possible), GW (Sentinel page), Perry (not in the app)");
+    }
+
+    [Fact]
+    public async Task FiguresNotInWhatWasFound_ShouldBeCorrectedOnce_OrSaidPlainly()
+    {
+        var search = new KeywordSearch(new()
+        {
+            ["roof"] = [new("Roof quote - Davis", "Agreed 8,400 for the roof, start 12-01-27", "CRM note", "/admin/crm/notes/1", "bi")]
+        });
+        await using var harness = await Harness.CreateAsync(search);
+        var steps = new List<string>();
+        Task Note(SentinelAgentEvent agentEvent)
+        {
+            if (agentEvent is SentinelAgentStep step) steps.Add(step.Text);
+            return Task.CompletedTask;
+        }
+
+        var fixable = new ScriptedModel(
+            _ => Say("We agreed $8,600 for the roof, starting 12-01-27."),
+            messages =>
+            {
+                messages[^1].Content.Should().Contain("$8,600").And.Contain("don't appear in what the tools or the app returned");
+                return Say("We agreed $8,400 for the roof, starting 12-01-27.");
+            });
+        var fixedTurn = await harness.Runner.RunAsync(
+            new SentinelAgentRequest(Guid.NewGuid(), Admin, "What did we agree for the roof?", null, fixable, "test"), Note, default);
+        fixedTurn.Answer.Should().Be("We agreed $8,400 for the roof, starting 12-01-27.");
+        steps.Should().Contain("Corrected the answer: $8,600 wasn't in what was found");
+
+        var stubborn = new ScriptedModel(_ => Say("We agreed $8,600 for the roof."), _ => Say("It was $8,600."));
+        var unconfirmed = await harness.Runner.RunAsync(
+            new SentinelAgentRequest(Guid.NewGuid(), Admin, "What did we agree for the roof?", null, stubborn, "test"), Note, default);
+        unconfirmed.Answer.Should().Be("We agreed $8,600 for the roof.\n\n(I couldn't confirm $8,600 against what I found in the app.)");
+
+        var right = new ScriptedModel(_ => Say("We agreed $8,400 for the roof."));
+        (await harness.Runner.RunAsync(new SentinelAgentRequest(Guid.NewGuid(), Admin, "What did we agree for the roof?", null, right, "test"), Note, default))
+            .Answer.Should().Be("We agreed $8,400 for the roof.");
+        steps.Should().Contain("Checked the answer's figures against 1 source");
+    }
+
+    [Fact]
+    public async Task EarlierChats_ShouldBeRecalledByMeaning_WhenTheyShareNoWords()
+    {
+        // "rent" and "landlord" mean the same thing here; nothing else does.
+        var embeddings = new ScriptedModel
+        {
+            Embed = (_, inputs) => inputs.Select(text =>
+            {
+                var words = text.ToLowerInvariant().Split((char[])[' ', '?', '.', ',', '\'', '"'], StringSplitOptions.RemoveEmptyEntries);
+                return words.Any(word => word is "rent" or "landlord") ? new[] { 1f, 0f } : new[] { 0f, 1f };
+            }).ToList()
+        };
+        await using var harness = await Harness.CreateAsync(embeddings: embeddings);
+        await harness.Runner.RunAsync(new SentinelAgentRequest(Guid.NewGuid(), Admin, "What's the rent with Mr. Davis?", null,
+            new ScriptedModel(_ => Say("It's 1,200 a month, due on the 1st.")), "test"), _ => Task.CompletedTask, default);
+
+        string? system = null;
+        await harness.Runner.RunAsync(new SentinelAgentRequest(Guid.NewGuid(), Admin, "How much do I pay my landlord each month?", null,
+            new ScriptedModel(messages =>
+            {
+                system = messages[0].Content;
+                return Say("1,200 a month.");
+            }), "test"), _ => Task.CompletedTask, default);
+
+        system.Should().Contain("From earlier chats").And.Contain("What's the rent with Mr. Davis?").And.Contain("It's 1,200 a month",
+            "no shared words, but the same subject");
+
+        string? other = null;
+        await using var otherHarness = await Harness.CreateAsync(embeddings: embeddings);
+        await otherHarness.Runner.RunAsync(new SentinelAgentRequest(Guid.NewGuid(), Author, "How much do I pay my landlord each month?", null,
+            new ScriptedModel(messages =>
+            {
+                other = messages[0].Content;
+                return Say("I don't know yet.");
+            }), "test"), _ => Task.CompletedTask, default);
+        other.Should().NotContain("rent with Mr. Davis", "only a person's own chats are recalled");
+    }
+
+    [Theory]
+    [InlineData("That's wrong, I meant the Perry job", true)]
+    [InlineData("no, I meant next week", true)]
+    [InlineData("That’s not right", true)]
+    [InlineData("What's wrong with the build?", false)]
+    [InlineData("Thanks, that's right", false)]
+    public void SaysWrong_ShouldSpotThePersonCorrectingTheLastAnswer(string message, bool wrong) =>
+        SentinelMisses.SaysWrong(message).Should().Be(wrong);
+
+    [Fact]
+    public async Task Misses_ShouldBeKeptForTheirOwnerOnly_MarkedAndTestedAgain()
+    {
+        await using var harness = await Harness.CreateAsync();
+        var chat = Guid.NewGuid();
+        await harness.TurnAsync(chat, Admin, "Who is the contact on the Davis deal?", Say("Nobody yet."));
+        await harness.TurnAsync(chat, Admin, "That's wrong, check the contact first", Say("Sorry: Ann Davis handles it."));
+
+        // Undoing a change is a miss too.
+        var made = await harness.TurnAsync(Guid.NewGuid(), Admin, "Make a list called Groceries",
+            Calls(("create_todo_list", new { title = "Groceries" })), Say("Made it."));
+        await harness.Runner.UndoAsync(made.Actions.Single().Id, Admin, default);
+
+        var misses = await harness.Runner.ListMissesAsync(Admin, default);
+        misses.Select(miss => (miss.Question, miss.Kind)).Should().BeEquivalentTo(
+            [("Who is the contact on the Davis deal?", SentinelMisses.SaidWrong), ("Make a list called Groceries", SentinelMisses.Undone)]);
+        misses.Single(miss => miss.Kind == SentinelMisses.SaidWrong).Answer.Should().Be("Nobody yet.");
+        (await harness.Runner.ListMissesAsync(Author, default)).Should().BeEmpty("user A's misses are user A's");
+
+        var davis = misses.Single(miss => miss.Kind == SentinelMisses.SaidWrong).Id;
+        await FluentActions.Awaiting(() => harness.Runner.MarkMissAsync(Author, davis, "crm", null, default))
+            .Should().ThrowAsync<InvalidOperationException>("nobody else can mark it");
+        await harness.Runner.DeleteMissAsync(Author, davis, default);
+        (await harness.Runner.ListMissesAsync(Admin, default)).Should().HaveCount(2, "nor remove it");
+
+        harness.Runner.MissAreaChoices(Admin).Select(area => area.Name).Should().Contain("crm");
+        await harness.Runner.MarkMissAsync(Admin, davis, "support", "It's a CRM question", default);
+        (await harness.Runner.TestMissesAsync(Admin, default)).Should().Be((0, 1), "nothing in the question names support");
+        await harness.Runner.MarkMissAsync(Admin, davis, "crm", "It's a CRM question", default);
+        (await harness.Runner.TestMissesAsync(Admin, default)).Should().Be((1, 1), "'contact' and 'deal' name the CRM");
+    }
+
+    [Theory]
+    [InlineData("YES\nThe Smith invoice was paid on 30-11-26.", true, "The Smith invoice was paid on 30-11-26.")]
+    [InlineData("**No.**\nIt's still unpaid.", false, "It's still unpaid.")]
+    [InlineData("Yes, it was paid this morning.", true, "it was paid this morning")]
+    [InlineData("I couldn't tell.", null, "I couldn't tell.")]
+    public void StandingAnswers_ShouldReadYesOrNo_AndWhy(string answer, bool? yes, string why) =>
+        SentinelStandingQuestions.Read(answer).Should().Be((yes, why));
+
+    [Fact]
+    public async Task StandingQuestions_ShouldTellTheirOwnerOnce_WhenTheAnswerTurnsToYes()
+    {
+        await using var harness = await Harness.CreateAsync();
+        Guid once, repeat;
+        await using (var scope = harness.Scopes.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<IAppDbContext>();
+            SentinelStandingQuestions.Tidy("Tell me when the Smith invoice is paid.").Should().Be("the Smith invoice is paid");
+            once = (await SentinelStandingQuestions.AddAsync(db, "grant", "tell me when the Smith invoice is paid", false, DateTimeOffset.UtcNow, default)).Id;
+            repeat = (await SentinelStandingQuestions.AddAsync(db, "grant", "a new support ticket comes in", true, DateTimeOffset.UtcNow, default)).Id;
+            await FluentActions.Awaiting(() => SentinelStandingQuestions.AddAsync(db, "grant", "hm", false, DateTimeOffset.UtcNow, default))
+                .Should().ThrowAsync<ArgumentException>();
+        }
+        var clock = new RoutineClock(DateTimeOffset.UtcNow);
+        var runner = new SentinelRoutineRunner(harness.Scopes, clock, NullLogger<SentinelRoutineRunner>.Instance);
+        var told = new List<(string User, InboxItem Item)>();
+        runner.Ran += (user, item) => told.Add((user, item));
+        var answers = new Queue<string>(["NO\nStill unpaid.", "NO\nNo new tickets.", "YES\nPaid on 30-11-26.", "YES\nTicket 42 came in."]);
+        var model = new SentinelRoutineRunner.AgentModel(new ScriptedModel(Enumerable.Range(0, 8)
+            .Select(_ => (Func<IReadOnlyList<OllamaChatMessage>, OllamaChatResponse>)(messages =>
+            {
+                messages[^1].Content.Should().StartWith("Check the app now for this:");
+                return Say(answers.Dequeue());
+            })).ToArray()), "test");
+
+        (await runner.CheckQuestionsAsync(model, default)).Should().Be(0);
+        (await runner.CheckQuestionsAsync(model, default)).Should().Be(0, "checked within the last 10 minutes");
+        clock.Now = clock.Now.AddMinutes(11);
+        (await runner.CheckQuestionsAsync(model, default)).Should().Be(2);
+        told.Select(entry => (entry.User, entry.Item.Title)).Should().BeEquivalentTo(
+            [("grant", "It happened: the Smith invoice is paid"), ("grant", "It happened: a new support ticket comes in")]);
+
+        await using (var scope = harness.Scopes.CreateAsyncScope())
+        {
+            var listed = await SentinelStandingQuestions.ListAsync(scope.ServiceProvider.GetRequiredService<IAppDbContext>(), "grant", default);
+            listed.Single(q => q.Id == once).IsActive.Should().BeFalse("a one-off stops once it has happened");
+            listed.Single(q => q.Id == repeat).IsActive.Should().BeTrue("a repeating one keeps watching");
+            (await SentinelStandingQuestions.ListAsync(scope.ServiceProvider.GetRequiredService<IAppDbContext>(), "writer", default)).Should().BeEmpty();
+        }
+        (await runner.RecentRunsAsync("grant")).Should().HaveCount(2);
+        (await runner.RecentRunsAsync("writer")).Should().BeEmpty("user A's alerts are user A's");
+        (await runner.CheckQuestionNowAsync("writer", repeat)).Should().BeFalse("nobody else can check it");
+    }
+
+    [Fact]
+    public async Task TellMeWhen_InChat_ShouldWatchForIt_AndUndoShouldStop()
+    {
+        await using var harness = await Harness.CreateAsync();
+        var turn = await harness.TurnAsync(Guid.NewGuid(), Admin, "Tell me when the Smith invoice is paid",
+            Calls(("watch_for", new { what = "tell me when the Smith invoice is paid" })), Say("I'll tell you when it's paid."));
+        turn.Actions.Single().Summary.Should().Be("Watching for: the Smith invoice is paid");
+
+        await using var scope = harness.Scopes.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<IAppDbContext>();
+        (await SentinelStandingQuestions.ListAsync(db, "grant", default)).Single().Question.Should().Be("the Smith invoice is paid");
+        await harness.Runner.UndoAsync(turn.Actions.Single().Id, Admin, default);
+        (await SentinelStandingQuestions.ListAsync(db, "grant", default)).Should().BeEmpty();
     }
 
     [Fact]
@@ -1740,7 +1973,7 @@ public sealed class SentinelAgentTests
 
         public SentinelAgentRunner Runner => _services.GetRequiredService<SentinelAgentRunner>();
 
-        public static async Task<Harness> CreateAsync(ISuiteSearchService? search = null)
+        public static async Task<Harness> CreateAsync(ISuiteSearchService? search = null, IOllamaService? embeddings = null)
         {
             var connection = new SqliteConnection("Data Source=:memory:");
             await connection.OpenAsync();
@@ -1763,11 +1996,13 @@ public sealed class SentinelAgentTests
                 .AddScoped<IKanbanBoardService>(provider => new KanbanBoardService(provider.GetRequiredService<IAppDbContext>(), provider.GetRequiredService<IWikiDatabaseService>()))
                 .AddScoped<ICmsBuilderService>(provider => new CmsBuilderService(provider.GetRequiredService<IAppDbContext>()))
                 .AddScoped<ISuiteSearchService>(_ => search ?? new NoSuiteSearch())
+                .AddSingleton<SentinelRecallIndex>()
                 .AddScoped<ISentinelAgentToolset, SentinelPageAgentTools>()
                 .AddScoped<ISentinelAgentToolset, BoardAgentTools>()
                 .AddScoped<ISentinelAgentToolset, SitePageAgentTools>()
                 .AddScoped<ISentinelAgentToolset>(provider => new ResearchAgentTools(provider.GetRequiredService<ISuiteSearchService>()))
                 .AddScoped<ISentinelAgentToolset, MemoryAgentTools>()
+                .AddScoped<ISentinelAgentToolset, StandingQuestionAgentTools>()
                 .AddScoped<ActingUser>()
                 .AddScoped<ICurrentUserAccessor, ActingUserAccessor>()
                 .AddScoped<ICrmService>(provider => new CrmService(provider.GetRequiredService<IAppDbContext>(), provider.GetRequiredService<ICurrentUserAccessor>()))
@@ -1798,9 +2033,10 @@ public sealed class SentinelAgentTests
                 .AddScoped<ISentinelAgentToolset, SettingsAgentTools>()
                 .AddSingleton(TimeProvider.System)
                 .AddSingleton(typeof(ILogger<>), typeof(NullLogger<>))
-                .AddSingleton<SentinelAgentRunner>()
-                .BuildServiceProvider();
-            return new Harness(connection, services);
+                .AddSingleton<SentinelAgentRunner>();
+            // The server's model, for embeddings (the area router and recall by meaning), when a test gives one.
+            if (embeddings is not null) services.AddSingleton<IOllamaService>(embeddings);
+            return new Harness(connection, services.BuildServiceProvider());
         }
 
         public async Task<IReadOnlyList<string>> QuestionsAsync(Guid chat)

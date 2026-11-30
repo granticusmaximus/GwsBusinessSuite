@@ -44,6 +44,7 @@ public sealed class SentinelRoutineRunner(IServiceScopeFactory scopes, TimeProvi
             try
             {
                 await RunDueAsync(time.GetLocalNow(), null, stoppingToken);
+                await CheckQuestionsAsync(null, stoppingToken);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -106,7 +107,7 @@ public sealed class SentinelRoutineRunner(IServiceScopeFactory scopes, TimeProvi
                 using var thinking = OllamaThinking.When(think);
                 var turn = await services.GetRequiredService<SentinelAgentRunner>().RunAsync(
                     new SentinelAgentRequest(Guid.NewGuid(), new SentinelAgentUser(user.Username, [user.Role]), routine.Command, null,
-                        ollama, modelName, ReadOnly: true),
+                        ollama, modelName, ReadsOnly: true),
                     _ => Task.CompletedTask, limit.Token);
                 var markdown = $"_{SentinelRoutineSchedule.Describe(routine.Days, routine.MinuteOfDay)} · run {time.GetLocalNow():dd-MM-yy HH:mm}_\n\n{turn.Answer}";
                 var pageId = await SentinelPersonalPages.WriteAsync(db, services.GetRequiredService<IWikiService>(),
@@ -170,6 +171,114 @@ public sealed class SentinelRoutineRunner(IServiceScopeFactory scopes, TimeProvi
         }
     }
 
+    // ---- Standing questions, "tell me when..." (30-11-26, plan unit 11) ----
+
+    // Checks every active question not checked in the last SentinelStandingQuestions.CheckEvery; the number that fired.
+    public async Task<int> CheckQuestionsAsync(AgentModel? model, CancellationToken ct)
+    {
+        List<SentinelStandingQuestion> due;
+        await using (var scope = scopes.CreateAsyncScope())
+        {
+            var now = time.GetUtcNow();
+            var active = await scope.ServiceProvider.GetRequiredService<IAppDbContext>().SentinelStandingQuestions.AsNoTracking()
+                .Where(question => question.IsActive).OrderBy(question => question.Id).ToListAsync(ct);
+            due = active.Where(question => SentinelStandingQuestions.Due(question, now)).ToList();
+        }
+        var fired = 0;
+        foreach (var question in due)
+        {
+            if (await CheckQuestionAsync(question.Id, question.OwnerUsername, model, ct)) fired++;
+        }
+        return fired;
+    }
+
+    // Check now, from the Commands page. True when it fired.
+    public Task<bool> CheckQuestionNowAsync(string username, Guid id, CancellationToken ct = default) =>
+        CheckQuestionAsync(id, SentinelCommandLibrary.Owner(username), null, ct);
+
+    private async Task<bool> CheckQuestionAsync(Guid id, string owner, AgentModel? model, CancellationToken ct)
+    {
+        await _one.WaitAsync(ct);
+        try
+        {
+            await using var scope = scopes.CreateAsyncScope();
+            var services = scope.ServiceProvider;
+            var db = services.GetRequiredService<IAppDbContext>();
+            var question = await db.SentinelStandingQuestions.FirstOrDefaultAsync(row => row.Id == id && row.OwnerUsername == owner, ct);
+            if (question is null) return false;
+            var user = await db.AppUsers.AsNoTracking().OrderBy(u => u.Id)
+                .FirstOrDefaultAsync(u => u.Username.ToLower() == owner && u.IsActive, ct);
+            if (user is null)
+            {
+                question.IsActive = false;
+                question.LastWhy = "Its owner's account isn't active, so it stopped.";
+                question.LastCheckedAt = time.GetUtcNow();
+                await db.SaveChangesAsync(ct);
+                return false;
+            }
+
+            using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            limit.CancelAfter(RunFor);
+            string answer;
+            try
+            {
+                var prompt = SentinelStandingQuestions.Prompt(question.Question);
+                var (ollama, modelName, think) = model ?? await ServerModelAsync(services, prompt, ct);
+                using var thinking = OllamaThinking.When(think);
+                answer = (await services.GetRequiredService<SentinelAgentRunner>().RunAsync(
+                    new SentinelAgentRequest(Guid.NewGuid(), new SentinelAgentUser(user.Username, [user.Role]), prompt, null, ollama, modelName,
+                        ReadsOnly: true),
+                    _ => Task.CompletedTask, limit.Token)).Answer;
+            }
+            catch (ServerAiUnavailableException)
+            {
+                return false;
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+            {
+                logger.LogDebug(ex, "Standing question {Question} couldn't be checked", question.Id);
+                question.LastCheckedAt = time.GetUtcNow();
+                question.LastWhy = "Couldn't check just now; it tries again shortly.";
+                await db.SaveChangesAsync(ct);
+                return false;
+            }
+
+            var (yes, why) = SentinelStandingQuestions.Read(answer);
+            var wasYes = question.LastYes == true;
+            question.LastCheckedAt = time.GetUtcNow();
+            question.LastYes = yes;
+            question.LastWhy = why.Length > 0 ? why : null;
+            var fires = yes == true && !wasYes;
+            if (fires)
+            {
+                question.FiredAt = question.LastCheckedAt;
+                question.FiredId = Guid.NewGuid();
+                if (!question.Repeat) question.IsActive = false;
+            }
+            await db.SaveChangesAsync(ct);
+            if (fires)
+            {
+                try
+                {
+                    Ran?.Invoke(user.Username, QuestionNotice(question));
+                }
+                catch (Exception ex) when (ex is InvalidOperationException or ObjectDisposedException)
+                {
+                    logger.LogWarning(ex, "Couldn't tell the bell a standing question fired");
+                }
+            }
+            return fires;
+        }
+        finally
+        {
+            _one.Release();
+        }
+    }
+
+    public static InboxItem QuestionNotice(SentinelStandingQuestion question) => new(
+        "sentinelgpt", question.FiredId ?? question.Id, "It happened: " + question.Question,
+        question.LastWhy ?? string.Empty, false, question.FiredAt ?? question.CreatedAt, SentinelStandingQuestions.Link);
+
     // This person's runs in the last day, newest first, for the bell. Its own scope, so the bell
     // (a layout island) never shares the page's DbContext.
     public async Task<IReadOnlyList<InboxItem>> RecentRunsAsync(string username, CancellationToken ct = default)
@@ -179,7 +288,11 @@ public sealed class SentinelRoutineRunner(IServiceScopeFactory scopes, TimeProvi
         var rows = await scope.ServiceProvider.GetRequiredService<IAppDbContext>().SentinelRoutines.AsNoTracking()
             .Where(r => r.OwnerUsername == owner && r.LastRunId != null).OrderBy(r => r.Id).ToListAsync(ct);
         var since = time.GetUtcNow() - ShowFor;
-        return rows.Where(r => r.LastRunAt >= since).OrderByDescending(r => r.LastRunAt!.Value.UtcTicks).Select(Notice).ToList();
+        var fired = await scope.ServiceProvider.GetRequiredService<IAppDbContext>().SentinelStandingQuestions.AsNoTracking()
+            .Where(question => question.OwnerUsername == owner && question.FiredId != null).OrderBy(question => question.Id).ToListAsync(ct);
+        return rows.Where(r => r.LastRunAt >= since).Select(r => (At: r.LastRunAt!.Value, Item: Notice(r)))
+            .Concat(fired.Where(q => q.FiredAt >= since).Select(q => (At: q.FiredAt!.Value, Item: QuestionNotice(q))))
+            .OrderByDescending(entry => entry.At.UtcTicks).Select(entry => entry.Item).ToList();
     }
 
     public static InboxItem Notice(SentinelRoutine routine) => new(

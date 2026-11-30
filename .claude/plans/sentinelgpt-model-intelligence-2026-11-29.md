@@ -311,4 +311,66 @@ Units 1, 4, 5 and 6 each stand alone if Grant wants quick wins first.
   words matched, top 5, 3 s cap; the runner inserts "What I found in the app ..." just before the
   question and emits "Looked in the app first: n matches". Skipped for commands (`request.Areas`) and
   routines (`ReadOnly`). Tests: Wanted cases, ranking, searched-as-the-person, general question untouched.
-- [ ] Unit 12: knows who and what you mean (next, per the recommended order).
+- [x] Unit 12: knows who and what you mean (30-11-26). `SentinelEntities` (Application): `Names` = quoted
+  phrases, runs of capitalised words (ended by a lowercase word or punctuation), acronyms of 2-5
+  capitals, minus common sentence words, days and months, and minus a lone capitalised word opening a
+  sentence; at most 3. `ResolveAsync` searches each name through `ISuiteSearchService` as the person
+  (contacts, companies, Sentinel pages with their aliases, boards), up to 3 matches, 3 s cap. `Describe`
+  cards: one match = who it is; several = list and "ask which one before doing anything"; none = "don't
+  invent one". The runner inserts them before the question (after the look-first results) and emits
+  "Matched Davis (2 possible), GW (Sentinel page), Perry (not in the app)"; skipped for routines.
+  "Which one" carries through the chat history. Tests: 7 name cases, the three card kinds, searched as
+  the person.
+- [x] Unit 8: check answers against what was found (30-11-26). `SentinelClaimCheck` (Application):
+  `Figures` = dates (dd-MM-yy, ISO, slashes), times, percentages and amounts written with $, a thousands
+  comma or decimals (plain whole numbers left alone: counts and computed answers); `Check` compares by
+  value (dates as days, times as HH:mm, numbers as decimals) against the turn's system, user and tool
+  messages (not the model's own earlier answers). Runner `CheckFiguresAsync` after the answer, only when
+  the turn had tool results or a lookup that found records: pass -> step "Checked the answer's figures
+  against n sources"; fail -> one correction round (no tools), then "(I couldn't confirm ... against what
+  I found in the app.)". Tests: SentinelClaimCheckTests (2), corrected / stubborn / right turns.
+- [x] Unit 7: recall by meaning (30-11-26). `SentinelRecallIndex` (Application, singleton): the person's
+  200 newest exchanges embedded once (embeddinggemma, `IOllamaService.EmbedAsync`), cosine against the
+  message, bar 0.5 (calibrate with real chats), 2.5 s cap, word search only when slow/down; merged
+  meaning-first with the word search (`SentinelChatMemory.Merge`), 3 in all. Facts are all in the prompt
+  already, so this is for earlier chats. Tests: "landlord" recalls "rent with Mr. Davis"; another person
+  doesn't see it.
+- [x] Unit 9: learn from misses (30-11-26). `SentinelMiss` (migration SentinelMisses; owner, chat,
+  question, answer gist, model, kind, ExpectedArea / ExpectedNote, LastPassed / LastTestedAt).
+  `SentinelMisses` (Application): kinds said-wrong / undone / tried-another-model, `SaysWrong` cues,
+  `RecordAsync` (dedupe per chat+question+kind, newest 200 per person). Recorded by the runner ("that's
+  wrong" -> the previous exchange; `UndoCoreAsync` -> the turn that made the change) and by the Mac app's
+  Try another model (POST `/admin/api/native/agent/misses`). Runner `ListMissesAsync`, `MissAreaChoices`,
+  `MarkMissAsync`, `DeleteMissAsync`, `TestMissesAsync` (the areas its words name plus the meaning router;
+  pass = the expected area offered, or none for "just answer"), all filtered by owner, no admin view
+  (Grant's rule). Activity page **Misses** tab. Tests: SaysWrong cases; recorded from "that's wrong" and
+  Undo; another user can't see, mark or remove; marked and tested pass/fail. The Mac scorecard doesn't
+  take misses (it's per Mac and synthetic); routing re-tests do.
+- [x] Unit 11: "tell me when" questions (30-11-26). `SentinelStandingQuestion` (migration
+  SentinelStandingQuestions). `SentinelStandingQuestions` (Application): `Prompt` (YES/NO first line, then
+  why), `Read`, `Due` (active, 10 min), `AddAsync` (10 active each, `Tidy` drops "tell me when"),
+  List/SetActive/Delete by owner. `SentinelRoutineRunner.CheckQuestionsAsync` each minute (+ `CheckQuestionNowAsync`):
+  runs the prompt as the owner (`ReadsOnly`), fires on NO->YES once (`FiredId`, bell + Web Push via `Ran`,
+  shown in the bell for a day via `RecentRunsAsync`), one-offs retire, repeats keep watching. Agent tools
+  (`StandingQuestionAgentTools`, area "alerts": watch_for with Undo, list_watching, stop_watching with Undo).
+  Commands page "Tell me when…" section. Not built: waking early from the change notifiers (the 10-minute
+  check covers it). Tests: answer reading, fires once / repeats, owner-only, chat + Undo.
+  - Found and fixed on the way: routines ran with `ReadOnly`, the public-news mode (World News search
+    only, public-report prompt, no custom commands), so `/brief` and custom-command routines couldn't
+    read the person's data. New `SentinelAgentRequest.ReadsOnly`: every Read-risk tool, the person's own
+    prompt and commands, no jobs or changes. Routines and standing questions use it; the /news node
+    keeps `ReadOnly`.
+- [x] Unit 10: ask from anywhere on the Mac (30-11-26). `SentinelLink` (SentinelAgentKit): 
+  `gwssuite://sentinelgpt?ask=` (8,000 chars), registered in the Mac app's Info.plist
+  (`CFBundleURLTypes`), read in `SceneDelegate.WillConnect` (launch) and the `SceneOpenUrl` lifecycle
+  event (running) -> `SentinelLaunch` switches to the SentinelGPT tab and fills the box (never sends).
+  Menu-bar app: `NSServices` "Ask SentinelGPT" and "Summarize with SentinelGPT" (`NSRequiredContext`,
+  on by default), `AppDelegate.AskSentinelGpt/SummarizeWithSentinelGpt` build the same link. Pictures:
+  a picture button in the composer takes the clipboard image (Control-Shift-Command-4) or a chosen file
+  (`PictureAttachment`, max 1600 px, JPEG), and `RunPictureTurnAsync` asks a vision model chosen by Auto
+  / the picker / smallest vision model, through a primary-only `OllamaClient` (never leaves the Mac).
+  Deviation from the plan: no Screen Recording capture from the menu-bar app; the sandboxed apps use the
+  system screenshot shortcut instead, which needs no permission and works today (a ScreenCaptureKit
+  capture couldn't be tested here). Tests: link round trip and refusals. Services and pictures need a
+  check on screen.
+- [ ] verify-release's Mac build matches CI (Release, XAML compiled) (next).
