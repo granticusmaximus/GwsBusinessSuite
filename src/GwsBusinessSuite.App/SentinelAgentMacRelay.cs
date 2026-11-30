@@ -79,7 +79,7 @@ public sealed class SentinelAgentMacRelay(NativeSessionClient session, OllamaCli
                 await SendScoresNowAndThenAsync();
                 if (job is null) continue;
 
-                var (body, failure) = await RunLocallyAsync(job.PayloadJson);
+                var (body, failure) = await RunLocallyAsync(await SizedForThisMacAsync(job.PayloadJson, details));
                 await session.ReplyAgentChatJobAsync(job, body, failure);
                 Status = $"SentinelGPT: answered a step for another computer at {DateTime.Now:HH:mm}.";
             }
@@ -89,6 +89,16 @@ public sealed class SentinelAgentMacRelay(NativeSessionClient session, OllamaCli
                 await Task.Delay(Backoff);
             }
         }
+    }
+
+    // The server sends every request with a 16k window; on this Mac a small model with room to spare
+    // reads 32k, never past its own limit (ContextWindow, 30-11-26).
+    private async Task<string> SizedForThisMacAsync(string payloadJson, IReadOnlyList<OllamaModelInfo> details)
+    {
+        if (ContextWindow.ModelOf(payloadJson) is not { } model) return payloadJson;
+        var info = details.FirstOrDefault(entry => string.Equals(entry.Name, model, StringComparison.OrdinalIgnoreCase));
+        var limit = await ollama.GetContextLimitAsync(model, CancellationToken.None);
+        return ContextWindow.Apply(payloadJson, ContextWindow.For(info?.SizeBytes, limit, ModelScoreReport.MemoryBudget()));
     }
 
     // The server's /api/chat request as it is; Ollama's reply, or its error (a model without tools

@@ -173,6 +173,9 @@ public partial class SentinelGptPage : ContentPage
                 return;
             }
 
+            // Each model's context window on this Mac (unit 5, 30-11-26), before the first agent is built.
+            await LoadContextWindowsAsync();
+
             // Auto heads the list, and is chosen, once any of these models has been scored (Grant, 29-11-26).
             _autoAvailable = HasModelScores();
             ModelPicker.ItemsSource = (_autoAvailable ? [AutoLabel] : Array.Empty<string>()).Concat(_models.Select(DescribeModel)).ToList();
@@ -244,7 +247,7 @@ public partial class SentinelGptPage : ContentPage
         return new(_ollama, executor, model.Name,
             BuildSystemPrompt(model.SupportsTools ? _devTools : null, model.SupportsTools, _persona)
                 + DescribeSkillsForPrompt(),
-            maxRounds: 6, think: think);
+            maxRounds: 6, think: think, numCtx: _contextWindows.TryGetValue(model.Name, out var window) ? window : null);
     }
 
     // One assistant, one prompt - the wiki tools (search_wiki/get_page) are always offered, and the

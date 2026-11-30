@@ -23,6 +23,19 @@ public partial class SentinelGptPage
     private bool _turnThinks;
     private bool _agentThinks;
 
+    // Each chat model's num_ctx on this Mac (ContextWindow): its size, its own limit and the Mac's memory.
+    private readonly Dictionary<string, int> _contextWindows = new(StringComparer.OrdinalIgnoreCase);
+
+    private async Task LoadContextWindowsAsync()
+    {
+        var budget = ModelScoreReport.MemoryBudget();
+        foreach (var model in _models)
+        {
+            var limit = await _ollama.GetContextLimitAsync(model.Name, CancellationToken.None);
+            _contextWindows[model.Name] = ContextWindow.For(model.SizeBytes, limit, budget);
+        }
+    }
+
     private bool AutoSelected => _autoAvailable && ModelPicker.SelectedIndex == 0;
 
     private bool HasModelScores()
