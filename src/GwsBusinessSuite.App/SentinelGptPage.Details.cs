@@ -10,7 +10,7 @@ public partial class SentinelGptPage
 
     private void OnPinChatClicked(object? sender, EventArgs e)
     {
-        if (sender is not Button { BindingContext: ConversationSummary chat }) return;
+        if (sender is not BindableObject { BindingContext: ConversationSummary chat }) return;
         Preferences.Default.Set(PinKey(chat.Path), !chat.IsPinned);
         RefreshHistory();
     }
@@ -21,6 +21,24 @@ public partial class SentinelGptPage
         var (commands, _) = await _session.ReadAgentCommandsAsync();
         _serverCommands = commands?.Select(command => new CommandMenu.Item(
             command.Name, command.Usage, command.Description, command.Custom ? "yours" : "built in")).ToArray();
+    }
+
+    // Line icons (SF Symbols) beside the toolbar's words, as in the approved design (29-11-26). The
+    // words stay: an icon alone doesn't say what Models or Memory opens.
+    private void ShowToolbarIcons()
+    {
+        foreach (var (button, symbol, color) in new[]
+                 {
+                     (NewChatButton, "square.and.pencil", "#FBBF24"),
+                     (FolderButton, "folder", "#FAFAF9"),
+                     (ModelsButton, "square.stack.3d.up", "#FAFAF9"),
+                     (SettingsButton, "gearshape", "#FAFAF9"),
+                     (MemoryButton, "brain.head.profile", "#FAFAF9")
+                 })
+        {
+            button.ImageSource = SfSymbolImageSource.Get(symbol, color, 13);
+            button.ContentLayout = new Button.ButtonContentLayout(Button.ButtonContentLayout.ImagePosition.Left, 6);
+        }
     }
 
     private void OnBrowseCommandsClicked(object? sender, EventArgs e)

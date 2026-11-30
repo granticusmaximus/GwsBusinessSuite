@@ -2744,6 +2744,35 @@ public sealed class SentinelAgentPreference : AuditableEntity
     public bool RecallChats { get; set; } = true;
 }
 
+// One AI health routing check (29-11-26): how the configured model (labelling the requests itself)
+// and SentinelGPT's router (choosing tool areas) scored on the 20 sample requests. RouterPassed is
+// null when the embedding model couldn't be reached.
+public sealed class SentinelRoutingScore : AuditableEntity
+{
+    public required string Model { get; set; }
+    public int ModelPassed { get; set; }
+    public int? RouterPassed { get; set; }
+    public int Total { get; set; }
+}
+
+// A SentinelGPT routine (29-11-26): one of a person's commands run for them on a schedule, read-only,
+// with the answer written to a private Sentinel page of theirs (PageId). Days is a bit per weekday,
+// Monday = 1 to Sunday = 64 (SentinelRoutineSchedule); MinuteOfDay is the server's local time.
+public sealed class SentinelRoutine : AuditableEntity
+{
+    public required string OwnerUsername { get; set; }
+    public required string Command { get; set; }
+    public int Days { get; set; }
+    public int MinuteOfDay { get; set; }
+    public bool IsEnabled { get; set; } = true;
+    public DateTimeOffset? LastRunAt { get; set; }
+    // A new id each run, so the bell and Web Push treat every run as its own notice.
+    public Guid? LastRunId { get; set; }
+    public string? LastOutcome { get; set; }
+    public bool LastFailed { get; set; }
+    public Guid? PageId { get; set; }
+}
+
 public sealed class PodcastShow : AuditableEntity
 {
     public required string Title { get; set; }

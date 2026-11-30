@@ -94,4 +94,19 @@ public sealed class MacSentinelGptTests : IDisposable
         var older = await store.SaveAsync(null, "sentinelgpt", [new OllamaChatMessage("user", "hi")], default);
         (await store.LoadAsync(older, default))!.AppConversationId.Should().BeNull("chats saved before this have none");
     }
+    [Fact]
+    public void AnswerOrigin_ShouldNameEveryMachineThatAnswered_FromTheServersSnapshot()
+    {
+        // What the server sends (SentinelAgentTurns.Snapshot.RanOn), read the way the Mac app reads it.
+        var json = System.Text.Json.JsonSerializer.Serialize(
+            new[] { new GwsBusinessSuite.Application.Abstractions.OllamaMachineUse("your Mac", 3), new("backup server", 1) },
+            new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web));
+        var ranOn = System.Text.Json.JsonSerializer.Deserialize<AnswerOrigin.Use[]>(json,
+            new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web))!;
+
+        AnswerOrigin.StatusLine("sentinelgpt", ranOn).Should().Be("sentinelgpt · App agent · on your Mac + backup server");
+        AnswerOrigin.Evidence(ranOn).Should().Be("Ran on: your Mac (3 calls), backup server (1 call)");
+        AnswerOrigin.StatusLine("sentinelgpt", null).Should().Be("sentinelgpt · App agent", "an older server doesn't say");
+        AnswerOrigin.Evidence([]).Should().BeNull();
+    }
 }

@@ -131,3 +131,10 @@
     color: var(--gws-text-soft);
     overflow-wrap: anywhere;
 }
+
+/* Routines (29-11-26): days and time side by side where there's room. */
+.sgc-when {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+    gap: .9rem;
+}

@@ -4,6 +4,7 @@ using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using FluentAssertions;
 using GwsBusinessSuite.Application.Abstractions;
+using GwsBusinessSuite.Application.AdminPortal;
 using GwsBusinessSuite.Application.Automation;
 using GwsBusinessSuite.Application.Boards;
 using GwsBusinessSuite.Application.CmsBuilder;
@@ -287,6 +288,49 @@ public sealed class SentinelAgentTests
         result.Actions.Should().BeEmpty();
         model.Tools.SelectMany(tools => tools).Select(tool => tool.Name)
             .Should().NotContain(["create_todo_list", "search_app", SentinelAgentRunner.UndoToolName]);
+    }
+
+    [Fact]
+    public async Task RoutingEvaluation_ShouldScoreTheRouter_WithItsOwnModelDescriptionsAndPick_AndKeepAHistory()
+    {
+        string[] names = ["news", "civic", "watch", "boards", "support", "operations"];
+        var areas = names.Select(name => new SentinelAgentArea(name, name + " things", [name]))
+            .Append(new SentinelAgentArea("research", "always offered", [], Always: true)).ToList();
+        // One axis per area; a request points along its expected area's axis, or nowhere for "none".
+        float[] Axis(string? name) => names.Select(n => n == name ? 1f : 0f).ToArray();
+        var expected = SentinelRoutingEvaluation.Examples.ToDictionary(example => example.Request, example => example.Expected);
+        string? model = null;
+        var ollama = new ScriptedModel
+        {
+            Embed = (name, inputs) =>
+            {
+                model = name;
+                inputs.Should().HaveCount(SentinelRoutingEvaluation.Examples.Count + names.Length, "the always-on area isn't routed");
+                return inputs.Select(input => expected.TryGetValue(input, out var area)
+                    // One request the router gets wrong, so a miss shows as one.
+                    ? Axis(input == "List the backlog column." ? "support" : area)
+                    : Axis(names.Single(n => input == SentinelAreaRouter.Describe(areas.First(a => a.Name == n))))).ToList();
+            }
+        };
+
+        var results = await SentinelRoutingEvaluation.RunRouterAsync(areas, ollama, default);
+
+        model.Should().Be(SentinelAreaRouter.Model);
+        results.Count(result => result.Passed).Should().Be(19);
+        results.Single(result => !result.Passed).Actual.Should().Be("support");
+        results.Where(result => result.Example.Expected == "none").Should().OnlyContain(result => result.Actual == "none");
+
+        await using var harness = await Harness.CreateAsync();
+        await using var scope = harness.Scopes.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<IAppDbContext>();
+        for (var run = 0; run < SentinelRoutingEvaluation.HistoryKept + 2; run++)
+        {
+            await SentinelRoutingEvaluation.RecordAsync(db, "sentinelgpt", 16, run == 0 ? null : 19, default);
+        }
+        var history = await SentinelRoutingEvaluation.HistoryAsync(db, default);
+        history.Should().HaveCount(SentinelRoutingEvaluation.HistoryKept, "older checks are dropped");
+        history[0].RouterPassed.Should().Be(19);
+        (await db.SentinelRoutingScores.CountAsync()).Should().Be(SentinelRoutingEvaluation.HistoryKept);
     }
 
     [Fact]
@@ -753,6 +797,86 @@ public sealed class SentinelAgentTests
     }
 
     [Fact]
+    public async Task Routines_ShouldOnlyAcceptReadOnlyCommandsTheOwnerCanRun_AndStayTheirOwn()
+    {
+        await using var harness = await Harness.CreateAsync();
+        await using var scope = harness.Scopes.CreateAsyncScope();
+        var library = new SentinelRoutineLibrary(scope.ServiceProvider.GetRequiredService<IAppDbContext>());
+        async Task<string> Refused(string command, int days = SentinelRoutineSchedule.Weekdays) =>
+            (await FluentActions.Awaiting(() => library.AddAsync("grant", command, days, 7 * 60)).Should().ThrowAsync<ArgumentException>()).Which.Message;
+
+        (await Refused("/todo buy milk")).Should().Contain("can't run on a schedule", "a routine never changes anything");
+        (await Refused("/news")).Should().Contain("needs something after it");
+        (await Refused("/weekly")).Should().Contain("There's no /weekly command");
+        (await Refused("what's new")).Should().Contain("Start with the command");
+        (await Refused("/brief", days: 0)).Should().Contain("at least one day");
+
+        await harness.SaveCommandAsync("weekly", "My week in one page. {input}", ["boards"]);
+        var mine = await library.AddAsync("Grant", "/weekly", SentinelRoutineSchedule.Friday, 16 * 60 + 30);
+        await library.AddAsync("grant", "/brief", SentinelRoutineSchedule.Weekdays, 7 * 60);
+        (await library.ListAsync("grant")).Select(r => r.Command).Should().Equal(["/brief", "/weekly"], "earliest first");
+        (await library.ListAsync("writer")).Should().BeEmpty();
+
+        await library.DeleteAsync("writer", mine.Id);
+        await library.SetEnabledAsync("writer", mine.Id, false);
+        (await library.ListAsync("grant")).Should().Contain(r => r.Id == mine.Id && r.IsEnabled, "only its owner can change it");
+    }
+
+    [Fact]
+    public async Task Routines_ShouldRunWhenDue_AsTheirOwner_IntoTheirOwnPrivatePage_AndSaySo()
+    {
+        await using var harness = await Harness.CreateAsync();
+        Guid id;
+        await using (var scope = harness.Scopes.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<IAppDbContext>();
+            id = (await new SentinelRoutineLibrary(db).AddAsync("grant", "/news drones", SentinelRoutineSchedule.Weekdays, 7 * 60)).Id;
+            // Someone whose account has gone: their routine records why it didn't run.
+            db.SentinelRoutines.Add(new SentinelRoutine { OwnerUsername = "ghost", Command = "/brief", Days = SentinelRoutineSchedule.EveryDay, MinuteOfDay = 7 * 60 });
+            await db.SaveChangesAsync();
+        }
+        var clock = new RoutineClock(new DateTimeOffset(2026, 11, 30, 6, 59, 0, TimeSpan.FromHours(-5)));
+        var runner = new SentinelRoutineRunner(harness.Scopes, clock, NullLogger<SentinelRoutineRunner>.Instance);
+        var notices = new List<(string User, InboxItem Item)>();
+        runner.Ran += (user, item) => notices.Add((user, item));
+        var model = new ScriptedModel(messages =>
+        {
+            messages[^1].Content.Should().Contain("drones", "the /news recipe with its topic");
+            return Say("Drones: three outlets agree.");
+        });
+        var agent = new SentinelRoutineRunner.AgentModel(model, "test");
+
+        (await runner.RunDueAsync(clock.GetLocalNow(), agent, default)).Should().Be(0, "not 07:00 yet");
+        clock.Now = clock.Now.AddMinutes(1);
+        (await runner.RunDueAsync(clock.GetLocalNow(), agent, default)).Should().Be(1, "the ghost's routine records why instead");
+        clock.Now = clock.Now.AddMinutes(1);
+        (await runner.RunDueAsync(clock.GetLocalNow(), agent, default)).Should().Be(0, "once a morning");
+        model.Tools.Should().ContainSingle().Which.Select(tool => tool.Name).Should().NotContain(["create_todo_list", "create_sentinel_page"], "routines only read");
+
+        await using (var scope = harness.Scopes.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<IAppDbContext>();
+            var routine = await db.SentinelRoutines.SingleAsync(r => r.Id == id);
+            routine.LastFailed.Should().BeFalse();
+            var page = await db.WikiPages.SingleAsync(p => p.Id == routine.PageId);
+            page.CreatedBy.Should().Be("grant", "only its owner sees it");
+            page.Title.Should().Be("Routine: /news drones");
+            page.SystemKey.Should().Be($"{SentinelRoutineRunner.PageKeyPrefix}{id:N}:grant");
+            page.BlocksJson.Should().Contain("Drones: three outlets agree.").And.Contain("Weekdays at 07:00").And.Contain("run 30-11-26 07:00");
+            (await db.SentinelRoutines.SingleAsync(r => r.OwnerUsername == "ghost")).LastOutcome.Should().Contain("isn't active");
+        }
+
+        notices.Should().HaveCount(2);
+        var ran = notices.Single(n => n.User == "grant").Item;
+        ran.Title.Should().Be("Routine ran: /news drones");
+        ran.NavigateTo.Should().StartWith("/admin/sentinel?page=");
+        notices.Single(n => n.User == "ghost").Item.Title.Should().StartWith("Routine didn't finish");
+        (await runner.RecentRunsAsync("Grant")).Should().ContainSingle().Which.Id.Should().Be(ran.Id);
+        (await runner.RecentRunsAsync("writer")).Should().BeEmpty();
+        (await runner.RunNowAsync("writer", id)).Should().Be("That routine isn't there any more.", "nobody else can run it");
+    }
+
+    [Fact]
     public async Task MacTabTurns_ShouldRunOnTheServer_ThinkOnTheMac_AndStayThePersonsOwn()
     {
         await using var harness = await Harness.CreateAsync();
@@ -788,12 +912,13 @@ public sealed class SentinelAgentTests
         snapshot.Answer.Should().Be("Done from the tab.");
         snapshot.Steps.Should().Equal("Creating to-do list 'From the tab'");
         snapshot.Actions.Should().ContainSingle().Which.CanUndo.Should().BeTrue();
+        snapshot.RanOn.Should().Equal([new OllamaMachineUse(OllamaMachineTrail.RelayedMac, 2)], "both rounds thought on the person's Mac");
         turns.Get(id!.Value, "writer").Should().BeNull("a turn is only its starter's");
         turns.Stop(id!.Value, "writer").Should().BeFalse();
 
         // What the Mac app reads (AgentTurnSnapshot / AgentActionItem in NativeSessionClient).
         var json = JsonSerializer.Serialize(snapshot, new JsonSerializerOptions(JsonSerializerDefaults.Web));
-        foreach (var field in new[] { "\"status\"", "\"steps\"", "\"answer\"", "\"model\"", "\"goMessage\"", "\"id\"", "\"tool\"", "\"summary\"", "\"link\"", "\"canUndo\"", "\"awaitingConfirm\"" })
+        foreach (var field in new[] { "\"status\"", "\"steps\"", "\"answer\"", "\"model\"", "\"goMessage\"", "\"id\"", "\"tool\"", "\"summary\"", "\"link\"", "\"canUndo\"", "\"awaitingConfirm\"", "\"ranOn\"", "\"machine\"", "\"calls\"" })
             json.Should().Contain(field);
 
         closeApp.Cancel();
@@ -1567,6 +1692,8 @@ public sealed class SentinelAgentTests
 
         public RecordingPortalMail PortalMail => _services.GetRequiredService<RecordingPortalMail>();
 
+        public IServiceScopeFactory Scopes => _services.GetRequiredService<IServiceScopeFactory>();
+
         public RecordingMail Mail => _services.GetRequiredService<RecordingMail>();
 
         // A turn whose model replies are fixed in advance, one per round.
@@ -1799,11 +1926,26 @@ public sealed class SentinelAgentTests
         }
     }
 
+    // Routines read the server's local time: Grant's zone, fixed at -05:00 here.
+    private sealed class RoutineClock(DateTimeOffset now) : TimeProvider
+    {
+        private static readonly TimeZoneInfo Zone = TimeZoneInfo.CreateCustomTimeZone("routine-test", TimeSpan.FromHours(-5), "routine-test", "routine-test");
+        public DateTimeOffset Now { get; set; } = now;
+        public override DateTimeOffset GetUtcNow() => Now.ToUniversalTime();
+        public override TimeZoneInfo LocalTimeZone => Zone;
+    }
+
     private sealed class ScriptedModel(params Func<IReadOnlyList<OllamaChatMessage>, OllamaChatResponse>[] script) : IOllamaService
     {
         private int _next;
 
         public List<IReadOnlyList<OllamaToolDefinition>> Tools { get; } = [];
+
+        // Embeddings, when a test needs them (the router's evaluation); otherwise unsupported, as before.
+        public Func<string, IReadOnlyList<string>, IReadOnlyList<float[]>>? Embed { get; init; }
+
+        public Task<IReadOnlyList<float[]>> EmbedAsync(string model, IReadOnlyList<string> inputs, CancellationToken ct = default) =>
+            Embed is { } embed ? Task.FromResult(embed(model, inputs)) : throw new NotSupportedException("No embeddings in this script.");
 
         public Task<OllamaChatResponse> ChatAsync(string model, IReadOnlyList<OllamaChatMessage> messages, IReadOnlyList<OllamaToolDefinition>? tools = null, CancellationToken ct = default)
         {

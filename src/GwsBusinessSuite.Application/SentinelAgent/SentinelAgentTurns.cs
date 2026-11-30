@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using GwsBusinessSuite.Application.Abstractions;
 using Microsoft.Extensions.Logging;
 
 namespace GwsBusinessSuite.Application.SentinelAgent;
@@ -32,6 +33,9 @@ public sealed class SentinelAgentTurns(SentinelAgentRunner runner, SentinelAgent
         // What this answer used (29-11-26, the Mac tab): its tools, and the facts and earlier chats it recalled.
         public IReadOnlyList<ToolUse> Tools { get; init; } = [];
         public SentinelAgentRecalled? Recalled { get; init; }
+        // Which machines answered its AI calls: the agent's own thinking on the person's Mac, and any
+        // server AI its tools asked for, on SentinelGPT's Mac or the backup server.
+        public IReadOnlyList<OllamaMachineUse> RanOn { get; init; } = [];
 
         public string GoMessage => SentinelAgentRunner.GoMessage;
     }
@@ -67,6 +71,8 @@ public sealed class SentinelAgentTurns(SentinelAgentRunner runner, SentinelAgent
             set => Interlocked.Exchange(ref _lastWatchedTicks, value.UtcTicks);
         }
         public CancellationTokenSource Stop { get; } = new();
+        // Set when the turn starts running, in the turn's own async flow (OllamaMachineTrail).
+        public OllamaMachineTrail? Machines { get; set; }
 
         public int ActionCount
         {
@@ -111,7 +117,11 @@ public sealed class SentinelAgentTurns(SentinelAgentRunner runner, SentinelAgent
 
         public Snapshot Snapshot()
         {
-            lock (_gate) return new Snapshot(_status, _steps.ToList(), _actions.ToList(), _answer, _model, _error) { Tools = _tools.ToList(), Recalled = _recalled };
+            lock (_gate)
+                return new Snapshot(_status, _steps.ToList(), _actions.ToList(), _answer, _model, _error)
+                {
+                    Tools = _tools.ToList(), Recalled = _recalled, RanOn = Machines?.Uses ?? []
+                };
         }
     }
 
@@ -177,6 +187,7 @@ public sealed class SentinelAgentTurns(SentinelAgentRunner runner, SentinelAgent
     private async Task RunAsync(Turn turn, SentinelAgentUser user, Guid conversationId, string message, string? pageContext, IReadOnlyList<string> models,
         string? advice, bool deepAnalysis, string? attachments)
     {
+        turn.Machines = OllamaMachineTrail.Begin();
         if (deepAnalysis && advice is null)
         {
             try

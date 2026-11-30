@@ -3,6 +3,8 @@
 @attribute [Authorize(Policy = "ContentAccess")]
 @using GwsBusinessSuite.Application.SentinelAgent
 @inject SentinelCommandLibrary Library
+@inject SentinelRoutineLibrary RoutineLibrary
+@inject GwsBusinessSuite.Infrastructure.Services.SentinelRoutineRunner RoutineRunner
 @inject IServiceScopeFactory ScopeFactory
 @inject ICurrentUserAccessor CurrentUserAccessor
 @inject ILogger<SentinelGptCommands> Logger
@@ -107,6 +109,110 @@
         }
     </section>
 
+    <section class="sgc-card" aria-labelledby="sgc-routines">
+        <div class="sgc-head">
+            <h2 id="sgc-routines">Routines</h2>
+            @if (_routineDraft is null)
+            {
+                <button type="button" class="btn btn-sm btn-primary" @onclick="NewRoutine"><i class="bi bi-alarm me-1" aria-hidden="true"></i>New routine</button>
+            }
+        </div>
+        <p class="sgc-note small">
+            A routine runs a command for you on a schedule and writes the answer to a private Sentinel page of yours. The bell
+            (and your phone, if it gets notifications) says when it's ready. Routines only read: they never change anything.
+        </p>
+
+        @if (_routineDraft is not null)
+        {
+            <form class="sgc-form" @onsubmit="AddRoutineAsync" @onsubmit:preventDefault>
+                <label>
+                    Command
+                    <input class="form-control" @bind="_routineDraft.Command" @bind:event="oninput" maxlength="@SentinelRoutineLibrary.MaxCommand"
+                           placeholder="/brief" aria-describedby="sgc-routine-help" />
+                    <small id="sgc-routine-help">@RoutineCommandsHelp</small>
+                </label>
+                <div class="sgc-when">
+                    <label>
+                        Days
+                        <select class="form-select" @bind="_routineDraft.Days">
+                            @foreach (var (value, label) in DayChoices)
+                            {
+                                <option value="@value">@label</option>
+                            }
+                        </select>
+                    </label>
+                    <label>
+                        Time
+                        <input type="time" class="form-control" @bind="_routineDraft.Time" />
+                    </label>
+                </div>
+                @if (_routineProblem is not null)
+                {
+                    <p class="text-danger small mb-0" role="alert">@_routineProblem</p>
+                }
+                <div class="sgc-actions">
+                    <button type="submit" class="btn btn-primary" disabled="@(_saving || string.IsNullOrWhiteSpace(_routineDraft.Command))">
+                        @(_saving ? "Adding…" : "Add routine")
+                    </button>
+                    <button type="button" class="btn btn-outline-secondary" @onclick="() => _routineDraft = null">Cancel</button>
+                </div>
+            </form>
+        }
+
+        @if (_routineMessage is not null)
+        {
+            <p class="small mb-2" role="status">@_routineMessage</p>
+        }
+
+        @if (_routines is null)
+        {
+            <LoadingIndicator Message="Loading your routines…" />
+        }
+        else if (_routines.Count == 0 && _routineDraft is null)
+        {
+            <EmptyState Icon="bi-alarm" Title="No routines yet"
+                        Message="Have SentinelGPT run /brief every weekday morning, or keep an eye on a topic with /news." />
+        }
+        else
+        {
+            <ul class="sgc-list">
+                @foreach (var routine in _routines)
+                {
+                    var running = _running.Contains(routine.Id);
+                    <li @key="routine.Id">
+                        <div>
+                            <code class="sgc-usage">@routine.Command</code>
+                            <span class="sgc-about">@SentinelRoutineSchedule.Describe(routine.Days, routine.MinuteOfDay)@(routine.IsEnabled ? "" : " · paused")</span>
+                            <small class="sgc-detail @(routine.LastFailed ? "text-danger" : "")">@LastRun(routine)</small>
+                        </div>
+                        <div class="sgc-row-actions">
+                            @if (routine.PageId is { } page)
+                            {
+                                <a class="btn btn-sm btn-outline-secondary" href="@GwsBusinessSuite.Infrastructure.Services.SentinelRoutineRunner.PageLink(page)">Open page</a>
+                            }
+                            <button type="button" class="btn btn-sm btn-outline-secondary" disabled="@running" @onclick="() => RunNowAsync(routine.Id)">
+                                @if (running)
+                                {
+                                    <span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>
+                                    <span>Running…</span>
+                                }
+                                else
+                                {
+                                    <span>Run now</span>
+                                }
+                            </button>
+                            <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => SetEnabledAsync(routine.Id, !routine.IsEnabled)">
+                                @(routine.IsEnabled ? "Pause" : "Resume")
+                            </button>
+                            <button type="button" class="btn btn-sm btn-outline-danger" @onclick="() => DeleteRoutineAsync(routine.Id)"
+                                    aria-label="@($"Delete the {routine.Command} routine")">Delete</button>
+                        </div>
+                    </li>
+                }
+            </ul>
+        }
+    </section>
+
     <section class="sgc-card" aria-labelledby="sgc-built-in">
         <h2 id="sgc-built-in">Built in</h2>
         <ul class="sgc-list">
@@ -141,6 +247,30 @@
     private IReadOnlyList<GwsBusinessSuite.Domain.Entities.SentinelCommandDefinition>? _mine;
     private IReadOnlyList<SentinelAgentArea> _areas = [];
     private Draft? _editing;
+
+    private sealed class RoutineDraft
+    {
+        public string Command { get; set; } = "/brief";
+        public int Days { get; set; } = SentinelRoutineSchedule.Weekdays;
+        public TimeOnly Time { get; set; } = new(7, 0);
+    }
+
+    private static readonly (int Value, string Label)[] DayChoices =
+    [
+        (SentinelRoutineSchedule.Weekdays, "Weekdays"), (SentinelRoutineSchedule.EveryDay, "Every day"), (SentinelRoutineSchedule.Weekends, "Weekends"),
+        (SentinelRoutineSchedule.Monday, "Mondays"), (SentinelRoutineSchedule.Tuesday, "Tuesdays"), (SentinelRoutineSchedule.Wednesday, "Wednesdays"),
+        (SentinelRoutineSchedule.Thursday, "Thursdays"), (SentinelRoutineSchedule.Friday, "Fridays"), (SentinelRoutineSchedule.Saturday, "Saturdays"),
+        (SentinelRoutineSchedule.Sunday, "Sundays")
+    ];
+
+    private static readonly string RoutineCommandsHelp =
+        "/" + string.Join(", /", SentinelRoutineLibrary.Schedulable) + ", or one of your own, with what goes after it (/news drones).";
+
+    private IReadOnlyList<GwsBusinessSuite.Domain.Entities.SentinelRoutine>? _routines;
+    private RoutineDraft? _routineDraft;
+    private string? _routineProblem;
+    private string? _routineMessage;
+    private readonly HashSet<Guid> _running = [];
     private string? _problem;
     private bool _saving;
     private string _username = string.Empty;
@@ -159,7 +289,75 @@
                 .ToList();
         }
         _mine = await Library.DefinitionsAsync(_username);
+        _routines = await RoutineLibrary.ListAsync(_username);
     }
+
+    private void NewRoutine()
+    {
+        _routineProblem = null;
+        _routineMessage = null;
+        _routineDraft = new RoutineDraft();
+    }
+
+    private async Task AddRoutineAsync()
+    {
+        if (_routineDraft is null) return;
+        _saving = true;
+        _routineProblem = null;
+        try
+        {
+            await RoutineLibrary.AddAsync(_username, _routineDraft.Command, _routineDraft.Days, _routineDraft.Time.Hour * 60 + _routineDraft.Time.Minute);
+            _routineDraft = null;
+            _routines = await RoutineLibrary.ListAsync(_username);
+        }
+        catch (ArgumentException ex)
+        {
+            _routineProblem = ex.Message;
+        }
+        catch (Exception ex) when (ex is Microsoft.EntityFrameworkCore.DbUpdateException or InvalidOperationException)
+        {
+            Logger.LogError(ex, "Adding a SentinelGPT routine failed");
+            _routineProblem = "The routine couldn't be added. Try again.";
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    // Runs it now, as it would on schedule; the answer goes to its page and the bell.
+    private async Task RunNowAsync(Guid id)
+    {
+        if (!_running.Add(id)) return;
+        _routineMessage = null;
+        try
+        {
+            var problem = await RoutineRunner.RunNowAsync(_username, id);
+            _routineMessage = problem ?? "Done. Its page has the answer.";
+        }
+        finally
+        {
+            _running.Remove(id);
+            _routines = await RoutineLibrary.ListAsync(_username);
+        }
+    }
+
+    private async Task SetEnabledAsync(Guid id, bool enabled)
+    {
+        await RoutineLibrary.SetEnabledAsync(_username, id, enabled);
+        _routines = await RoutineLibrary.ListAsync(_username);
+    }
+
+    private async Task DeleteRoutineAsync(Guid id)
+    {
+        await RoutineLibrary.DeleteAsync(_username, id);
+        _routines = await RoutineLibrary.ListAsync(_username);
+    }
+
+    private static string LastRun(GwsBusinessSuite.Domain.Entities.SentinelRoutine routine) =>
+        routine.LastRunAt is { } at
+            ? $"Last run {at.ToLocalTime():dd-MM-yy HH:mm}: {Preview(routine.LastOutcome ?? string.Empty)}"
+            : "Hasn't run yet.";
 
     private void NewCommand()
     {

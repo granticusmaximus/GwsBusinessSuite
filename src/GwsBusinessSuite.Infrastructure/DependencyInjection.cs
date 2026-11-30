@@ -1447,6 +1447,10 @@ public static class DependencyInjection
         services.AddSingleton<GwsBusinessSuite.Application.Diagnostics.ILogIssueService, Diagnostics.LogIssueService>();
         services.AddScoped<GwsBusinessSuite.Application.SentinelAgent.ISentinelAgentToolset, Services.SentinelAgent.OperationsAgentTools>();
         services.AddScoped<GwsBusinessSuite.Application.SentinelAgent.SentinelCommandLibrary>();
+        // 29-11-26: routines, a person's commands run for them on a schedule into a private page.
+        services.AddScoped<GwsBusinessSuite.Application.SentinelAgent.SentinelRoutineLibrary>();
+        services.AddSingleton<SentinelRoutineRunner>();
+        services.AddHostedService(sp => sp.GetRequiredService<SentinelRoutineRunner>());
         // 29-11-26: tools chosen by meaning as well as by words (keeps the areas' vectors).
         services.AddSingleton<GwsBusinessSuite.Application.SentinelAgent.SentinelAreaRouter>();
         services.AddScoped<IQuickNoteService, QuickNoteService>();

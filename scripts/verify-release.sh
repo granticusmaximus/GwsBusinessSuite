@@ -323,7 +323,10 @@ app_changes() {
     git diff --name-only
     git diff --name-only --cached
     git ls-files --others --exclude-standard
-  } | grep -qE '^src/GwsBusinessSuite\.(App|Application|Domain|OllamaKit|SentinelAgentKit)/'
+  } | grep -E '^src/GwsBusinessSuite\.(App|Application|Domain|OllamaKit|SentinelAgentKit)/' >/dev/null
+  # Not grep -q: it stops reading at the first match, the git commands still writing get SIGPIPE,
+  # and pipefail turns that into 141, "no app changes". That skipped the Mac build exactly when
+  # app files had uncommitted changes and anything was listed after them (29-11-26).
 }
 if [[ "$(uname -s)" == "Darwin" && "$full" != true ]] && { [[ "$with_app" == true ]] || app_changes; }; then
   run_check "Mac app build (Debug)" \

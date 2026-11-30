@@ -23,6 +23,7 @@ public sealed record AgentTurnSnapshot(string Status, IReadOnlyList<string> Step
 {
     public IReadOnlyList<AgentToolUse>? Tools { get; init; }
     public AgentRecall? Recalled { get; init; }
+    public IReadOnlyList<GwsBusinessSuite.SentinelAgentKit.AnswerOrigin.Use>? RanOn { get; init; }
     public bool IsRunning => Status == "running";
     public bool IsFailed => Status == "failed";
 }

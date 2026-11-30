@@ -17,8 +17,17 @@ public sealed class ChatMessageViewModel(bool isUser) : INotifyPropertyChanged
     public bool DetailsExpanded
     {
         get => _detailsExpanded;
-        set { _detailsExpanded = value; OnPropertyChanged(); }
+        set
+        {
+            _detailsExpanded = value;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(DetailsIconSource));
+        }
     }
+
+    // The disclosure chevron on "What this answer used": right while folded, down while open.
+    public ImageSource? DetailsIconSource =>
+        SfSymbolImageSource.Get(DetailsExpanded ? "chevron.down" : "chevron.right", "#D6D3D1", 11);
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
