@@ -104,11 +104,12 @@ public sealed class OllamaClient : IDisposable
         IReadOnlyList<OllamaChatMessage> messages,
         IReadOnlyList<OllamaToolDefinition> tools,
         CancellationToken cancellationToken,
-        bool? think = null)
+        bool? think = null,
+        int? numCtx = null)
     {
         using var response = await SendWithFailoverAsync((client, isSecondary) =>
         {
-            var payload = BuildChatPayload(model, messages, tools, stream: false, think, isSecondary);
+            var payload = BuildChatPayload(model, messages, tools, stream: false, think, isSecondary, numCtx);
             return client.PostAsJsonAsync("api/chat", payload, cancellationToken);
         }, cancellationToken);
         var body = await response.Content.ReadAsStringAsync(cancellationToken);
@@ -146,11 +147,12 @@ public sealed class OllamaClient : IDisposable
         IReadOnlyList<OllamaChatMessage> messages,
         IReadOnlyList<OllamaToolDefinition> tools,
         [EnumeratorCancellation] CancellationToken cancellationToken,
-        bool? think = null)
+        bool? think = null,
+        int? numCtx = null)
     {
         using var response = await SendWithFailoverAsync((client, isSecondary) =>
         {
-            var payload = BuildChatPayload(model, messages, tools, stream: true, think, isSecondary);
+            var payload = BuildChatPayload(model, messages, tools, stream: true, think, isSecondary, numCtx);
             var request = new HttpRequestMessage(HttpMethod.Post, "api/chat")
             {
                 Content = JsonContent.Create(payload)
@@ -245,6 +247,25 @@ public sealed class OllamaClient : IDisposable
 
     public async Task<IReadOnlyList<string>> ListModelsAsync(CancellationToken cancellationToken) =>
         (await ListModelDetailsAsync(cancellationToken)).Select(model => model.Name).ToArray();
+
+    // A model's own context limit (/api/show), once per model per run of the app; null when unknown.
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, int?> _limits = new(StringComparer.OrdinalIgnoreCase);
+
+    public async Task<int?> GetContextLimitAsync(string model, CancellationToken cancellationToken)
+    {
+        if (_limits.TryGetValue(model, out var known)) return known;
+        try
+        {
+            using var response = await _http.PostAsJsonAsync("api/show", new { model }, cancellationToken);
+            var limit = response.IsSuccessStatusCode ? ContextWindow.LimitFromShow(await response.Content.ReadAsStringAsync(cancellationToken)) : null;
+            _limits[model] = limit;
+            return limit;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+        {
+            return null;
+        }
+    }
 
     // The models Ollama has in memory right now (/api/ps), for Auto's "stay on the loaded model"
     // (29-11-26). Empty when Ollama doesn't answer: Auto then just doesn't favour any model.
@@ -398,7 +419,8 @@ public sealed class OllamaClient : IDisposable
         IReadOnlyList<OllamaToolDefinition> tools,
         bool stream,
         bool? think,
-        bool isSecondary = false)
+        bool isSecondary = false,
+        int? numCtx = null)
     {
         var payload = new Dictionary<string, object>
         {
@@ -410,7 +432,8 @@ public sealed class OllamaClient : IDisposable
             ["tools"] = tools.Select(tool => tool.ToApiShape()).ToArray(),
             ["stream"] = stream,
             ["keep_alive"] = isSecondary ? "-1" : "30m",
-            ["options"] = new { num_ctx = isSecondary ? 8_192 : 16_384, temperature = 0.2 }
+            // The model's own window on this Mac when known (ContextWindow, 30-11-26); the fallback keeps its 8k.
+            ["options"] = new { num_ctx = isSecondary ? 8_192 : numCtx ?? ContextWindow.Default, temperature = 0.2 }
         };
         if (think is not null)
             payload["think"] = think.Value;

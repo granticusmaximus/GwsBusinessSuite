@@ -888,6 +888,58 @@ public sealed class SentinelAgentTests
         OllamaThinking.IsOn.Should().BeFalse("it ends with the scope");
     }
 
+    [Theory]
+    [InlineData("What did we agree with Davis about the roof?", true)]
+    [InlineData("Summarize my week for me please", true)]
+    [InlineData("What is the capital of France?", false)]
+    [InlineData("Thanks!", false)]
+    [InlineData("/news drones over the base", false)]
+    public void LookFirst_ShouldOnlyRunForQuestionsAboutThePersonsOwnData(string message, bool wanted) =>
+        SentinelLookFirst.Wanted(message, []).Should().Be(wanted);
+
+    [Fact]
+    public async Task LookFirst_ShouldPutTheBestMatchesInFrontOfTheModel_BeforeItAnswers()
+    {
+        var search = new KeywordSearch(new()
+        {
+            ["davis"] = [new("Roof quote - Davis", "Agreed 8,400 for the roof, start 12-01-27", "CRM note", "/admin/crm/notes/1", "bi"),
+                new("Davis Construction", "Contact", "Contact", "/admin/crm/contacts/7", "bi")],
+            ["roof"] = [new("Roof quote - Davis", "Agreed 8,400 for the roof, start 12-01-27", "CRM note", "/admin/crm/notes/1", "bi")],
+            ["agree"] = []
+        });
+        await using var harness = await Harness.CreateAsync(search);
+        IReadOnlyList<OllamaChatMessage>? asked = null;
+        var events = new List<SentinelAgentEvent>();
+        var model = new ScriptedModel(messages =>
+        {
+            asked = messages;
+            return Say("You agreed 8,400 for the roof, starting 12-01-27 (Roof quote - Davis).");
+        });
+
+        await harness.Runner.RunAsync(new SentinelAgentRequest(Guid.NewGuid(), Admin, "What did we agree with Davis about the roof?", null, model, "test"),
+            agentEvent =>
+            {
+                events.Add(agentEvent);
+                return Task.CompletedTask;
+            }, default);
+
+        var found = asked!.Single(message => message.Content.StartsWith("What I found in the app", StringComparison.Ordinal));
+        asked!.ToList().IndexOf(found).Should().Be(asked!.Count - 2, "just before the question");
+        found.Content.Should().Contain("- Roof quote - Davis (CRM note): Agreed 8,400").And.Contain("[/admin/crm/notes/1]");
+        found.Content.IndexOf("Roof quote", StringComparison.Ordinal).Should().BeLessThan(found.Content.IndexOf("Davis Construction", StringComparison.Ordinal),
+            "the record matching more of the words comes first");
+        search.SearchedAs.Should().OnlyContain(user => user == Admin.Username, "it searches as the person asking, so only what they may see");
+        events.OfType<SentinelAgentStep>().Select(step => step.Text).Should().Contain("Looked in the app first: 2 matches");
+
+        var general = new ScriptedModel(messages =>
+        {
+            messages.Should().NotContain(message => message.Content.StartsWith("What I found in the app", StringComparison.Ordinal));
+            return Say("Paris.");
+        });
+        await harness.Runner.RunAsync(new SentinelAgentRequest(Guid.NewGuid(), Admin, "What is the capital of France?", null, general, "test"),
+            _ => Task.CompletedTask, default);
+    }
+
     [Fact]
     public async Task MacTabTurns_ShouldAskTheMacToThink_WhenAutoSaysItPays()
     {
@@ -1688,7 +1740,7 @@ public sealed class SentinelAgentTests
 
         public SentinelAgentRunner Runner => _services.GetRequiredService<SentinelAgentRunner>();
 
-        public static async Task<Harness> CreateAsync()
+        public static async Task<Harness> CreateAsync(ISuiteSearchService? search = null)
         {
             var connection = new SqliteConnection("Data Source=:memory:");
             await connection.OpenAsync();
@@ -1710,7 +1762,7 @@ public sealed class SentinelAgentTests
                 .AddScoped<IWikiDatabaseService>(provider => new WikiDatabaseService(provider.GetRequiredService<IAppDbContext>()))
                 .AddScoped<IKanbanBoardService>(provider => new KanbanBoardService(provider.GetRequiredService<IAppDbContext>(), provider.GetRequiredService<IWikiDatabaseService>()))
                 .AddScoped<ICmsBuilderService>(provider => new CmsBuilderService(provider.GetRequiredService<IAppDbContext>()))
-                .AddScoped<ISuiteSearchService, NoSuiteSearch>()
+                .AddScoped<ISuiteSearchService>(_ => search ?? new NoSuiteSearch())
                 .AddScoped<ISentinelAgentToolset, SentinelPageAgentTools>()
                 .AddScoped<ISentinelAgentToolset, BoardAgentTools>()
                 .AddScoped<ISentinelAgentToolset, SitePageAgentTools>()
@@ -2099,6 +2151,21 @@ public sealed class SentinelAgentTests
         }
 
         public Task RefreshGmailStatusAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+    }
+
+    // Answers each one-word search from a fixed list, and records who searched.
+    private sealed class KeywordSearch(Dictionary<string, SuiteSearchResult[]> byWord) : ISuiteSearchService
+    {
+        public List<string> SearchedAs { get; } = [];
+
+        public Task<IReadOnlyList<SuiteSearchResult>> SearchAsync(string query, string performedBy, int take = 12, CancellationToken cancellationToken = default)
+        {
+            SearchedAs.Add(performedBy);
+            return Task.FromResult<IReadOnlyList<SuiteSearchResult>>(byWord.GetValueOrDefault(query.ToLowerInvariant()) ?? []);
+        }
+
+        public Task<IReadOnlyList<SuiteSearchResult>> FindAsync(SuiteSearchRequest request, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<SuiteSearchResult>>([]);
     }
 
     private sealed class NoSuiteSearch : ISuiteSearchService

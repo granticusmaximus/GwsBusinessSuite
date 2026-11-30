@@ -32,6 +32,7 @@ public sealed class OllamaToolCallingAgent
     private readonly string _systemPrompt;
     private readonly int _maxRounds;
     private readonly bool? _think;
+    private readonly int? _numCtx;
     private readonly List<OllamaChatMessage> _messages;
 
     public OllamaToolCallingAgent(
@@ -40,7 +41,8 @@ public sealed class OllamaToolCallingAgent
         string model,
         string systemPrompt,
         int maxRounds = 6,
-        bool? think = null)
+        bool? think = null,
+        int? numCtx = null)
     {
         _ollama = ollama;
         _tools = tools;
@@ -48,6 +50,7 @@ public sealed class OllamaToolCallingAgent
         _systemPrompt = systemPrompt;
         _maxRounds = maxRounds;
         _think = think;
+        _numCtx = numCtx;
         _messages = [new OllamaChatMessage("system", systemPrompt)];
     }
 
@@ -102,7 +105,7 @@ public sealed class OllamaToolCallingAgent
             IReadOnlyList<OllamaToolCall>? toolCalls = null;
 
             await foreach (var chunk in _ollama.ChatStreamAsync(
-                _model, _messages, _tools.Definitions, cancellationToken, _think))
+                _model, _messages, _tools.Definitions, cancellationToken, _think, _numCtx))
             {
                 if (!string.IsNullOrEmpty(chunk.ContentDelta))
                 {

@@ -295,4 +295,20 @@ Units 1, 4, 5 and 6 each stand alone if Grant wants quick wins first.
   routines and the /news node. Not for the web panel's answers-only stream (`SentinelAiService` is an
   async iterator, where an AsyncLocal set inside isn't reliable across yields): it stays off there.
   Tests: thinking choice, payload scope, relay turn asks the Mac to think once and not after.
-- [ ] Unit 5: right-sized context (next).
+- [x] Unit 5: right-sized context (30-11-26). `ContextWindow` (OllamaKit): 32k for a model of 6 GB or
+  less when the memory budget leaves 12 GB beside it, else 16k, never past the model's own limit
+  (`LimitFromShow` reads `<arch>.context_length` from `/api/show`; `OllamaClient.GetContextLimitAsync`
+  caches it). `OllamaClient.ChatAsync/ChatStreamAsync` and `OllamaToolCallingAgent` take `numCtx`; the
+  Mac tab works out each chat model's window when models load (`LoadContextWindowsAsync`) and
+  `SentinelAgentMacRelay` rewrites relayed requests' `num_ctx` (`ContextWindow.Apply`) before running
+  them. Server requests that go to the Mac directly (FailoverOllamaService) keep 16k. Tests:
+  ContextWindowTests (3).
+- [x] Unit 6: look things up before answering (30-11-26). `SentinelLookFirst` (Application): `Wanted` =
+  4+ words, not a command, and a personal-data area offered (crm, boards, sentinel, databases, support,
+  billing, blog, site, time, scheduling, forms, mail, comments, automations, reach, media) or "my/our/we/
+  us/me"; `FindAsync` searches the 3 most distinctive words (`SentinelChatMemory.Keywords`) one by one
+  through `ISuiteSearchService` as the person (its substring matching misses whole sentences), ranks by
+  words matched, top 5, 3 s cap; the runner inserts "What I found in the app ..." just before the
+  question and emits "Looked in the app first: n matches". Skipped for commands (`request.Areas`) and
+  routines (`ReadOnly`). Tests: Wanted cases, ranking, searched-as-the-person, general question untouched.
+- [ ] Unit 12: knows who and what you mean (next, per the recommended order).

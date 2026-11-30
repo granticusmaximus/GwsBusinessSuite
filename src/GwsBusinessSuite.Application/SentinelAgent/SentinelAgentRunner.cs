@@ -149,6 +149,16 @@ public sealed partial class SentinelAgentRunner(IServiceScopeFactory scopes, Tim
         }
         var definitions = Definitions(tools, areas, offered);
 
+        // Look things up first (30-11-26): for a question about the person's own data, the best matches
+        // from the suite search go in front of the model, just before the question.
+        if (request.Areas is null && !request.ReadOnly && SentinelLookFirst.Wanted(typed, offered)
+            && scope.ServiceProvider.GetService<GwsBusinessSuite.Application.SuiteSearch.ISuiteSearchService>() is { } suiteSearch
+            && await SentinelLookFirst.FindAsync(suiteSearch, typed, request.User.Username, cancellationToken) is { Count: > 0 } found)
+        {
+            messages.Insert(messages.Count - 1, new OllamaChatMessage("system", SentinelLookFirst.Describe(found)));
+            await onEvent(new SentinelAgentStep($"Looked in the app first: {found.Count} {(found.Count == 1 ? "match" : "matches")}"));
+        }
+
         var actions = new List<SentinelAgentActionView>();
         var done = new HashSet<string>(StringComparer.Ordinal);
         // Without a Go, a runaway turn is rolled back and the
