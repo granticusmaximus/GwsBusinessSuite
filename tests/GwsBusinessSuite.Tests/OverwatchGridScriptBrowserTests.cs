@@ -43,6 +43,11 @@ namespace GwsBusinessSuite.Tests;
 [Collection("PlaywrightOverwatchA")]
 public sealed class OverwatchGridScriptBrowserTests(PlaywrightBrowserFixture fixture)
 {
+    // How long a click on the globe may take to open its window: the click's pick renders a frame in
+    // software WebGL, which takes about 5 s on a loaded CI runner (as in OverwatchGridScriptBrowserTestsB).
+    // 29-11-26: the SIGNALS MEET window appeared just as a 5 s wait ran out, failing a deploy.
+    private const int GlobePickTimeout = 15000;
+
     // Kept in sync with Program.cs's CSP for the /admin/osint route by hand - there's no shared
     // constant to import across the Web/Test project boundary. If this test ever passes while
     // the real page fails, check this string against Program.cs's script-src first.
@@ -520,7 +525,7 @@ public sealed class OverwatchGridScriptBrowserTests(PlaywrightBrowserFixture fix
         error.Should().BeNull();
         await page.WaitForTimeoutAsync(800);
         await page.Mouse.ClickAsync(400, 300);
-        await page.WaitForSelectorAsync(".tg-incident-panel:has-text('SIGNALS MEET')", new PageWaitForSelectorOptions { Timeout = 5000 });
+        await page.WaitForSelectorAsync(".tg-incident-panel:has-text('SIGNALS MEET')", new PageWaitForSelectorOptions { Timeout = GlobePickTimeout });
 
         var panel = await page.InnerTextAsync(".tg-incident-panel");
         panel.Should().Contain("SIGNALS MEET - Smith Center, United States").And.Contain("FLOODING, NEWS, SEVERE WEATHER").And.Contain("81 / 100")
@@ -670,7 +675,7 @@ public sealed class OverwatchGridScriptBrowserTests(PlaywrightBrowserFixture fix
         error.Should().BeNull();
         await page.WaitForTimeoutAsync(800);
         await page.Mouse.ClickAsync(400, 300);
-        await page.WaitForSelectorAsync(".tg-incident-panel:has-text('REPORTING BLACKOUT')", new PageWaitForSelectorOptions { Timeout = 5000 });
+        await page.WaitForSelectorAsync(".tg-incident-panel:has-text('REPORTING BLACKOUT')", new PageWaitForSelectorOptions { Timeout = GlobePickTimeout });
 
         var panel = await page.InnerTextAsync(".tg-incident-panel");
         panel.Should().Contain("REPORTING BLACKOUT - M7.1 <remote> basin", "titles are escaped, not parsed as markup")
@@ -802,7 +807,7 @@ public sealed class OverwatchGridScriptBrowserTests(PlaywrightBrowserFixture fix
         error.Should().BeNull();
         await page.WaitForTimeoutAsync(800);
         await page.Mouse.ClickAsync(400, 300);
-        await page.WaitForSelectorAsync(".tg-incident-panel:has-text('NOAA-20')", new PageWaitForSelectorOptions { Timeout = 5000 });
+        await page.WaitForSelectorAsync(".tg-incident-panel:has-text('NOAA-20')", new PageWaitForSelectorOptions { Timeout = GlobePickTimeout });
         (await page.InnerTextAsync(".tg-incident-panel")).Should().Contain("WHOLE-EARTH IMAGERY").And.Contain("RUN BY").And.Contain("IMAGERY FROM")
             .And.Contain("06-11-26").And.Contain("Below it now, as NOAA-20 saw it");
         (await page.Locator(".tg-sat-snapshot img").CountAsync()).Should().Be(1);
@@ -837,7 +842,7 @@ public sealed class OverwatchGridScriptBrowserTests(PlaywrightBrowserFixture fix
             """);
         await page.WaitForTimeoutAsync(800);
         await page.Mouse.ClickAsync(400, 300);
-        await page.WaitForSelectorAsync(".tg-incident-panel:has-text('ABOARD NOW (2)')", new PageWaitForSelectorOptions { Timeout = 5000 });
+        await page.WaitForSelectorAsync(".tg-incident-panel:has-text('ABOARD NOW (2)')", new PageWaitForSelectorOptions { Timeout = GlobePickTimeout });
         (await page.InnerTextAsync(".tg-incident-panel")).Should().Contain("Anil Menon, Anna Kikina");
         (await page.Locator(".tg-sat-imagery").CountAsync()).Should().Be(0, "the ISS has no imagery to lay over the globe");
         consoleErrors.Should().BeEmpty();
