@@ -28,9 +28,20 @@ public sealed partial class AutomationNodeRegistry
             throw new InvalidOperationException("This workflow needs an active admin owner.");
 
         var services = serviceProvider ?? throw new InvalidOperationException("SentinelGPT services are unavailable.");
-        var settings = await services.GetRequiredService<ISiteSettingsService>().GetSettingsAsync(ct);
-        var modelName = string.IsNullOrWhiteSpace(settings.OllamaModelOverride) ? SentinelGptDefaults.Model : settings.OllamaModelOverride;
+        string modelName;
+        var think = false;
+        if (services.GetService<GwsBusinessSuite.Application.Abstractions.ISentinelModelChooser>() is { } chooser)
+        {
+            var choice = await chooser.ChooseAsync(command, needsTools: true, ct);
+            (modelName, think) = (choice.Model, choice.Think);
+        }
+        else
+        {
+            var settings = await services.GetRequiredService<ISiteSettingsService>().GetSettingsAsync(ct);
+            modelName = string.IsNullOrWhiteSpace(settings.OllamaModelOverride) ? SentinelGptDefaults.Model : settings.OllamaModelOverride;
+        }
         var runner = services.GetRequiredService<SentinelAgentRunner>();
+        using var thinking = GwsBusinessSuite.Application.Abstractions.OllamaThinking.When(think);
         var result = await runner.RunAsync(new SentinelAgentRequest(Guid.NewGuid(),
             new SentinelAgentUser(user.Username, [user.Role]), command, null, model, modelName, ReadOnly: true),
             _ => Task.CompletedTask, ct);

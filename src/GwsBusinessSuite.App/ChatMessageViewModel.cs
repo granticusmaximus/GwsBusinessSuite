@@ -140,6 +140,12 @@ public sealed class ChatMessageViewModel(bool isUser) : INotifyPropertyChanged
 
     // A filled glyph once approved mirrors SF Symbols' own outline/filled convention for a
     // toggled state (the same visual language as Apple's own "liked" indicators).
+    // Auto (29-11-26): the model it chose for this answer and the job it read the prompt as, so Retry
+    // can count against that pair and try another model; ModelNote is the "why" for the details.
+    public string? AnsweredBy { get; set; }
+    public GwsBusinessSuite.OllamaKit.ModelJob? AnsweredJob { get; set; }
+    public string? ModelNote { get; set; }
+
     // Copy (29-11-26): a Mac Label can't be selected, so each message copies whole. The icon turns
     // into a checkmark for a moment after a copy.
     private bool _justCopied;
@@ -188,6 +194,19 @@ public sealed class ChatMessageViewModel(bool isUser) : INotifyPropertyChanged
     }
 
     public bool HasRetryPrompt => RetryPrompt is not null;
+
+    // "Retry" after a failure; "Try another model" under Auto after an answer (29-11-26).
+    private string _retryLabel = "Retry";
+
+    public string RetryLabel
+    {
+        get => _retryLabel;
+        set
+        {
+            _retryLabel = value;
+            OnPropertyChanged();
+        }
+    }
 
     private void OnPropertyChanged([CallerMemberName] string? propertyName = null) =>
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));

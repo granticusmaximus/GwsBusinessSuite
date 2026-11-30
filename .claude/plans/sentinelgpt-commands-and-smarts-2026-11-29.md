@@ -131,3 +131,11 @@ then 4, then 5 and 6.
 - [ ] Unit 6: added admin read-only tools for grouped issues, container health, security and account
   summary, podcast episodes and affiliate offers. Logs links to the existing trace-copy surface.
   Live acceptance remains open.
+
+## Next
+
+- [ ] **Smarter models and a smarter assistant**: `sentinelgpt-model-intelligence-2026-11-29.md`
+  (proposal, 29-11-26). Part A, the models: every installed model joins in, a scorecard per Mac, Auto
+  model choice, thinking when it pays, right-sized context. Part B, the assistant: look things up first,
+  recall by meaning, check answers against sources, learn from misses, ask from anywhere on the Mac,
+  standing "tell me when" questions, knows who and what you mean. Waiting for Grant's go.

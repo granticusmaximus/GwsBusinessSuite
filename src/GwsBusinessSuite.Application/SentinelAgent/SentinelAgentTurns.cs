@@ -129,8 +129,9 @@ public sealed class SentinelAgentTurns(SentinelAgentRunner runner, SentinelAgent
     // answers the way it did before).
     // deepAnalysis (07-11-26, the web panel): the advisers' opinions are asked for on the person's
     // Mac first (DeepAnalysisAdvice), unless the client brought its own advice (the Mac app does).
+    // think (30-11-26): the Mac tab's Auto asks for the model's thinking on (a reasoning question it pays for).
     public (Guid? Id, string? Problem) Start(SentinelAgentUser user, Guid conversationId, string message, string? preferredModel, string? pageContext = null,
-        string? advice = null, bool deepAnalysis = false, string? attachments = null)
+        string? advice = null, bool deepAnalysis = false, string? attachments = null, bool think = false)
     {
         var models = relay.ModelsFor(user.Username).ToList();
         if (models.Count == 0) return (null, "This Mac isn't connected to SentinelGPT's relay yet.");
@@ -155,7 +156,7 @@ public sealed class SentinelAgentTurns(SentinelAgentRunner runner, SentinelAgent
         _turns[turnId] = turn;
         _ = Task.Run(async () =>
         {
-            await RunAsync(turn, user, conversationId, message, pageContext, models, advice, deepAnalysis, attachments);
+            await RunAsync(turn, user, conversationId, message, pageContext, models, advice, deepAnalysis, attachments, think);
             NoteIfUnwatched(turnId, turn);
         });
         return (turnId, null);
@@ -185,9 +186,10 @@ public sealed class SentinelAgentTurns(SentinelAgentRunner runner, SentinelAgent
             .ToList();
 
     private async Task RunAsync(Turn turn, SentinelAgentUser user, Guid conversationId, string message, string? pageContext, IReadOnlyList<string> models,
-        string? advice, bool deepAnalysis, string? attachments)
+        string? advice, bool deepAnalysis, string? attachments, bool think = false)
     {
         turn.Machines = OllamaMachineTrail.Begin();
+        using var thinking = OllamaThinking.When(think);
         if (deepAnalysis && advice is null)
         {
             try

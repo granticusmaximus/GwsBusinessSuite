@@ -1525,18 +1525,38 @@ app.MapPost("/admin/api/native/world-news/embeddings", async (NativeWorldNewsEmb
 // calls from turns started in a browser with no local model, answers each with its own Ollama and
 // posts the reply. Only calls for the signed-in person are handed out (SentinelAgentRelay).
 app.MapGet("/admin/api/native/agent/chat-jobs", async (HttpContext httpContext, GwsBusinessSuite.Application.SentinelAgent.SentinelAgentRelay relay,
-    string? models, CancellationToken cancellationToken) =>
+    string? models, string? tools, CancellationToken cancellationToken) =>
 {
     if (!httpContext.Request.Headers.TryGetValue("X-GWS-Native", out var marker) || marker != "1")
         return Results.BadRequest(new { error = "Missing X-GWS-Native header." });
     if (httpContext.User.Identity?.Name is not { Length: > 0 } username) return Results.Unauthorized();
-    var installed = (models ?? string.Empty).Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+    static IEnumerable<string> Names(string? list) => (list ?? string.Empty).Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
         .Where(model => model.Length <= 80);
-    // An Admin's Mac also takes shared work (MacRelayScope), after the person's own steps.
-    var call = await relay.TakeAsync(username, installed, cancellationToken, takesSharedWork: httpContext.User.IsInRole(AppRoles.Admin));
+    // An Admin's Mac also takes shared work (MacRelayScope), after the person's own steps. "tools"
+    // (29-11-26) names the models that can use tools; an older Mac app leaves it out.
+    var call = await relay.TakeAsync(username, Names(models), cancellationToken, takesSharedWork: httpContext.User.IsInRole(AppRoles.Admin),
+        toolModels: tools is null ? null : Names(tools));
     return call is { } next ? Results.Json(new { id = next.Id, payload = next.PayloadJson }) : Results.NoContent();
 })
     .RequireAuthorization("ContentAccess");
+
+// The Mac's model scorecard (30-11-26, Auto on the server): kept only from an Admin's Mac at the
+// server's own primary-Mac address (MacModelScores), since it steers the model everyone's turns use.
+app.MapPost("/admin/api/native/agent/model-scores", (NativeModelScoresRequest request, HttpContext httpContext,
+    GwsBusinessSuite.Infrastructure.Services.MacModelScores scores) =>
+{
+    if (!httpContext.Request.Headers.TryGetValue("X-GWS-Native", out var marker) || marker != "1")
+        return Results.BadRequest(new { error = "Missing X-GWS-Native header." });
+    if (httpContext.User.Identity?.Name is not { Length: > 0 } username) return Results.Unauthorized();
+    if (string.IsNullOrWhiteSpace(request.Ollama) || request.Models is null || request.Scores is null
+        || request.Models.Length > 60 || request.Scores.Length > 60)
+        return Results.BadRequest(new { error = "Send the Mac's Ollama address, models and scores." });
+    var refusal = scores.Accept(username, httpContext.User.IsInRole(AppRoles.Admin), request.Ollama, request.Models, request.Scores,
+        request.MemoryBudgetBytes);
+    return Results.Json(new { used = refusal is null, reason = refusal });
+})
+    .RequireAuthorization("ContentAccess")
+    .RequireRateLimiting("admin-mutation");
 
 app.MapPost("/admin/api/native/agent/chat-jobs/{id:guid}", (Guid id, NativeAgentChatReply reply, HttpContext httpContext,
     GwsBusinessSuite.Application.SentinelAgent.SentinelAgentRelay relay) =>
@@ -1566,7 +1586,8 @@ app.MapPost("/admin/api/native/agent/turns", (NativeAgentTurnRequest request, Ht
     if (request.ConversationId == Guid.Empty || string.IsNullOrWhiteSpace(request.Message) || request.Message.Length > 8000
         || request.Advice?.Length > 40_000 || request.Attachments?.Length > 200_000)
         return Results.BadRequest(new { error = "Send the chat and the message." });
-    var (id, problem) = turns.Start(user, request.ConversationId, request.Message, request.Model, advice: request.Advice, attachments: request.Attachments);
+    var (id, problem) = turns.Start(user, request.ConversationId, request.Message, request.Model, advice: request.Advice, attachments: request.Attachments,
+        think: request.Think);
     return id is { } turnId ? Results.Json(new { id = turnId }) : Results.Conflict(new { error = problem });
 })
     .RequireAuthorization("ContentAccess")
@@ -5706,8 +5727,11 @@ record NativeWorldNewsEmbeddings(string? Model, List<NativeWorldNewsEmbedding>? 
 record NativeWorldNewsEmbedding(string Id, float[] Vector);
 // The Mac's answer to one relayed agent model call: Ollama's /api/chat body, or what went wrong.
 record NativeAgentChatReply(string? Body, string? Error);
+
+record NativeModelScoresRequest(string? Ollama, GwsBusinessSuite.OllamaKit.OllamaModelInfo[]? Models,
+    GwsBusinessSuite.OllamaKit.ModelScore[]? Scores, long MemoryBudgetBytes);
 // Advice: Deep Analysis's specialist opinions, when it's on in the Mac app (06-11-26).
-record NativeAgentTurnRequest(Guid ConversationId, string? Message, string? Model, string? Advice = null, string? Attachments = null);
+record NativeAgentTurnRequest(Guid ConversationId, string? Message, string? Model, string? Advice = null, string? Attachments = null, bool Think = false);
 record NativeMemoryFact(string? Fact);
 record NativeMemorySettings(bool RememberFacts, bool RecallChats);
 record NativeAgentActionRequest(bool Approve);

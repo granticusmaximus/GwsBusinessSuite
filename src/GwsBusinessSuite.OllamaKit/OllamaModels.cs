@@ -43,6 +43,11 @@ public sealed class OllamaChatMessage
     [JsonPropertyName("tool_calls")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<OllamaApiToolCall>? ToolCalls { get; init; }
+
+    // Pictures sent with the message, base64 (vision models only; the scorecard's picture tasks).
+    [JsonPropertyName("images")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<string>? Images { get; init; }
 }
 
 public sealed class OllamaApiToolCall
@@ -80,7 +85,16 @@ public sealed record OllamaChatResult(
     string Content,
     IReadOnlyList<OllamaToolCall> ToolCalls,
     OllamaChatMessage AssistantMessage,
-    string Thinking = "");
+    string Thinking = "",
+    OllamaTiming? Timing = null);
+
+// Ollama's own numbers for one answer (29-11-26, the model scorecard): tokens written, how long that
+// took, and how long loading the model took first (zero when it was already loaded).
+public sealed record OllamaTiming(int EvalCount, long EvalDurationNs, long LoadDurationNs)
+{
+    public double? TokensPerSecond => EvalDurationNs > 0 ? EvalCount / (EvalDurationNs / 1e9) : null;
+    public double LoadSeconds => LoadDurationNs / 1e9;
+}
 
 // One item per streamed /api/chat line. ToolCalls is populated on the (typically final) chunk
 // that carries them - Ollama does not interleave tool_calls across multiple chunks - and Done

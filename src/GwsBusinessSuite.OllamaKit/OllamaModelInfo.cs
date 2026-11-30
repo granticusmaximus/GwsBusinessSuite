@@ -12,11 +12,17 @@ namespace GwsBusinessSuite.OllamaKit;
 // without the "tools" capability fails the entire request rather than just ignoring the tools
 // (an *empty* tools array is fine on such a model - also confirmed empirically - which is what
 // makes "keep chatting, just without tools" a usable state instead of a hard error).
+// SizeBytes (29-11-26): what the model takes on disk, roughly what it needs in memory to run.
 public sealed record OllamaModelInfo(
     string Name,
     string? ParameterSize,
-    IReadOnlyList<string> Capabilities)
+    IReadOnlyList<string> Capabilities,
+    long? SizeBytes = null)
 {
+    public bool SupportsVision => Has("vision");
+
+    public bool IsEmbeddingOnly => Has("embedding") && !SupportsChat;
+
     // "completion" is Ollama's capability name for ordinary text generation, which is what
     // /api/chat needs; an embedding- or image-only model reports neither.
     public bool SupportsChat => Has("completion");

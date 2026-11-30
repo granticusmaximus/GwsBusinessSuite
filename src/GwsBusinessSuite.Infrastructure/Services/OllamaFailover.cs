@@ -79,6 +79,13 @@ public sealed class OllamaFailoverMonitor : BackgroundService
     }
 
     // True when both machines hold the same build of an embedding model, so vectors match.
+    // Whether the AI droplet holds this model, from its last model list; null until that list is in
+    // (30-11-26: the droplet answers with its default rather than fail on a model Auto chose for the Mac).
+    public bool? SecondaryHas(string model)
+    {
+        lock (_gate) return _secondaryDigests.Count == 0 ? null : Digest(_secondaryDigests, model) is not null;
+    }
+
     public bool SameModelOnBoth(string model)
     {
         lock (_gate)

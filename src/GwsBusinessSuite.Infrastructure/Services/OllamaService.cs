@@ -80,7 +80,7 @@ public sealed class OllamaService(
                 system = systemPrompt,
                 prompt = userPrompt,
                 keep_alive = modelKeepAlive,
-                think = false,
+                think = OllamaThinking.IsOn,
                 options = new { num_ctx = contextSize }
             }
             : new
@@ -90,7 +90,7 @@ public sealed class OllamaService(
                 system = systemPrompt,
                 prompt = userPrompt,
                 keep_alive = modelKeepAlive,
-                think = false
+                think = OllamaThinking.IsOn
             };
 
         try
@@ -182,7 +182,7 @@ public sealed class OllamaService(
                 system = systemPrompt,
                 prompt = userPrompt,
                 keep_alive = modelKeepAlive,
-                think = false,
+                think = OllamaThinking.IsOn,
                 options = streamOptions
             }
             : new
@@ -192,7 +192,7 @@ public sealed class OllamaService(
                 system = systemPrompt,
                 prompt = userPrompt,
                 keep_alive = modelKeepAlive,
-                think = false
+                think = OllamaThinking.IsOn
             };
 
         var workloadPriority = workloadScheduler.CurrentPriority;

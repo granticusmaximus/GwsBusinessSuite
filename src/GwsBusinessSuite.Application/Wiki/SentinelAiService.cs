@@ -38,7 +38,9 @@ public sealed class SentinelAiService(
     IAutomationWorkflowService? automationWorkflowService = null,
     IHybridSearchService? hybridSearchService = null,
     // World News for admins' conversations; optional for the same reason as the rest.
-    IWorldNewsSearch? worldNews = null) : ISentinelAiService
+    IWorldNewsSearch? worldNews = null,
+    // Auto on the server (30-11-26): per-prompt model choice; optional for the same reason as the rest.
+    ISentinelModelChooser? modelChooser = null) : ISentinelAiService
 {
     private static readonly HashSet<string> AllowedActions =
     [
@@ -214,7 +216,9 @@ public sealed class SentinelAiService(
         await using var db = await dbContextFactory.CreateDbContextAsync(cancellationToken);
 
         var settings = await siteSettings.GetSettingsAsync(cancellationToken);
-        var model = string.IsNullOrWhiteSpace(settings.OllamaModelOverride) ? SentinelGptDefaults.Model : settings.OllamaModelOverride;
+        var model = modelChooser is null
+            ? string.IsNullOrWhiteSpace(settings.OllamaModelOverride) ? SentinelGptDefaults.Model : settings.OllamaModelOverride
+            : (await modelChooser.ChooseAsync(instruction, needsTools: true, cancellationToken)).Model;
         var tools = BuildToolCallingTools();
         var citations = new List<SentinelAiCitation>();
         var messages = new List<OllamaChatMessage>
@@ -723,7 +727,9 @@ public sealed class SentinelAiService(
         var preparationTimer = Stopwatch.StartNew();
         await using var db = await dbContextFactory.CreateDbContextAsync(cancellationToken);
         var settings = await siteSettings.GetSettingsAsync(cancellationToken);
-        var model = string.IsNullOrWhiteSpace(settings.OllamaModelOverride) ? SentinelGptDefaults.Model : settings.OllamaModelOverride;
+        var model = modelChooser is null
+            ? string.IsNullOrWhiteSpace(settings.OllamaModelOverride) ? SentinelGptDefaults.Model : settings.OllamaModelOverride
+            : (await modelChooser.ChooseAsync(instruction, needsTools: false, cancellationToken)).Model;
         var (sentinelContext, citations) = await BuildGroundedContextAsync(
             db, wikiPageId, instruction, performedBy, cancellationToken);
         var context = new StringBuilder(sentinelContext);

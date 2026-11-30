@@ -206,7 +206,10 @@ public static class DependencyInjection
                     // The Mac also renders the native Overwatch map. Release large model memory
                     // promptly so several local models do not crowd a dense MapKit session.
                     new OllamaService(clients.CreateClient(OllamaFailoverMonitor.PrimaryClient), monitor.PrimaryLane, tracker, logger, options, "5m", respectPinnedContext: false),
-                    new OllamaService(clients.CreateClient(OllamaFailoverMonitor.SecondaryClient), monitor.SecondaryLane, tracker, logger, options, "24h", respectPinnedContext: true),
+                    // Auto may choose a Mac model the droplet lacks: the droplet then answers with the default.
+                    new BackupModelOllamaService(
+                        new OllamaService(clients.CreateClient(OllamaFailoverMonitor.SecondaryClient), monitor.SecondaryLane, tracker, logger, options, "24h", respectPinnedContext: true),
+                        monitor, GwsBusinessSuite.Application.Wiki.SentinelGptDefaults.Model),
                     monitor, sp.GetRequiredService<ILogger<FailoverOllamaService>>(), sp.GetRequiredService<OllamaJobLog>());
             });
             services.AddHostedService<OllamaModelWarmupBackgroundService>();
@@ -1449,6 +1452,10 @@ public static class DependencyInjection
         services.AddScoped<GwsBusinessSuite.Application.SentinelAgent.SentinelCommandLibrary>();
         // 29-11-26: routines, a person's commands run for them on a schedule into a private page.
         services.AddScoped<GwsBusinessSuite.Application.SentinelAgent.SentinelRoutineLibrary>();
+        // 30-11-26: Auto on the server, from the Mac's scorecard (SentinelModelChooser).
+        services.AddSingleton<MacModelScores>();
+        services.AddScoped<ISentinelModelChooser>(sp => new SentinelModelChooser(sp.GetRequiredService<GwsBusinessSuite.Application.Settings.ISiteSettingsService>(),
+            sp.GetRequiredService<MacModelScores>(), sp.GetRequiredService<IHttpClientFactory>(), sp.GetService<OllamaFailoverMonitor>()));
         services.AddSingleton<SentinelRoutineRunner>();
         services.AddHostedService(sp => sp.GetRequiredService<SentinelRoutineRunner>());
         // 29-11-26: tools chosen by meaning as well as by words (keeps the areas' vectors).

@@ -57,7 +57,8 @@ public static class OllamaChatPayload
             // against llama3.2, qwen2.5-coder, and deepseek-r1 there; kept here rather than
             // gated on a per-model capability lookup for the same reason.
             ["options"] = new JsonObject { ["num_ctx"] = numCtx, ["temperature"] = 0.2 },
-            ["think"] = false
+            // Off for speed, unless Auto turned it on for this reasoning turn (OllamaThinking, 30-11-26).
+            ["think"] = OllamaThinking.IsOn
         };
         if (tools is { Count: > 0 })
         {

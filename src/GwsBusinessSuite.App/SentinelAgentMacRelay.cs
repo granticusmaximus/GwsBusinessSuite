@@ -28,6 +28,25 @@ public sealed class SentinelAgentMacRelay(NativeSessionClient session, OllamaCli
         _ = LoopAsync();
     }
 
+    // The scorecard goes to the server when the relay starts and every half hour after (30-11-26), so a
+    // restarted server has it again soon; a scoring run sends it at once too (SentinelGptPage).
+    private static readonly TimeSpan ScoresEvery = TimeSpan.FromMinutes(30);
+    private DateTimeOffset _scoresSentAt = DateTimeOffset.MinValue;
+
+    private async Task SendScoresNowAndThenAsync()
+    {
+        if (DateTimeOffset.UtcNow - _scoresSentAt < ScoresEvery) return;
+        _scoresSentAt = DateTimeOffset.UtcNow;
+        try
+        {
+            await ModelScoreReport.SendAsync(session, ollama, CancellationToken.None);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or TaskCanceledException)
+        {
+            // Next time round: the scores are a nicety, the relay's own work comes first.
+        }
+    }
+
     private async Task LoopAsync()
     {
         // Give the Workspace tab a moment to restore its session cookies without delaying relays.
@@ -36,7 +55,12 @@ public sealed class SentinelAgentMacRelay(NativeSessionClient session, OllamaCli
         {
             try
             {
-                var models = await ollama.ListModelsAsync(CancellationToken.None);
+                var details = await ollama.ListModelDetailsAsync(CancellationToken.None);
+                var models = details.Select(model => model.Name).ToList();
+                // Which can use tools, when this Ollama reports capabilities at all (older ones don't).
+                var toolModels = details.Any(model => model.Capabilities.Count > 0)
+                    ? details.Where(model => model.SupportsTools).Select(model => model.Name).ToList()
+                    : null;
                 if (models.Count == 0)
                 {
                     Status = "No local models, so other computers can't use this Mac for SentinelGPT.";
@@ -45,13 +69,14 @@ public sealed class SentinelAgentMacRelay(NativeSessionClient session, OllamaCli
                 }
 
                 // A long poll: back within about 25 seconds, with a call or without.
-                var (job, error) = await session.TakeAgentChatJobAsync(models);
+                var (job, error) = await session.TakeAgentChatJobAsync(models, toolModels);
                 if (error is not null)
                 {
                     Status = $"SentinelGPT relay paused: {error}";
                     await Task.Delay(NativeSessionClient.IsRetryable(error) ? SignInRetry : Backoff);
                     continue;
                 }
+                await SendScoresNowAndThenAsync();
                 if (job is null) continue;
 
                 var (body, failure) = await RunLocallyAsync(job.PayloadJson);

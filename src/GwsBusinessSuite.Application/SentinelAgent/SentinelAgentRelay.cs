@@ -29,6 +29,8 @@ public sealed class SentinelAgentRelay(TimeProvider time, TimeSpan? callTimeout 
     {
         public DateTimeOffset LastSeen;
         public IReadOnlyList<string> Models = [];
+        // The installed models that report Ollama's "tools" capability; null when the Mac didn't say.
+        public IReadOnlyList<string>? ToolModels;
         // Signed in as an Admin, so it may take shared work.
         public bool TakesSharedWork;
         public readonly Channel<Call> Calls = Channel.CreateUnbounded<Call>();
@@ -41,7 +43,7 @@ public sealed class SentinelAgentRelay(TimeProvider time, TimeSpan? callTimeout 
     // The Mac's models that can run the agent, best first, while it's online; otherwise none.
     public IReadOnlyList<string> ModelsFor(string username) =>
         _macs.TryGetValue(username, out var mac) && IsOnline(mac)
-            ? SentinelAgentModels.LocalCandidates(mac.Models)
+            ? SentinelAgentModels.Candidates(mac.Models, mac.ToolModels)
             : [];
 
     // Everything this person's Mac has installed, while it's online: Deep Analysis's advisers
@@ -91,11 +93,14 @@ public sealed class SentinelAgentRelay(TimeProvider time, TimeSpan? callTimeout 
 
     // The Mac's long poll: the next call for this person - their own steps first, then shared work
     // when they're an Admin (takesSharedWork) - or null after PollWait.
+    // toolModels: which of them can use tools, from Ollama's capabilities (29-11-26); null from a
+    // Mac app that doesn't send them.
     public async Task<(Guid Id, string PayloadJson)?> TakeAsync(string username, IEnumerable<string> models, CancellationToken cancellationToken,
-        bool takesSharedWork = false)
+        bool takesSharedWork = false, IEnumerable<string>? toolModels = null)
     {
         var mac = _macs.GetOrAdd(username, _ => new Mac());
         mac.Models = models.Take(MaxModels).ToList();
+        mac.ToolModels = toolModels?.Take(MaxModels).ToList();
         mac.TakesSharedWork = takesSharedWork;
         mac.LastSeen = time.GetUtcNow();
         using var wait = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
