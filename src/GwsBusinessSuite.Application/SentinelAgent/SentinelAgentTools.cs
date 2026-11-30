@@ -46,8 +46,13 @@ public sealed record SentinelAgentCapability(
 
 public sealed record SentinelAgentUser(string Username, IReadOnlyCollection<string> Roles)
 {
+    public const string OwnerAdminUsername = "grantwatson";
+
     public bool MayUse(ISentinelAgentTool tool) =>
-        IsAdmin || tool.Roles.Count == 0 || tool.Roles.Any(role => Roles.Contains(role, StringComparer.OrdinalIgnoreCase));
+        tool.OwnerAdminOnly ? IsOwnerAdmin
+            : IsAdmin || tool.Roles.Count == 0 || tool.Roles.Any(role => Roles.Contains(role, StringComparer.OrdinalIgnoreCase));
+
+    public bool IsOwnerAdmin => IsAdmin && string.Equals(Username, OwnerAdminUsername, StringComparison.OrdinalIgnoreCase);
 
     public bool IsAdmin => Roles.Contains(GwsBusinessSuite.Domain.Entities.AppRoles.Admin, StringComparer.OrdinalIgnoreCase);
 
@@ -79,6 +84,7 @@ public interface ISentinelAgentTool
     SentinelAgentRisk Risk { get; }
     // Empty means anyone signed in; otherwise the AppRoles that may use it (the same as the page's).
     IReadOnlyCollection<string> Roles { get; }
+    bool OwnerAdminOnly => false;
     bool CanUndo { get; }
     SentinelAgentCapability Capability => SentinelAgentCapability.Infer(Name, Risk, CanUndo);
 
@@ -131,13 +137,15 @@ public sealed class SentinelAgentTool(
     Func<JsonObject, string> describe,
     SentinelAgentRun run,
     SentinelAgentUndo? undo = null,
-    SentinelAgentPreview? preview = null) : ISentinelAgentTool
+    SentinelAgentPreview? preview = null,
+    bool ownerAdminOnly = false) : ISentinelAgentTool
 {
     public string Name => name;
     public string Description => description;
     public string ParametersJson => parametersJson;
     public SentinelAgentRisk Risk => risk;
     public IReadOnlyCollection<string> Roles => roles;
+    public bool OwnerAdminOnly => ownerAdminOnly;
     public bool CanUndo => undo is not null;
 
     public string Describe(JsonObject arguments)
