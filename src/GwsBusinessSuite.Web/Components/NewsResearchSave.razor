@@ -1,0 +1,60 @@
+@using GwsBusinessSuite.Application.Abstractions
+@using GwsBusinessSuite.Application.NewsIntelligence
+@inject INewsWatchService Watch
+@inject ICurrentUserAccessor CurrentUser
+@inject ILogger<NewsResearchSave> Logger
+
+<div class="research-save">
+    <button type="button" class="btn btn-sm btn-outline-secondary" disabled="@_busy" @onclick="SaveAsync">
+        <i class="bi bi-bookmark me-1" aria-hidden="true"></i>@(_saved || AlreadySaved ? "Saved" : "Save for later")
+    </button>
+    <label>
+        <span class="visually-hidden">Collection name</span>
+        <input class="form-control form-control-sm" placeholder="Collection name" maxlength="100"
+               @bind="_collection" @bind:event="oninput" />
+    </label>
+    <button type="button" class="btn btn-sm btn-outline-secondary" disabled="@(_busy || string.IsNullOrWhiteSpace(_collection))" @onclick="AddAsync">
+        Add to collection
+    </button>
+    @if (_message is not null) { <span role="status">@_message</span> }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public NewsItemDto Item { get; set; } = null!;
+    [Parameter] public bool AlreadySaved { get; set; }
+    [Parameter] public EventCallback Changed { get; set; }
+    private string _collection = string.Empty;
+    private string? _message;
+    private bool _busy;
+    private bool _saved;
+
+    private async Task SaveAsync() => await SaveCoreAsync(false);
+    private async Task AddAsync() => await SaveCoreAsync(true);
+
+    private async Task SaveCoreAsync(bool addToCollection)
+    {
+        _busy = true;
+        _message = null;
+        try
+        {
+            var user = await CurrentUser.GetCurrentUsernameAsync();
+            if (string.IsNullOrWhiteSpace(user) || user == "unknown")
+                throw new InvalidOperationException("Sign in to save items.");
+            await Watch.SaveArticleAsync(user, Item);
+            _saved = true;
+            if (addToCollection)
+            {
+                await Watch.AddToCollectionAsync(user, Item.Url, _collection);
+                _message = $"Added to {_collection.Trim()}.";
+            }
+            else _message = "Saved for later.";
+            await Changed.InvokeAsync();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Saving a news research item failed");
+            _message = "Couldn't save this item. Try again.";
+        }
+        finally { _busy = false; }
+    }
+}

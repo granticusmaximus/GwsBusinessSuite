@@ -48,6 +48,7 @@ public interface IAppDbContext : IAsyncDisposable
     DbSet<NewsWatchSettings> NewsWatchSettings { get; }
     DbSet<NewsReadMark> NewsReadMarks { get; }
     DbSet<SavedNewsArticle> SavedNewsArticles { get; }
+    DbSet<NewsCollectionItem> NewsCollectionItems { get; }
     DbSet<FollowedNewsAuthor> FollowedNewsAuthors { get; }
     DbSet<NewsTrendDay> NewsTrendDays { get; }
     DbSet<CivicWatchSettings> CivicWatchSettings { get; }

@@ -72,7 +72,7 @@ public sealed class ResponsiveAuditTests(PlaywrightBrowserFixture fixture)
         "/admin/settings", "/admin/settings/sentinel-tools", "/admin/ssh-terminal-window", "/admin/support", "/admin/mail", "/admin/threat-intel",
         "/admin/time", "/admin/users", "/admin/wiki", "/admin/world-news", "/admin/world-news/about",
         "/admin/world-news/brief", "/admin/world-news/desk", "/admin/world-news/front-pages",
-        "/admin/world-news/methodology", "/admin/world-news/search", "/admin/world-news/shared-pdfs", "/admin/world-news/source-book",
+        "/admin/world-news/briefing", "/admin/world-news/methodology", "/admin/world-news/search", "/admin/world-news/shared-pdfs", "/admin/world-news/source-book",
         "/admin/world-news/sources", "/admin/access-denied", "/admin/account/touch-id", "/admin/ai-health",
         "/admin/article-refresh", "/admin/not-found"
     ];
@@ -586,6 +586,78 @@ public sealed class ResponsiveAuditTests(PlaywrightBrowserFixture fixture)
 
         using var result = JsonDocument.Parse(await page.EvaluateAsync<string>(ChecksScript, false));
         Assert.True(result.RootElement.GetProperty("overflowX").GetInt32() <= 1, result.RootElement.ToString());
+    }
+
+    [Fact]
+    public async Task NewsBriefing_ShouldResizeFromDesktopToPhoneWithoutOverflow()
+    {
+        await using var page = await fixture.Browser.NewPageAsync(new() { ViewportSize = new() { Width = 1440, Height = 900 } });
+        await page.SetContentAsync("""
+            <style>
+              *, *::before, *::after { box-sizing: border-box; }
+              body { margin: 0; }
+              main { container: gws-main / inline-size; }
+              button, input { font: inherit; max-width: 100%; }
+            </style>
+            <main><div class="brief-grid">
+              <section class="brief-panel"><h2>World news</h2><ul class="brief-list"><li>
+                <a class="brief-title">A long headline that needs to wrap correctly on every screen</a>
+                <div class="research-save"><button>Save for later</button><label><input placeholder="Collection name"></label><button>Add to collection</button></div>
+              </li></ul></section>
+              <section class="brief-panel"><h2>Watched topics</h2></section>
+              <section class="brief-panel"><h2>Civic changes</h2></section>
+              <section class="brief-panel"><h2>Your research</h2></section>
+            </div></main>
+            """);
+        var root = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../../src/GwsBusinessSuite.Web/Components"));
+        await page.AddStyleTagAsync(new() { Content = await File.ReadAllTextAsync(Path.Combine(root, "Pages/BusinessSuite/NewsBriefing.razor.css")) });
+        await page.AddStyleTagAsync(new() { Content = await File.ReadAllTextAsync(Path.Combine(root, "NewsResearchSave.razor.css")) });
+        foreach (var width in new[] { 1440, 768, 320, 1440 })
+        {
+            await page.SetViewportSizeAsync(width, 900);
+            var geometry = await page.EvaluateAsync<double[]>("""
+                () => {
+                    const panels = [...document.querySelectorAll('.brief-panel')].map(e => e.getBoundingClientRect());
+                    const controls = [...document.querySelectorAll('.research-save button, .research-save input')].map(e => e.getBoundingClientRect());
+                    return [document.documentElement.scrollWidth - innerWidth, panels[0].top - panels[1].top,
+                            Math.min(...controls.map(r => r.left)), Math.max(...controls.map(r => r.right))];
+                }
+                """);
+            Assert.True(geometry[0] <= 1, $"{width}px overflows by {geometry[0]}px");
+            if (width > 900) Assert.True(Math.Abs(geometry[1]) < 1, $"{width}px should have two columns");
+            else Assert.True(geometry[1] < -1, $"{width}px should stack panels");
+            Assert.True(geometry[2] >= 0 && geometry[3] <= width + 1, $"{width}px: controls extend outside viewport");
+        }
+    }
+
+    [Fact]
+    public async Task LiveNewsBriefing_ShouldResizeWithoutHorizontalOverflow()
+    {
+        var adminBase = Environment.GetEnvironmentVariable("GWS_AUDIT_ADMIN_BASE");
+        if (string.IsNullOrWhiteSpace(adminBase)) return;
+        await using var context = await fixture.Browser.NewContextAsync();
+        var page = await context.NewPageAsync();
+        await page.GotoAsync($"{adminBase}/admin/login");
+        await page.FillAsync("#gws-login-username", Environment.GetEnvironmentVariable("GWS_AUDIT_USER") ?? "");
+        await page.FillAsync("#gws-login-password", Environment.GetEnvironmentVariable("GWS_AUDIT_PASSWORD") ?? "");
+        await page.ClickAsync(".gws-login-submit");
+        await page.WaitForURLAsync(url => !url.Contains("/admin/login", StringComparison.OrdinalIgnoreCase));
+        await page.GotoAsync($"{adminBase}/admin/world-news/briefing");
+        await page.Locator("#brief-world").WaitForAsync();
+        foreach (var width in new[] { 1440, 768, 360, 1440 })
+        {
+            await page.SetViewportSizeAsync(width, 900);
+            var geometry = await page.EvaluateAsync<double[]>("""
+                () => {
+                    const panels = [...document.querySelectorAll('.brief-panel')].map(e => e.getBoundingClientRect());
+                    const grid = document.querySelector('.brief-grid').getBoundingClientRect();
+                    return [document.documentElement.scrollWidth - innerWidth, panels[0].top - panels[1].top, grid.width];
+                }
+                """);
+            Assert.True(geometry[0] <= 1, $"{width}px overflows by {geometry[0]}px");
+            if (geometry[2] > 900) Assert.True(Math.Abs(geometry[1]) < 1, $"{width}px should have two columns");
+            else Assert.True(geometry[1] < -1, $"{width}px should stack panels");
+        }
     }
 
     [Fact]

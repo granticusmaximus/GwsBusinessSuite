@@ -58,6 +58,15 @@ public sealed class SavedNewsArticle : AuditableEntity
     public DateTimeOffset? FinishedAt { get; set; }
 }
 
+public sealed class NewsCollectionItem : AuditableEntity
+{
+    public required string Username { get; set; }
+    public required string CollectionName { get; set; }
+    public required string CollectionKey { get; set; }
+    public Guid SavedNewsArticleId { get; set; }
+    public SavedNewsArticle SavedNewsArticle { get; set; } = null!;
+}
+
 // Per topic per day: how many new articles arrived and which title terms they used. Kept for
 // 60 days, independent of article retention, so the Trends view has history to compare against.
 public sealed class NewsTrendDay : AuditableEntity

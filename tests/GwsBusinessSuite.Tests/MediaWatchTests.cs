@@ -182,6 +182,32 @@ public sealed class MediaWatchTests
         (await fixture.Service.GetSavedUrlHashesAsync("grant")).Should().HaveCount(1);
     }
 
+    [Fact]
+    public async Task Collections_ArePrivate_DeduplicateNames_AndFollowSavedArticles()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        var item = Item("Research", "Example", 1);
+        await fixture.Service.SaveArticleAsync("grant", item);
+        await fixture.Service.AddToCollectionAsync("grant", item.Url, "  Energy  ");
+        await fixture.Service.AddToCollectionAsync("grant", item.Url, "energy");
+        await fixture.Service.AddToCollectionAsync("grant", item.Url, "Climate");
+
+        var entries = await fixture.Service.ListCollectionsAsync("grant");
+        entries.Should().HaveCount(2);
+        var entry = entries.Single(item => item.CollectionName == "Energy");
+        entry.CollectionName.Should().Be("Energy");
+        (await fixture.Service.ListCollectionsAsync("other")).Should().BeEmpty();
+        await fixture.Service.RemoveFromCollectionAsync("other", entry.Id);
+        (await fixture.Service.ListCollectionsAsync("grant")).Should().HaveCount(2);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => fixture.Service.AddToCollectionAsync("other", item.Url, "Energy"));
+        await Assert.ThrowsAsync<ArgumentException>(() => fixture.Service.AddToCollectionAsync("grant", item.Url, "   "));
+        await fixture.Service.RemoveFromCollectionAsync("grant", entry.Id);
+        (await fixture.Service.ListCollectionsAsync("grant")).Should().ContainSingle();
+        (await fixture.Service.ListSavedAsync("grant")).Should().ContainSingle();
+        await fixture.Service.UnsaveArticleAsync("grant", item.Url);
+        (await fixture.Service.ListCollectionsAsync("grant")).Should().BeEmpty();
+    }
+
     // 20-11-26: a clip carries the whole readable article and the notes; a second clip adds notes.
     [Fact]
     public async Task Clip_ShouldCarryTheArticleAndNotes_AndAddLaterNotesToThePage()

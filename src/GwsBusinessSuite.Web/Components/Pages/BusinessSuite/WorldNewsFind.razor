@@ -5,6 +5,8 @@
 @using Microsoft.AspNetCore.Authorization
 @using GwsBusinessSuite.Application.Abstractions
 @using GwsBusinessSuite.Application.ThreatIntel
+@using GwsBusinessSuite.Application.GovernmentIntelligence
+@using GwsBusinessSuite.Application.NewsIntelligence
 @using GwsBusinessSuite.Infrastructure.Services
 @using GwsBusinessSuite.WorldNewsKit
 @inject WorldNewsService News
@@ -14,6 +16,7 @@
 @inject ILogger<WorldNewsFind> Logger
 @inject IOllamaWebSearchService WebSearch
 @inject GwsBusinessSuite.Infrastructure.WebCrawl.WebCrawler Crawler
+@inject ICivicWatchService Civic
 
 @* World News search (13-11-26, Grant's priority): any term or question, and every story with
    similar reports, by meaning and by words. Cyber in action: attacks and breaches in the news now,
@@ -21,7 +24,7 @@
 
 <PageTitle>Search World News</PageTitle>
 
-<PageHeader Title="Search World News" Icon="bi-search" Description="Find every story with similar reports, by meaning and by words, and the cyber attacks in the news right now.">
+<PageHeader Title="Search news and civic" Icon="bi-search" Description="Search World News, the Media Watch archive, civic records and wider sources.">
     <Actions>
         <a class="btn btn-outline-secondary" href="admin/world-news"><i class="bi bi-arrow-left me-1" aria-hidden="true"></i>World News</a>
     </Actions>
@@ -35,6 +38,17 @@
 </form>
 
 <div class="find-options">
+    <label>
+        Source
+        <select class="form-select form-select-sm" @bind="_source">
+            <option value="all">All sources</option>
+            <option value="world">World News</option>
+            <option value="civic">Civic records</option>
+            <option value="worldwide">Worldwide coverage</option>
+            <option value="web">Web</option>
+            <option value="archive">Media Watch archive</option>
+        </select>
+    </label>
     <div class="find-chips" role="group" aria-label="How far back">
         @foreach (var days in WorldNewsFinder.RangeDays)
         {
@@ -55,7 +69,7 @@
 {
     <LoadingIndicator Message="Looking through the reports…" />
 }
-else if (_result is { } result)
+else if (_result is { } result && (_source == "all" || _source == "world"))
 {
     <section class="card border-0 shadow-sm mb-3" aria-labelledby="find-results">
         <div class="card-header find-head">
@@ -107,7 +121,7 @@ else if (_result is { } result)
 }
 
 
-@if (_wider is { } wider && _similarTo is null && !_busy)
+@if (_wider is { } wider && _similarTo is null && _source != "world")
 {
     @* Wider search (13-11-26): the same words beyond World News' own reports. Each source is asked
        once per search (nothing runs in the background), and nothing here visits a news site. *@
@@ -117,6 +131,46 @@ else if (_result is { } result)
             <small class="text-secondary">beyond the outlets World News follows</small>
         </div>
         <div class="card-body find-wider">
+            <p class="small text-secondary">The time filter applies to World News and worldwide coverage; cyber only applies to World News. Other sources search their own available records.</p>
+            <div hidden="@(_source != "all" && _source != "civic")">
+            <h3 class="find-wider-heading">Civic records <small>Georgia bills and Houston County meeting papers</small></h3>
+            <h4 class="find-wider-heading">Georgia bills</h4>
+            @if (wider.Bills is null) { <LoadingIndicator Message="Searching bills…" CssClass="py-2" /> }
+            else if (wider.BillNote is not null) { <p class="small text-warning" role="alert">@wider.BillNote</p> }
+            else if (wider.Bills.Count == 0) { <p class="small text-secondary">No Georgia bills match these words.</p> }
+            else
+            {
+                <ul class="find-wide-list">
+                    @foreach (var bill in wider.Bills)
+                    {
+                        <li>
+                            <a href="@bill.Url" target="_blank" rel="noopener noreferrer nofollow">@bill.Label: @bill.Caption</a>
+                            <span class="find-meta">Georgia legislature · @bill.Status</span>
+                            <NewsResearchSave @key="bill.Url" Item="@BillItem(bill)" />
+                        </li>
+                    }
+                </ul>
+            }
+            <h4 class="find-wider-heading">Houston County meeting papers</h4>
+            @if (wider.Meetings is null) { <LoadingIndicator Message="Searching meeting papers…" CssClass="py-2" /> }
+            else if (wider.MeetingNote is not null) { <p class="small text-warning" role="alert">@wider.MeetingNote</p> }
+            else if (wider.Meetings.Count == 0) { <p class="small text-secondary">No meeting papers match these words.</p> }
+            else
+            {
+                <ul class="find-wide-list">
+                    @foreach (var meeting in wider.Meetings)
+                    {
+                        <li>
+                            <a href="@meeting.Url" target="_blank" rel="noopener noreferrer nofollow">@meeting.Title</a>
+                            <span class="find-meta">Houston County · @meeting.Kind · @meeting.MeetingDate.ToString("dd-MM-yy")</span>
+                            <span class="find-snippet">@meeting.Snippet</span>
+                            <NewsResearchSave @key="meeting.Id" Item="@MeetingItem(meeting)" />
+                        </li>
+                    }
+                </ul>
+            }
+            </div>
+            <div hidden="@(_source != "all" && _source != "worldwide")">
             <h3 class="find-wider-heading">Worldwide coverage <small>GDELT: outlets in 65 languages, @RangeLabel(Math.Min(_days, 90))</small></h3>
             @if (wider.Worldwide is not { } worldwide)
             {
@@ -138,6 +192,7 @@ else if (_result is { } result)
                                 <span>@hit.Report.SeenAt.ToLocalGwsDateTime()</span>
                                 @if (hit.EventId is { } eventId) { <a href="@StoryHref(eventId)">In World News</a> }
                             </span>
+                            <NewsResearchSave @key="hit.Report.Id" Item="@WatchedNews.ToNewsItem(hit.Report)" />
                         </li>
                     }
                 </ul>
@@ -146,7 +201,9 @@ else if (_result is { } result)
                     <button type="button" class="btn btn-sm btn-link p-0" @onclick="() => _worldwideShown += 25">Show more (@(worldwide.Reports.Count - _worldwideShown) more)</button>
                 }
             }
+            </div>
 
+            <div hidden="@(_source != "all" && _source != "web")">
             <h3 class="find-wider-heading">On the web <small>news results from this app's own search engine</small></h3>
             @if (wider.Web is not { } web)
             {
@@ -165,11 +222,14 @@ else if (_result is { } result)
                             <a href="@hit.Url" target="_blank" rel="noopener noreferrer nofollow">@hit.Title</a>
                             <span class="find-meta"><span>@Host(hit.Url)</span></span>
                             @if (hit.Content.Length > 0) { <span class="find-snippet">@Clip(hit.Content)</span> }
+                            <NewsResearchSave @key="hit.Url" Item="@WebItem(hit)" />
                         </li>
                     }
                 </ul>
             }
+            </div>
 
+            <div hidden="@(_source != "all" && _source != "archive")">
             <h3 class="find-wider-heading">Media Watch archive <small>pages Media Watch's crawler has already kept</small></h3>
             @if (wider.Archive is not { } archive)
             {
@@ -177,7 +237,7 @@ else if (_result is { } result)
             }
             else if (archive.Count == 0)
             {
-                <p class="small text-secondary">Nothing in the Media Watch archive for these words.</p>
+                <p class="small text-secondary">@(wider.ArchiveNote ?? "Nothing in the Media Watch archive for these words.")</p>
             }
             else
             {
@@ -188,12 +248,14 @@ else if (_result is { } result)
                             <a href="@hit.Url" target="_blank" rel="noopener noreferrer nofollow">@hit.Title</a>
                             <span class="find-meta"><span>@hit.Host</span><span>@((hit.PublishedAt ?? hit.FetchedAt).ToLocalGwsDateTime())</span></span>
                             @if (hit.Snippet.Length > 0) { <span class="find-snippet">@Clip(hit.Snippet)</span> }
+                            <NewsResearchSave @key="hit.Url" Item="@ArchiveItem(hit)" />
                         </li>
                     }
                 </ul>
             }
+            </div>
 
-            @if (wider.Cves is { } cves)
+            @if ((_source == "all" || _source == "world") && wider.Cves is { } cves)
             {
                 <h3 class="find-wider-heading">Vulnerabilities <small>CVEs published in the last 30 days that match (NVD)</small></h3>
                 @if (cves.Count == 0)
@@ -219,7 +281,7 @@ else if (_result is { } result)
     </section>
 }
 
-@if (_cyber is not null && (_result is null || _cyberOnly))
+@if ((_source == "all" || _source == "world") && _cyber is not null && (_result is null || _cyberOnly))
 {
     <section class="card border-0 shadow-sm mb-3" aria-labelledby="find-cyber">
         <div class="card-header find-head">
@@ -245,7 +307,7 @@ else if (_result is { } result)
     </section>
 }
 
-@if (_kevLatest.Count > 0 && (_result is null || _cyberOnly))
+@if ((_source == "all" || _source == "world") && _kevLatest.Count > 0 && (_result is null || _cyberOnly))
 {
     <section class="card border-0 shadow-sm mb-3" aria-labelledby="find-kev">
         <div class="card-header find-head">
@@ -283,6 +345,7 @@ else if (_result is { } result)
     private const int KevShown = 10;
     private readonly CancellationTokenSource _cts = new();
     private string _query = string.Empty;
+    private string _source = "all";
     private int _days = 7;
     private bool _cyberOnly;
     private string? _similarTo;
@@ -304,6 +367,11 @@ else if (_result is { } result)
         public IReadOnlyList<OllamaWebSearchResult>? Web;
         public string? WebNote;
         public IReadOnlyList<GwsBusinessSuite.Application.NewsIntelligence.WebSearchHit>? Archive;
+        public string? ArchiveNote;
+        public IReadOnlyList<GeorgiaBillSearchHit>? Bills;
+        public IReadOnlyList<CivicMeetingSearchHit>? Meetings;
+        public string? BillNote;
+        public string? MeetingNote;
         public IReadOnlyList<CveSummary>? Cves;
         public string? CveNote;
     }
@@ -321,7 +389,12 @@ else if (_result is { } result)
             // "!news" asks the search engine for its news category.
             wider.Web = (await WebSearch.SearchAsync("!news " + query, 15, token)).Where(r => r.Url.StartsWith("http", StringComparison.Ordinal)).ToList();
         }, () => { wider.Web = []; wider.WebNote = "The web search didn't answer just now."; });
-        _ = Fill(async () => wider.Archive = await Crawler.SearchAsync(query, 15, token), () => wider.Archive = []);
+        _ = Fill(async () => wider.Archive = await Crawler.SearchAsync(query, 15, token),
+            () => { wider.Archive = []; wider.ArchiveNote = "The Media Watch archive couldn't be searched just now."; });
+        _ = Fill(async () => wider.Bills = await Civic.SearchGeorgiaBillsAsync(query, token),
+            () => { wider.Bills = []; wider.BillNote = "Georgia bills couldn't be searched just now."; });
+        _ = Fill(async () => wider.Meetings = await Civic.SearchMeetingDocumentsAsync(query, token),
+            () => { wider.Meetings = []; wider.MeetingNote = "Meeting papers couldn't be searched just now."; });
         if (_cyberOnly || WorldNewsFinder.IsCyberQuery(query))
         {
             wider.Cves = null;
@@ -344,6 +417,14 @@ else if (_result is { } result)
 
     private static string Host(string url) => Uri.TryCreate(url, UriKind.Absolute, out var uri) ? uri.Host.Replace("www.", string.Empty) : url;
     private static string Clip(string text) => text.Length <= 220 ? text : text[..220].TrimEnd() + "…";
+    private static NewsItemDto BillItem(GeorgiaBillSearchHit item) =>
+        new(Guid.Empty, null, "Civic Watch", string.Empty, $"{item.Label}: {item.Caption}", item.Url, "Georgia legislature", null, item.Status, string.Empty, DateTimeOffset.UtcNow);
+    private static NewsItemDto MeetingItem(CivicMeetingSearchHit item) =>
+        new(Guid.Empty, null, "Civic Watch", string.Empty, item.Title, item.Url, "Houston County", null, item.Snippet, string.Empty, DateTimeOffset.UtcNow);
+    private static NewsItemDto WebItem(OllamaWebSearchResult item) =>
+        new(Guid.Empty, null, "Web search", string.Empty, item.Title, item.Url, Host(item.Url), null, item.Content, string.Empty, DateTimeOffset.UtcNow);
+    private static NewsItemDto ArchiveItem(WebSearchHit item) =>
+        new(Guid.Empty, null, "Media Watch archive", string.Empty, item.Title, item.Url, item.Host, item.PublishedAt, item.Snippet, string.Empty, item.FetchedAt);
 
     protected override async Task OnInitializedAsync()
     {
@@ -462,6 +543,7 @@ else if (_result is { } result)
                 <span>@story.Event.FirstSeen.ToLocalGwsDateTime() to @story.Event.LastSeen.ToLocalGwsDateTime()</span>
                 <a href="@($"admin/world-news/search?similar={Uri.EscapeDataString(story.Event.Id)}")" @onclick="() => FindSimilarAsync(story.Event.Id)" @onclick:preventDefault>Find similar</a>
             </div>
+            <NewsResearchSave @key="story.Event.Id" Item="@StoryItem(story)" />
             @if (story.Cves.Count > 0)
             {
                 <div class="find-cves">
@@ -481,6 +563,7 @@ else if (_result is { } result)
     private async Task FindSimilarAsync(string eventId)
     {
         _similarTo = eventId;
+        _source = "world";
         _wider = null;
         Navigation.NavigateTo(Navigation.GetUriWithQueryParameters(new Dictionary<string, object?> { ["similar"] = eventId, ["q"] = null }), replace: true);
         await RunAsync(() => News.SimilarToAsync(eventId, _cts.Token));
@@ -497,6 +580,9 @@ else if (_result is { } result)
 
     private static string RangeLabel(int days) => days == 1 ? "24 hours" : $"{days} days";
     private static string StoryHref(string eventId) => $"admin/world-news/events/{Uri.EscapeDataString(eventId)}";
+    private NewsItemDto StoryItem(FoundStory story) =>
+        new(Guid.Empty, null, "World News", string.Empty, story.Event.Headline ?? story.Event.Title,
+            Navigation.ToAbsoluteUri(StoryHref(story.Event.Id)).ToString(), "World News", story.Event.LastSeen, string.Empty, string.Empty, story.Event.LastSeen);
     // The CVE, or the product by name as a phrase.
     private static string KevQuery(KnownExploitedVulnerability kev) => $"{kev.CveId} OR \"{kev.Product.Replace("\"", string.Empty)}\"";
 

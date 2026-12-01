@@ -1,0 +1,10 @@
+.brief-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; align-items: start; }
+.brief-panel { min-width: 0; padding: 1.25rem; border-radius: 1rem; background: var(--gws-neu-raised); box-shadow: var(--gws-neu-raised-shadow); }
+.brief-panel h2 { font-size: var(--gws-type-xl); }
+.brief-panel h3 { font-size: var(--gws-type-base); margin-top: 1rem; }
+.brief-list { list-style: none; padding: 0; margin: 0 0 1rem; }
+.brief-list li { padding: .8rem 0; border-bottom: 1px solid var(--gws-panel-border); min-width: 0; overflow-wrap: anywhere; }
+.brief-list p { margin: .35rem 0; }
+.brief-title { font-weight: 650; }
+.brief-meta { color: var(--gws-text-soft); font-size: var(--gws-type-sm); }
+@container gws-main (max-width: 899.98px) { .brief-grid { grid-template-columns: minmax(0, 1fr); } }

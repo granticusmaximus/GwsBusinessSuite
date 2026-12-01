@@ -1,0 +1,4 @@
+.research-save { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; margin-top: .65rem; }
+.research-save label { min-width: 0; flex: 1 1 10rem; }
+.research-save input { width: 100%; }
+.research-save span[role="status"] { flex-basis: 100%; font-size: var(--gws-type-sm); }
