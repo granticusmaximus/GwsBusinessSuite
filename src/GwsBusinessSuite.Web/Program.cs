@@ -1142,6 +1142,8 @@ app.MapGet("/admin/world-news/events/{eventId}/document.pdf", (string eventId, G
     .RequireAuthorization("AdminOnly")
     .RequireRateLimiting("public-read");
 
+app.MapWorldNewsSharedPdf();
+
 // The offline field kit (19-11-26): a watched area as one self-contained page the phone app keeps
 // for use without signal (FieldKitService, wwwroot/js/field-kit.js, sw.js).
 app.MapGet("/admin/field-kit/{areaId:guid}", async (Guid areaId, HttpContext httpContext,

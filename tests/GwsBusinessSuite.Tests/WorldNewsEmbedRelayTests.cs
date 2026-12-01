@@ -3,11 +3,19 @@ using FluentAssertions;
 using GwsBusinessSuite.Application.Abstractions;
 using GwsBusinessSuite.Application.ContentStudio;
 using GwsBusinessSuite.Infrastructure.Services;
+using GwsBusinessSuite.Web;
 using GwsBusinessSuite.WorldNewsKit;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Hosting.Server;
+using Microsoft.AspNetCore.Hosting.Server.Features;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using UglyToad.PdfPig;
 
 namespace GwsBusinessSuite.Tests;
 
@@ -124,6 +132,126 @@ public sealed class WorldNewsEmbedRelayTests : IDisposable
         news.Store.ReportsDueEnglish(DateTimeOffset.UtcNow.AddMinutes(16), 8).Single().Id.Should().Be("waiting");
     }
 
+    [Fact]
+    public async Task SharePdf_ShouldTranslateEverySource_AndKeepARevocableSnapshot()
+    {
+        var model = new EnglishAi { TranslateForeign = true };
+        using var news = NewService(ollama: model);
+        SeedShareStory(news);
+
+        var share = await news.SharePdfAsync("shared-event");
+        var file = news.Store.SharedPdf(share.Token)!;
+        using (var document = PdfDocument.Open(file.Pdf))
+        {
+            var text = string.Join(" ", document.GetPages().SelectMany(page => page.GetWords()).Select(word => word.Text));
+            text.Should().Contain("Translated flood headline").And.Contain("Translated flood description")
+                .And.NotContain("English translation pending").And.NotContain("English translation or summary pending");
+            document.GetPages().SelectMany(page => page.GetHyperlinks()).Select(link => link.Uri)
+                .Should().Contain(["https://example.com/foreign", "https://example.com/english"]);
+        }
+
+        var reopened = new WorldNewsStore(Path.Combine(_folder, "worldnews.db"));
+        reopened.Prune(DateTimeOffset.UtcNow.AddDays(1));
+        reopened.Event("shared-event").Should().BeNull();
+        reopened.SharedPdfs().Should().ContainSingle(x => x.Token == share.Token);
+        reopened.SharedPdf(share.Token)!.Pdf.Should().Equal(file.Pdf);
+        reopened.RevokeSharedPdf(share.Token).Should().BeTrue();
+        news.Store.SharedPdf(share.Token).Should().BeNull();
+        reopened.RevokeSharedPdf(share.Token).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task SharePdf_ShouldNotPublish_WhenAnyTranslationFails()
+    {
+        var model = new EnglishAi { TranslateForeign = true, OmitForeign = true };
+        using var news = NewService(ollama: model);
+        SeedShareStory(news);
+
+        var action = () => news.SharePdfAsync("shared-event");
+        await action.Should().ThrowAsync<InvalidOperationException>().WithMessage("*Outlet foreign*");
+        news.Store.SharedPdfs().Should().BeEmpty();
+        model.Calls.Should().BeGreaterThan(1, "an omitted report is retried individually");
+    }
+
+    [Fact]
+    public async Task SharePdf_ShouldIncludeAllSourcesAcrossTranslationBatches()
+    {
+        var model = new EnglishAi();
+        using var news = NewService(ollama: model);
+        var reports = Enumerable.Range(0, 10).Select(i => Article($"many-{i}", $"City flooding report number {i}")).ToArray();
+        news.Store.AddArticles(reports);
+        news.Store.SaveClustering(new ClusterResult(reports.Select(report => (report.Id, "many")).ToList(),
+        [
+            new NewsEvent
+            {
+                Id = "many", Title = reports[0].Title, TitleLanguage = "English", Sum = [10f, 0f],
+                ArticleCount = reports.Length, FirstSeen = DateTimeOffset.UtcNow.AddMinutes(-5), LastSeen = DateTimeOffset.UtcNow
+            }
+        ], 1));
+
+        var share = await news.SharePdfAsync("many");
+        using var document = PdfDocument.Open(news.Store.SharedPdf(share.Token)!.Pdf);
+        document.GetPages().SelectMany(page => page.GetHyperlinks()).Select(link => link.Uri)
+            .Should().BeEquivalentTo(reports.Select(report => report.Url));
+        model.Calls.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task SharedPdfEndpoint_ShouldServeAnAnonymousInlinePdf_AndReturn404AfterRevocation()
+    {
+        using var news = NewService();
+        var pdf = MarkdownPdf.Render("# Shared report", "test");
+        var share = news.Store.SaveSharedPdf("event", "Title", "report.pdf", pdf, DateTimeOffset.UtcNow);
+        var builder = WebApplication.CreateBuilder();
+        builder.WebHost.UseUrls("http://127.0.0.1:0");
+        builder.Services.AddSingleton(news);
+        builder.Services.AddAuthentication();
+        builder.Services.AddAuthorization(options => options.FallbackPolicy =
+            new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build());
+        builder.Services.AddRateLimiter(options => options.AddFixedWindowLimiter("public-read", limiter =>
+        {
+            limiter.PermitLimit = 20;
+            limiter.Window = TimeSpan.FromMinutes(1);
+        }));
+        await using var app = builder.Build();
+        app.UseAuthentication();
+        app.UseAuthorization();
+        app.UseRateLimiter();
+        app.MapWorldNewsSharedPdf();
+        await app.StartAsync();
+        var address = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single();
+        using var client = new HttpClient();
+
+        using var response = await client.GetAsync($"{address}/world-news/shared/{share.Token}.pdf");
+        response.StatusCode.Should().Be(System.Net.HttpStatusCode.OK);
+        response.Content.Headers.ContentType!.MediaType.Should().Be("application/pdf");
+        response.Content.Headers.ContentDisposition!.DispositionType.Should().Be("inline");
+        response.Headers.CacheControl!.NoStore.Should().BeTrue();
+        (await response.Content.ReadAsByteArrayAsync()).Should().Equal(pdf);
+        news.Store.RevokeSharedPdf(share.Token);
+        using var revoked = await client.GetAsync($"{address}/world-news/shared/{share.Token}.pdf");
+        revoked.StatusCode.Should().Be(System.Net.HttpStatusCode.NotFound);
+    }
+
+    private static void SeedShareStory(WorldNewsService news)
+    {
+        var now = DateTimeOffset.UtcNow;
+        var reports = new[]
+        {
+            Article("foreign", "イスタンブールで大洪水が発生") with { Language = "Japanese", Snippet = "広範囲の道路が冠水しています" },
+            Article("english", "City roads reopen after flooding")
+        };
+        news.Store.AddArticles(reports);
+        news.Store.SaveClustering(new ClusterResult(reports.Select(report => (report.Id, "shared-event")).ToList(),
+        [
+            new NewsEvent
+            {
+                Id = "shared-event", Title = reports[0].Title, TitleLanguage = "Japanese", Sum = [2f, 0f],
+                ArticleCount = reports.Length, FirstSeen = now.AddMinutes(-5), LastSeen = now
+            }
+        ], 1));
+    }
+
     private WorldNewsService NewService(Dictionary<string, string?>? settings = null, IOllamaService? ollama = null)
     {
         var values = new Dictionary<string, string?>(settings ?? []) { ["WorldNews:DatabasePath"] = Path.Combine(_folder, "worldnews.db") };
@@ -154,6 +282,8 @@ public sealed class WorldNewsEmbedRelayTests : IDisposable
     private sealed class EnglishAi : IOllamaService
     {
         public bool Available { get; init; } = true;
+        public bool TranslateForeign { get; init; }
+        public bool OmitForeign { get; init; }
         public int Calls { get; private set; }
 
         public Task<string> GenerateAsync(string model, string systemPrompt, string userPrompt, CancellationToken ct = default)
@@ -162,11 +292,15 @@ public sealed class WorldNewsEmbedRelayTests : IDisposable
             Calls++;
             if (!Available) throw new ServerAiUnavailableException("Test AI", "Wait for a model.");
             using var input = JsonDocument.Parse(userPrompt);
-            return Task.FromResult(JsonSerializer.Serialize(input.RootElement.EnumerateArray().Select(report => new
+            return Task.FromResult(JsonSerializer.Serialize(input.RootElement.EnumerateArray()
+                .Where(report => !OmitForeign || report.GetProperty("language").GetString() != "Japanese")
+                .Select(report => new
             {
                 number = report.GetProperty("number").GetInt32(),
-                headline = report.GetProperty("headline").GetString(),
-                description = report.GetProperty("description").GetString(),
+                headline = TranslateForeign && report.GetProperty("language").GetString() == "Japanese"
+                    ? "Translated flood headline" : report.GetProperty("headline").GetString(),
+                description = TranslateForeign && report.GetProperty("language").GetString() == "Japanese"
+                    ? "Translated flood description" : report.GetProperty("description").GetString(),
                 summary = "English feed report summary based on the supplied headline."
             })));
         }

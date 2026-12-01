@@ -1,0 +1,71 @@
+@page "/admin/world-news/shared-pdfs"
+@rendermode InteractiveServer
+@attribute [Authorize(Policy = "AdminOnly")]
+@using GwsBusinessSuite.Infrastructure.Services
+@using GwsBusinessSuite.WorldNewsKit
+@inject WorldNewsService News
+@inject NavigationManager Navigation
+@inject IConfiguration Configuration
+@inject IWebHostEnvironment Environment
+@inject IJSRuntime JS
+@inject ILogger<WorldNewsSharedPdfs> Logger
+
+<PageTitle>Shared World News PDFs</PageTitle>
+<PageHeader Title="Shared PDFs" Icon="bi-share" ParentLabel="World News" ParentHref="admin/world-news"
+            Description="Public report snapshots remain available until revoked. Anyone with a link can read its PDF." />
+
+@if (_message is not null)
+{
+    <p role="status">@_message</p>
+}
+@if (_shares.Count == 0)
+{
+    <p>No public PDFs are shared.</p>
+}
+else
+{
+    <ul class="list-unstyled">
+        @foreach (var share in _shares)
+        {
+            <li class="card border-0 shadow-sm mb-3 p-3">
+                <strong>@share.Title</strong> · @share.CreatedAt.ToLocalGwsDateTime()
+                <a class="btn btn-sm btn-outline-secondary" href="@Url(share.Token)" target="_blank" rel="noopener">Open PDF</a>
+                <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => CopyAsync(share.Token)">Copy link</button>
+                <button type="button" class="btn btn-sm btn-outline-danger" @onclick="() => RevokeAsync(share.Token)">Revoke</button>
+                <input class="form-control form-control-sm" aria-label="Public PDF link" readonly value="@Url(share.Token)" />
+            </li>
+        }
+    </ul>
+}
+
+@code {
+    private IReadOnlyList<SharedWorldNewsPdf> _shares = [];
+    private string? _message;
+
+    protected override void OnInitialized() => Load();
+    private void Load() => _shares = News.Store.SharedPdfs();
+    private string Url(string token) => WorldNewsSharedPdfEndpoints.PublicUrl(token, Configuration, Environment, Navigation);
+
+    private async Task CopyAsync(string token)
+    {
+        try
+        {
+            await JS.InvokeVoidAsync("navigator.clipboard.writeText", Url(token));
+            _message = "Link copied.";
+        }
+        catch (JSException ex)
+        {
+            Logger.LogInformation(ex, "Could not copy a shared World News PDF link");
+            _message = "Copy the link from its field instead.";
+        }
+    }
+
+    private async Task RevokeAsync(string token)
+    {
+        var answer = await JS.InvokeAsync<string?>("gwsPrompt.ask", "Type REVOKE to permanently disable this public link.", "");
+        if (answer != "REVOKE") return;
+        if (News.Store.RevokeSharedPdf(token)) _message = "Public link revoked.";
+        else _message = "The public link was already revoked.";
+        Load();
+    }
+}
