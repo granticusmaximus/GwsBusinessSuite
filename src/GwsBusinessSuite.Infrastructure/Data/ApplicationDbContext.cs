@@ -118,6 +118,7 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
     public DbSet<NewsWatchSettings> NewsWatchSettings => Set<NewsWatchSettings>();
     public DbSet<NewsReadMark> NewsReadMarks => Set<NewsReadMark>();
     public DbSet<SavedNewsArticle> SavedNewsArticles => Set<SavedNewsArticle>();
+    public DbSet<NewsCollectionItem> NewsCollectionItems => Set<NewsCollectionItem>();
     public DbSet<FollowedNewsAuthor> FollowedNewsAuthors => Set<FollowedNewsAuthor>();
     public DbSet<NewsTrendDay> NewsTrendDays => Set<NewsTrendDay>();
     public DbSet<CivicWatchSettings> CivicWatchSettings => Set<CivicWatchSettings>();
@@ -476,6 +477,12 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
         modelBuilder.Entity<CameraSourceReview>().HasIndex(x => x.SourceName).IsUnique();
         modelBuilder.Entity<NewsReadMark>().HasIndex(x => new { x.Username, x.UrlHash }).IsUnique();
         modelBuilder.Entity<SavedNewsArticle>().HasIndex(x => new { x.Username, x.UrlHash }).IsUnique();
+        modelBuilder.Entity<NewsCollectionItem>().HasIndex(x => new { x.Username, x.CollectionKey, x.SavedNewsArticleId }).IsUnique();
+        modelBuilder.Entity<NewsCollectionItem>().Property(x => x.Username).HasMaxLength(100);
+        modelBuilder.Entity<NewsCollectionItem>().Property(x => x.CollectionName).HasMaxLength(100);
+        modelBuilder.Entity<NewsCollectionItem>().Property(x => x.CollectionKey).HasMaxLength(100);
+        modelBuilder.Entity<NewsCollectionItem>().HasOne(x => x.SavedNewsArticle).WithMany()
+            .HasForeignKey(x => x.SavedNewsArticleId).OnDelete(DeleteBehavior.Cascade);
         modelBuilder.Entity<FollowedNewsAuthor>().HasIndex(x => new { x.Username, x.Name }).IsUnique();
         modelBuilder.Entity<NewsTrendDay>().HasIndex(x => new { x.TopicKey, x.Day }).IsUnique();
         modelBuilder.Entity<WatchedBill>().HasIndex(x => new { x.Jurisdiction, x.BillType, x.Number, x.Congress }).IsUnique();

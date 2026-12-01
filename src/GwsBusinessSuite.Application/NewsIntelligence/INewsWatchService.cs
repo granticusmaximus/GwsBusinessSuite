@@ -14,6 +14,9 @@ public interface INewsWatchService
     Task<IReadOnlySet<string>> GetSavedUrlHashesAsync(string username, CancellationToken ct = default);
     Task SaveArticleAsync(string username, NewsItemDto item, CancellationToken ct = default);
     Task UnsaveArticleAsync(string username, string url, CancellationToken ct = default);
+    Task<IReadOnlyList<NewsCollectionEntry>> ListCollectionsAsync(string username, CancellationToken ct = default);
+    Task AddToCollectionAsync(string username, string url, string collectionName, CancellationToken ct = default);
+    Task RemoveFromCollectionAsync(string username, Guid entryId, CancellationToken ct = default);
 
     // Creates a Sentinel page for the article under a shared "Media Watch clips" page, saving the
     // article too. Returns the new page's id (or the existing one if it was clipped before).
@@ -54,6 +57,8 @@ public interface INewsWatchService
 public sealed record SavedArticleView(Guid Id, string Url, string Title, string Source, string TopicName,
     DateTimeOffset? PublishedAt, string Summary, DateTimeOffset SavedAt, Guid? ClippedWikiPageId,
     int? ReadingMinutes = null, DateTimeOffset? FinishedAt = null);
+
+public sealed record NewsCollectionEntry(Guid Id, string CollectionName, SavedArticleView Article);
 
 public sealed record DiscoveredFeed(string Url, string Title, int ItemCount);
 

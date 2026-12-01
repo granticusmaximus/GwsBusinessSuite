@@ -5712,6 +5712,53 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                     b.ToTable("MobileDeviceRegistrations");
                 });
 
+            modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.NewsCollectionItem", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CollectionKey")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CollectionName")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CreatedBy")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("SavedNewsArticleId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Username")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SavedNewsArticleId");
+
+                    b.HasIndex("Username", "CollectionKey", "SavedNewsArticleId")
+                        .IsUnique();
+
+                    b.ToTable("NewsCollectionItems");
+                });
+
             modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.NewsItem", b =>
                 {
                     b.Property<Guid>("Id")
@@ -11622,6 +11669,17 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                         .HasForeignKey("SessionId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.NewsCollectionItem", b =>
+                {
+                    b.HasOne("GwsBusinessSuite.Domain.Entities.SavedNewsArticle", "SavedNewsArticle")
+                        .WithMany()
+                        .HasForeignKey("SavedNewsArticleId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("SavedNewsArticle");
                 });
 
             modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.PodcastEpisode", b =>

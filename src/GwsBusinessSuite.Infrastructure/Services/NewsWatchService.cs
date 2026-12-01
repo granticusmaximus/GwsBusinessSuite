@@ -102,6 +102,51 @@ public sealed partial class NewsWatchService(
         await db.SavedNewsArticles.Where(s => s.Username == username && s.UrlHash == hash).ExecuteDeleteAsync(ct);
     }
 
+    public async Task<IReadOnlyList<NewsCollectionEntry>> ListCollectionsAsync(string username, CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(username) || username == "unknown") throw new ArgumentException("Sign in to view your collections.");
+        await using var db = await dbContextFactory.CreateDbContextAsync(ct);
+        var rows = await db.NewsCollectionItems.AsNoTracking().Include(item => item.SavedNewsArticle)
+            .Where(item => item.Username == username && item.SavedNewsArticle.Username == username).ToListAsync(ct);
+        return rows.OrderBy(item => item.CollectionName, StringComparer.OrdinalIgnoreCase).ThenByDescending(item => item.CreatedAt)
+            .Select(item =>
+            {
+                var s = item.SavedNewsArticle;
+                return new NewsCollectionEntry(item.Id, item.CollectionName,
+                    new SavedArticleView(s.Id, s.Url, s.Title, s.Source, s.TopicName, s.PublishedAt, s.Summary, s.CreatedAt,
+                        s.ClippedWikiPageId, s.ReadingMinutes, s.FinishedAt));
+            }).ToList();
+    }
+
+    public async Task AddToCollectionAsync(string username, string url, string collectionName, CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(username) || username == "unknown") throw new ArgumentException("Sign in to use collections.");
+        var name = collectionName.Trim();
+        if (name.Length is < 1 or > 100) throw new ArgumentException("Choose a collection name of 1 to 100 characters.");
+        var key = name.ToUpperInvariant();
+        await using var db = await dbContextFactory.CreateDbContextAsync(ct);
+        var hash = NewsStoryClusterer.UrlHash(url);
+        var saved = await db.SavedNewsArticles.SingleOrDefaultAsync(item => item.Username == username && item.UrlHash == hash, ct)
+            ?? throw new InvalidOperationException("Save the item before adding it to a collection.");
+        if (await db.NewsCollectionItems.AnyAsync(item => item.Username == username && item.CollectionKey == key && item.SavedNewsArticleId == saved.Id, ct))
+            return;
+        var existingName = await db.NewsCollectionItems.AsNoTracking().Where(item => item.Username == username && item.CollectionKey == key)
+            .OrderBy(item => item.Id).Select(item => item.CollectionName).FirstOrDefaultAsync(ct);
+        db.NewsCollectionItems.Add(new NewsCollectionItem
+        {
+            Username = username, CollectionName = existingName ?? name, CollectionKey = key,
+            SavedNewsArticleId = saved.Id, CreatedBy = username, CreatedAt = timeProvider.GetUtcNow()
+        });
+        await db.SaveChangesAsync(ct);
+    }
+
+    public async Task RemoveFromCollectionAsync(string username, Guid entryId, CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(username) || username == "unknown") throw new ArgumentException("Sign in to use collections.");
+        await using var db = await dbContextFactory.CreateDbContextAsync(ct);
+        await db.NewsCollectionItems.Where(item => item.Username == username && item.Id == entryId).ExecuteDeleteAsync(ct);
+    }
+
     private async Task<SavedNewsArticle> FindOrSaveAsync(IAppDbContext db, string username, NewsItemDto item, CancellationToken ct)
     {
         var hash = NewsStoryClusterer.UrlHash(item.Url);

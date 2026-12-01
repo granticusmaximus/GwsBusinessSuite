@@ -180,6 +180,7 @@ public class AdminAppsTests
     [InlineData("admin/loose-ends", "Home")]
     [InlineData("admin/ai-health", "SentinelGPT activity")]
     [InlineData("admin/government-intelligence", "News")]
+    [InlineData("admin/world-news/briefing", "News")]
     [InlineData("admin/content-studio", "Posts")]
     [InlineData("admin/form-submissions", "Inbox")]
     [InlineData("admin/cash-flow", "Money")]
@@ -203,12 +204,14 @@ public class AdminAppsTests
     [InlineData("admin", "Home")]
     [InlineData("admin/crm/contacts/7a1b", null)]
     [InlineData("admin/world-news/brief", null)]
+    [InlineData("admin/world-news/briefing", "News")]
     public void ForTabPage_ShouldMatchOnlyATabsOwnPage(string path, string? expected) =>
         AdminApps.ForTabPage(path)?.Label.Should().Be(expected);
 
     [Fact]
     public void Tabs_ShouldFollowRoleMacAppAndHiddenFeatures()
     {
+        AdminApps.News.HrefFor(As(AppRoles.Admin)).Should().Be("admin/world-news/briefing");
         AdminApps.Community.TabsFor(As(AppRoles.Author)).Select(tab => tab.Label).Should().Equal("Directory", "Activity", "Messages");
         AdminApps.Community.TabsFor(As(AppRoles.Admin)).Should().HaveCount(4);
         AdminApps.Pages.TabsFor(As(AppRoles.Author)).Select(tab => tab.Href).Should().Equal("admin/app-generation");

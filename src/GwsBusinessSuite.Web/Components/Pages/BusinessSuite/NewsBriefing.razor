@@ -1,0 +1,219 @@
+@page "/admin/world-news/briefing"
+@rendermode InteractiveServer
+@attribute [Authorize(Policy = "AdminOnly")]
+@using GwsBusinessSuite.Application.Abstractions
+@using GwsBusinessSuite.Application.GovernmentIntelligence
+@using GwsBusinessSuite.Application.NewsIntelligence
+@using GwsBusinessSuite.Infrastructure.Services
+@using GwsBusinessSuite.WorldNewsKit
+@inject WorldNewsService News
+@inject INewsIntelligenceService Intel
+@inject ICivicWatchService Civic
+@inject INewsWatchService Watch
+@inject ICurrentUserAccessor CurrentUser
+@inject NavigationManager Navigation
+@inject ILogger<NewsBriefing> Logger
+
+<PageTitle>News briefing</PageTitle>
+<main class="news-briefing">
+    <PageHeader Title="News briefing" Icon="bi-newspaper"
+                Description="A starting point for the stories, topics and civic changes worth exploring.">
+        <Actions><a class="btn btn-primary" href="admin/world-news/search"><i class="bi bi-search me-1" aria-hidden="true"></i>Search news</a></Actions>
+    </PageHeader>
+    <div class="brief-grid">
+        <section class="brief-panel" aria-labelledby="brief-world">
+            <h2 id="brief-world">Around the world</h2>
+            <p class="brief-meta">World News · @(News.LastRefreshed is { } updated ? $"updated {updated.ToLocalGwsDateTime()}" : News.Status)</p>
+            @if (_worldLoading) { <LoadingIndicator Message="Loading world stories…" /> }
+            else if (_worldError is not null) { <p role="alert">@_worldError</p> }
+            else if (_world.Count == 0) { <p>No world stories are available for the last 24 hours.</p> }
+            else
+            {
+                <ul class="brief-list">
+                    @foreach (var (story, summary) in _world)
+                    {
+                        <li>
+                            <a class="brief-title" href="@($"admin/world-news/events/{Uri.EscapeDataString(story.Event.Id)}")">@(story.Event.Headline ?? story.Event.Title)</a>
+                            @if (summary is not null) { <p>@summary.Text</p><p class="brief-meta">AI summary · @summary.Model · @summary.CreatedAt.ToLocalGwsDateTime()</p> }
+                            else { <p class="brief-meta">Summary not available. Open the story for its reports.</p> }
+                            <p class="brief-meta">@story.RecentOutlets outlets · last reported @story.Event.LastSeen.ToLocalGwsDateTime()</p>
+                            <NewsResearchSave @key="story.Event.Id" Item="@WorldItem(story)" Changed="LoadLibraryAsync" />
+                        </li>
+                    }
+                </ul>
+            }
+            <a href="admin/world-news">Explore World News</a>
+        </section>
+        <section class="brief-panel" aria-labelledby="brief-topics">
+            <h2 id="brief-topics">Watched topics</h2>
+            <p class="brief-meta">Shared Media Watch topics · linked to original reporting</p>
+            @if (_topicsLoading) { <LoadingIndicator Message="Loading watched topics…" /> }
+            else if (_topicsError is not null) { <p role="alert">@_topicsError</p> }
+            else if (_topics.Count == 0) { <p>No recent watched-topic stories. Add a topic or refresh its feeds.</p> }
+            else
+            {
+                <ul class="brief-list">
+                    @foreach (var story in _topics)
+                    {
+                        <li>
+                            <a class="brief-title" href="@story.Story.Lead.Url" target="_blank" rel="noopener noreferrer">@story.Title</a>
+                            <p class="brief-meta">@story.Story.Lead.Source · @string.Join(", ", story.Topics) · @story.LatestAt.ToLocalGwsDateTime()</p>
+                            @if (!string.IsNullOrWhiteSpace(story.Story.Lead.Description)) { <p>@story.Story.Lead.Description</p> }
+                            @if (story.Event is { } linked) { <a href="@($"admin/world-news/events/{Uri.EscapeDataString(linked.Id)}")">Compare coverage</a> }
+                            <NewsResearchSave @key="story.Key" Item="@story.Story.Lead" Changed="LoadLibraryAsync" />
+                        </li>
+                    }
+                </ul>
+            }
+            <a href="admin/news-intelligence">Manage watched topics</a>
+        </section>
+        <section class="brief-panel" aria-labelledby="brief-civic">
+            <h2 id="brief-civic">Civic changes</h2>
+            <p class="brief-meta">Newly seen in the last seven days. Local coverage is Houston County; state coverage is Georgia, alongside federal sources.</p>
+            @if (_civicLoading) { <LoadingIndicator Message="Loading civic changes…" /> }
+            else if (_civicError is not null) { <p role="alert">@_civicError</p> }
+            else if (_changes.Count == 0) { <p>No newly recorded civic changes in this period.</p> }
+            else
+            {
+                <ul class="brief-list">
+                    @foreach (var change in _changes)
+                    {
+                        <li>
+                            <a class="brief-title" href="@change.Url" target="_blank" rel="noopener noreferrer">@change.Title</a>
+                            <p class="brief-meta">@change.Desk · @change.Kind · first seen @change.FirstSeenAt.ToLocalGwsDateTime()</p>
+                            <NewsResearchSave @key="change.Url" Item="@CivicItem(change)" Changed="LoadLibraryAsync" />
+                        </li>
+                    }
+                </ul>
+            }
+            <a href="admin/government-intelligence">Explore Civic Watch</a>
+        </section>
+        <section class="brief-panel" aria-labelledby="brief-library">
+            <h2 id="brief-library">Your research</h2>
+            <p class="brief-meta">Saved items and collections are private to your account.</p>
+            @if (_libraryLoading) { <LoadingIndicator Message="Loading your research…" /> }
+            else if (_libraryError is not null) { <p role="alert">@_libraryError</p> }
+            else if (_saved.Count == 0) { <p>Save a story or civic item to keep it here.</p> }
+            else
+            {
+                <label>
+                    Search your saved items
+                    <input type="search" class="form-control form-control-sm" @bind="_libraryQuery" @bind:event="oninput" />
+                </label>
+                @if (VisibleSaved.Count == 0) { <p>No saved items match these words.</p> }
+                @foreach (var group in _collections.Where(item => MatchesLibrary(item.Article)).GroupBy(item => item.CollectionName))
+                {
+                    <h3>@group.Key</h3>
+                    <ul class="brief-list">
+                        @foreach (var entry in group)
+                        {
+                            <li>
+                                <a href="@entry.Article.Url" target="_blank" rel="noopener noreferrer">@entry.Article.Title</a>
+                                <p class="brief-meta">@entry.Article.Source</p>
+                                <button type="button" class="btn btn-sm btn-link p-0" @onclick="() => RemoveAsync(entry.Id)">Remove from collection</button>
+                            </li>
+                        }
+                    </ul>
+                }
+                <details>
+                    <summary>All matching saved items (@VisibleSaved.Count)</summary>
+                    <ul class="brief-list">
+                        @foreach (var item in VisibleSaved)
+                        {
+                            <li>
+                                <a href="@item.Url" target="_blank" rel="noopener noreferrer">@item.Title</a>
+                                <p class="brief-meta">@item.Source · saved @item.SavedAt.ToLocalGwsDateTime()</p>
+                                <NewsResearchSave @key="item.Id" Item="@SavedItem(item)" AlreadySaved="true" Changed="LoadLibraryAsync" />
+                            </li>
+                        }
+                    </ul>
+                </details>
+            }
+        </section>
+    </div>
+</main>
+
+@code {
+    private List<(WorldStory Story, EventSummary? Summary)> _world = [];
+    private IReadOnlyList<WatchedStory> _topics = [];
+    private IReadOnlyList<CivicChangedItem> _changes = [];
+    private IReadOnlyList<SavedArticleView> _saved = [];
+    private IReadOnlyList<NewsCollectionEntry> _collections = [];
+    private bool _worldLoading = true, _topicsLoading = true, _civicLoading = true, _libraryLoading = true;
+    private string? _worldError, _topicsError, _civicError, _libraryError;
+    private string? _username;
+    private string _libraryQuery = string.Empty;
+    private IReadOnlyList<SavedArticleView> VisibleSaved => _saved.Where(MatchesLibrary).ToList();
+    private bool MatchesLibrary(SavedArticleView item) =>
+        string.IsNullOrWhiteSpace(_libraryQuery) ||
+        $"{item.Title} {item.Source} {item.TopicName} {item.Summary}".Contains(_libraryQuery.Trim(), StringComparison.OrdinalIgnoreCase);
+
+    protected override async Task OnInitializedAsync()
+    {
+        _username = await CurrentUser.GetCurrentUsernameAsync();
+        await Task.WhenAll(LoadWorldAsync(), LoadTopicsAsync(), LoadCivicAsync(), LoadLibraryAsync());
+    }
+
+    private async Task LoadWorldAsync()
+    {
+        try
+        {
+            _world = await Task.Run(() => News.World(24).BiggestStories.Take(5)
+                .Select(story => (story, News.Store.LatestSummary(story.Event.Id))).ToList());
+        }
+        catch (Exception ex) { Logger.LogError(ex, "Loading world briefing failed"); _worldError = "World stories couldn't be loaded."; }
+        finally { _worldLoading = false; await InvokeAsync(StateHasChanged); }
+    }
+
+    private async Task LoadTopicsAsync()
+    {
+        try
+        {
+            var topics = (await Intel.ListTopicsAsync()).Where(topic => topic.IsActive).ToList();
+            var stories = await WatchedNews.StoriesAsync(Intel, topics, DateTimeOffset.UtcNow);
+            _topics = (await Task.Run(() => WatchedNews.Join(News.Store, stories))).Take(5).ToList();
+        }
+        catch (Exception ex) { Logger.LogError(ex, "Loading watched topics failed"); _topicsError = "Watched topics couldn't be loaded."; }
+        finally { _topicsLoading = false; await InvokeAsync(StateHasChanged); }
+    }
+
+    private async Task LoadCivicAsync()
+    {
+        try { _changes = (await Civic.GetChangesAsync(TimeSpan.FromDays(7))).Items.Take(5).ToList(); }
+        catch (Exception ex) { Logger.LogError(ex, "Loading civic changes failed"); _civicError = "Civic changes couldn't be loaded."; }
+        finally { _civicLoading = false; await InvokeAsync(StateHasChanged); }
+    }
+
+    private async Task LoadLibraryAsync()
+    {
+        try
+        {
+            if (string.IsNullOrWhiteSpace(_username) || _username == "unknown") throw new InvalidOperationException("A signed-in user is required.");
+            _saved = await Watch.ListSavedAsync(_username);
+            _collections = await Watch.ListCollectionsAsync(_username);
+            _libraryError = null;
+        }
+        catch (Exception ex) { Logger.LogError(ex, "Loading news research failed"); _libraryError = "Your research couldn't be loaded."; }
+        finally { _libraryLoading = false; await InvokeAsync(StateHasChanged); }
+    }
+
+    private async Task RemoveAsync(Guid id)
+    {
+        try
+        {
+            if (string.IsNullOrWhiteSpace(_username) || _username == "unknown") throw new InvalidOperationException("A signed-in user is required.");
+            await Watch.RemoveFromCollectionAsync(_username, id);
+            await LoadLibraryAsync();
+        }
+        catch (Exception ex) { Logger.LogError(ex, "Removing a collection item failed"); _libraryError = "Couldn't remove this item."; }
+    }
+
+    private static NewsItemDto CivicItem(CivicChangedItem item) =>
+        new(Guid.Empty, null, "Civic Watch", string.Empty, item.Title, item.Url, item.Desk, null, item.Kind, string.Empty, item.FirstSeenAt);
+    private NewsItemDto WorldItem(WorldStory story) =>
+        new(Guid.Empty, null, "World News", string.Empty, story.Event.Headline ?? story.Event.Title,
+            Navigation.ToAbsoluteUri($"admin/world-news/events/{Uri.EscapeDataString(story.Event.Id)}").ToString(),
+            "World News", story.Event.LastSeen, string.Empty, string.Empty, story.Event.LastSeen);
+    private static NewsItemDto SavedItem(SavedArticleView item) =>
+        new(item.Id, null, item.TopicName, string.Empty, item.Title, item.Url, item.Source, item.PublishedAt, item.Summary, string.Empty, item.SavedAt);
+}
