@@ -443,8 +443,9 @@ public sealed class SentinelGptGenerationCoordinatorTests
             [EnumeratorCancellation] CancellationToken cancellationToken = default)
         {
             ToolCallingWasInvoked = true;
-            Started.TrySetResult();
             yield return new SentinelAiStreamChunk(string.Empty, null, "🔧 search_wiki");
+            // The coordinator has applied the yielded activity before requesting the next chunk.
+            Started.TrySetResult();
             try
             {
                 await Release.Task.WaitAsync(cancellationToken);
