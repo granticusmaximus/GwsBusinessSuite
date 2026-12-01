@@ -21,8 +21,10 @@
         <Actions><a class="btn btn-primary" href="admin/world-news/search"><i class="bi bi-search me-1" aria-hidden="true"></i>Search news</a></Actions>
     </PageHeader>
     <div class="brief-grid">
-        <section class="brief-panel" aria-labelledby="brief-world">
-            <h2 id="brief-world">Around the world</h2>
+        <section class="brief-panel brief-world" aria-labelledby="brief-world">
+            <div class="brief-heading"><div><p class="brief-eyebrow">Your daily briefing</p><h2 id="brief-world">Around the world</h2></div>
+                <a href="admin/world-news">Explore World News <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
+            </div>
             <p class="brief-meta">World News · @(News.LastRefreshed is { } updated ? $"updated {updated.ToLocalGwsDateTime()}" : News.Status)</p>
             @if (_worldLoading) { <LoadingIndicator Message="Loading world stories…" /> }
             else if (_worldError is not null) { <p role="alert">@_worldError</p> }
@@ -30,21 +32,33 @@
             else
             {
                 <ul class="brief-list">
-                    @foreach (var (story, summary) in _world)
+                    @foreach (var entry in _world.Take(_showAllWorld ? _world.Count : 3).Select((item, index) => (item.Story, item.Summary, Index: index)))
                     {
-                        <li>
-                            <a class="brief-title" href="@($"admin/world-news/events/{Uri.EscapeDataString(story.Event.Id)}")">@(story.Event.Headline ?? story.Event.Title)</a>
-                            @if (summary is not null) { <p>@summary.Text</p><p class="brief-meta">AI summary · @summary.Model · @summary.CreatedAt.ToLocalGwsDateTime()</p> }
-                            else { <p class="brief-meta">Summary not available. Open the story for its reports.</p> }
-                            <p class="brief-meta">@story.RecentOutlets outlets · last reported @story.Event.LastSeen.ToLocalGwsDateTime()</p>
-                            <NewsResearchSave @key="story.Event.Id" Item="@WorldItem(story)" Changed="LoadLibraryAsync" />
+                        @if (entry.Index == 1) { <li class="brief-list-label"><h3>Also making headlines</h3></li> }
+                        <li class="@(entry.Index == 0 ? "brief-lead" : null)">
+                            @if (entry.Index == 0) { <p class="brief-eyebrow">Lead story</p> }
+                            <a class="brief-title" href="@($"admin/world-news/events/{Uri.EscapeDataString(entry.Story.Event.Id)}")">@(entry.Story.Event.Headline ?? entry.Story.Event.Title)</a>
+                            @if (entry.Summary is { } summary)
+                            {
+                                @if (entry.Index == 0)
+                                {
+                                    <p>@summary.Text</p><p class="brief-meta">AI summary · @summary.Model · @summary.CreatedAt.ToLocalGwsDateTime()</p>
+                                }
+                                else
+                                {
+                                    <details class="brief-detail"><summary>Read AI summary</summary><p>@summary.Text</p><p class="brief-meta">AI summary · @summary.Model · @summary.CreatedAt.ToLocalGwsDateTime()</p></details>
+                                }
+                            }
+                            <p class="brief-meta">@entry.Story.RecentOutlets outlets · last reported @entry.Story.Event.LastSeen.ToLocalGwsDateTime()</p>
+                            <NewsResearchSave @key="entry.Story.Event.Id" Item="@WorldItem(entry.Story)" Changed="LoadLibraryAsync" />
                         </li>
                     }
                 </ul>
+                @if (_world.Count > 3) { <button type="button" class="btn btn-sm btn-link p-0" @onclick="() => _showAllWorld = !_showAllWorld">@(_showAllWorld ? "Show fewer stories" : $"Show all {_world.Count} stories")</button> }
             }
-            <a href="admin/world-news">Explore World News</a>
         </section>
         <section class="brief-panel" aria-labelledby="brief-topics">
+            <p class="brief-eyebrow">Your briefing</p>
             <h2 id="brief-topics">Watched topics</h2>
             <p class="brief-meta">Shared Media Watch topics · linked to original reporting</p>
             @if (_topicsLoading) { <LoadingIndicator Message="Loading watched topics…" /> }
@@ -53,21 +67,23 @@
             else
             {
                 <ul class="brief-list">
-                    @foreach (var story in _topics)
+                    @foreach (var story in _topics.Take(_showAllTopics ? _topics.Count : 3))
                     {
                         <li>
                             <a class="brief-title" href="@story.Story.Lead.Url" target="_blank" rel="noopener noreferrer">@story.Title</a>
                             <p class="brief-meta">@story.Story.Lead.Source · @string.Join(", ", story.Topics) · @story.LatestAt.ToLocalGwsDateTime()</p>
-                            @if (!string.IsNullOrWhiteSpace(story.Story.Lead.Description)) { <p>@story.Story.Lead.Description</p> }
+                            @if (!string.IsNullOrWhiteSpace(story.Story.Lead.Description)) { <details class="brief-detail"><summary>About this report</summary><p>@story.Story.Lead.Description</p></details> }
                             @if (story.Event is { } linked) { <a href="@($"admin/world-news/events/{Uri.EscapeDataString(linked.Id)}")">Compare coverage</a> }
                             <NewsResearchSave @key="story.Key" Item="@story.Story.Lead" Changed="LoadLibraryAsync" />
                         </li>
                     }
                 </ul>
+                @if (_topics.Count > 3) { <button type="button" class="btn btn-sm btn-link p-0 me-2" @onclick="() => _showAllTopics = !_showAllTopics">@(_showAllTopics ? "Show fewer" : $"Show all {_topics.Count}")</button> }
             }
             <a href="admin/news-intelligence">Manage watched topics</a>
         </section>
         <section class="brief-panel" aria-labelledby="brief-civic">
+            <p class="brief-eyebrow">Your community</p>
             <h2 id="brief-civic">Civic changes</h2>
             <p class="brief-meta">Newly seen in the last seven days. Local coverage is Houston County; state coverage is Georgia, alongside federal sources.</p>
             @if (_civicLoading) { <LoadingIndicator Message="Loading civic changes…" /> }
@@ -76,7 +92,7 @@
             else
             {
                 <ul class="brief-list">
-                    @foreach (var change in _changes)
+                    @foreach (var change in _changes.Take(_showAllCivic ? _changes.Count : 3))
                     {
                         <li>
                             <a class="brief-title" href="@change.Url" target="_blank" rel="noopener noreferrer">@change.Title</a>
@@ -85,10 +101,12 @@
                         </li>
                     }
                 </ul>
+                @if (_changes.Count > 3) { <button type="button" class="btn btn-sm btn-link p-0 me-2" @onclick="() => _showAllCivic = !_showAllCivic">@(_showAllCivic ? "Show fewer" : $"Show all {_changes.Count}")</button> }
             }
             <a href="admin/government-intelligence">Explore Civic Watch</a>
         </section>
         <section class="brief-panel" aria-labelledby="brief-library">
+            <p class="brief-eyebrow">Keep exploring</p>
             <h2 id="brief-library">Your research</h2>
             <p class="brief-meta">Saved items and collections are private to your account.</p>
             @if (_libraryLoading) { <LoadingIndicator Message="Loading your research…" /> }
@@ -96,6 +114,8 @@
             else if (_saved.Count == 0) { <p>Save a story or civic item to keep it here.</p> }
             else
             {
+                <details class="brief-library">
+                <summary>Open saved items and collections (@_saved.Count)</summary>
                 <label>
                     Search your saved items
                     <input type="search" class="form-control form-control-sm" @bind="_libraryQuery" @bind:event="oninput" />
@@ -128,6 +148,7 @@
                         }
                     </ul>
                 </details>
+                </details>
             }
         </section>
     </div>
@@ -140,6 +161,7 @@
     private IReadOnlyList<SavedArticleView> _saved = [];
     private IReadOnlyList<NewsCollectionEntry> _collections = [];
     private bool _worldLoading = true, _topicsLoading = true, _civicLoading = true, _libraryLoading = true;
+    private bool _showAllWorld, _showAllTopics, _showAllCivic;
     private string? _worldError, _topicsError, _civicError, _libraryError;
     private string? _username;
     private string _libraryQuery = string.Empty;

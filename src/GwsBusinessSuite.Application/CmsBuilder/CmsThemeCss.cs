@@ -18,6 +18,10 @@ public static class CmsThemeCss
         }
         Color("Primary", "--cms-dark");
         Color("Accent", "--cms-accent", "--accent");
+        var accent = tokens.Colors.FirstOrDefault(c => c.Name.Equals("Accent", StringComparison.OrdinalIgnoreCase))?.Hex;
+        if (accent is not null && Regex.IsMatch(accent, "^#[0-9a-fA-F]{3}([0-9a-fA-F]{3})?$") &&
+            AdminThemeCss.ReadableOnHex(accent) is { } accentContrast)
+            declarations.Append($"--accent-contrast:{accentContrast};");
         Color("Surface", "--cms-surface", "--bg", "--bg-surface", "--bg-surface-2");
         Color("Text", "--cms-text", "--text-1");
         var sizes = new StringBuilder();

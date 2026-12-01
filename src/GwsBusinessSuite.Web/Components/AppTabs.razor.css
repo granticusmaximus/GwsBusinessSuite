@@ -4,7 +4,12 @@
     display: flex;
     gap: .25rem;
     margin: -.25rem 0 1.25rem;
-    border-bottom: 1px solid var(--gws-panel-border, #292524);
+    padding: .25rem;
+    border: 1px solid var(--gws-panel-border);
+    border-radius: var(--gws-radius-md);
+    background: var(--gws-glass-bg);
+    -webkit-backdrop-filter: var(--gws-glass-filter);
+    backdrop-filter: var(--gws-glass-filter);
     overflow-x: auto;
     scrollbar-width: none;
 }
@@ -18,7 +23,7 @@
     align-items: center;
     gap: .4rem;
     padding: .55rem .85rem;
-    margin-bottom: -1px;
+    border-radius: var(--gws-radius-sm);
     border-bottom: 2px solid transparent;
     color: var(--gws-text-soft);
     text-decoration: none;
@@ -40,5 +45,7 @@
 .gws-app-tabs ::deep .gws-app-tab.active {
     color: var(--gws-text-strong);
     border-bottom-color: var(--gws-sidebar-accent, #f59e0b);
+    background: var(--gws-neu-raised);
+    box-shadow: var(--gws-neu-raised-shadow-sm);
     font-weight: 600;
 }

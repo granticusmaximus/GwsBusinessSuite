@@ -144,6 +144,8 @@
                     }
                 </button>
 
+                <details class="media-watch-tools" open="@(_activeFilter is "authors" or "trends" or "web" or "settings")">
+                <summary class="list-group-item">Research tools and settings</summary>
                 @* 5. Authors you follow (20-11-26). *@
                 <button type="button" class="list-group-item list-group-item-action d-flex justify-content-between align-items-center @(_activeFilter == "authors" ? "active" : "")"
                         @onclick='() => SelectFilter("authors")'>
@@ -178,7 +180,9 @@
                         title="A feeds-only topic of GitHub releases: ASP.NET Core, EF Core, .NET MAUI, Playwright, MailKit, Markdig, QuestPDF, Stripe.net, SmartReader, Ollama and more">
                     <i class="bi bi-rocket-takeoff me-2"></i>@(HasReleaseRadar ? "Top up the release radar" : "Add the release radar")
                 </button>
+                </details>
 
+                @if (_topics.Count > 0) { <div class="media-watch-topic-heading">Watched topics</div> }
                 @foreach (var topic in _topics)
                 {
                     <div class="list-group-item p-0">
@@ -202,16 +206,16 @@
                                     <span class="badge @(_activeFilter == topic.Id.ToString() ? "text-bg-light" : "text-bg-secondary") rounded-pill" title="Unread">@Unread(topic.Id)</span>
                                 }
                             </button>
-                            <div class="d-flex flex-shrink-0 pe-2">
-                                <button class="btn btn-sm btn-link text-secondary p-1" title="Refresh now" @onclick="() => RefreshTopicAsync(topic.Id)">
-                                    <i class="bi bi-arrow-clockwise"></i>
+                            <div class="dropdown flex-shrink-0 pe-2">
+                                <button type="button" class="btn btn-sm btn-link text-secondary" data-bs-toggle="dropdown" aria-expanded="false"
+                                        aria-label="@($"Actions for {topic.Name}")">
+                                    <i class="bi bi-three-dots" aria-hidden="true"></i>
                                 </button>
-                                <button class="btn btn-sm btn-link text-secondary p-1" title="Edit" @onclick="() => OpenEditForm(topic)">
-                                    <i class="bi bi-pencil"></i>
-                                </button>
-                                <button class="btn btn-sm btn-link text-danger p-1" title="Delete" @onclick="() => DeleteTopic(topic.Id, topic.Name)">
-                                    <i class="bi bi-trash"></i>
-                                </button>
+                                <div class="dropdown-menu dropdown-menu-end">
+                                    <button type="button" class="dropdown-item" @onclick="() => RefreshTopicAsync(topic.Id)">Refresh now</button>
+                                    <button type="button" class="dropdown-item" @onclick="() => OpenEditForm(topic)">Edit topic</button>
+                                    <button type="button" class="dropdown-item text-danger" @onclick="() => DeleteTopic(topic.Id, topic.Name)">Delete topic</button>
+                                </div>
                             </div>
                         </div>
                     </div>
@@ -277,12 +281,9 @@
 
         @if (_refreshStatus.IsRunning || _refreshStatus.Timings.Count > 0)
         {
-            <div class="card border-0 shadow-sm mb-3">
+            <details class="card border-0 shadow-sm mb-3 media-watch-refresh-details" open="@_refreshStatus.IsRunning">
+                <summary>Refresh activity <span class="text-secondary">@_refreshStatus.Phase</span></summary>
                 <div class="card-body">
-                    <div class="d-flex justify-content-between align-items-center mb-2">
-                        <span class="fw-semibold">Refresh pipeline</span>
-                        <span class="text-secondary small">@_refreshStatus.Phase</span>
-                    </div>
                     <div class="progress mb-2" role="progressbar" aria-valuenow="@RefreshProgressPercent" aria-valuemin="0" aria-valuemax="100">
                         <div class="progress-bar progress-bar-striped @(_refreshStatus.IsRunning ? "progress-bar-animated" : "")"
                              style="width:@RefreshProgressPercent%">@_refreshStatus.CompletedItems / @_refreshStatus.TotalItems</div>
@@ -311,7 +312,7 @@
                         </div>
                     }
                 </div>
-            </div>
+            </details>
         }
 
         @if (_loading)

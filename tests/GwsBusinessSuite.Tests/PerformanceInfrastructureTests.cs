@@ -13,6 +13,36 @@ namespace GwsBusinessSuite.Tests;
 
 public sealed class PerformanceInfrastructureTests
 {
+    [Theory]
+    [InlineData("#0C4A6E", "#f59e0b")]
+    [InlineData("#123456", "#123456")]
+    public async Task PublicAccentMigration_ChangesOnlyTheFormerLiveAccent(string existing, string expected)
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        var options = new DbContextOptionsBuilder<ApplicationDbContext>().UseSqlite(connection).Options;
+        await using var db = new ApplicationDbContext(options);
+        var migrator = db.GetService<IMigrator>();
+        await migrator.MigrateAsync("20261201210419_NewsResearchCollections");
+
+        var site = new CmsSite { Name = "Public", Slug = "grantwatson-dev", AccentColorHex = existing };
+        var other = new CmsSite { Name = "Other", Slug = "other", AccentColorHex = "#0c4a6e" };
+        db.CmsSites.AddRange(site, other);
+        await db.SaveChangesAsync();
+        await migrator.MigrateAsync();
+        db.ChangeTracker.Clear();
+
+        (await db.CmsSites.SingleAsync(s => s.Slug == site.Slug)).AccentColorHex.Should().Be(expected);
+        (await db.CmsSites.SingleAsync(s => s.Slug == other.Slug)).AccentColorHex.Should().Be("#0c4a6e");
+
+        var updatedSite = await db.CmsSites.SingleAsync(s => s.Slug == site.Slug);
+        updatedSite.AccentColorHex = "#0c4a6e";
+        await db.SaveChangesAsync();
+        await migrator.MigrateAsync();
+        db.ChangeTracker.Clear();
+        (await db.CmsSites.SingleAsync(s => s.Slug == site.Slug)).AccentColorHex.Should().Be("#0c4a6e");
+    }
+
     [Fact]
     public async Task NewsTimestampMigration_ShouldBackfillExistingRows()
     {

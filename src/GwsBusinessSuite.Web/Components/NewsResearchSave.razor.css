@@ -1,4 +1,8 @@
 .research-save { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; margin-top: .65rem; }
+.research-collections { min-width: 0; }
+.research-collections summary { cursor: pointer; color: var(--gws-text-soft); font-size: var(--gws-type-sm); }
+.research-collections summary:hover { color: var(--gws-text-strong); }
+.research-collection-form { display: flex; flex-wrap: wrap; gap: .4rem; margin-top: .5rem; }
 .research-save label { min-width: 0; flex: 1 1 10rem; }
 .research-save input { width: 100%; }
 .research-save span[role="status"] { flex-basis: 100%; font-size: var(--gws-type-sm); }

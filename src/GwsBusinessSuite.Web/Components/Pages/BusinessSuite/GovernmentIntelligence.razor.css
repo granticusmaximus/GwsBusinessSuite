@@ -31,26 +31,19 @@
 
 .alert-danger, .alert-success { max-width: 1380px; margin-left: auto; margin-right: auto; }
 
-.civic-briefing { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(420px, .9fr); gap: 1.5rem; max-width: 1380px; margin: 0 auto 1rem; padding: clamp(1.2rem, 2vw, 2rem); overflow: hidden; border-radius: var(--gws-radius-lg); background: #1f1b17; color: #f7f4ed; box-shadow: 0 1rem 3rem rgba(24,37,43,.12); }
+.civic-briefing { max-width: 1380px; margin: 0 auto 1rem; padding: clamp(1.2rem, 2vw, 2rem); overflow: hidden; border: 1px solid var(--gws-panel-border); border-radius: var(--gws-radius-lg); background: var(--gws-neu-raised); color: var(--gws-text-strong); box-shadow: var(--gws-neu-raised-shadow); }
 .briefing-lead { align-self: center; }
 .briefing-label { color: var(--gws-sidebar-accent); font-size: var(--gws-type-xs); font-weight: 850; letter-spacing: .12em; text-transform: uppercase; }
 .briefing-lead h2 { color: inherit; margin: .35rem 0 .4rem; font: 700 clamp(1.5rem, 2.5vw, 2.4rem)/1.05 var(--gws-font-sans); letter-spacing: -.025em; }
-.briefing-lead > p { max-width: 720px; margin: 0; color: rgba(255,255,255,.7); font-size: var(--gws-type-sm); line-height: 1.55; }
-.briefing-freshness { display: flex; align-items: center; flex-wrap: wrap; gap: .4rem; margin-top: 1rem; color: rgba(255,255,255,.62); font-size: var(--gws-type-xs); }
+.briefing-lead > p { max-width: 720px; margin: 0; color: var(--gws-text-soft); font-size: var(--gws-type-sm); line-height: 1.55; }
+.briefing-lead > .briefing-coverage { margin-top: .5rem; }
+.briefing-freshness { display: flex; align-items: center; flex-wrap: wrap; gap: .4rem; margin-top: 1rem; color: var(--gws-text-soft); font-size: var(--gws-type-xs); }
 .briefing-freshness > span { width: .45rem; height: .45rem; border-radius: 50%; background: #7dd3ad; box-shadow: 0 0 0 .2rem rgba(125,211,173,.13); }
-.briefing-freshness em { margin-left: .3rem; padding: .2rem .4rem; border: 1px solid rgba(255,255,255,.14); border-radius: var(--gws-radius-pill); color: rgba(255,255,255,.75); font-style: normal; }
-.briefing-signals { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); align-self: center; gap: .55rem; }
-.signal-card { display: flex; align-items: center; gap: .55rem; min-width: 0; min-height: 4.5rem; padding: .75rem; border: 1px solid rgba(255,255,255,.1); border-radius: var(--gws-radius-md); background: rgba(255,255,255,.055); color: rgba(255,255,255,.75); text-align: left; }
-.signal-card:hover, .signal-card.active { border-color: rgba(237,180,142,.5); background: rgba(255,255,255,.1); color: white; }
-.signal-card > i { color: #edb48e; }
-.signal-card strong, .signal-card small { display: block; }
-.signal-card strong { color: white; font: 700 1.25rem/1 var(--gws-font-sans); }
-.signal-card small { margin-top: .2rem; overflow: hidden; font-size: var(--gws-type-xs); text-overflow: ellipsis; white-space: nowrap; }
-
+.briefing-freshness em { margin-left: .3rem; padding: .2rem .4rem; border: 1px solid var(--gws-panel-border); border-radius: var(--gws-radius-pill); color: var(--gws-text-soft); font-style: normal; }
 .scope-nav { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .65rem; max-width: 1380px; margin: 0 auto 1.5rem; }
-.scope-nav button { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: .65rem; min-width: 0; padding: .75rem .85rem; border: 1px solid var(--civic-line); border-radius: var(--gws-radius-md); background: rgba(255,253,249,.75); color: var(--civic-muted); text-align: left; }
+.scope-nav button { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: .65rem; min-width: 0; padding: .75rem .85rem; border: 1px solid var(--civic-line); border-radius: var(--gws-radius-md); background: var(--gws-glass-bg); backdrop-filter: var(--gws-glass-filter); color: var(--civic-muted); text-align: left; }
 .scope-nav button:hover { background: var(--civic-surface); color: var(--civic-ink); }
-.scope-nav button.active { border-color: rgba(25,100,83,.38); background: var(--civic-surface); color: var(--civic-ink); box-shadow: inset 0 -3px var(--civic-accent-strong), 0 .45rem 1.25rem rgba(24,37,43,.06); }
+.scope-nav button.active { border-color: var(--civic-accent-strong); background: var(--civic-surface); color: var(--civic-ink); box-shadow: var(--gws-neu-raised-shadow-sm), inset 0 -3px var(--civic-accent-strong); }
 .scope-nav i { color: var(--civic-accent-strong); }
 .scope-nav button > span { min-width: 0; }
 .scope-nav strong, .scope-nav small { display: block; }
@@ -67,7 +60,7 @@
 .community-grid { display: grid; grid-template-columns: 1.15fr .9fr .95fr; gap: 1rem; align-items: start; }
 .community-lower { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(300px, .8fr); gap: 1rem; align-items: start; }
 .state-lead-grid, .chamber-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; align-items: start; }
-.civic-panel { min-width: 0; padding: 1.15rem; border: 1px solid var(--civic-line); border-radius: var(--civic-radius); background: var(--civic-surface); box-shadow: 0 .6rem 1.6rem rgba(24,37,43,.035); }
+.civic-panel { min-width: 0; padding: 1.15rem; border: 1px solid var(--civic-line); border-radius: var(--civic-radius); background: var(--gws-neu-raised); box-shadow: var(--gws-neu-raised-shadow-sm); }
 
 .news-list, .date-list { display: grid; }
 .news-list > a { position: relative; display: grid; gap: .2rem; padding: .8rem 1.5rem .8rem 0; border-top: 1px solid var(--civic-line); color: var(--civic-ink); text-decoration: none; }
@@ -136,9 +129,7 @@
         radial-gradient(circle at 95% 0, rgba(245,158,11,.08), transparent 24rem),
         linear-gradient(180deg, #17140f 0, var(--civic-bg) 22rem);
 }
-:root:not([data-theme="light"]) .civic-watch .civic-briefing { background: #26201a; }
 :root:not([data-theme="light"]) .civic-watch ::deep .floor-video { background: #000; }
-:root:not([data-theme="light"]) .civic-watch .scope-nav button { background: rgba(250, 250, 249, .04); }
 :root:not([data-theme="light"]) .civic-watch .source-note { background: var(--civic-accent-soft); border-color: var(--civic-line); color: var(--civic-ink); }
 
 /* ── Civic Watch extras: settings, what changed, reps, watchlist, documents ─────────────── */
@@ -195,7 +186,6 @@
    in a maximized window. That is a medium layout even though the physical display is wide: four
    verbose desk cards and three news panels no longer compete for one row. */
 @container gws-main (max-width: 1180px) {
-    .civic-briefing { grid-template-columns: 1fr; }
     .scope-nav { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .community-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .community-grid > :first-child { grid-column: 1 / -1; }
@@ -207,11 +197,11 @@
 
 @container gws-main (max-width: 728px) {
     .civic-watch { margin: -1rem; padding: 1rem; }
-    .briefing-signals { grid-template-columns: repeat(4, minmax(0, 1fr)); }
     .signal-card { align-items: flex-start; flex-direction: column; gap: .35rem; min-height: 5.2rem; padding: .65rem; }
     .signal-card small { white-space: normal; }
-    .scope-nav { display: flex; overflow-x: auto; padding-bottom: .2rem; scroll-snap-type: x mandatory; }
-    .scope-nav button { min-width: 240px; scroll-snap-align: start; }
+    .scope-nav { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .scope-nav button { gap: .4rem; padding: .65rem; }
+    .scope-nav small { white-space: normal; }
     .section-intro { grid-template-columns: 1fr; gap: .35rem; }
     .community-grid, .state-lead-grid, .chamber-grid { grid-template-columns: 1fr; }
     .community-grid > :first-child { grid-column: auto; }
@@ -222,7 +212,6 @@
 
 @container gws-main (max-width: 456px) {
     /* Four desks since Events (28-11-26): two by two on a phone. */
-    .briefing-signals { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .civic-briefing { padding: 1rem; }
     .signal-card { padding: .65rem; }
     .civic-panel { padding: .9rem; }

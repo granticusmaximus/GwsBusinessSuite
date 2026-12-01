@@ -5,17 +5,21 @@
 @inject ILogger<NewsResearchSave> Logger
 
 <div class="research-save">
-    <button type="button" class="btn btn-sm btn-outline-secondary" disabled="@_busy" @onclick="SaveAsync">
+    <button type="button" class="btn btn-sm btn-outline-secondary" disabled="@(_busy || _saved || AlreadySaved)" @onclick="SaveAsync"
+            aria-label="@(_saved || AlreadySaved ? $"Saved: {Item.Title}" : $"Save {Item.Title} for later")">
         <i class="bi bi-bookmark me-1" aria-hidden="true"></i>@(_saved || AlreadySaved ? "Saved" : "Save for later")
     </button>
-    <label>
-        <span class="visually-hidden">Collection name</span>
-        <input class="form-control form-control-sm" placeholder="Collection name" maxlength="100"
-               @bind="_collection" @bind:event="oninput" />
-    </label>
-    <button type="button" class="btn btn-sm btn-outline-secondary" disabled="@(_busy || string.IsNullOrWhiteSpace(_collection))" @onclick="AddAsync">
-        Add to collection
-    </button>
+    <details class="research-collections">
+        <summary aria-label="@($"Add {Item.Title} to a collection")">Add to collection</summary>
+        <div class="research-collection-form">
+            <label>
+                <span class="visually-hidden">Collection name</span>
+                <input class="form-control form-control-sm" placeholder="Collection name" maxlength="100"
+                       @bind="_collection" @bind:event="oninput" />
+            </label>
+            <button type="button" class="btn btn-sm btn-outline-secondary" disabled="@(_busy || string.IsNullOrWhiteSpace(_collection))" @onclick="AddAsync">Add</button>
+        </div>
+    </details>
     @if (_message is not null) { <span role="status">@_message</span> }
 </div>
 

@@ -37,6 +37,8 @@
     <button type="submit" class="btn btn-primary" disabled="@(string.IsNullOrWhiteSpace(_query) || _busy)">Search</button>
 </form>
 
+<details class="find-refine">
+<summary>Filters <span class="find-filter-summary">@SourceLabel · @RangeLabel(_days)@(_cyberOnly ? " · Cyber only" : "")</span></summary>
 <div class="find-options">
     <label>
         Source
@@ -64,6 +66,7 @@
         </button>
     </div>
 </div>
+</details>
 
 @if (_busy)
 {
@@ -132,8 +135,9 @@ else if (_result is { } result && (_source == "all" || _source == "world"))
         </div>
         <div class="card-body find-wider">
             <p class="small text-secondary">The time filter applies to World News and worldwide coverage; cyber only applies to World News. Other sources search their own available records.</p>
-            <div hidden="@(_source != "all" && _source != "civic")">
-            <h3 class="find-wider-heading">Civic records <small>Georgia bills and Houston County meeting papers</small></h3>
+            <details class="find-source" hidden="@(_source != "all" && _source != "civic")" open="@(_source == "civic")">
+            <summary><strong>Civic records</strong><span>@CivicStatus(wider)</span></summary>
+            <p class="small text-secondary">Georgia bills and Houston County meeting papers</p>
             <h4 class="find-wider-heading">Georgia bills</h4>
             @if (wider.Bills is null) { <LoadingIndicator Message="Searching bills…" CssClass="py-2" /> }
             else if (wider.BillNote is not null) { <p class="small text-warning" role="alert">@wider.BillNote</p> }
@@ -169,9 +173,10 @@ else if (_result is { } result && (_source == "all" || _source == "world"))
                     }
                 </ul>
             }
-            </div>
-            <div hidden="@(_source != "all" && _source != "worldwide")">
-            <h3 class="find-wider-heading">Worldwide coverage <small>GDELT: outlets in 65 languages, @RangeLabel(Math.Min(_days, 90))</small></h3>
+            </details>
+            <details class="find-source" hidden="@(_source != "all" && _source != "worldwide")" open="@(_source == "worldwide")">
+            <summary><strong>Worldwide coverage</strong><span>@(wider.Worldwide is null ? "Searching…" : wider.Worldwide.Note is not null ? "See source note" : $"{wider.Worldwide.Reports.Count} reports")</span></summary>
+            <p class="small text-secondary">GDELT: outlets in 65 languages, @RangeLabel(Math.Min(_days, 90))</p>
             @if (wider.Worldwide is not { } worldwide)
             {
                 <LoadingIndicator Message="Asking GDELT…" CssClass="py-2" />
@@ -201,10 +206,11 @@ else if (_result is { } result && (_source == "all" || _source == "world"))
                     <button type="button" class="btn btn-sm btn-link p-0" @onclick="() => _worldwideShown += 25">Show more (@(worldwide.Reports.Count - _worldwideShown) more)</button>
                 }
             }
-            </div>
+            </details>
 
-            <div hidden="@(_source != "all" && _source != "web")">
-            <h3 class="find-wider-heading">On the web <small>news results from this app's own search engine</small></h3>
+            <details class="find-source" hidden="@(_source != "all" && _source != "web")" open="@(_source == "web")">
+            <summary><strong>On the web</strong><span>@(wider.Web is null ? "Searching…" : wider.WebNote is not null ? "See source note" : $"{wider.Web.Count} results")</span></summary>
+            <p class="small text-secondary">News results from this app's own search engine</p>
             @if (wider.Web is not { } web)
             {
                 <LoadingIndicator Message="Searching the web…" CssClass="py-2" />
@@ -227,10 +233,11 @@ else if (_result is { } result && (_source == "all" || _source == "world"))
                     }
                 </ul>
             }
-            </div>
+            </details>
 
-            <div hidden="@(_source != "all" && _source != "archive")">
-            <h3 class="find-wider-heading">Media Watch archive <small>pages Media Watch's crawler has already kept</small></h3>
+            <details class="find-source" hidden="@(_source != "all" && _source != "archive")" open="@(_source == "archive")">
+            <summary><strong>Media Watch archive</strong><span>@(wider.Archive is null ? "Searching…" : wider.ArchiveNote is not null ? "See source note" : $"{wider.Archive.Count} results")</span></summary>
+            <p class="small text-secondary">Pages Media Watch's crawler has already kept</p>
             @if (wider.Archive is not { } archive)
             {
                 <LoadingIndicator Message="Searching the archive…" CssClass="py-2" />
@@ -253,7 +260,7 @@ else if (_result is { } result && (_source == "all" || _source == "world"))
                     }
                 </ul>
             }
-            </div>
+            </details>
 
             @if ((_source == "all" || _source == "world") && wider.Cves is { } cves)
             {
@@ -346,6 +353,11 @@ else if (_result is { } result && (_source == "all" || _source == "world"))
     private readonly CancellationTokenSource _cts = new();
     private string _query = string.Empty;
     private string _source = "all";
+    private string SourceLabel => _source switch
+    {
+        "world" => "World News", "civic" => "Civic records", "worldwide" => "Worldwide",
+        "web" => "Web", "archive" => "Media Watch archive", _ => "All sources"
+    };
     private int _days = 7;
     private bool _cyberOnly;
     private string? _similarTo;
@@ -374,6 +386,13 @@ else if (_result is { } result && (_source == "all" || _source == "world"))
         public string? MeetingNote;
         public IReadOnlyList<CveSummary>? Cves;
         public string? CveNote;
+    }
+
+    private static string CivicStatus(Wider wider)
+    {
+        if (wider.BillNote is not null || wider.MeetingNote is not null) return "Some sources unavailable";
+        if (wider.Bills is null || wider.Meetings is null) return "Searching…";
+        return $"{wider.Bills.Count + wider.Meetings.Count} results";
     }
 
     private void StartWider(string query)

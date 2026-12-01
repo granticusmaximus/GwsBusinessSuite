@@ -160,6 +160,7 @@ public static class PublicSiteHtmlRenderer
             <style>
               :root {
                 --accent: {{accent}};
+                --accent-contrast: {{AdminThemeCss.ReadableOnHex(accent) ?? "#1c1917"}};
                 --accent-low: color-mix(in srgb, {{accent}} 12%, transparent);
                 --accent-hover: color-mix(in srgb, {{accent}} 85%, black);
                 --font-serif: {{pairing.HeadingFamily}};

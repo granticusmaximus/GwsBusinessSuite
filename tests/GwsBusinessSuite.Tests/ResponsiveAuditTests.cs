@@ -1,6 +1,13 @@
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using GwsBusinessSuite.Application.Abstractions;
+using GwsBusinessSuite.Application.NewsIntelligence;
+using GwsBusinessSuite.Web.Components;
+using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Web;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Playwright;
 using Xunit;
 
@@ -546,7 +553,6 @@ public sealed class ResponsiveAuditTests(PlaywrightBrowserFixture fixture)
               <div class="civic-watch">
                 <section class="civic-briefing">
                   <div class="briefing-lead"><h2>Kathleen, Houston County, Georgia</h2><p>Official local, state and federal coverage.</p></div>
-                  <div class="briefing-signals"><button class="signal-card"><span><strong>8</strong><small>Community</small></span></button></div>
                 </section>
                 <nav class="scope-nav">
                   <button><i></i><span><strong>Community</strong><small>Local government &amp; schools</small></span><b>8</b></button>
@@ -568,10 +574,8 @@ public sealed class ResponsiveAuditTests(PlaywrightBrowserFixture fixture)
             Content = await File.ReadAllTextAsync(Path.Combine(root, "Components/Pages/BusinessSuite/GovernmentIntelligence.razor.css"))
         });
 
-        var civicColumns = await page.Locator(".civic-briefing").EvaluateAsync<string>("el => getComputedStyle(el).gridTemplateColumns");
         var deskColumns = await page.Locator(".scope-nav").EvaluateAsync<string>("el => getComputedStyle(el).gridTemplateColumns");
         var communityColumns = await page.Locator(".community-grid").EvaluateAsync<string>("el => getComputedStyle(el).gridTemplateColumns");
-        Assert.Single(civicColumns.Split(' ', StringSplitOptions.RemoveEmptyEntries));
         Assert.Equal(2, deskColumns.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length);
         Assert.Equal(2, communityColumns.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length);
 
@@ -586,13 +590,81 @@ public sealed class ResponsiveAuditTests(PlaywrightBrowserFixture fixture)
 
         using var result = JsonDocument.Parse(await page.EvaluateAsync<string>(ChecksScript, false));
         Assert.True(result.RootElement.GetProperty("overflowX").GetInt32() <= 1, result.RootElement.ToString());
+
+        foreach (var width in new[] { 768, 360, 320 })
+        {
+            await page.SetViewportSizeAsync(width, 900);
+            await page.Locator(".gws-content").EvaluateAsync("el => el.style.width = '100%'");
+            var geometry = await page.Locator(".scope-nav").EvaluateAsync<double[]>("""
+                nav => {
+                    const buttons = [...nav.querySelectorAll('button')];
+                    return [document.documentElement.scrollWidth - innerWidth,
+                            buttons[0].getBoundingClientRect().top - buttons[1].getBoundingClientRect().top,
+                            buttons[0].getBoundingClientRect().top - buttons[2].getBoundingClientRect().top,
+                            Math.max(...buttons.map(button => button.scrollWidth - button.clientWidth))];
+                }
+                """);
+            Assert.True(geometry[0] <= 1, $"{width}px overflows by {geometry[0]}px");
+            Assert.True(Math.Abs(geometry[1]) < 1 && geometry[2] < -1, $"{width}px should show two rows of desk buttons");
+            Assert.True(geometry[3] <= 1, $"{width}px desk button contents overflow by {geometry[3]}px");
+        }
+    }
+
+    [Fact]
+    public async Task SharedEditorialShell_ShouldFitDesktopAndCompactContent()
+    {
+        await using var page = await fixture.Browser.NewPageAsync();
+        await page.SetContentAsync("""
+            <style>*,*::before,*::after{box-sizing:border-box}body{margin:0}.content{container:gws-main / inline-size;padding:1rem}</style>
+            <main class="content">
+              <header class="page-header gws-page-header">
+                <nav class="gws-breadcrumb"><ol><li>Workspace</li><li><a href="#">Parent</a></li></ol></nav>
+                <div class="gws-page-header-main"><div class="gws-page-header-text"><h1>A long page title for a workspace</h1><p>A useful description.</p></div>
+                  <div class="gws-page-header-actions"><button>Action</button></div></div>
+              </header>
+              <nav class="gws-app-tabs" aria-label="Sections">
+                <a class="gws-app-tab active" href="#first">First section</a><a class="gws-app-tab" href="#second">Second section</a>
+                <a class="gws-app-tab" href="#third">Third section</a><a class="gws-app-tab" href="#fourth">Fourth section</a>
+              </nav>
+              <section class="card"><div class="card-header">Reading surface</div><div class="card-body">Content remains readable.</div></section>
+            </main>
+            """);
+        var root = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../../src/GwsBusinessSuite.Web"));
+        await page.AddStyleTagAsync(new() { Content = await File.ReadAllTextAsync(Path.Combine(root, "wwwroot/app.css")) });
+        await page.AddStyleTagAsync(new() { Content = await File.ReadAllTextAsync(Path.Combine(root, "Components/PageHeader.razor.css")) });
+        await page.AddStyleTagAsync(new() { Content = (await File.ReadAllTextAsync(Path.Combine(root, "Components/AppTabs.razor.css"))).Replace("::deep ", "") });
+        foreach (var width in new[] { 1440, 768, 320 })
+        {
+            await page.SetViewportSizeAsync(width, 900);
+            var geometry = await page.EvaluateAsync<double[]>("""
+                () => {
+                    const nav = document.querySelector('.gws-app-tabs').getBoundingClientRect();
+                    const card = document.querySelector('.card').getBoundingClientRect();
+                    return [document.documentElement.scrollWidth - innerWidth, nav.left, nav.right, card.left, card.right];
+                }
+                """);
+            Assert.True(geometry[0] <= 1, $"{width}px overflows by {geometry[0]}px");
+            Assert.True(geometry[1] >= 0 && geometry[2] <= width + 1 && geometry[3] >= 0 && geometry[4] <= width + 1);
+            Assert.True(await page.GetByRole(AriaRole.Link, new() { Name = "First section" }).IsVisibleAsync());
+        }
     }
 
     [Fact]
     public async Task NewsBriefing_ShouldResizeFromDesktopToPhoneWithoutOverflow()
     {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddSingleton(SentinelLiveBlockTests.Stub<INewsWatchService>.New().Instance);
+        services.AddSingleton<ICurrentUserAccessor>(new FixedCurrentUserAccessor("reader"));
+        await using var provider = services.BuildServiceProvider();
+        await using var renderer = new HtmlRenderer(provider, provider.GetRequiredService<ILoggerFactory>());
+        var item = new NewsItemDto(Guid.NewGuid(), null, "World", "", "A story", "https://example.test/story",
+            "Example", null, "", "", DateTimeOffset.UtcNow);
+        var saveMarkup = await renderer.Dispatcher.InvokeAsync(async () =>
+            (await renderer.RenderComponentAsync<NewsResearchSave>(ParameterView.FromDictionary(
+                new Dictionary<string, object?> { [nameof(NewsResearchSave.Item)] = item }))).ToHtmlString());
         await using var page = await fixture.Browser.NewPageAsync(new() { ViewportSize = new() { Width = 1440, Height = 900 } });
-        await page.SetContentAsync("""
+        await page.SetContentAsync($$"""
             <style>
               *, *::before, *::after { box-sizing: border-box; }
               body { margin: 0; }
@@ -600,10 +672,11 @@ public sealed class ResponsiveAuditTests(PlaywrightBrowserFixture fixture)
               button, input { font: inherit; max-width: 100%; }
             </style>
             <main><div class="brief-grid">
-              <section class="brief-panel"><h2>World news</h2><ul class="brief-list"><li>
+              <section class="brief-panel brief-world"><h2>World news</h2><ul class="brief-list"><li class="brief-lead">
                 <a class="brief-title">A long headline that needs to wrap correctly on every screen</a>
-                <div class="research-save"><button>Save for later</button><label><input placeholder="Collection name"></label><button>Add to collection</button></div>
-              </li></ul></section>
+                {{saveMarkup}}
+              </li><li class="brief-list-label"><h3>Also making headlines</h3></li>
+              <li><a class="brief-title">Another headline</a></li></ul></section>
               <section class="brief-panel"><h2>Watched topics</h2></section>
               <section class="brief-panel"><h2>Civic changes</h2></section>
               <section class="brief-panel"><h2>Your research</h2></section>
@@ -612,6 +685,11 @@ public sealed class ResponsiveAuditTests(PlaywrightBrowserFixture fixture)
         var root = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../../src/GwsBusinessSuite.Web/Components"));
         await page.AddStyleTagAsync(new() { Content = await File.ReadAllTextAsync(Path.Combine(root, "Pages/BusinessSuite/NewsBriefing.razor.css")) });
         await page.AddStyleTagAsync(new() { Content = await File.ReadAllTextAsync(Path.Combine(root, "NewsResearchSave.razor.css")) });
+        Assert.False(await page.Locator(".research-collections").EvaluateAsync<bool>("el => el.open"));
+        Assert.True(await page.GetByRole(AriaRole.Button, new() { Name = "Save A story for later" }).IsVisibleAsync());
+        await page.Locator(".research-collections summary").FocusAsync();
+        await page.Keyboard.PressAsync("Enter");
+        Assert.True(await page.Locator(".research-collections").EvaluateAsync<bool>("el => el.open"));
         foreach (var width in new[] { 1440, 768, 320, 1440 })
         {
             await page.SetViewportSizeAsync(width, 900);
@@ -619,14 +697,16 @@ public sealed class ResponsiveAuditTests(PlaywrightBrowserFixture fixture)
                 () => {
                     const panels = [...document.querySelectorAll('.brief-panel')].map(e => e.getBoundingClientRect());
                     const controls = [...document.querySelectorAll('.research-save button, .research-save input')].map(e => e.getBoundingClientRect());
-                    return [document.documentElement.scrollWidth - innerWidth, panels[0].top - panels[1].top,
-                            Math.min(...controls.map(r => r.left)), Math.max(...controls.map(r => r.right))];
+                    return [document.documentElement.scrollWidth - innerWidth, panels[1].top - panels[2].top,
+                            Math.min(...controls.map(r => r.left)), Math.max(...controls.map(r => r.right)),
+                            panels[0].width, document.querySelector('.brief-grid').getBoundingClientRect().width];
                 }
                 """);
             Assert.True(geometry[0] <= 1, $"{width}px overflows by {geometry[0]}px");
             if (width > 900) Assert.True(Math.Abs(geometry[1]) < 1, $"{width}px should have two columns");
             else Assert.True(geometry[1] < -1, $"{width}px should stack panels");
             Assert.True(geometry[2] >= 0 && geometry[3] <= width + 1, $"{width}px: controls extend outside viewport");
+            Assert.True(Math.Abs(geometry[4] - geometry[5]) < 1, $"{width}px: lead panel should span the grid");
         }
     }
 
@@ -651,12 +731,13 @@ public sealed class ResponsiveAuditTests(PlaywrightBrowserFixture fixture)
                 () => {
                     const panels = [...document.querySelectorAll('.brief-panel')].map(e => e.getBoundingClientRect());
                     const grid = document.querySelector('.brief-grid').getBoundingClientRect();
-                    return [document.documentElement.scrollWidth - innerWidth, panels[0].top - panels[1].top, grid.width];
+                    return [document.documentElement.scrollWidth - innerWidth, panels[1].top - panels[2].top, grid.width, panels[0].width];
                 }
                 """);
             Assert.True(geometry[0] <= 1, $"{width}px overflows by {geometry[0]}px");
             if (geometry[2] > 900) Assert.True(Math.Abs(geometry[1]) < 1, $"{width}px should have two columns");
             else Assert.True(geometry[1] < -1, $"{width}px should stack panels");
+            Assert.True(Math.Abs(geometry[3] - geometry[2]) < 1, $"{width}px: lead panel should span the grid");
         }
     }
 
