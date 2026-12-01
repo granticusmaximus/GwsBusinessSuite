@@ -1,5 +1,6 @@
 using FluentAssertions;
 using GwsBusinessSuite.Application.Automation;
+using GwsBusinessSuite.Application.SemanticSearch;
 using GwsBusinessSuite.Application.SuiteSearch;
 using GwsBusinessSuite.Application.Wiki;
 using GwsBusinessSuite.Domain.Entities;
@@ -106,6 +107,46 @@ public sealed class SuiteSearchServiceTests
 
         watch.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(3));
         results.Should().ContainSingle(item => item.Title == "Dana Rivers");
+    }
+
+    [Theory]
+    [InlineData("t:ticket acme", false)]
+    [InlineData("t:invoice acme", false)]
+    [InlineData("t:sentinel acme", false)]
+    [InlineData("t:ticket t:invoice acme", false)]
+    [InlineData("t:contact acme", true)]
+    [InlineData("t:deal acme", true)]
+    [InlineData("t:page acme", true)]
+    [InlineData("t:ticket t:contact acme", true)]
+    [InlineData("acme", true)]
+    public async Task SearchAsync_OnlyUsesSemanticSearchForSupportedCategories(string query, bool expectedCall)
+    {
+        await using var db = await CreateDbAsync();
+        var hybrid = new RecordingHybridSearch();
+        var service = new SuiteSearchService(db, new SentinelWorkspaceService(db, TimeProvider.System), hybrid);
+
+        var results = await service.SearchAsync(query, "u");
+
+        hybrid.Calls.Should().Be(expectedCall ? 1 : 0);
+        results.Any(result => result.Title == "Semantic contact")
+            .Should().Be(expectedCall && (!query.Contains("t:deal", StringComparison.Ordinal) && !query.Contains("t:page", StringComparison.Ordinal)));
+    }
+
+    private sealed class RecordingHybridSearch : IHybridSearchService
+    {
+        public int Calls { get; private set; }
+
+        public Task<IReadOnlyList<SemanticSearchHit>> SearchAsync(
+            string query, IReadOnlyCollection<string>? sourceTypes = null, int take = 20, CancellationToken cancellationToken = default)
+        {
+            Calls++;
+            return Task.FromResult<IReadOnlyList<SemanticSearchHit>>(
+                [new SemanticSearchHit(Guid.NewGuid(), SemanticSourceTypes.CrmContact, Guid.NewGuid(), null,
+                    "Semantic contact", "", 1, 1, 1)]);
+        }
+
+        public Task<SemanticIndexStatus> GetStatusAsync(CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task RebuildAsync(CancellationToken cancellationToken = default) => throw new NotSupportedException();
     }
 
     // Stands in for an embedding stuck behind a busy local Ollama.

@@ -1,9 +1,11 @@
+using System.Data.Common;
 using FluentAssertions;
 using GwsBusinessSuite.Application.BusinessIntelligence;
 using GwsBusinessSuite.Domain.Entities;
 using GwsBusinessSuite.Infrastructure.Data;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 
 namespace GwsBusinessSuite.Tests;
 
@@ -103,6 +105,54 @@ public sealed class BusinessIntelligenceServiceTests
         var resolved = await fixture.Service.DrillDownAsync(
             Editor(BiQueryShapes.SupportTickets, BiMetrics.Count, BiDimensions.Status), "Resolved");
         resolved.Select(row => row.Title).Should().Equal("B", "C");
+    }
+
+    [Fact]
+    public async Task PreviewAsync_AverageSatisfactionReadsTicketsOncePerPeriod()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        var contact = new Contact { FullName = "Customer" };
+        fixture.Db.Contacts.Add(contact);
+        fixture.Db.SupportTickets.AddRange(
+            new SupportTicket { ContactId = contact.Id, Subject = "Current", Status = "Resolved", SatisfactionRating = 5, CreatedAt = Now.AddDays(-1) },
+            new SupportTicket { ContactId = contact.Id, Subject = "Previous", Status = "Resolved", SatisfactionRating = 3, CreatedAt = Now.AddDays(-40) });
+        await fixture.Db.SaveChangesAsync();
+        fixture.Commands.Clear();
+
+        var chart = await fixture.Service.PreviewAsync(Editor(BiQueryShapes.SupportTickets, BiMetrics.AverageSatisfaction, BiDimensions.Status));
+
+        chart.Total.Should().Be(5);
+        chart.PreviousTotal.Should().Be(3);
+        chart.Points.Should().Equal(new BiDataPoint("Resolved", 5));
+        fixture.Commands.TicketReads.Should().Be(2);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task GetDashboardAsync_ComputesIdenticalChartsOnce(bool refresh)
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        var contact = new Contact { FullName = "Customer" };
+        fixture.Db.Contacts.Add(contact);
+        fixture.Db.SupportTickets.Add(new SupportTicket
+        {
+            ContactId = contact.Id, Subject = "Ticket", Status = "Resolved", SatisfactionRating = 4, CreatedAt = Now.AddDays(-1)
+        });
+        await fixture.Db.SaveChangesAsync();
+        var editor = Editor(BiQueryShapes.SupportTickets, BiMetrics.AverageSatisfaction, BiDimensions.Status);
+        editor.Title = "First";
+        await fixture.Service.SaveWidgetAsync("alice", editor);
+        editor.Title = "Second";
+        await fixture.Service.SaveWidgetAsync("alice", editor);
+
+        if (refresh) await fixture.Service.GetDashboardAsync("alice");
+        fixture.Commands.Clear();
+        var dashboard = await fixture.Service.GetDashboardAsync("alice", refresh: refresh);
+
+        dashboard.Select(widget => widget.Title).Should().Equal("First", "Second");
+        dashboard.Select(widget => widget.Chart.Total).Should().Equal(4m, 4m);
+        fixture.Commands.TicketReads.Should().Be(2);
     }
 
     [Fact]
@@ -494,25 +544,43 @@ public sealed class BusinessIntelligenceServiceTests
     {
         private readonly SqliteConnection _connection;
 
-        private Fixture(SqliteConnection connection, ApplicationDbContext db)
+        private Fixture(SqliteConnection connection, ApplicationDbContext db, TicketReadInterceptor commands)
         {
             _connection = connection;
             Db = db;
+            Commands = commands;
             Service = new BusinessIntelligenceService(db, new FixedTimeProvider(Now),
                 new Microsoft.Extensions.Caching.Memory.MemoryCache(new Microsoft.Extensions.Caching.Memory.MemoryCacheOptions()));
         }
 
         public ApplicationDbContext Db { get; }
+        public TicketReadInterceptor Commands { get; }
         public BusinessIntelligenceService Service { get; }
 
         public static async Task<Fixture> CreateAsync()
         {
             var connection = new SqliteConnection("Data Source=:memory:");
             await connection.OpenAsync();
+            var commands = new TicketReadInterceptor();
             var db = new ApplicationDbContext(new DbContextOptionsBuilder<ApplicationDbContext>()
-                .UseSqlite(connection).Options);
+                .UseSqlite(connection).AddInterceptors(commands).Options);
             await db.Database.EnsureCreatedAsync();
-            return new Fixture(connection, db);
+            return new Fixture(connection, db, commands);
+        }
+
+        public sealed class TicketReadInterceptor : DbCommandInterceptor
+        {
+            public int TicketReads { get; private set; }
+
+            public void Clear() => TicketReads = 0;
+
+            public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+                DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result,
+                CancellationToken cancellationToken = default)
+            {
+                if (command.CommandText.Contains("FROM \"SupportTickets\"", StringComparison.Ordinal)) TicketReads++;
+                return ValueTask.FromResult(result);
+            }
         }
 
         public async ValueTask DisposeAsync()

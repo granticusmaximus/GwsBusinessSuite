@@ -49,7 +49,10 @@ public sealed class SuiteSearchService(
                     item.IsDatabase ? "bi bi-grid-3x3-gap-fill" : "bi bi-file-earmark-text")));
         }
 
-        if (hybridSearchService is not null && text.Length >= 2)
+        if (hybridSearchService is not null && text.Length >= 2
+            && (parsed.Wants(SuiteSearchCategories.CrmContact)
+                || parsed.Wants(SuiteSearchCategories.CrmDeal)
+                || parsed.Wants(SuiteSearchCategories.CmsPage)))
         {
             IReadOnlyList<SemanticSearchHit> hybridMatches;
             using var budget = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
