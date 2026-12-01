@@ -49,6 +49,14 @@ public sealed class SentinelAgentToolboxTests(ITestOutputHelper output)
         new SentinelAgentUser("grantwatson", ["Admin"]).MayUse(triage).Should().BeTrue();
         new SentinelAgentUser("another-admin", ["Admin"]).MayUse(triage).Should().BeFalse();
         new SentinelAgentUser("grantwatson", ["Author"]).MayUse(triage).Should().BeFalse();
+        var corrections = tools.Where(tool => tool.Name is "merge_world_news_stories" or "split_world_news_reports" or "move_world_news_reports").ToList();
+        corrections.Should().HaveCount(3).And.OnlyContain(tool => tool.Risk == SentinelAgentRisk.Confirm);
+        var owner = new SentinelAgentUser("grantwatson", ["Admin"]);
+        var otherAdmin = new SentinelAgentUser("another-admin", ["Admin"]);
+        corrections.Should().OnlyContain(tool => owner.MayUse(tool) && !otherAdmin.MayUse(tool));
+        var reasoning = tools.Where(tool => tool.Name is "linked_contact_records" or "calculate_from_values").ToList();
+        reasoning.Should().HaveCount(2).And.OnlyContain(tool =>
+            tool.Risk == SentinelAgentRisk.Read && owner.MayUse(tool) && !otherAdmin.MayUse(tool));
         var definitionCharacters = tools.Sum(tool => tool.Name.Length + tool.Description.Length + tool.ParametersJson.Length);
         output.WriteLine($"{tools.Count} tools, {definitionCharacters} characters of definitions.");
         scope.Dispose();
