@@ -52,6 +52,7 @@
 .scope-nav button:hover { background: var(--civic-surface); color: var(--civic-ink); }
 .scope-nav button.active { border-color: rgba(25,100,83,.38); background: var(--civic-surface); color: var(--civic-ink); box-shadow: inset 0 -3px var(--civic-accent-strong), 0 .45rem 1.25rem rgba(24,37,43,.06); }
 .scope-nav i { color: var(--civic-accent-strong); }
+.scope-nav button > span { min-width: 0; }
 .scope-nav strong, .scope-nav small { display: block; }
 .scope-nav strong { font-size: var(--gws-type-xs); }
 .scope-nav small { margin-top: .12rem; overflow: hidden; color: var(--civic-muted); font-size: var(--gws-type-xs); text-overflow: ellipsis; white-space: nowrap; }
@@ -190,10 +191,17 @@
     .doc-head a { display: inline-flex; align-items: center; min-height: 44px; padding-inline: .5rem; }
 }
 
-@container gws-main (max-width: 796px) {
+/* The Mac shell's workspace rail and Intelligence navigation leave about 1100px of page content
+   in a maximized window. That is a medium layout even though the physical display is wide: four
+   verbose desk cards and three news panels no longer compete for one row. */
+@container gws-main (max-width: 1180px) {
     .civic-briefing { grid-template-columns: 1fr; }
+    .scope-nav { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .community-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .community-grid > :first-child { grid-column: 1 / -1; }
+}
+
+@container gws-main (max-width: 796px) {
     .community-lower { grid-template-columns: 1fr; }
 }
 
