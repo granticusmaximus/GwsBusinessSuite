@@ -1445,6 +1445,7 @@ public static class DependencyInjection
         // 29-11-26: the /brief, /story, /news, /watch, /clip and /events commands' tools.
         services.AddScoped<GwsBusinessSuite.Application.SentinelAgent.ISentinelAgentToolset, Services.SentinelAgent.BriefingAgentTools>();
         services.AddScoped<GwsBusinessSuite.Application.SentinelAgent.ISentinelAgentToolset, Services.SentinelAgent.WorldNewsAgentTools>();
+        services.AddScoped<GwsBusinessSuite.Application.SentinelAgent.ISentinelAgentToolset, Services.SentinelAgent.WorkflowReasoningAgentTools>();
         services.AddScoped<GwsBusinessSuite.Application.SentinelAgent.ISentinelAgentToolset, Services.SentinelAgent.MediaWatchAgentTools>();
         services.AddScoped<GwsBusinessSuite.Application.SentinelAgent.ISentinelAgentToolset, Services.SentinelAgent.CivicAgentTools>();
         services.AddSingleton<GwsBusinessSuite.Application.Diagnostics.ILogIssueService, Diagnostics.LogIssueService>();

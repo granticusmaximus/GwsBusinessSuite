@@ -1,0 +1,80 @@
+@page "/admin/settings/sentinel-tools"
+@attribute [Authorize(Policy = "AdminOnly")]
+@using Microsoft.AspNetCore.Authorization
+
+<PageTitle>Sentinel desktop tools</PageTitle>
+
+<PageHeader Title="Sentinel desktop tools" Icon="bi-terminal"
+            Description="Installation steps and cheat sheets for the Sentinel tools you run on your computer.">
+    <Actions>
+        <a class="btn btn-outline-secondary" href="/admin/settings">Back to Settings</a>
+    </Actions>
+</PageHeader>
+
+<nav class="d-flex flex-wrap gap-2 mb-3" aria-label="Desktop tool cheat sheets">
+    <a class="btn btn-outline-secondary" href="#sentinel-cli">SentinelCLI</a>
+    <a class="btn btn-outline-secondary" href="#sentinel-clipper">Web Clipper</a>
+    <a class="btn btn-outline-secondary" href="#sentinel-mac">Mac app and menu bar</a>
+</nav>
+
+<section id="sentinel-cli" class="mb-3">
+    <RecordSection Title="SentinelCLI">
+        <p>Use SentinelGPT from Terminal on your Mac. Start Ollama, then run this from your GWS Business Suite checkout:</p>
+        <p><code>./scripts/install-sentinelcli.sh</code></p>
+        <p>If Terminal cannot find <code>sentinelcli</code>, add <code>~/.local/bin</code> to your PATH.</p>
+        <dl>
+            <dt><code>sentinelcli help</code></dt><dd>Show the CLI usage and available options.</dd>
+            <dt><code>sentinelcli doctor</code></dt><dd>Check the local setup.</dd>
+            <dt><code>sentinelcli models list</code></dt><dd>Show installed Ollama models.</dd>
+            <dt><code>sentinelcli models sync</code></dt><dd>Install the GWS model set in Ollama.</dd>
+            <dt><code>sentinelcli</code></dt><dd>Start an interactive session in the current directory.</dd>
+            <dt><code>sentinelcli -C /path/to/repo --read-only "Explain this repository"</code></dt>
+            <dd>Ask a question about one repository with editing disabled.</dd>
+            <dt><code>/help</code>, <code>/models</code>, <code>/agent</code>, <code>/skills</code></dt>
+            <dd>In an interactive session, list commands, installed models, personas, or skills.</dd>
+            <dt><code>/plan</code> and <code>/act</code></dt><dd>Switch between planning and action where the session allows it.</dd>
+            <dt><code>Control-C</code>, <code>/clear</code>, <code>/quit</code></dt>
+            <dd>Cancel the active request, start a fresh conversation, or exit the session.</dd>
+        </dl>
+    </RecordSection>
+</section>
+
+<section id="sentinel-clipper" class="mb-3">
+    <RecordSection Title="Sentinel Web Clipper">
+        <p>Open <a href="/admin/sentinel">Sentinel</a>, choose <strong>Web clipper</strong>, and create a clip token.
+            Copy it when it appears. In the extension settings, enter this GWS site's address and the token, then choose <strong>Save and test</strong>.</p>
+        <dl>
+            <dt>Chrome or Edge</dt>
+            <dd>Open <code>chrome://extensions</code> or <code>edge://extensions</code>, turn on Developer mode,
+                and choose <strong>Load unpacked</strong>. Select <code>extensions/sentinel-web-clipper</code> from your checkout.</dd>
+            <dt>Safari on Mac</dt>
+            <dd>From your checkout, run <code>./scripts/build-safari-clipper.sh</code>.
+                The local build appears under <code>artifacts/safari-clipper</code>. Follow the repository's
+                extension README for the local Safari installation steps.</dd>
+            <dt>Open the clipper</dt>
+            <dd>Click the extension icon or use <kbd>Cmd</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd> on Mac
+                (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd> elsewhere), if assigned by your browser.</dd>
+            <dt>Choose what to save</dt>
+            <dd>Clip the readable article, selected text, or the page link. Save it as a new page in
+                <strong>Web Clips</strong> or add it to today's daily note.</dd>
+            <dt>Replace a token</dt>
+            <dd>Revoke the old token in Sentinel's Web clipper panel and save the replacement in the extension settings.</dd>
+        </dl>
+    </RecordSection>
+</section>
+
+<section id="sentinel-mac" class="mb-3">
+    <RecordSection Title="GWS Mac app and Sentinel Menu Bar">
+        <p>From the repository on your Mac, run <code>./scripts/open-gws-mac.sh</code> to install or update
+            GWS Business Suite and open it. The installer also builds the optional Sentinel Menu Bar companion.</p>
+        <dl>
+            <dt>SentinelGPT</dt><dd>Open the Mac app's SentinelGPT tab. Type <code>/</code> to discover commands.</dd>
+            <dt>Sentinel Menu Bar</dt><dd>Launch the companion from Applications. Select text in a Mac app and look under
+                <strong>Services</strong> for <strong>Ask SentinelGPT</strong> or <strong>Summarize with SentinelGPT</strong>.
+                Check the proposed prompt in the composer before sending.</dd>
+            <dt>Notes and Capture</dt><dd>Use the Mac app's Notes and Capture tabs to save notes and screen captures to Sentinel.</dd>
+            <dt>Offline</dt><dd>In a Sentinel page's menu, choose <strong>Keep offline in the Mac app</strong>.
+                Open the copy from the app's Offline tab.</dd>
+        </dl>
+    </RecordSection>
+</section>
