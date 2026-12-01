@@ -93,10 +93,15 @@ public sealed class BusinessIntelligenceService(IAppDbContext db, TimeProvider t
         var dealsCache = dealWindows.Count > 0
             ? await LoadDealProjectionsAsync(dealWindows.Min(window => window.PreviousFrom), cancellationToken)
             : null;
+        var computed = new Dictionary<string, BiChartResult>();
         foreach (var (widget, editor, key) in misses)
         {
-            var chart = await PreviewCoreAsync(editor, range, dealsCache, cancellationToken);
-            cache.Set(key, chart, ResultCacheDuration);
+            if (!computed.TryGetValue(key, out var chart))
+            {
+                chart = await PreviewCoreAsync(editor, range, dealsCache, cancellationToken);
+                computed.Add(key, chart);
+                cache.Set(key, chart, ResultCacheDuration);
+            }
             charts[widget.Id] = chart;
         }
 
@@ -125,16 +130,19 @@ public sealed class BusinessIntelligenceService(IAppDbContext db, TimeProvider t
 
         // Totals come from every group, before the display cap, so a long tail of small
         // articles/advertisers beyond the 50 shown still counts toward the total and its period-over-period change.
-        var points = await QueryPointsAsync(editor, deals, window.From, window.To, cancellationToken);
+        IReadOnlyList<BiDataPoint> points;
         decimal total, previousTotal;
         if (editor.Metric == BiMetrics.AverageSatisfaction)
         {
+            var tickets = await LoadTicketsAsync(window.From, window.To, cancellationToken);
+            points = QueryTickets(tickets, editor);
             // An average's "total" is the overall average across every rated ticket, not a sum.
-            total = AverageRating(await LoadTicketsAsync(window.From, window.To, cancellationToken));
+            total = AverageRating(tickets);
             previousTotal = AverageRating(await LoadTicketsAsync(window.PreviousFrom, window.From, cancellationToken));
         }
         else
         {
+            points = await QueryPointsAsync(editor, deals, window.From, window.To, cancellationToken);
             previousTotal = (await QueryPointsAsync(editor, deals, window.PreviousFrom, window.From, cancellationToken))
                 .Sum(point => point.Value);
             total = points.Sum(point => point.Value);
