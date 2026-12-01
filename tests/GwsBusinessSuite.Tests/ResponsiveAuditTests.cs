@@ -529,6 +529,65 @@ public sealed class ResponsiveAuditTests(PlaywrightBrowserFixture fixture)
         Assert.True(contained.RootElement.GetProperty("overflowX").GetInt32() <= 1, contained.RootElement.ToString());
     }
 
+    // 30-11-26: a maximized Mac window is physically wide, but the workspace and Intelligence
+    // navigation rails leave Civic Watch about 1120 CSS pixels. It previously kept its four- and
+    // three-column desktop grids there, causing the Events label to draw through the State card.
+    [Fact]
+    public async Task CivicWatch_ShouldReflowForTheMacAppContentWidth()
+    {
+        await using var context = await fixture.Browser.NewContextAsync(new()
+        {
+            ViewportSize = new() { Width = 1300, Height = 900 }
+        });
+        await using var page = await context.NewPageAsync();
+        await page.SetContentAsync("""
+            <style>*,*::before,*::after{box-sizing:border-box}body{margin:0}.gws-content{container:gws-main / inline-size;width:1120px;padding:1.5rem}</style>
+            <main class="gws-content">
+              <div class="civic-watch">
+                <section class="civic-briefing">
+                  <div class="briefing-lead"><h2>Kathleen, Houston County, Georgia</h2><p>Official local, state and federal coverage.</p></div>
+                  <div class="briefing-signals"><button class="signal-card"><span><strong>8</strong><small>Community</small></span></button></div>
+                </section>
+                <nav class="scope-nav">
+                  <button><i></i><span><strong>Community</strong><small>Local government &amp; schools</small></span><b>8</b></button>
+                  <button><i></i><span><strong>Events</strong><small>What's on in Perry, Warner Robins, Kathleen &amp; Macon</small></span><b>51</b></button>
+                  <button><i></i><span><strong>State</strong><small>Governor, laws &amp; floor votes</small></span><b>8</b></button>
+                  <button><i></i><span><strong>Federal</strong><small>House, Senate &amp; delegation votes</small></span><b>8</b></button>
+                </nav>
+                <div class="community-grid">
+                  <section class="civic-panel">Latest announcements</section>
+                  <section class="civic-panel">Meetings</section>
+                  <section class="civic-panel">Coming up</section>
+                </div>
+              </div>
+            </main>
+            """);
+        var root = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../../src/GwsBusinessSuite.Web"));
+        await page.AddStyleTagAsync(new()
+        {
+            Content = await File.ReadAllTextAsync(Path.Combine(root, "Components/Pages/BusinessSuite/GovernmentIntelligence.razor.css"))
+        });
+
+        var civicColumns = await page.Locator(".civic-briefing").EvaluateAsync<string>("el => getComputedStyle(el).gridTemplateColumns");
+        var deskColumns = await page.Locator(".scope-nav").EvaluateAsync<string>("el => getComputedStyle(el).gridTemplateColumns");
+        var communityColumns = await page.Locator(".community-grid").EvaluateAsync<string>("el => getComputedStyle(el).gridTemplateColumns");
+        Assert.Single(civicColumns.Split(' ', StringSplitOptions.RemoveEmptyEntries));
+        Assert.Equal(2, deskColumns.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length);
+        Assert.Equal(2, communityColumns.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length);
+
+        var labelsFit = await page.Locator(".scope-nav button").EvaluateAllAsync<bool>("""
+            buttons => buttons.every(button => {
+              const label = button.querySelector('span');
+              const badge = button.querySelector('b');
+              return label.getBoundingClientRect().right <= badge.getBoundingClientRect().left + 0.5;
+            })
+            """);
+        Assert.True(labelsFit);
+
+        using var result = JsonDocument.Parse(await page.EvaluateAsync<string>(ChecksScript, false));
+        Assert.True(result.RootElement.GetProperty("overflowX").GetInt32() <= 1, result.RootElement.ToString());
+    }
+
     [Fact]
     public async Task TouchControls_ShouldRemainReachableWithoutCoveringEditorContent()
     {
