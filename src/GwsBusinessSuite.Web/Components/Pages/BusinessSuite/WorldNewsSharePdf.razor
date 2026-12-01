@@ -1,0 +1,66 @@
+@using GwsBusinessSuite.Infrastructure.Services
+@inject WorldNewsService News
+@inject NavigationManager Navigation
+@inject IConfiguration Configuration
+@inject IWebHostEnvironment Environment
+@inject IJSRuntime JS
+@inject ILogger<WorldNewsSharePdf> Logger
+
+<div>
+    <button type="button" class="btn btn-sm btn-outline-secondary" disabled="@_busy" @onclick="ShareAsync">
+        <i class="bi bi-share me-1" aria-hidden="true"></i>@(_busy ? "Preparing translations…" : "Share PDF link")
+    </button>
+    @if (_message is not null)
+    {
+        <div class="small" role="status">@_message</div>
+    }
+    @if (_url is not null)
+    {
+        <div class="small">
+            <a href="@_url" target="_blank" rel="noopener">Open public PDF</a>
+            <button type="button" class="btn btn-link btn-sm" @onclick="CopyAsync">Copy link</button>
+            <a href="admin/world-news/shared-pdfs">Manage links</a>
+            <input class="form-control form-control-sm" aria-label="Public PDF link" readonly value="@_url" />
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public string EventId { get; set; } = string.Empty;
+    private bool _busy;
+    private string? _message;
+    private string? _url;
+
+    private async Task ShareAsync()
+    {
+        _busy = true;
+        _message = "Preparing a public snapshot. This may take several minutes; anyone with the link can read it.";
+        _url = null;
+        try
+        {
+            var share = await News.SharePdfAsync(EventId);
+            _url = WorldNewsSharedPdfEndpoints.PublicUrl(share.Token, Configuration, Environment, Navigation);
+            _message = "Public PDF ready. Copy the link to share it.";
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "Could not create a shared World News PDF for {EventId}", EventId);
+            _message = ex is InvalidOperationException ? ex.Message : "Could not prepare the public PDF. Check that the AI service is available and try again.";
+        }
+        finally { _busy = false; }
+    }
+
+    private async Task CopyAsync()
+    {
+        try
+        {
+            await JS.InvokeVoidAsync("navigator.clipboard.writeText", _url);
+            _message = "Link copied.";
+        }
+        catch (JSException ex)
+        {
+            Logger.LogInformation(ex, "Could not copy the shared World News PDF link");
+            _message = "Copy the link from the field below.";
+        }
+    }
+}

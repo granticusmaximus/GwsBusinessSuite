@@ -86,6 +86,9 @@ public sealed partial class WorldNewsStore
                 username TEXT NOT NULL, event_id TEXT NOT NULL, analysis_at INTEGER NOT NULL, read_at INTEGER NOT NULL,
                 PRIMARY KEY (username, event_id));
             CREATE TABLE IF NOT EXISTS article_translations (article_id TEXT PRIMARY KEY, english TEXT NOT NULL, created_at INTEGER NOT NULL);
+            CREATE TABLE IF NOT EXISTS shared_world_news_pdfs (
+                token TEXT PRIMARY KEY, event_id TEXT NOT NULL, title TEXT NOT NULL, file_name TEXT NOT NULL,
+                pdf BLOB NOT NULL, created_at INTEGER NOT NULL);
             CREATE TABLE IF NOT EXISTS surge_alerts_sent (situation_id TEXT PRIMARY KEY, sent_at INTEGER NOT NULL);
             CREATE TABLE IF NOT EXISTS desk_checks (
                 event_id TEXT NOT NULL, item TEXT NOT NULL, done INTEGER NOT NULL, evidence TEXT, checked_by TEXT, checked_at INTEGER, PRIMARY KEY (event_id, item));
