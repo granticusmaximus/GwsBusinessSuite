@@ -2,6 +2,8 @@
    breadcrumb, the action group and the filter row. */
 .gws-page-header {
     margin-bottom: 1.5rem;
+    padding-bottom: 1rem;
+    border-bottom: 1px solid var(--gws-panel-border);
 }
 
 .gws-breadcrumb ol {
@@ -11,7 +13,7 @@
     margin: 0 0 .35rem;
     padding: 0;
     list-style: none;
-    color: var(--gws-text-soft);
+    color: var(--gws-sidebar-accent);
     font-size: var(--gws-type-sm);
     font-weight: 600;
 }

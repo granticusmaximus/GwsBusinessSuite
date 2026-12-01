@@ -176,49 +176,32 @@
                 <span class="briefing-label">Your coverage area</span>
                 <h2>@AreaLabel</h2>
                 <p>@CurrentSummary()</p>
+                <p class="briefing-coverage">Local reporting covers Houston County; state reporting covers Georgia, alongside federal sources.</p>
                 <div class="briefing-freshness">
                     <span></span>
                     Updated @FormatTimestamp(_snapshot.RetrievedAt)
                     <em>Official sources</em>
                 </div>
             </div>
-            <div class="briefing-signals" aria-label="Civic Watch source counts">
-                <button class="@SignalClass("community")" title="@CommunitySignalDescription" @onclick='() => SelectSection("community")'>
-                    <i class="bi bi-geo-alt"></i>
-                    <span><strong>@CommunityCount</strong><small>Community</small></span>
-                </button>
-                <button class="@SignalClass("events")" title="Concerts, games, festivals, classes and more in Perry, Warner Robins, Kathleen and Macon" @onclick='() => SelectSection("events")'>
-                    <i class="bi bi-calendar-event"></i>
-                    <span><strong>@EventsCount</strong><small>Events</small></span>
-                </button>
-                <button class="@SignalClass("state")" title="@StateSignalDescription" @onclick='() => SelectSection("state")'>
-                    <i class="bi bi-bank"></i>
-                    <span><strong>@StateCount</strong><small>State</small></span>
-                </button>
-                <button class="@SignalClass("federal")" title="@FederalSignalDescription" @onclick='() => SelectSection("federal")'>
-                    <i class="bi bi-building"></i>
-                    <span><strong>@FederalCount</strong><small>Federal</small></span>
-                </button>
-            </div>
         </section>
 
         <nav class="scope-nav" aria-label="Civic Watch coverage">
-            <button class="@TabClass("community")" title="@CommunitySignalDescription" @onclick='() => SelectSection("community")'>
+            <button class="@TabClass("community")" title="@CommunitySignalDescription" aria-pressed="@(_activeSection == "community")" @onclick='() => SelectSection("community")'>
                 <i class="bi bi-geo-alt"></i>
                 <span><strong>Community</strong><small>Local government &amp; schools</small></span>
                 <b>@CommunityCount</b>
             </button>
-            <button class="@TabClass("events")" title="Concerts, games, festivals, classes and more in Perry, Warner Robins, Kathleen and Macon" @onclick='() => SelectSection("events")'>
+            <button class="@TabClass("events")" title="Concerts, games, festivals, classes and more in Perry, Warner Robins, Kathleen and Macon" aria-pressed="@(_activeSection == "events")" @onclick='() => SelectSection("events")'>
                 <i class="bi bi-calendar-event"></i>
                 <span><strong>Events</strong><small>What's on in Perry, Warner Robins, Kathleen &amp; Macon</small></span>
                 <b>@EventsCount</b>
             </button>
-            <button class="@TabClass("state")" title="@StateSignalDescription" @onclick='() => SelectSection("state")'>
+            <button class="@TabClass("state")" title="@StateSignalDescription" aria-pressed="@(_activeSection == "state")" @onclick='() => SelectSection("state")'>
                 <i class="bi bi-bank"></i>
                 <span><strong>State</strong><small>Governor, laws &amp; floor votes</small></span>
                 <b>@StateCount</b>
             </button>
-            <button class="@TabClass("federal")" title="@FederalSignalDescription" @onclick='() => SelectSection("federal")'>
+            <button class="@TabClass("federal")" title="@FederalSignalDescription" aria-pressed="@(_activeSection == "federal")" @onclick='() => SelectSection("federal")'>
                 <i class="bi bi-building"></i>
                 <span><strong>Federal</strong><small>House, Senate &amp; delegation votes</small></span>
                 <b>@FederalCount</b>
@@ -1532,7 +1515,6 @@
         }
     }
     private string TabClass(string section) => _activeSection == section ? "active" : string.Empty;
-    private string SignalClass(string section) => $"signal-card {(_activeSection == section ? "active" : string.Empty)}";
 
     private string CurrentSummary() => _snapshot is null ? string.Empty : _activeSection switch
     {

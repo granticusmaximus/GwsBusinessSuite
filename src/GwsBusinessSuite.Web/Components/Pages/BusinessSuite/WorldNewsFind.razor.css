@@ -14,6 +14,11 @@
 .find-input:focus { box-shadow: none; background: transparent; }
 .find-bar .btn { border-radius: var(--gws-radius-pill); }
 .find-options { display: flex; flex-wrap: wrap; gap: 4px 16px; }
+.find-refine { margin-bottom: 1rem; padding: 0 1rem; border: 1px solid var(--gws-panel-border); border-radius: var(--gws-radius-md); background: var(--gws-glass-bg); backdrop-filter: var(--gws-glass-filter); }
+.find-refine > summary, .find-source > summary { cursor: pointer; padding: .65rem 0; }
+.find-filter-summary, .find-source > summary span { color: var(--gws-text-soft); font-size: var(--gws-type-sm); margin-left: .5rem; }
+.find-source { border-bottom: 1px solid var(--gws-panel-border); min-width: 0; }
+.find-source[hidden] { display: none; }
 .find-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; }
 .find-chip {
     min-height: 2rem;

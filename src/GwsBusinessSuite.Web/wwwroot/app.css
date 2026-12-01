@@ -1578,11 +1578,9 @@ button.gws-nav-button { width: 100%; background: none; text-align: left; font-fa
 }
 
 .card {
-    border: 1px solid color-mix(in srgb, var(--gws-panel-border) 56%, transparent);
+    border: 1px solid var(--gws-panel-border);
     border-radius: calc(var(--gws-radius-md) + 3px) !important;
-    background: linear-gradient(145deg,
-        color-mix(in srgb, var(--gws-neu-raised) 96%, white),
-        var(--gws-neu-raised));
+    background: var(--gws-neu-raised);
     box-shadow: var(--gws-neu-raised-shadow);
     color: var(--gws-text-strong);
 }
@@ -1596,8 +1594,8 @@ button.gws-nav-button { width: 100%; background: none; text-align: left; font-fa
 /* Shared panels participate in the same raised surface system as cards. */
 .card.border-0.shadow-sm,
 .surface-panel {
-    background: linear-gradient(145deg, var(--gws-neu-raised), var(--gws-neu-surface));
-    border: 1px solid color-mix(in srgb, var(--gws-panel-border) 56%, transparent) !important;
+    background: var(--gws-neu-raised);
+    border: 1px solid var(--gws-panel-border) !important;
     box-shadow: var(--gws-neu-raised-shadow) !important;
 }
 

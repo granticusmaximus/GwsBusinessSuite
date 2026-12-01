@@ -60,8 +60,8 @@
 
 .media-watch .row.g-4 { max-width: 1380px; margin: 0 auto; }
 
-.media-watch ::deep .card { border-radius: var(--civic-radius) !important; border: 1px solid var(--civic-line) !important; background: var(--civic-surface); box-shadow: 0 .6rem 1.6rem rgba(24,37,43,.035) !important; color: var(--civic-ink); }
-.media-watch ::deep .card-header { background: var(--civic-surface) !important; border-color: var(--civic-line) !important; color: var(--civic-ink); }
+.media-watch ::deep .card { border-radius: var(--civic-radius) !important; border: 1px solid var(--civic-line) !important; background: var(--gws-neu-raised); box-shadow: var(--gws-neu-raised-shadow-sm) !important; color: var(--civic-ink); }
+.media-watch ::deep .card-header { background: var(--gws-glass-bg) !important; backdrop-filter: var(--gws-glass-filter); border-color: var(--civic-line) !important; color: var(--civic-ink); }
 .media-watch ::deep .card-body { color: var(--civic-ink); }
 .media-watch ::deep .list-group-item { background: transparent; border-color: var(--civic-line); color: var(--civic-ink); }
 .media-watch ::deep .list-group-item:hover { background: var(--civic-soft); }
@@ -80,6 +80,10 @@
 .media-watch .btn-outline-secondary:hover { background: var(--civic-soft); color: var(--civic-ink); }
 .media-watch .btn-outline-primary { border-color: var(--civic-accent-strong); color: var(--civic-accent-strong); }
 .media-watch .progress { background: var(--civic-soft); }
+.media-watch-tools > summary, .media-watch-refresh-details > summary { cursor: pointer; }
+.media-watch-refresh-details > summary { padding: .8rem 1rem; }
+.media-watch-refresh-details > summary span { margin-left: .4rem; font-size: var(--gws-type-sm); }
+.media-watch-topic-heading { padding: .75rem 1rem .35rem; color: var(--civic-muted); font-size: var(--gws-type-sm); font-weight: 700; }
 
 .media-watch .card a.h6, .media-watch a.text-body { color: var(--civic-ink); font: 700 .92rem/1.4 var(--gws-font-sans); }
 .media-watch .card a.h6:hover, .media-watch a.text-body:hover { color: var(--civic-accent-strong); }

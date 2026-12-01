@@ -102,17 +102,14 @@
                 }
             </select>
         }
-        @if (_view != WorldNewsTab.Watched)
-        {
-            <button type="button" class="btn btn-outline-secondary world-news-filters-toggle" aria-expanded="@(_filtersOpen ? "true" : "false")"
-                    aria-controls="world-news-filter-panel" @onclick="() => _filtersOpen = !_filtersOpen">
-                <i class="bi bi-sliders me-1" aria-hidden="true"></i>Filters
-                @if (SourceFilterCount > 0)
-                {
-                    <span class="world-news-badge" aria-label="@($"{SourceFilterCount} on")">@SourceFilterCount</span>
-                }
-            </button>
-        }
+        <button type="button" class="btn btn-outline-secondary world-news-filters-toggle" aria-expanded="@(_filtersOpen ? "true" : "false")"
+                aria-controls="world-news-filter-panel" @onclick="() => _filtersOpen = !_filtersOpen">
+            <i class="bi bi-sliders me-1" aria-hidden="true"></i>Filters
+            @if (BrowseFilterCount > 0)
+            {
+                <span class="world-news-badge" aria-label="@($"{BrowseFilterCount} on")">@BrowseFilterCount</span>
+            }
+        </button>
     </Filters>
 </PageHeader>
 
@@ -167,6 +164,9 @@
     </div>
 }
 
+@if (_filtersOpen)
+{
+<div id="world-news-filter-panel">
 <div class="world-news-chips" role="group" aria-label="Kind of story">
     <button type="button" class="world-news-chip @(_kind.Length == 0 ? "is-active" : "")" aria-pressed="@(_kind.Length == 0 ? "true" : "false")"
             @onclick="() => SetKindAsync(string.Empty)">All</button>
@@ -187,9 +187,9 @@
     }
 </div>
 
-@if (_filtersOpen && _view != WorldNewsTab.Watched)
+@if (_view != WorldNewsTab.Watched)
 {
-    <div class="world-news-filter-panel" id="world-news-filter-panel">
+    <div class="world-news-filter-panel">
         <label>
             Reported from
             <input type="search" class="form-control form-control-sm" list="world-news-countries" placeholder="Any country"
@@ -227,6 +227,8 @@
             }
         </datalist>
     </div>
+}
+</div>
 }
 
 @if (ActiveFilters.Count > 0)
@@ -1085,6 +1087,7 @@ else
     private IReadOnlyList<string> LanguageOptions => Coverage.SelectMany(c => c.Languages).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.CurrentCulture).ToList();
 
     private int SourceFilterCount => new[] { _reportCountry, _reportLanguage, _reportOutlet }.Count(value => !string.IsNullOrWhiteSpace(value));
+    private int BrowseFilterCount => SourceFilterCount + (_kind.Length > 0 ? 1 : 0) + (_where.Length > 0 ? 1 : 0);
 
     private sealed record ActiveFilter(string Label, Func<Task> Clear);
 
@@ -1094,6 +1097,7 @@ else
         {
             var filters = new List<ActiveFilter>();
             if (!string.IsNullOrWhiteSpace(_filter)) filters.Add(new($"“{_filter.Trim()}”", () => { _filter = string.Empty; return ChangeTextFilterAsync(); }));
+            if (_kind.Length > 0) filters.Add(new(WorldNewsBrowse.ChipLabel(_kind), () => SetKindAsync(string.Empty)));
             if (_where.Length > 0) filters.Add(new($"In {_where}", () => { _where = string.Empty; return ChangeWhereAsync(); }));
             if (!string.IsNullOrWhiteSpace(_reportCountry)) filters.Add(new($"Reported from {_reportCountry.Trim()}", () => { _reportCountry = string.Empty; return ChangeSourceFilterAsync(); }));
             if (!string.IsNullOrWhiteSpace(_reportLanguage)) filters.Add(new($"In {_reportLanguage.Trim()}", () => { _reportLanguage = string.Empty; return ChangeSourceFilterAsync(); }));
@@ -1372,7 +1376,7 @@ else
 
     private Task ClearFiltersAsync()
     {
-        _filter = _where = _reportCountry = _reportLanguage = _reportOutlet = string.Empty;
+        _filter = _kind = _where = _reportCountry = _reportLanguage = _reportOutlet = string.Empty;
         _shown = PageSize;
         return LoadAsync();
     }

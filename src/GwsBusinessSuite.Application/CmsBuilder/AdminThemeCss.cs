@@ -89,6 +89,19 @@ public static class AdminThemeCss
     internal static string ReadableOn(string background) =>
         Contrast(LightInk, background) >= Contrast(DarkInk, background) ? LightInk : DarkInk;
 
+    internal static string? ReadableOnHex(string? value)
+    {
+        value = value?.Trim();
+        if (value is null || !Regex.IsMatch(value, "^#[0-9a-fA-F]{3}([0-9a-fA-F]{3})?$")) return null;
+        var hex = value.Length == 4
+            ? $"#{value[1]}{value[1]}{value[2]}{value[2]}{value[3]}{value[3]}"
+            : value;
+        var ink = ReadableOn(hex);
+        return Contrast(ink, hex) >= ReadableContrast
+            ? ink
+            : Contrast("#ffffff", hex) >= Contrast("#000000", hex) ? "#ffffff" : "#000000";
+    }
+
     internal static string Readable(string color, string background, string towards)
     {
         var candidate = color;

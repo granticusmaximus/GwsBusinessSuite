@@ -10,6 +10,7 @@
   --bg-surface-2: #231f1d;
   --border:       #292524;
   --accent:       #f59e0b;
+  --accent-contrast: #1c1917;
   --accent-low:   rgba(245, 158, 11, 0.12);
   --accent-hover: #d97706;
   --text-1:       #fafaf9;
@@ -99,7 +100,7 @@ a { color: inherit; }
 }
 
 .site-logo-domain {
-  color: #63b3ff;
+  color: color-mix(in srgb, var(--accent) 45%, var(--text-1));
 }
 
 .nav-links {
@@ -165,9 +166,9 @@ a { color: inherit; }
 
 .btn-primary {
   background: var(--accent);
-  color: #111;
+  color: var(--accent-contrast);
 }
-.btn-primary:hover { background: var(--accent-hover); }
+.btn-primary:hover { background: var(--accent); box-shadow: var(--neu-raised-shadow), 0 0 0 2px var(--accent-low); }
 
 .btn-secondary {
   background: var(--bg-surface-2);
@@ -396,7 +397,7 @@ a { color: inherit; }
 
 .keyword-pill.active {
   background: var(--accent);
-  color: #fff;
+  color: var(--accent-contrast);
   border-color: var(--accent);
 }
 
@@ -444,7 +445,7 @@ a { color: inherit; }
   transition: background 0.15s, color 0.15s;
 }
 .pagesize-btn:hover { background: var(--accent-low); color: var(--accent); border-color: var(--accent); }
-.pagesize-btn.active { background: var(--accent); color: #fff; border-color: var(--accent); font-weight: 600; }
+.pagesize-btn.active { background: var(--accent); color: var(--accent-contrast); border-color: var(--accent); font-weight: 600; }
 
 /* ─── Pagination ──────────────────────────────────────── */
 .blog-pagination {
@@ -472,7 +473,7 @@ a { color: inherit; }
   transition: background 0.15s, color 0.15s, border-color 0.15s;
 }
 .pagination-btn:hover { background: var(--accent-low); color: var(--accent); border-color: var(--accent); }
-.pagination-btn.active { background: var(--accent); color: #fff; border-color: var(--accent); font-weight: 700; }
+.pagination-btn.active { background: var(--accent); color: var(--accent-contrast); border-color: var(--accent); font-weight: 700; }
 .pagination-btn.disabled { opacity: 0.35; pointer-events: none; }
 
 /* ─── Blog Post Page ──────────────────────────────────── */
@@ -810,7 +811,7 @@ a { color: inherit; }
 
 .comment-form-submit {
   background: var(--accent);
-  color: #fff;
+  color: var(--accent-contrast);
   border: none;
   border-radius: var(--radius);
   padding: 0.65rem 1.5rem;
@@ -819,7 +820,7 @@ a { color: inherit; }
   cursor: pointer;
   transition: background 0.15s;
 }
-.comment-form-submit:hover { background: var(--accent-hover); }
+.comment-form-submit:hover { background: var(--accent); box-shadow: var(--neu-raised-shadow), 0 0 0 2px var(--accent-low); }
 
 .comment-form-note {
   margin-top: 0.75rem;
@@ -1109,7 +1110,7 @@ a { color: inherit; }
 .gws-process-step-number {
   flex-shrink: 0; width: 2.5rem; height: 2.5rem; border-radius: 50%;
   display: flex; align-items: center; justify-content: center;
-  background: var(--accent); color: #fff; font-weight: 700; font-family: var(--font-serif);
+  background: var(--accent); color: var(--accent-contrast); font-weight: 700; font-family: var(--font-serif);
 }
 .gws-process-step-title { font-family: var(--font-serif); font-weight: 700; color: var(--text-1); margin-bottom: 0.25rem; }
 .gws-process-step-description { color: var(--text-2); font-size: 0.95rem; }
@@ -1131,7 +1132,7 @@ a { color: inherit; }
   padding: 0.6rem 1.25rem; border-radius: 999px; border: 1px solid var(--border);
   background: var(--bg-surface); color: var(--text-2); font-weight: 600; cursor: pointer;
 }
-.gws-pricing-toggle-btn.is-active { background: var(--accent); color: var(--bg); border-color: var(--accent); }
+.gws-pricing-toggle-btn.is-active { background: var(--accent); color: var(--accent-contrast); border-color: var(--accent); }
 .gws-pricing-toggle-badge { margin-left: 0.4rem; font-size: 0.75em; opacity: 0.85; }
 .gws-pricing-cards { display: grid; gap: 2rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); align-items: start; }
 .gws-pricing-card { border: 1px solid var(--border); border-radius: var(--radius); padding: 2rem; text-align: center; background: var(--bg-surface); }
@@ -1196,7 +1197,7 @@ a { color: inherit; }
    here even though no server-rendered HTML ever carries that class directly. */
 .gws-portfolio-filters { display: flex; flex-wrap: wrap; gap: 0.5rem; justify-content: center; margin-bottom: 2rem; }
 .gws-portfolio-filter { padding: 0.5rem 1.1rem; border-radius: 999px; border: 1px solid var(--border); background: var(--bg-surface); color: var(--text-2); font-weight: 600; font-size: 0.9rem; cursor: pointer; }
-.gws-portfolio-filter.is-active { background: var(--accent); color: var(--bg); border-color: var(--accent); }
+.gws-portfolio-filter.is-active { background: var(--accent); color: var(--accent-contrast); border-color: var(--accent); }
 .gws-portfolio-grid { display: grid; gap: 1.25rem; }
 .gws-portfolio-grid-cols-2 { grid-template-columns: repeat(2, 1fr); }
 .gws-portfolio-grid-cols-3 { grid-template-columns: repeat(3, 1fr); }
@@ -1443,7 +1444,7 @@ a { color: inherit; }
 }
 .gws-submitted-modal p { margin: 0 0 1.25rem; font-size: 1.02rem; line-height: 1.5; }
 .gws-submitted-modal-close {
-  background: var(--accent); color: #1c1917;
+  background: var(--accent); color: var(--accent-contrast);
   border: none; border-radius: var(--radius-sm);
   padding: 0.6rem 1.5rem; font-weight: 600; cursor: pointer;
 }
@@ -1916,7 +1917,7 @@ span.footer-group-heading { font-size: 0.8rem; }
   cursor: pointer;
 }
 
-.gws-consent-actions button[data-action="all"] { background: var(--accent); border-color: var(--accent); color: #141210; font-weight: 600; }
+.gws-consent-actions button[data-action="all"] { background: var(--accent); border-color: var(--accent); color: var(--accent-contrast); font-weight: 600; }
 .gws-consent-actions button:hover { border-color: var(--accent); }
 .gws-consent-actions button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
@@ -1991,8 +1992,8 @@ span.footer-group-heading { font-size: 0.8rem; }
 .gws-form-submit,
 .gws-consent-actions button[data-action="all"] {
   border: 1px solid color-mix(in srgb, var(--accent) 25%, transparent);
-  background: color-mix(in srgb, var(--accent) 16%, var(--neu-raised));
-  color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-contrast);
 }
 
 :is(.btn, .comment-form-submit, .gws-form-submit, .pagesize-btn, .pagination-btn,
