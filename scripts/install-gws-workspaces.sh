@@ -16,19 +16,27 @@ if [ -n "$register" ] && [ "$register" != "--no-register" ]; then
 fi
 script_dir="$(cd "$(dirname "$0")" && pwd -P)"
 entitlements="$script_dir/../src/GwsBusinessSuite.App/Platforms/MacCatalyst/Entitlements.plist"
+icons="$script_dir/workspace-icons"
 plistbuddy="/usr/libexec/PlistBuddy"
 lsregister="/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
 if [ ! -f "$source_app/Contents/Info.plist" ] || [ ! -d "$install_dir" ]; then
   echo "The built GWS app and installation directory must exist." >&2
   exit 1
 fi
+for key in sentinel kanban overwatch world-news; do
+  if [ ! -f "$icons/$key.icns" ]; then
+    echo "Missing icon: $icons/$key.icns" >&2
+    exit 1
+  fi
+done
 /usr/bin/codesign --verify --deep --strict "$source_app"
 
 needs_update() {
   local target="$1"
   [ ! -f "$target/Contents/Info.plist" ] \
     || [ "$source_app/Contents/Info.plist" -nt "$target/Contents/Info.plist" ] \
-    || [ "$0" -nt "$target/Contents/Info.plist" ]
+    || [ "$0" -nt "$target/Contents/Info.plist" ] \
+    || [ -n "$(find "$icons" -name '*.icns' -newer "$target/Contents/Info.plist" -print -quit)" ]
 }
 
 validate_target() {
@@ -84,6 +92,17 @@ install_workspace() (
     "$plistbuddy" -c "Set :CFBundleDisplayName GWS $title" "$plist"
   else
     "$plistbuddy" -c "Add :CFBundleDisplayName string GWS $title" "$plist"
+  fi
+  # Each app gets its own icon. The asset catalog's "appicon" would win over CFBundleIconFile,
+  # so the name is removed and the file is named instead.
+  /bin/cp "$icons/$key.icns" "$built/Contents/Resources/workspace.icns"
+  if "$plistbuddy" -c 'Print :CFBundleIconName' "$plist" >/dev/null 2>&1; then
+    "$plistbuddy" -c 'Delete :CFBundleIconName' "$plist"
+  fi
+  if "$plistbuddy" -c 'Print :CFBundleIconFile' "$plist" >/dev/null 2>&1; then
+    "$plistbuddy" -c 'Set :CFBundleIconFile workspace' "$plist"
+  else
+    "$plistbuddy" -c 'Add :CFBundleIconFile string workspace' "$plist"
   fi
   if "$plistbuddy" -c 'Print :CFBundleURLTypes' "$plist" >/dev/null 2>&1; then
     "$plistbuddy" -c 'Delete :CFBundleURLTypes' "$plist"

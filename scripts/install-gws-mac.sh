@@ -98,7 +98,8 @@ workspaces_need_update="false"
 for title in Sentinel Kanban Overwatch "World News"; do
   stamp="$INSTALL_DIR/GWS $title.app/Contents/Info.plist"
   if [ ! -f "$stamp" ] || [ "$INSTALLED_APP/Contents/Info.plist" -nt "$stamp" ] \
-    || [ "$REPO_ROOT/scripts/install-gws-workspaces.sh" -nt "$stamp" ]; then
+    || [ "$REPO_ROOT/scripts/install-gws-workspaces.sh" -nt "$stamp" ] \
+    || [ -n "$(find "$REPO_ROOT/scripts/workspace-icons" -name '*.icns' -newer "$stamp" -print -quit)" ]; then
     workspaces_need_update="true"
     break
   fi
