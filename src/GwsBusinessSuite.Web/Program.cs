@@ -198,19 +198,7 @@ builder.Services.AddAuthentication(options =>
                 ? ClientPortalAuthenticationDefaults.Scheme
                 : CookieAuthenticationDefaults.AuthenticationScheme;
     })
-    .AddCookie(options =>
-    {
-        options.LoginPath = "/admin/login";
-        options.AccessDeniedPath = "/admin/access-denied";
-        // An eight-hour absolute session is predictable and limits the value of a stolen
-        // cookie; normal activity must not silently renew it forever.
-        options.SlidingExpiration = false;
-        options.ExpireTimeSpan = TimeSpan.FromHours(8);
-        // Production is reachable only through the HTTPS proxy; Compose binds the HTTP
-        // origin to loopback. Authentication cookies must therefore never travel over HTTP.
-        options.Cookie.SecurePolicy = CookieSecurePolicy.Always;
-        options.Cookie.SameSite = SameSiteMode.Lax;
-    })
+    .AddCookie(PortalSessionCookie.Configure)
     .AddCookie(MfaAuthenticationDefaults.PendingScheme, options =>
     {
         options.Cookie.Name = "GwsBusinessSuite.MfaPending";
@@ -792,6 +780,7 @@ if (!string.IsNullOrWhiteSpace(normalizedPathBase))
     app.UsePathBase(normalizedPathBase);
 }
 
+app.Use(StandaloneWorkspaceRequest.ConstrainNavigationAsync);
 app.UseCors();
 app.UseAuthentication();
 app.UseAuthorization();

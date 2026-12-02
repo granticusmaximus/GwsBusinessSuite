@@ -1,3 +1,5 @@
+using GwsBusinessSuite.Application.NativeApp;
+
 namespace GwsBusinessSuite.App;
 
 internal enum MacWorkspaceKind
@@ -6,6 +8,15 @@ internal enum MacWorkspaceKind
     Kanban,
     Overwatch,
     WorldNews
+}
+
+internal enum StandaloneNavigationDestination
+{
+    Allow,
+    Home,
+    SentinelEditor,
+    External,
+    Block
 }
 
 internal static class MacWorkspaceNavigation
@@ -31,14 +42,8 @@ internal static class MacWorkspaceNavigation
         _ => throw new ArgumentOutOfRangeException(nameof(kind))
     };
 
-    public static string Path(MacWorkspaceKind kind) => kind switch
-    {
-        MacWorkspaceKind.Sentinel => SentinelWindowNavigation.WindowPath,
-        MacWorkspaceKind.Kanban => "/admin/boards",
-        MacWorkspaceKind.Overwatch => "/admin/osint",
-        MacWorkspaceKind.WorldNews => "/admin/world-news",
-        _ => throw new ArgumentOutOfRangeException(nameof(kind))
-    };
+    public static string Path(MacWorkspaceKind kind) =>
+        StandaloneWorkspaceRoutes.Home(Key(kind)) ?? throw new ArgumentOutOfRangeException(nameof(kind));
 
     public static MacWorkspaceKind? FromKey(string? key) => key switch
     {
@@ -61,6 +66,36 @@ internal static class MacWorkspaceNavigation
         return mainWindowOpen ? MacWorkspaceKind.Sentinel : null;
     }
 
+    public static MacWorkspaceKind? EffectiveSceneKind(MacWorkspaceKind? standalone,
+        IReadOnlyDictionary<string, string?>? state, bool mainWindowOpen) =>
+        standalone ?? SceneKind(state, mainWindowOpen);
+
+    public static string LaunchScheme(MacWorkspaceKind kind) => "gws-workspace-" + Key(kind);
+
+    public static bool IsWorkspacePath(MacWorkspaceKind kind, string path) =>
+        StandaloneWorkspaceRoutes.IsWorkspacePath(Key(kind), path);
+
+    public static bool CanDownload(string baseUrl, MacWorkspaceKind kind, Uri uri) =>
+        IsSameOrigin(baseUrl, uri) && StandaloneWorkspaceRoutes.IsDownloadPath(Key(kind), uri.AbsolutePath);
+
+    public static StandaloneNavigationDestination ClassifyStandalone(string baseUrl, MacWorkspaceKind kind, Uri uri)
+    {
+        if (!IsSameOrigin(baseUrl, uri))
+            return uri.Scheme is "https" or "http" or "mailto" or "tel"
+                ? StandaloneNavigationDestination.External
+                : StandaloneNavigationDestination.Block;
+
+        var path = uri.AbsolutePath.TrimEnd('/');
+        var key = Key(kind);
+        if (path.Equals("/admin", StringComparison.OrdinalIgnoreCase))
+            return StandaloneNavigationDestination.Home;
+        if (StandaloneWorkspaceRoutes.IsSentinelAlias(key, path))
+            return StandaloneNavigationDestination.SentinelEditor;
+        return StandaloneWorkspaceRoutes.CanNavigate(key, path)
+            ? StandaloneNavigationDestination.Allow
+            : StandaloneNavigationDestination.Block;
+    }
+
     private static bool IsSignInDashboard(string baseUrl, Uri uri) =>
         IsSameOrigin(baseUrl, uri)
         && uri.AbsolutePath.TrimEnd('/').Equals("/admin", StringComparison.OrdinalIgnoreCase);
@@ -72,28 +107,21 @@ internal static class MacWorkspaceNavigation
     {
         if (!Uri.TryCreate(location, UriKind.Absolute, out var uri) || !IsSameOrigin(baseUrl, uri))
             return null;
-        if (kind == MacWorkspaceKind.Sentinel)
-        {
-            return uri.AbsolutePath.Equals(SentinelWindowNavigation.WindowPath, StringComparison.OrdinalIgnoreCase)
-                ? SentinelWindowNavigation.WindowUrl(baseUrl, uri.Query)
-                : null;
-        }
-        if ((uri.AbsolutePath.Equals("/admin", StringComparison.OrdinalIgnoreCase)
-                || uri.AbsolutePath.StartsWith("/admin/", StringComparison.OrdinalIgnoreCase))
-            && !uri.AbsolutePath.Equals("/admin/login", StringComparison.OrdinalIgnoreCase)
-            && !uri.AbsolutePath.StartsWith("/admin/login/", StringComparison.OrdinalIgnoreCase))
-            return uri.AbsoluteUri;
-        return null;
+        if (!IsWorkspacePath(kind, uri.AbsolutePath)) return null;
+        return kind == MacWorkspaceKind.Sentinel
+            && uri.AbsolutePath.TrimEnd('/').Equals(SentinelWindowNavigation.WindowPath, StringComparison.OrdinalIgnoreCase)
+                ? SentinelWindowNavigation.WindowUrl(baseUrl, uri.Query) + uri.Fragment
+                : uri.AbsoluteUri;
     }
 
-    // Restore only same-origin admin pages, never a login handoff or an external URL.
+    // Restore only this workspace, never a login handoff or an external URL.
     public static string StartUrl(string baseUrl, MacWorkspaceKind kind, string? location, string? sentinelQuery = null) =>
         SafeLocation(baseUrl, kind, location)
         ?? (kind == MacWorkspaceKind.Sentinel
             ? SentinelWindowNavigation.WindowUrl(baseUrl, sentinelQuery)
             : baseUrl.TrimEnd('/') + Path(kind));
 
-    private static bool IsSameOrigin(string baseUrl, Uri uri) =>
+    public static bool IsSameOrigin(string baseUrl, Uri uri) =>
         Uri.TryCreate(baseUrl, UriKind.Absolute, out var origin)
         && uri.Scheme == Uri.UriSchemeHttps
         && uri.Scheme == origin.Scheme

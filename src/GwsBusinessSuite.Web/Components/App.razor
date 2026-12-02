@@ -1,5 +1,11 @@
-﻿<!DOCTYPE html>
-<html lang="en">
+﻿@using GwsBusinessSuite.Application.NativeApp
+@using GwsBusinessSuite.Web.Components.Layout
+@using GwsBusinessSuite.Web.Services
+@{
+    var workspace = StandaloneWorkspaceRequest.GetWorkspace(HttpContext);
+}
+<!DOCTYPE html>
+<html lang="en" data-gws-standalone="@workspace">
 
 <head>
     <meta charset="utf-8" />
@@ -7,7 +13,12 @@
     <base href="/" />
     @* The request that served this page, so js/client-errors.js links a browser error to it. *@
     <meta name="gws-trace" content="@DiagnosticsEndpointExtensions.CurrentTraceId()" />
+    @if (workspace is not null)
+    {
+        <meta name="gws-standalone-navigation" content="@StandaloneWorkspaceRoutes.NavigationPattern(workspace)" />
+    }
     <script src="js/theme-init.js"></script>
+    <script src="@Assets["js/standalone-navigation.js"]"></script>
     <ResourcePreloader />
     <link rel="stylesheet" href="@Assets["lib/bootstrap/dist/css/bootstrap.min.css"]" />
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" />
@@ -31,7 +42,13 @@
 </head>
 
 <body>
-    <Routes />
+    @if (workspace is not null)
+    {
+        <StandaloneNavigationGuard Workspace="@workspace" @rendermode="InteractiveServer" />
+    }
+    <CascadingValue Name="StandaloneWorkspace" Value="@workspace" IsFixed="true">
+        <Routes />
+    </CascadingValue>
     <ReconnectModal />
     <script src="@Assets["lib/bootstrap/dist/js/bootstrap.bundle.min.js"]"></script>
     @* Before app.js and the editors: gwsPrompt replaces window.prompt, whose Cancel crashed the Mac app. *@
@@ -75,3 +92,7 @@
 </body>
 
 </html>
+
+@code {
+    [CascadingParameter] private HttpContext? HttpContext { get; set; }
+}

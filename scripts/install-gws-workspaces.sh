@@ -79,7 +79,10 @@ install_workspace() (
   trap cleanup EXIT
 
   validate_target "$key" "$title"
-  needs_update "$target" || return 0
+  if ! needs_update "$target"; then
+    if [ "$register" != "--no-register" ]; then "$lsregister" -f "$target"; fi
+    return 0
+  fi
 
   work="$(mktemp -d "$install_dir/.gws-workspace.XXXXXX")"
   built="$work/GWS $title.app"
@@ -107,6 +110,12 @@ install_workspace() (
   if "$plistbuddy" -c 'Print :CFBundleURLTypes' "$plist" >/dev/null 2>&1; then
     "$plistbuddy" -c 'Delete :CFBundleURLTypes' "$plist"
   fi
+  "$plistbuddy" -c 'Add :CFBundleURLTypes array' "$plist"
+  "$plistbuddy" -c 'Add :CFBundleURLTypes:0 dict' "$plist"
+  "$plistbuddy" -c 'Add :CFBundleURLTypes:0:CFBundleTypeRole string Viewer' "$plist"
+  "$plistbuddy" -c "Add :CFBundleURLTypes:0:CFBundleURLName string $bundle_id" "$plist"
+  "$plistbuddy" -c 'Add :CFBundleURLTypes:0:CFBundleURLSchemes array' "$plist"
+  "$plistbuddy" -c "Add :CFBundleURLTypes:0:CFBundleURLSchemes:0 string gws-workspace-$key" "$plist"
   /usr/bin/plutil -convert xml1 -o "$work/entitlements.plist" "$entitlements"
   /usr/bin/codesign --force --sign - --entitlements "$work/entitlements.plist" --timestamp=none "$built"
   /usr/bin/codesign --verify --deep --strict "$built"

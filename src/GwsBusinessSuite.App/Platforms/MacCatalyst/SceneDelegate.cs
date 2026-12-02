@@ -21,14 +21,16 @@ public class SceneDelegate : MauiUISceneDelegate
         // Finder and Dock launches may supply no URL contexts.
         if (connectionOptions?.UrlContexts is { } contexts)
             foreach (var context in contexts)
-                _ = OpenSentinelLink(context.Url);
+                _ = HandleLaunchLink(context.Url);
     }
 
-    // A gwssuite:// link: here at launch, and from MauiProgram's SceneOpenUrl while running.
-    internal static bool OpenSentinelLink(NSUrl? url)
+    // Opening a workspace URL activates that bundle. Only the suite handles SentinelGPT links.
+    internal static bool HandleLaunchLink(NSUrl? url)
     {
-        if (url?.AbsoluteString is not { } text || !Uri.TryCreate(text, UriKind.Absolute, out var link)
-            || GwsBusinessSuite.SentinelAgentKit.SentinelLink.Read(link) is not { } question) return false;
+        if (!Uri.TryCreate(url?.AbsoluteString, UriKind.Absolute, out var link)) return false;
+        if (App.StandaloneKind is { } standalone)
+            return link.Scheme == MacWorkspaceNavigation.LaunchScheme(standalone) && link.Host == "open";
+        if (GwsBusinessSuite.SentinelAgentKit.SentinelLink.Read(link) is not { } question) return false;
         SentinelLaunch.Ask(question);
         return true;
     }

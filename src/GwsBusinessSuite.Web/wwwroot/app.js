@@ -512,6 +512,7 @@
 	}
 
 	function openCommand() {
+		if (window.gwsStandaloneNavigation?.isStandalone()) return;
 		// Inside Sentinel, Ctrl/Cmd+K should search Sentinel's own pages/blocks/database
 		// rows (the same ranked search Ctrl/Cmd+Shift+F already opens - see
 		// sentinel-workspace.js's shortcutHandler) rather than this generic palette, which
@@ -764,6 +765,7 @@
 	function handleShortcut(event) {
 		if (shortcutsBlocked(event)) return;
 		var key = event.key;
+		if (window.gwsStandaloneNavigation?.isStandalone() && (key === 'g' || key === '?')) return;
 		if (pendingG && Date.now() - pendingG < 1500) {
 			pendingG = 0;
 			var workspace = WORKSPACE_KEYS[key.toLowerCase()];
@@ -882,7 +884,7 @@
 		});
 
 		document.addEventListener('keydown', function (event) {
-			if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+			if (!window.gwsStandaloneNavigation?.isStandalone() && (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
 				event.preventDefault();
 				openCommand();
 				return;
@@ -1097,6 +1099,7 @@
 		var mode = window.__gwsMacNativeChrome === true ? 'native'
 			: window.__gwsMacCatalystWebView === true ? 'app' : null;
 		if (mode) document.documentElement.setAttribute('data-gws-mac', mode);
+		if (window.__gwsStandaloneWorkspace) document.documentElement.setAttribute('data-gws-standalone', window.__gwsStandaloneWorkspace);
 	}
 
 	function initializeAdminShell() {

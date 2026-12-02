@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authentication.Cookies;
 
 namespace GwsBusinessSuite.Web.Services;
 
@@ -11,6 +12,16 @@ namespace GwsBusinessSuite.Web.Services;
 public static class PortalSessionCookie
 {
     public const string MacTouchIdAmr = "device-key";
+
+    public static void Configure(CookieAuthenticationOptions options)
+    {
+        options.LoginPath = "/admin/login";
+        options.AccessDeniedPath = "/admin/access-denied";
+        options.SlidingExpiration = false;
+        options.ExpireTimeSpan = TimeSpan.FromHours(8);
+        options.Cookie.SecurePolicy = CookieSecurePolicy.Always;
+        options.Cookie.SameSite = SameSiteMode.Lax;
+    }
 
     public static AuthenticationProperties PropertiesFor(string amr) =>
         new() { IsPersistent = string.Equals(amr, MacTouchIdAmr, StringComparison.Ordinal) };
