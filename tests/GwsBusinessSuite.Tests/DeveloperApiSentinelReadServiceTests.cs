@@ -1,9 +1,11 @@
 using FluentAssertions;
 
 using GwsBusinessSuite.Application.DeveloperApi;
+using GwsBusinessSuite.Application.Wiki;
 
 using GwsBusinessSuite.Domain.Entities;
 using GwsBusinessSuite.Infrastructure.Data;
+using GwsBusinessSuite.Infrastructure.Services;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 
@@ -16,6 +18,25 @@ namespace GwsBusinessSuite.Tests;
 // obvious way throws at runtime while passing against any other provider.
 public sealed class DeveloperApiSentinelReadServiceTests
 {
+    [Fact]
+    public async Task GetPageAsync_RespectsPersonalOwnershipRegardlessOfUsernameCase()
+    {
+        await using var db = await CreateDbAsync();
+        db.AppUsers.AddRange(
+            new AppUser { Username = "Ann", Role = AppRoles.Author, IsActive = true },
+            new AppUser { Username = "Ben", Role = AppRoles.Admin, IsActive = true });
+        await db.SaveChangesAsync();
+        var page = await new WikiService(db).SavePageAsync(new WikiPageEditorModel { Title = "Private page" }, "Ann");
+        var access = new SentinelAccessService(db);
+        var workspace = new SentinelWorkspaceService(db, TimeProvider.System, access);
+        var service = new DeveloperApiSentinelReadService(db, workspace, access);
+
+        (await service.GetPageAsync(page.Id, "ANN"))!.Title.Should().Be("Private page");
+        (await service.GetPageAsync(page.Id, "Ben")).Should().BeNull("another user, even an admin, has no access");
+        await access.SetPermissionAsync(page.Id, false, "Ben", SentinelAccessLevels.View, "Ann");
+        (await service.GetPageAsync(page.Id, "Ben"))!.Title.Should().Be("Private page");
+    }
+
     [Fact]
     public async Task SearchCrmAsync_MatchesContactsOnNameEmailOrCompanyAndDealsOnTitle()
     {

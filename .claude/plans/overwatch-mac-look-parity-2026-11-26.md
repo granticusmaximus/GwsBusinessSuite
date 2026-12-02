@@ -191,6 +191,34 @@ and every single version of the app." Continues .claude/plans/responsive-full-au
       Import cards panel (a one-off Debug hook, removed after): 782 cards, 3,701 sub-items, ~23 min.
       Slows as the board grows (~4 cards/s at first, ~0.3/s near the end): each row save scans the
       board for its sort order and ID. Worth batching if imports this size become common.
+- Progress (02-12-26): Grant asked for all board items to be worked through before he pushes.
+  The live board has 785 cards, 782 open; E-001 was already In Progress. Sentinel ownership
+  checks now ignore username capitalization, with access-service and developer API read tests
+  covering ownership and denial of another user. E-001 remains In Progress: this establishes
+  personal-content isolation, not the separate-workspace isolation the card asks to verify.
+  The card's definition also requires shipping, which remains for Grant after the work is done.
+  Grant confirmed that workspace membership must not grant access to pages automatically;
+  members see only content explicitly shared with them. Existing content should move into
+  personal workspaces; opening a shared page requires membership in its workspace.
+  Migration keeps mixed-owner trees together in the root owner's workspace without changing
+  page ownership, and gives existing share recipients membership so their access continues.
+  Grant chose owner-managed membership: owners add members before sharing, and only owners
+  can remove members. For existing department shares, migrate current members only; future
+  department members must be added by the workspace owner.
+  Focused access/API tests passed (27); verify-release.sh was PARTIAL with every run check
+  passing. Workspace creation, migration, membership enforcement and the rest of the board
+  are not implemented or completed yet.
+  E-001 implementation must also account for the existing Boards admin bypass in
+  KanbanBoardService.Access.cs and admin-only board operations: a membership check confined
+  to SentinelAccessService would not isolate board reads or mutations. Preserve automation
+  actors deliberately, and test the actual callers rather than only the access resolver.
+  Grant chose to retain existing administrator board access; do not remove that bypass.
+ - E-002 investigation: the existing portal cookie has an eight-hour non-sliding lifetime,
+  and logout clears the admin and MFA-pending cookies. 44 existing focused identity,
+  navigation and authorization tests passed, but they do not prove the complete login,
+  logout, expiry and access-check flows. No acceptance criterion is claimed complete.
+  An attempt to move E-002 to In Progress in the Mac app was not reflected on the board;
+  it remains in To do as last observed. Investigate and verify the move before claiming it.
 - [x] Waiting-on unblock (Grant 28-11-26): a card reaching Done any way (Status picker, bulk move,
       Undo, not only a drag) frees cards waiting on it, whatever their Blocked reason. Tests
       WaitingOn_ShouldUnblockEveryDependent_..., WaitingOn_ShouldStayBlocked_WhileAnotherDependencyIsOpen.
