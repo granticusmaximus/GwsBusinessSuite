@@ -366,7 +366,7 @@
 
 .gws-assistant-command:hover,
 .gws-assistant-command:focus-visible {
-    background: var(--gws-neu-inset);
+    background: var(--gws-neu-well);
     outline: none;
     box-shadow: var(--gws-neu-inset-shadow);
 }

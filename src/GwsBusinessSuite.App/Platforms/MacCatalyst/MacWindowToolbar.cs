@@ -101,20 +101,19 @@ internal sealed class MacWindowToolbar : NSToolbarDelegate
             toolbar.SelectedItemIdentifier = RouteToIdentifier(route);
     }
 
-    private static string RouteToIdentifier(string route) =>
-        route.Contains("VoiceNotes", StringComparison.OrdinalIgnoreCase) ? NotesId
-        : route.Contains("Capture", StringComparison.OrdinalIgnoreCase) ? CaptureId
-        : route.Contains("Offline", StringComparison.OrdinalIgnoreCase) ? OfflineId
+    private static string? RouteToIdentifier(string route) =>
+        route.Contains("VoiceNotes", StringComparison.OrdinalIgnoreCase)
+        || route.Contains("Capture", StringComparison.OrdinalIgnoreCase)
+        || route.Contains("Offline", StringComparison.OrdinalIgnoreCase) ? null
         : route.Contains("Sentinel", StringComparison.OrdinalIgnoreCase) ? SentinelGptId
         : WorkspaceId;
 
-    // Sidebar leads and Search trails, where every Mac app puts them (18-11-26). Both act on the
-    // workspace page (AppDelegate.RunInWorkspace), whose own top-bar copies hide in the app.
+    // Older toolbar items remain allowed; the compact default exposes the other actions in menus.
     public override string[] AllowedItemIdentifiers(NSToolbar toolbar) =>
         [SidebarId, WorkspaceId, SentinelGptId, NotesId, CaptureId, OfflineId, NSToolbar.NSToolbarFlexibleSpaceItemIdentifier, SearchId, DeviceLoginId, ReloadId];
 
     public override string[] DefaultItemIdentifiers(NSToolbar toolbar) =>
-        [SidebarId, WorkspaceId, SentinelGptId, NotesId, CaptureId, OfflineId, NSToolbar.NSToolbarFlexibleSpaceItemIdentifier, SearchId, DeviceLoginId, ReloadId];
+        [WorkspaceId, SentinelGptId, NSToolbar.NSToolbarFlexibleSpaceItemIdentifier, ReloadId];
 
     // Selectable items (a segmented radio group of one) let NSToolbar draw the current tab as
     // pressed-in without any custom highlight logic - toolbar.SelectedItemIdentifier is all

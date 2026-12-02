@@ -681,6 +681,63 @@ public sealed class ResponsiveAuditTests(PlaywrightBrowserFixture fixture)
     }
 
     [Fact]
+    public async Task SharedSurfaces_ShouldMatchTheThemeAndKeepNewsStatusReadable()
+    {
+        await using var page = await fixture.Browser.NewPageAsync();
+        var root = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../../src/GwsBusinessSuite.Web"));
+        var theme = AdminThemeCss.Build(new DesignTokenSet([new DesignToken("Accent", "#0c4a6e")], [], []));
+        await page.SetContentAsync("""
+            <div class="gws-sidebar"></div>
+            <div class="sentinel-workspace"><div class="sentinel-probe"></div></div>
+            <p class="world-news-silence">Unusually quiet</p>
+            <div class="threat-intel"></div>
+            """);
+        await page.AddStyleTagAsync(new() { Content = await File.ReadAllTextAsync(Path.Combine(root, "wwwroot/app.css")) });
+        await page.AddStyleTagAsync(new() { Content = await File.ReadAllTextAsync(Path.Combine(root, "Components/Pages/BusinessSuite/WorldNews.razor.css")) });
+        await page.AddStyleTagAsync(new() { Content = (await File.ReadAllTextAsync(Path.Combine(root, "Components/Pages/BusinessSuite/ThreatIntelligence.razor.css"))).Replace("::deep ", "") });
+        await page.AddStyleTagAsync(new() { Content = theme + ".sentinel-probe { background: var(--sentinel-sidebar); }" });
+        foreach (var mode in new[] { "dark", "light" })
+        {
+            await page.EvaluateAsync("mode => document.documentElement.dataset.theme = mode", mode);
+            var colors = await page.EvaluateAsync<string[]>("""
+                () => {
+                    const rgb = color => {
+                        const canvas = document.createElement('canvas');
+                        canvas.width = canvas.height = 1;
+                        const context = canvas.getContext('2d');
+                        context.fillStyle = color;
+                        context.fillRect(0, 0, 1, 1);
+                        return '#' + Array.from(context.getImageData(0, 0, 1, 1).data).slice(0, 3)
+                            .map(value => value.toString(16).padStart(2, '0')).join('');
+                    };
+                    const style = selector => getComputedStyle(document.querySelector(selector));
+                    const root = getComputedStyle(document.documentElement);
+                    return [rgb(style('.gws-sidebar').backgroundColor), rgb(style('.sentinel-probe').backgroundColor),
+                        rgb(style('.world-news-silence').backgroundColor), rgb(style('.world-news-silence').color),
+                        rgb(root.getPropertyValue('--gws-body-bg')), rgb(style('.threat-intel').getPropertyValue('--civic-accent'))];
+                }
+                """);
+            if (mode == "dark") Assert.Equal(colors[0], colors[1]);
+            Assert.True(AdminThemeCss.Contrast(colors[3], colors[2]) >= 4.5, $"{mode}: {colors[3]} on {colors[2]}");
+            Assert.Equal("#0c4a6e", colors[5]);
+            if (mode == "dark") Assert.True(AdminThemeCss.Contrast(colors[2], "#000000") > 1.2, "status surface should not be nearly black");
+            else Assert.NotEqual(colors[4], colors[2]);
+        }
+        var customPrimary = AdminThemeCss.Build(new DesignTokenSet([new DesignToken("Primary", "#eeeeee")], [], []));
+        await page.AddStyleTagAsync(new() { Content = customPrimary });
+        await page.EvaluateAsync("() => document.documentElement.dataset.theme = 'dark'");
+        var customColors = await page.EvaluateAsync<string[]>("""
+            () => {
+                const root = getComputedStyle(document.documentElement);
+                const sentinel = getComputedStyle(document.querySelector('.sentinel-probe'));
+                return [root.getPropertyValue('--gws-sidebar-bg').trim(), sentinel.backgroundColor];
+            }
+            """);
+        Assert.Equal("#eeeeee", customColors[0]);
+        Assert.Equal("rgb(32, 35, 38)", customColors[1]);
+    }
+
+    [Fact]
     public async Task NewsBriefing_ShouldResizeFromDesktopToPhoneWithoutOverflow()
     {
         var services = new ServiceCollection();

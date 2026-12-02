@@ -14,8 +14,8 @@
   --accent-low:   rgba(245, 158, 11, 0.12);
   --accent-hover: #d97706;
   --text-1:       #fafaf9;
-  --text-2:       #a8a29e;
-  --text-3:       #78716c;
+  --text-2:       #b5bcc0;
+  --text-3:       #9ba2a6;
   --neu-surface:  var(--bg-surface);
   --neu-raised:   var(--bg-surface-2);
   --neu-highlight: rgba(255, 255, 255, .055);

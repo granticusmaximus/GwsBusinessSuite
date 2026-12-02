@@ -32,15 +32,19 @@ public partial class MainPage : ContentPage
     private bool _connectivitySubscribed;
     private bool _wasOffline;
     private bool _startedLoading;
-    internal bool IsSentinelWindow { get; set; }
+    internal MacWorkspaceKind? WorkspaceKind { get; set; }
+    internal bool IsSentinelWindow => WorkspaceKind == MacWorkspaceKind.Sentinel;
+    internal bool IsWorkspaceWindow => WorkspaceKind is not null;
     // The page or database the Sentinel window opens on (from gws-native://sentinel-window?page=...).
     internal string? SentinelWindowQuery { get; set; }
-    private string WorkspaceStartUrl => IsSentinelWindow
-        ? SentinelWindowNavigation.WindowUrl(AppEndpoints.BaseUrl, SentinelWindowQuery)
+    internal string? RestoredWorkspaceLocation { get; set; }
+    private string WorkspaceStartUrl => WorkspaceKind is { } kind
+        ? MacWorkspaceNavigation.StartUrl(AppEndpoints.BaseUrl, kind, RestoredWorkspaceLocation, SentinelWindowQuery)
         : AppEndpoints.StartUrl;
     private CancellationTokenSource? _navigationTimeoutCts;
 #if MACCATALYST
     private bool _nativeOverwatchCompatibilityReloaded;
+    private WKWebView? _workspaceChromeConfiguredView;
 #endif
 
     private readonly CameraWatcher _cameraWatcher;
@@ -69,12 +73,20 @@ public partial class MainPage : ContentPage
     internal void EvaluateWorkspaceScript(string script) => _ = WorkspaceView.EvaluateJavaScriptAsync(script);
     internal void SignInWithTouchId() => _ = SignInWithTouchIdAsync(reportProblems: true);
     internal void SetUpTouchId() => _ = SetUpTouchIdAsync();
+    internal string? CurrentWorkspaceLocation => (WorkspaceView.Handler?.PlatformView as WKWebView)?.Url?.AbsoluteString;
 
     private void OnWorkspaceViewHandlerChanged(object? sender, EventArgs e)
     {
         if (WorkspaceView.Handler?.PlatformView is WKWebView webView)
         {
             MacWebViewCompatibility.Configure(webView);
+            if (IsWorkspaceWindow && !ReferenceEquals(_workspaceChromeConfiguredView, webView))
+            {
+                webView.Configuration.UserContentController.AddUserScript(new WKUserScript(
+                    new NSString("window.__gwsMacNativeChrome = false;"),
+                    WKUserScriptInjectionTime.AtDocumentStart, false));
+                _workspaceChromeConfiguredView = webView;
+            }
         }
     }
 #endif
@@ -98,7 +110,7 @@ public partial class MainPage : ContentPage
         // Route the Mac window's native titlebar buttons to this page's own handlers while it is
         // the visible tab. Cleared in OnDisappearing so Reload is a no-op while the SentinelGPT
         // tab is showing instead of silently reloading a WebView the user can no longer see.
-        if (!IsSentinelWindow)
+        if (!IsWorkspaceWindow)
         {
             MacToolbarActions.Reload = () => OnReloadClicked(this, EventArgs.Empty);
             MacToolbarActions.EvaluateScript = script => _ = WorkspaceView.EvaluateJavaScriptAsync(script);
@@ -110,7 +122,7 @@ public partial class MainPage : ContentPage
 #endif
 
         // Another tab (e.g. Notes after saving) asked to open a page here.
-        if (!IsSentinelWindow && _startedLoading && WorkspaceNavigation.TakePending() is { } pendingUrl)
+        if (!IsWorkspaceWindow && _startedLoading && WorkspaceNavigation.TakePending() is { } pendingUrl)
         {
             WorkspaceView.Source = pendingUrl;
         }
@@ -123,7 +135,7 @@ public partial class MainPage : ContentPage
             await StartWorkspaceAsync();
 #if MACCATALYST
             // Overwatch camera watch runs on this Mac's own Ollama, using the Workspace session.
-            if (!IsSentinelWindow) _cameraWatcher.Start();
+            if (!IsWorkspaceWindow) _cameraWatcher.Start();
 #endif
         }
     }
@@ -131,10 +143,11 @@ public partial class MainPage : ContentPage
 #if MACCATALYST
     // A secondary Mac scene doesn't reliably raise OnAppearing, which left the Sentinel window
     // blank. The window starts the load itself; _startedLoading keeps it to once.
-    internal void StartSentinelWindow()
+    internal void StartWorkspaceWindow()
     {
-        if (!IsSentinelWindow || _startedLoading) return;
+        if (!IsWorkspaceWindow || _startedLoading) return;
         _startedLoading = true;
+        OnWorkspaceViewHandlerChanged(WorkspaceView, EventArgs.Empty);
         DebugLog("Sentinel window: started by window");
         if (!_connectivitySubscribed)
         {
@@ -146,7 +159,7 @@ public partial class MainPage : ContentPage
 
     // The window is closing: a closed window doesn't always raise OnDisappearing, so drop the
     // app-wide subscriptions here or the page lives on, reacting to network changes.
-    internal void StopSentinelWindow()
+    internal void StopWorkspaceWindow()
     {
         if (_connectivitySubscribed)
         {
@@ -162,7 +175,7 @@ public partial class MainPage : ContentPage
     private async Task StartWorkspaceAsync()
     {
 #if MACCATALYST
-        if (IsSentinelWindow)
+        if (IsWorkspaceWindow)
         {
             _resumingSession = _touchIdLock.IsSetUp;
             DebugLog($"Sentinel window: loading {WorkspaceStartUrl} handler={(WorkspaceView.Handler is not null)}");
@@ -254,7 +267,8 @@ public partial class MainPage : ContentPage
     }
 #endif
 
-    // The toolbar's sign-in button: Touch ID first (the recommended way), the device secret as before.
+    internal void ConfigureDeviceLogin() => OnConfigureDeviceLoginClicked(this, EventArgs.Empty);
+
     private async void OnConfigureDeviceLoginClicked(object? sender, EventArgs e)
     {
         var choice = await DisplayActionSheetAsync("Sign-in for this Mac", "Cancel", null,
@@ -291,7 +305,7 @@ public partial class MainPage : ContentPage
         }
 
 #if MACCATALYST
-        if (!IsSentinelWindow)
+        if (!IsWorkspaceWindow)
         {
             MacToolbarActions.Reload = null;
             MacToolbarActions.EvaluateScript = null;
@@ -339,6 +353,13 @@ public partial class MainPage : ContentPage
             _ = HandleNativeRequestAsync(nativeUri.Host, nativeUri.Query);
             return;
         }
+        if (IsWorkspaceWindow && _touchIdSigningIn && Uri.TryCreate(args.Url, UriKind.Absolute, out var signInUri)
+            && MacWorkspaceNavigation.ShouldReturnAfterSignIn(AppEndpoints.BaseUrl, signInUri, new Uri(WorkspaceStartUrl)))
+        {
+            args.Cancel = true;
+            WorkspaceView.Source = WorkspaceStartUrl;
+            return;
+        }
         if (IsSentinelWindow && Uri.TryCreate(args.Url, UriKind.Absolute, out var sentinelUri)
             && AppEndpoints.IsTrusted(sentinelUri))
         {
@@ -346,7 +367,8 @@ public partial class MainPage : ContentPage
             if (destination == SentinelWindowDestination.Workspace)
             {
                 args.Cancel = true;
-                WorkspaceView.Source = SentinelWindowNavigation.WindowUrl(AppEndpoints.BaseUrl, sentinelUri.Query) + sentinelUri.Fragment;
+                WorkspaceView.Source = SentinelWindowNavigation.WindowUrl(AppEndpoints.BaseUrl,
+                    string.IsNullOrEmpty(sentinelUri.Query) ? SentinelWindowQuery : sentinelUri.Query) + sentinelUri.Fragment;
                 return;
             }
             if (destination == SentinelWindowDestination.External)
@@ -644,7 +666,8 @@ public partial class MainPage : ContentPage
                 // WebKit's own call: MAUI's EvaluateJavaScriptAsync wraps the script in a quoted string,
                 // and this one's line breaks then made "SyntaxError: Unexpected EOF" on every page load
                 // (/admin/logs, 20-11-26).
-                await webView.EvaluateJavaScriptAsync(MacWebViewCompatibility.Script);
+                await webView.EvaluateJavaScriptAsync(MacWebViewCompatibility.Script
+                    + (IsWorkspaceWindow ? "\nwindow.__gwsMacNativeChrome = false;" : ""));
                 if (!_nativeOverwatchCompatibilityReloaded
                     && args.Url.Contains("/admin/osint", StringComparison.OrdinalIgnoreCase))
                 {
@@ -653,11 +676,11 @@ public partial class MainPage : ContentPage
                     return;
                 }
 #if DEBUG
-                if (!IsSentinelWindow) OverwatchSelfTest.OnNavigated(webView, args.Url);
+                if (!IsWorkspaceWindow) OverwatchSelfTest.OnNavigated(webView, args.Url);
 #endif
             }
 #endif
-            if (!IsSentinelWindow) _ = OfferTouchIdOnceAsync(args.Url);
+            if (!IsWorkspaceWindow) _ = OfferTouchIdOnceAsync(args.Url);
             _ = VerifyTouchIdSessionAsync(args.Url);
             return;
         }

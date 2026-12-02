@@ -25,8 +25,8 @@
     --gws-inspector-width: 440px;
     --gws-sidebar-bg: #202326;
     --gws-sidebar-hover-bg: #303438;
-    --gws-sidebar-text: #d6d3d1;
-    --gws-sidebar-text-soft: #78716c;
+    --gws-sidebar-text: #d3d8da;
+    --gws-sidebar-text-soft: #9ba2a6;
     --gws-sidebar-text-strong: #fff;
     --gws-admin-bar-bg: #191b1d;
     --gws-body-bg: #191b1d;
@@ -40,6 +40,7 @@
     --gws-neu-highlight: rgba(255, 255, 255, .055);
     --gws-neu-shadow: rgba(0, 0, 0, .52);
     --gws-neu-inset: rgba(0, 0, 0, .38);
+    --gws-neu-well: color-mix(in srgb, var(--gws-neu-surface) 70%, var(--gws-body-bg));
     /* Neumorphism married to Apple's flat style (19-11-26, Grant): the big containers stay raised,
        with one soft drop shadow and a lit top edge instead of the double light-and-dark pair; inputs
        stay gently sunk; what sits inside a card is flat (see "Soft containers, flat contents"). */
@@ -53,7 +54,7 @@
     --gws-glass-bg: color-mix(in srgb, var(--gws-neu-raised) 80%, transparent);
     --gws-glass-filter: saturate(170%) blur(18px);
     --gws-text-strong: #fafaf9;
-    --gws-text-soft: #a8a29e;
+    --gws-text-soft: #b5bcc0;
     --gws-font-serif: 'Playfair Display', Georgia, 'Times New Roman', serif;
     /* The system font first, so Macs and iPhones get SF Pro (18-11-26); Inter elsewhere. */
     --gws-font-sans: -apple-system, BlinkMacSystemFont, 'Inter', system-ui, sans-serif;
@@ -119,7 +120,7 @@
     --gws-status-info-text: #60a5fa;
     --gws-status-neutral-fill: #57534e;
     --gws-status-neutral-on: #fff;
-    --gws-status-neutral-text: #a8a29e;
+    --gws-status-neutral-text: #b5bcc0;
     /* Kept for any component still referencing the old glass tokens by name. */
     --gws-shadow-lg: var(--gws-shadow-md);
 }
@@ -138,7 +139,7 @@
     --bs-body-bg: #191b1d;
     --bs-body-bg-rgb: 25, 27, 29;
     --bs-emphasis-color: #fafaf9;
-    --bs-secondary-color: #a8a29e;
+    --bs-secondary-color: #b5bcc0;
     --bs-secondary-bg: #292c2f;
     --bs-tertiary-bg: #24272a;
     --bs-border-color: #454a4d;
@@ -690,8 +691,8 @@ h1:focus { outline: none; }
 }
 
 .gws-sidebar {
-    --gws-nav-neu-surface: #1a1816;
-    --gws-nav-neu-raised: #211e1b;
+    --gws-nav-neu-surface: var(--gws-sidebar-bg);
+    --gws-nav-neu-raised: var(--gws-sidebar-hover-bg);
     --gws-nav-neu-highlight: rgba(255, 255, 255, .045);
     --gws-nav-neu-shadow: rgba(0, 0, 0, .5);
     --gws-nav-neu-inset: rgba(0, 0, 0, .34);
@@ -716,8 +717,8 @@ h1:focus { outline: none; }
 .gws-sidebar-settling .gws-sidebar { transition: none; }
 
 :root[data-theme="light"] .gws-sidebar {
-    --gws-nav-neu-surface: #f1efeb;
-    --gws-nav-neu-raised: #f5f3ef;
+    --gws-nav-neu-surface: var(--gws-sidebar-bg);
+    --gws-nav-neu-raised: var(--gws-sidebar-hover-bg);
     --gws-nav-neu-highlight: rgba(255, 255, 255, .95);
     --gws-nav-neu-shadow: rgba(108, 98, 88, .2);
     --gws-nav-neu-inset: rgba(108, 98, 88, .16);
@@ -2565,7 +2566,7 @@ hr { border-color: var(--gws-panel-border); opacity: 1; }
     background:
         radial-gradient(circle at top left, rgba(var(--bs-primary-rgb), 0.12), transparent 28%),
         radial-gradient(circle at bottom right, rgba(var(--bs-primary-rgb), 0.08), transparent 26%),
-        linear-gradient(180deg, #141210 0%, #1c1917 56%, #141210 100%);
+        linear-gradient(180deg, var(--gws-body-bg) 0%, var(--gws-panel-bg) 56%, var(--gws-body-bg) 100%);
 }
 /* ── Responsive ──────────────────────────────────────────── */
 @media (max-width: 767.98px) {
@@ -2671,7 +2672,7 @@ hr { border-color: var(--gws-panel-border); opacity: 1; }
 .sentinel-db-timeline-label > button { overflow: hidden; padding: 0; text-overflow: ellipsis; white-space: nowrap; }
 .sentinel-db-timeline-label details { position: relative; font-size: var(--gws-type-xs); color: #94a3b8; }
 .sentinel-db-timeline-label summary { cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sentinel-db-timeline-dependency-picker { position: absolute; z-index: 10; width: min(20rem,80vw); max-height: 14rem; overflow-y: auto; padding: .65rem; border: 1px solid rgba(148,163,184,.25); border-radius: var(--gws-radius-sm); background: #111827; color: #e5e7eb; box-shadow: 0 .8rem 2rem rgba(0,0,0,.3); }
+.sentinel-db-timeline-dependency-picker { position: absolute; z-index: 10; width: min(20rem,80vw); max-height: 14rem; overflow-y: auto; padding: .65rem; border: 1px solid var(--gws-panel-border); border-radius: var(--gws-radius-sm); background: var(--gws-panel-bg); color: var(--gws-text-strong); box-shadow: 0 .8rem 2rem rgba(0,0,0,.3); }
 .sentinel-db-timeline-track { position: relative; min-height: 3.2rem; border-radius: var(--gws-radius-sm); background-image: repeating-linear-gradient(90deg,rgba(148,163,184,.11) 0,rgba(148,163,184,.11) 1px,transparent 1px,transparent 10%); }
 .sentinel-db-timeline-bar { position: absolute; top: .35rem; left: var(--timeline-left); width: var(--timeline-width); min-width: 2.25rem; max-width: calc(100% - var(--timeline-left)); overflow: hidden; padding: .4rem .55rem; border: 1px solid rgba(251,191,36,.35); border-radius: var(--gws-radius-sm); background: linear-gradient(90deg,rgba(var(--bs-primary-rgb), .86),rgba(249,115,22,.82)); color: #fff; text-align: left; font-size: var(--gws-type-xs); font-weight: 700; white-space: nowrap; box-shadow: 0 .25rem .7rem rgba(0,0,0,.18); }
 .sentinel-db-timeline-bar span { color: inherit; }
@@ -2723,7 +2724,7 @@ hr { border-color: var(--gws-panel-border); opacity: 1; }
 }
 
 .sentinel-share-panel { position: relative; }
-.sentinel-share-popover { position: absolute; z-index: 1080; top: calc(100% + .5rem); right: 0; width: min(26rem,calc(100vw - 2rem)); padding: 1rem; border: 1px solid rgba(148,163,184,.25); border-radius: var(--gws-radius-md); background: #111827; color: #e5e7eb; }
+.sentinel-share-popover { position: absolute; z-index: 1080; top: calc(100% + .5rem); right: 0; width: min(26rem,calc(100vw - 2rem)); padding: 1rem; border: 1px solid var(--gws-panel-border); border-radius: var(--gws-radius-md); background: var(--gws-panel-bg); color: var(--gws-text-strong); }
 .sentinel-share-entry { display: grid; grid-template-columns: minmax(0,1fr) auto auto; align-items: center; gap: .65rem; padding: .45rem 0; }
 .sentinel-share-entry small { color: #94a3b8; }
 .sentinel-share-entry button { border: 0; background: transparent; color: #94a3b8; }
@@ -3883,24 +3884,23 @@ audio.wiki-embed-media { max-width: 100%; }
 }
 
 /* ── Sentinel workspace design ──────────────────────────────────────────
-   A deliberate blend of the portal's warm stone/amber identity and a
+   A deliberate blend of the portal's charcoal/amber identity and a
    Notion-style low-chrome document workspace. Scoped to Sentinel so the
    surrounding admin suite retains its established panel language. */
 .sentinel-workspace {
-    --sentinel-canvas: #201d1b;
-    --sentinel-canvas-raised: #25211f;
-    --sentinel-sidebar: #1a1816;
-    --sentinel-hover: #2a2623;
-    --sentinel-border: rgba(214, 211, 209, .12);
+    --sentinel-canvas: var(--gws-neu-surface);
+    --sentinel-canvas-raised: var(--gws-panel-bg);
+    --sentinel-sidebar: var(--gws-neu-surface);
+    --sentinel-hover: var(--gws-panel-bg-2);
+    --sentinel-border: color-mix(in srgb, var(--gws-panel-border) 70%, transparent);
     --sentinel-border-strong: rgba(var(--bs-primary-rgb), .35);
-    --sentinel-muted: #a8a29e;
-    --sentinel-faint: #78716c;
-    /* Amber inline-link text (block content links, brand mark) - bright enough to read on the
-       dark canvas but too low-contrast on white; the light override below deepens it. */
-    --sentinel-link: #fbbf24;
+    --sentinel-muted: var(--gws-text-soft);
+    --sentinel-faint: var(--gws-text-soft);
+    /* Link colors follow the theme's contrast-adjusted accent. */
+    --sentinel-link: var(--bs-link-color);
     --sentinel-tint: rgba(255, 255, 255, .025);
-    --sentinel-canvas-translucent: rgba(32, 29, 27, .93);
-    --sentinel-sidebar-translucent: rgba(26, 24, 22, .96);
+    --sentinel-canvas-translucent: color-mix(in srgb, var(--sentinel-canvas) 93%, transparent);
+    --sentinel-sidebar-translucent: color-mix(in srgb, var(--sentinel-sidebar) 96%, transparent);
     width: min(100%, 1840px);
     margin: 0 auto;
     container-type: inline-size;
@@ -3918,7 +3918,7 @@ audio.wiki-embed-media { max-width: 100%; }
     --sentinel-border-strong: rgba(var(--bs-primary-rgb), .4);
     --sentinel-muted: #6b6560;
     --sentinel-faint: #8a8480;
-    --sentinel-link: #b45309;
+    --sentinel-link: var(--bs-link-color);
     --sentinel-tint: rgba(28, 25, 23, .025);
     --sentinel-canvas-translucent: rgba(255, 255, 255, .93);
     --sentinel-sidebar-translucent: rgba(255, 255, 255, .96);
@@ -6087,7 +6087,7 @@ a.wiki-live-title:hover { text-decoration: underline; }
 .sentinel-command-palette-item.is-selected, .sentinel-command-palette-item:hover { background: rgba(var(--bs-primary-rgb), .14); }
 .sentinel-command-palette-item .badge { flex: 0 0 auto; }
 .sentinel-command-palette-filters { display: flex; gap: .5rem; padding: .55rem .9rem; border-bottom: 1px solid rgba(214,211,209,.1); }
-.sentinel-command-palette-filters select { flex: 1; background: #111827; color: var(--gws-sidebar-text); border-color: rgba(214,211,209,.2); font-size: var(--gws-type-xs); }
+.sentinel-command-palette-filters select { flex: 1; background: var(--gws-panel-bg-2); color: var(--gws-text-strong); border-color: var(--gws-panel-border); font-size: var(--gws-type-xs); }
 
 .notion-connection-choice {
     padding: 1rem;

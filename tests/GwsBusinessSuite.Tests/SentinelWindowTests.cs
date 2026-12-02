@@ -48,6 +48,69 @@ public sealed class SentinelWindowTests
             .Should().BeTrue("a restored Sentinel window comes back as Sentinel even if it is restored first");
     }
 
+    [Theory]
+    [InlineData("sentinel", "Sentinel", "/admin/sentinel/window")]
+    [InlineData("kanban", "Kanban", "/admin/boards")]
+    [InlineData("overwatch", "Overwatch", "/admin/osint")]
+    [InlineData("world-news", "World News", "/admin/world-news")]
+    public void WorkspaceIdentity_DrivesSceneAndStandaloneDestination(string key, string title, string path)
+    {
+        var kind = MacWorkspaceNavigation.FromBundleId("net.gwsapp.businesssuite.workspace." + key);
+        kind.Should().NotBeNull();
+        MacWorkspaceNavigation.SceneKind(new Dictionary<string, string?>
+        {
+            [SentinelWindowNavigation.KindKey] = key
+        }, false).Should().Be(kind);
+        MacWorkspaceNavigation.Title(kind!.Value).Should().Be(title);
+        MacWorkspaceNavigation.StartUrl("https://example.test", kind.Value, null)
+            .Should().Be("https://example.test" + path);
+    }
+
+    [Fact]
+    public void WorkspaceRestoration_RejectsUntrustedOrLoginLocations()
+    {
+        const string origin = "https://example.test";
+        const string fallback = "https://example.test/admin/boards";
+        foreach (var location in new[] {
+            "https://evil.test/admin/boards", "https://example.test.evil.test/admin/boards",
+            "https://example.test/admin/login?ReturnUrl=/admin/boards",
+            "https://example.test/auth/mac-approval/secret", "http://example.test/admin/boards"
+        })
+        {
+            MacWorkspaceNavigation.StartUrl(origin, MacWorkspaceKind.Kanban, location).Should().Be(fallback);
+            MacWorkspaceNavigation.SafeLocation(origin, MacWorkspaceKind.Kanban, location).Should().BeNull();
+        }
+
+        MacWorkspaceNavigation.StartUrl(origin, MacWorkspaceKind.Kanban, "https://example.test/admin/boards/123?view=mine")
+            .Should().Be("https://example.test/admin/boards/123?view=mine");
+        MacWorkspaceNavigation.StartUrl(origin, MacWorkspaceKind.Sentinel,
+                "https://example.test/admin/sentinel/window?page=6f9619ff-8b86-d011-b42d-00cf4fc964ff&next=https://evil.test")
+            .Should().Be("https://example.test/admin/sentinel/window?page=6f9619ff-8b86-d011-b42d-00cf4fc964ff");
+    }
+
+    [Fact]
+    public void WorkspaceIdentity_UnknownValuesCannotSelectAStandaloneOrRestoredWorkspace()
+    {
+        MacWorkspaceNavigation.FromBundleId("net.gwsapp.businesssuite").Should().BeNull();
+        MacWorkspaceNavigation.FromBundleId("net.gwsapp.businesssuite.workspace.other").Should().BeNull();
+        MacWorkspaceNavigation.SceneKind(new Dictionary<string, string?>
+        {
+            [SentinelWindowNavigation.KindKey] = "unknown"
+        }, false).Should().BeNull();
+        MacWorkspaceNavigation.SceneKind(null, true).Should().Be(MacWorkspaceKind.Sentinel);
+    }
+
+    [Theory]
+    [InlineData("https://example.test/admin", "https://example.test/admin/boards", true)]
+    [InlineData("https://example.test/admin/", "https://example.test/admin", false)]
+    [InlineData("https://example.test/admin/boards", "https://example.test/admin/boards", false)]
+    [InlineData("https://evil.test/admin", "https://example.test/admin/boards", false)]
+    public void TouchIdReturn_OnlyRedirectsTheSameOriginDashboard(string location, string destination, bool expected)
+    {
+        MacWorkspaceNavigation.ShouldReturnAfterSignIn("https://example.test", new Uri(location), new Uri(destination))
+            .Should().Be(expected);
+    }
+
     [Fact]
     public void WindowRoute_UsesTheExistingAuthorizedSentinelEditor()
     {

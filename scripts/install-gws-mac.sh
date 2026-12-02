@@ -94,10 +94,30 @@ for project in GwsBusinessSuite.App GwsBusinessSuite.Application GwsBusinessSuit
   if sources_newer_than "$REPO_ROOT/src/$project" "$INSTALLED_APP/Contents/Info.plist"; then app_needs_update="true"; break; fi
 done
 
+workspaces_need_update="false"
+for title in Sentinel Kanban Overwatch "World News"; do
+  stamp="$INSTALL_DIR/GWS $title.app/Contents/Info.plist"
+  if [ ! -f "$stamp" ] || [ "$INSTALLED_APP/Contents/Info.plist" -nt "$stamp" ] \
+    || [ "$REPO_ROOT/scripts/install-gws-workspaces.sh" -nt "$stamp" ]; then
+    workspaces_need_update="true"
+    break
+  fi
+done
+
 if [ "$CHECK_ONLY" = "true" ]; then
-  if [ "$app_needs_update" = "true" ]; then echo "An update is waiting to be installed."; exit 10; fi
+  if [ "$app_needs_update" = "true" ] || [ "$workspaces_need_update" = "true" ]; then echo "An update is waiting to be installed."; exit 10; fi
   echo "GWS Business Suite is up to date."
   exit 0
+fi
+
+if [ "$app_needs_update" = "true" ]; then
+  for title in Sentinel Kanban Overwatch "World News"; do
+    workspace_app="$INSTALL_DIR/GWS $title.app"
+    if /usr/bin/pgrep -f "$workspace_app/Contents/MacOS/" >/dev/null; then
+      echo "Quit GWS $title before updating the apps, then run the installer again." >&2
+      exit 1
+    fi
+  done
 fi
 
 if [ "$RELAUNCH" = "true" ]; then
@@ -175,6 +195,9 @@ if [ "$app_needs_update" = "true" ]; then
 else
   echo "$APP_NAME is already up to date in $INSTALL_DIR."
 fi
+
+# Each copy has its own sandbox and web session, but uses the same server and account.
+bash "$REPO_ROOT/scripts/install-gws-workspaces.sh" "$INSTALLED_APP" "$INSTALL_DIR"
 
 # The menu-bar companion (optional: skipped quietly when its project or workload isn't there).
 if [ -d "$MENU_PROJECT_DIR" ] && sources_newer_than "$MENU_PROJECT_DIR" "$INSTALLED_MENU/Contents/Info.plist"; then

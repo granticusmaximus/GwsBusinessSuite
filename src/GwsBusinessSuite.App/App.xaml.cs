@@ -11,7 +11,9 @@ public partial class App : Microsoft.Maui.Controls.Application
 	private readonly SentinelAgentMacRelay _agentRelay;
 	private readonly SignInApprovalRelay _signInApprovals;
 #if MACCATALYST
-	private readonly List<Window> _sentinelWindows = [];
+	private readonly List<Window> _workspaceWindows = [];
+	internal static MacWorkspaceKind? StandaloneKind =>
+		MacWorkspaceNavigation.FromBundleId(Foundation.NSBundle.MainBundle.BundleIdentifier);
 #endif
 	private SignInApprovalPage? _approvalShown;
 
@@ -75,6 +77,9 @@ public partial class App : Microsoft.Maui.Controls.Application
 	protected override void OnStart()
 	{
 		base.OnStart();
+#if MACCATALYST
+		if (StandaloneKind is not null) return;
+#endif
 		// Sends waiting Quick Notes and refreshes offline page copies (Sentinel item 12).
 		_offlineSync.Start();
 		_worldNewsSummaries.Start();
@@ -95,11 +100,15 @@ public partial class App : Microsoft.Maui.Controls.Application
 		var state = activationState?.State is { } persisted
 			? persisted.ToDictionary(pair => pair.Key, pair => pair.Value)
 			: null;
-		if (SentinelWindowNavigation.IsSentinelScene(state, Windows.Any(w => w.Page is AppShell)))
+		var kind = MacWorkspaceNavigation.SceneKind(state, Windows.Any(w => w.Page is AppShell))
+			?? StandaloneKind;
+		if (kind is { } workspace)
 		{
 			string? query = null;
+			string? location = null;
 			state?.TryGetValue(SentinelWindowNavigation.QueryKey, out query);
-			return BuildSentinelWindow(query);
+			state?.TryGetValue(MacWorkspaceNavigation.LocationKey, out location);
+			return BuildWorkspaceWindow(workspace, query, location);
 		}
 #endif
 		var window = new Window(new AppShell());
@@ -113,29 +122,34 @@ public partial class App : Microsoft.Maui.Controls.Application
 	}
 
 #if MACCATALYST
-	internal void OpenSentinelWindow(string? query = null) => OpenWindow(BuildSentinelWindow(query));
+	internal void OpenSentinelWindow(string? query = null) => OpenWindow(BuildWorkspaceWindow(MacWorkspaceKind.Sentinel, query));
 
-	private Window BuildSentinelWindow(string? query)
+	internal void OpenWorkspaceWindow(MacWorkspaceKind kind) => OpenWindow(BuildWorkspaceWindow(kind));
+
+	private Window BuildWorkspaceWindow(MacWorkspaceKind kind, string? query = null, string? location = null)
 	{
 		var services = IPlatformApplication.Current?.Services
 			?? throw new InvalidOperationException("The application services are unavailable.");
 		var page = services.GetRequiredService<MainPage>();
-		page.IsSentinelWindow = true;
+		page.WorkspaceKind = kind;
 		page.SentinelWindowQuery = query;
-		var window = new Window(page) { Title = "Sentinel", MinimumWidth = 820, MinimumHeight = 600 };
-		_sentinelWindows.Add(window);
+		page.RestoredWorkspaceLocation = location;
+		var window = new Window(page) { Title = MacWorkspaceNavigation.Title(kind), MinimumWidth = 480, MinimumHeight = 480 };
+		_workspaceWindows.Add(window);
 		window.Destroying += (_, _) =>
 		{
-			_sentinelWindows.Remove(window);
-			page.StopSentinelWindow();
+			_workspaceWindows.Remove(window);
+			page.StopWorkspaceWindow();
 		};
-		window.Created += (_, _) => page.StartSentinelWindow();
-		window.Activated += (_, _) => page.StartSentinelWindow();
+		window.Created += (_, _) => page.StartWorkspaceWindow();
+		window.Activated += (_, _) => page.StartWorkspaceWindow();
 		// Saved with the scene, so quitting with this window open restores it as Sentinel.
 		window.Backgrounding += (_, args) =>
 		{
-			args.State[SentinelWindowNavigation.KindKey] = SentinelWindowNavigation.SentinelKind;
+			args.State[SentinelWindowNavigation.KindKey] = MacWorkspaceNavigation.Key(kind);
 			if (!string.IsNullOrEmpty(query)) args.State[SentinelWindowNavigation.QueryKey] = query;
+			if (MacWorkspaceNavigation.SafeLocation(AppEndpoints.BaseUrl, kind, page.CurrentWorkspaceLocation) is { } current)
+				args.State[MacWorkspaceNavigation.LocationKey] = current;
 		};
 		return window;
 	}

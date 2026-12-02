@@ -37,7 +37,7 @@ public class SceneDelegate : MauiUISceneDelegate
     {
         base.OnActivated(scene);
         MacToolbarActions.ActiveSentinelWindow = Window?.GetWindow() is Microsoft.Maui.Controls.Window
-            { Page: MainPage { IsSentinelWindow: true } page } ? page : null;
+            { Page: MainPage { IsWorkspaceWindow: true } page } ? page : null;
     }
 
     public override void OnResignActivation(UIScene scene)

@@ -18,7 +18,7 @@
     padding: .1rem .5rem;
     border-radius: var(--gws-radius-pill);
     font-size: var(--gws-type-xs);
-    background: var(--gws-neu-inset, rgba(127, 127, 127, .12));
+    background: var(--gws-neu-well);
     color: var(--gws-text-soft);
     white-space: nowrap;
 }
@@ -45,7 +45,7 @@
     overflow: auto;
     padding: .75rem;
     border-radius: var(--gws-radius-md);
-    background: var(--gws-neu-inset, rgba(127, 127, 127, .1));
+    background: var(--gws-neu-well);
     box-shadow: var(--gws-neu-inset-shadow, none);
     font-size: var(--gws-type-sm);
     white-space: pre-wrap;

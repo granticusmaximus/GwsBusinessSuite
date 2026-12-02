@@ -53,7 +53,7 @@
 }
 
 .brief-stories li {
-    background: var(--gws-neu-inset);
+    background: var(--gws-neu-well);
     box-shadow: var(--gws-neu-inset-shadow);
     border-radius: var(--gws-radius-md);
     padding: 0.75rem 1rem;
