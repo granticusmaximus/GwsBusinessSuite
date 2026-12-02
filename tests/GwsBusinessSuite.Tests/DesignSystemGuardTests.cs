@@ -149,6 +149,21 @@ public sealed class DesignSystemGuardTests
             .NotContain("[data-gws-mac=\"native\"] .gws-admin-bar :is(.gws-sidebar-toggle", "the page's sidebar toggle must stay: the toolbar button is an extra, not a replacement");
     }
 
+    [Fact]
+    public void MacApp_CompactToolbar_ShouldKeepOtherFeaturesInMenus()
+    {
+        var mac = Path.GetFullPath(Path.Combine(Web, "../GwsBusinessSuite.App/Platforms/MacCatalyst"));
+        var toolbar = File.ReadAllText(Path.Combine(mac, "MacWindowToolbar.cs"));
+        var defaults = Regex.Match(toolbar, @"DefaultItemIdentifiers\(NSToolbar toolbar\)\s*=>\s*\[([^\]]+)\]").Groups[1].Value;
+        defaults.Should().Contain("WorkspaceId").And.Contain("SentinelGptId").And.Contain("ReloadId")
+            .And.NotContain("NotesId").And.NotContain("CaptureId").And.NotContain("OfflineId")
+            .And.NotContain("DeviceLoginId").And.NotContain("SearchId").And.NotContain("SidebarId");
+        var menu = File.ReadAllText(Path.Combine(mac, "AppDelegate.cs"));
+        foreach (var route in new[] { "VoiceNotesPage", "CapturePage", "OfflinePage" })
+            menu.Should().Contain($"SelectTab?.Invoke(\"{route}\")");
+        menu.Should().Contain("gwsConfigureDeviceLogin:").And.Contain("workspace.ConfigureDeviceLogin()");
+    }
+
     private static IEnumerable<string> AdminSheets() =>
         Files("*.razor.css").Prepend(Path.Combine(Web, "wwwroot/app.css"));
 

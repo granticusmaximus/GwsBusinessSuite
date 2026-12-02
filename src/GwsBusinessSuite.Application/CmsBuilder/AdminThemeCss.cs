@@ -50,6 +50,7 @@ public static class AdminThemeCss
             shared.Append($"--gws-admin-bar-bg:{Mix(primary, "#000000", 0.12)};");
             shared.Append($"--gws-sidebar-hover-bg:{Mix(primary, towards, 0.1)};");
             shared.Append($"--gws-sidebar-text:{text};");
+            shared.Append($"--gws-sidebar-text-strong:{text};");
             shared.Append($"--gws-sidebar-text-soft:{Mix(text, primary, 0.35)};");
         }
 

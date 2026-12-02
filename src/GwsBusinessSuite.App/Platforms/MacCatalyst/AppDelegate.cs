@@ -49,11 +49,18 @@ public class AppDelegate : MauiUIApplicationDelegate
 		var checkForUpdates = UICommand.Create("Check for Updates…", null, new Selector("gwsCheckForUpdates:"), null);
 		var setUpTouchId = UICommand.Create("Set Up Touch ID…", null, new Selector("gwsSetUpTouchId:"), null);
 		var signInWithTouchId = UICommand.Create("Sign In with Touch ID", null, new Selector("gwsSignInWithTouchId:"), null);
+		var deviceLogin = UICommand.Create("Configure Device Login…", null, new Selector("gwsConfigureDeviceLogin:"), null);
 		var openSentinelWindow = UICommand.Create("Open Sentinel in New Window", null, new Selector("gwsOpenSentinelWindow:"), null);
+		var openKanbanWindow = UICommand.Create("Open Kanban in New Window", null, new Selector("gwsOpenKanbanWindow:"), null);
+		var openOverwatchWindow = UICommand.Create("Open Overwatch in New Window", null, new Selector("gwsOpenOverwatchWindow:"), null);
+		var openNewsWindow = UICommand.Create("Open World News in New Window", null, new Selector("gwsOpenNewsWindow:"), null);
 		// PWA phase 4 (07-11-26): this Mac is SentinelGPT's model for your phone and tablet.
 		var openAtLogin = UICommand.Create("Open at Login…", null, new Selector("gwsOpenAtLogin:"), null);
 		builder.InsertSiblingMenuAfter(
-			UIMenu.Create(string.Empty, null, UIMenuIdentifier.None, UIMenuOptions.DisplayInline, [checkForUpdates, setUpTouchId, signInWithTouchId, openSentinelWindow, openAtLogin]),
+			UIMenu.Create(string.Empty, null, UIMenuIdentifier.None, UIMenuOptions.DisplayInline,
+				App.StandaloneKind is null
+					? [checkForUpdates, setUpTouchId, signInWithTouchId, deviceLogin, openSentinelWindow, openKanbanWindow, openOverwatchWindow, openNewsWindow, openAtLogin]
+					: [checkForUpdates, setUpTouchId, signInWithTouchId, deviceLogin, openSentinelWindow, openKanbanWindow, openOverwatchWindow, openNewsWindow]),
 			UIMenuIdentifier.About.GetConstant()!);
 
 		// The standard Mac commands for the web workspace (12-11-26): Settings..., Back, Forward and
@@ -76,6 +83,15 @@ public class AppDelegate : MauiUIApplicationDelegate
 		builder.InsertChildMenuAtStart(
 			UIMenu.Create(string.Empty, null, UIMenuIdentifier.None, UIMenuOptions.DisplayInline, [toggleSidebar, search]),
 			UIMenuIdentifier.View.GetConstant()!);
+		if (App.StandaloneKind is null)
+		{
+			var notes = UICommand.Create("Notes", null, new Selector("gwsOpenNotes:"), null);
+			var capture = UICommand.Create("Capture", null, new Selector("gwsOpenCapture:"), null);
+			var offline = UICommand.Create("Offline", null, new Selector("gwsOpenOffline:"), null);
+			builder.InsertChildMenuAtStart(
+				UIMenu.Create(string.Empty, null, UIMenuIdentifier.None, UIMenuOptions.DisplayInline, [notes, capture, offline]),
+				UIMenuIdentifier.View.GetConstant()!);
+		}
 		var find = UIKeyCommand.Create(new NSString("Find…"), null, new Selector("gwsFind:"), "f", UIKeyModifierFlags.Command, null);
 		builder.ReplaceMenu(UIMenuIdentifier.Find.GetConstant()!,
 			UIMenu.Create(string.Empty, null, UIMenuIdentifier.None, UIMenuOptions.DisplayInline, [find]));
@@ -84,7 +100,7 @@ public class AppDelegate : MauiUIApplicationDelegate
 	[Export("gwsSettings:")]
 	public void OpenSettings(NSObject sender)
 	{
-		if (MacToolbarActions.ActiveSentinelWindow is not null)
+		if (MacToolbarActions.ActiveSentinelWindow is { IsSentinelWindow: true })
 		{
 			_ = Launcher.Default.OpenAsync(new Uri($"{AppEndpoints.BaseUrl}/admin/settings"));
 			return;
@@ -96,6 +112,20 @@ public class AppDelegate : MauiUIApplicationDelegate
 	public void OpenSentinelWindow(NSObject sender) => MainThread.BeginInvokeOnMainThread(() =>
 	{
 		if (Microsoft.Maui.Controls.Application.Current is App app) app.OpenSentinelWindow();
+	});
+
+	[Export("gwsOpenKanbanWindow:")]
+	public void OpenKanbanWindow(NSObject sender) => OpenWorkspaceWindow(MacWorkspaceKind.Kanban);
+
+	[Export("gwsOpenOverwatchWindow:")]
+	public void OpenOverwatchWindow(NSObject sender) => OpenWorkspaceWindow(MacWorkspaceKind.Overwatch);
+
+	[Export("gwsOpenNewsWindow:")]
+	public void OpenNewsWindow(NSObject sender) => OpenWorkspaceWindow(MacWorkspaceKind.WorldNews);
+
+	private static void OpenWorkspaceWindow(MacWorkspaceKind kind) => MainThread.BeginInvokeOnMainThread(() =>
+	{
+		if (Microsoft.Maui.Controls.Application.Current is App app) app.OpenWorkspaceWindow(kind);
 	});
 
 	[Export("gwsBack:")]
@@ -114,12 +144,21 @@ public class AppDelegate : MauiUIApplicationDelegate
 	[Export("gwsSearch:")]
 	public void SearchWorkspace(NSObject sender) => RunInWorkspace(OpenSearchScript);
 
+	[Export("gwsOpenNotes:")]
+	public void OpenNotes(NSObject sender) => MacToolbarActions.SelectTab?.Invoke("VoiceNotesPage");
+
+	[Export("gwsOpenCapture:")]
+	public void OpenCapture(NSObject sender) => MacToolbarActions.SelectTab?.Invoke("CapturePage");
+
+	[Export("gwsOpenOffline:")]
+	public void OpenOffline(NSObject sender) => MacToolbarActions.SelectTab?.Invoke("OfflinePage");
+
 	// The page's own search where it has one (World News, lists), else the app's command palette
 	// (app.js listens for gws-find).
 	[Export("gwsFind:")]
 	public void FindInWorkspace(NSObject sender)
 	{
-		if (MacToolbarActions.ActiveSentinelWindow is { } sentinel)
+		if (MacToolbarActions.ActiveSentinelWindow is { IsSentinelWindow: true } sentinel)
 		{
 			sentinel.EvaluateWorkspaceScript("document.querySelector('.sentinel-global-search')?.click()");
 			return;
@@ -176,6 +215,22 @@ public class AppDelegate : MauiUIApplicationDelegate
 		}
 		MacToolbarActions.SelectTab?.Invoke("MainPage");
 		MacToolbarActions.SetUpTouchId?.Invoke();
+	});
+
+	[Export("gwsConfigureDeviceLogin:")]
+	public void ConfigureDeviceLogin(NSObject sender) => MainThread.BeginInvokeOnMainThread(async () =>
+	{
+		if (MacToolbarActions.ActiveSentinelWindow is { } workspace)
+		{
+			workspace.ConfigureDeviceLogin();
+			return;
+		}
+		if (MacToolbarActions.ConfigureDeviceLogin is null)
+		{
+			MacToolbarActions.SelectTab?.Invoke("MainPage");
+			for (var attempt = 0; attempt < 10 && MacToolbarActions.ConfigureDeviceLogin is null; attempt++) await Task.Delay(50);
+		}
+		MacToolbarActions.ConfigureDeviceLogin?.Invoke();
 	});
 
 	[Export("gwsCheckForUpdates:")]

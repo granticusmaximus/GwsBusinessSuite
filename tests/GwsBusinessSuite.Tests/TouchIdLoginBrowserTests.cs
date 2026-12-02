@@ -14,6 +14,18 @@ public sealed class TouchIdLoginBrowserTests(PlaywrightBrowserFixture fixture)
     private readonly List<string> _started = [];
 
     [Fact]
+    public async Task EmbeddedMacApp_CanAskAnotherMacAppToApproveSignIn()
+    {
+        await using var page = await OpenAsync(embedded: true);
+        (await page.IsVisibleAsync("#gws-touchid-app")).Should().BeTrue();
+        (await page.IsVisibleAsync("#gws-touchid-mac")).Should().BeTrue();
+        await page.FillAsync("#gws-login-username", "grant");
+        await page.ClickAsync("#gws-touchid-mac");
+        await page.WaitForFunctionAsync("() => document.getElementById('gws-touchid').dataset.state === 'waiting'");
+        (await page.InnerTextAsync("#gws-touchid-number")).Should().Be("47");
+    }
+
+    [Fact]
     public async Task ABrowserWithoutTouchId_ShouldOfferTheMac_AndAskWhoIsSigningIn()
     {
         await using var page = await OpenAsync();
@@ -74,9 +86,11 @@ public sealed class TouchIdLoginBrowserTests(PlaywrightBrowserFixture fixture)
 
     private static Task<string> StateAsync(IPage page) => page.EvaluateAsync<string>("() => document.getElementById('gws-touchid').dataset.state");
 
-    private async Task<IPage> OpenAsync()
+    private async Task<IPage> OpenAsync(bool embedded = false)
     {
-        var page = await fixture.Browser.NewPageAsync();
+        var page = await fixture.Browser.NewPageAsync(embedded
+            ? new BrowserNewPageOptions { UserAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15" }
+            : null);
         await page.Clock.InstallAsync();
         // Headless Chromium has no platform authenticator; say so plainly either way.
         await page.AddInitScriptAsync("() => { window.PublicKeyCredential = { isUserVerifyingPlatformAuthenticatorAvailable: async () => false }; }");

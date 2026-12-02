@@ -10,7 +10,7 @@
     align-items: baseline;
     padding: .5rem .75rem;
     border-radius: var(--gws-radius-sm);
-    background: var(--gws-neu-inset, rgba(127, 127, 127, .08));
+    background: var(--gws-neu-well);
 }
 .devtools-number-result dt { font-size: var(--gws-type-sm); font-weight: 650; color: var(--gws-text-soft); display: flex; align-items: center; gap: .5rem; }
 .devtools-number-result dd { margin: 0; min-width: 0; }

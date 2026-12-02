@@ -31,7 +31,7 @@
     margin-bottom: 1rem;
     padding: 1rem;
     border-radius: var(--gws-radius-md);
-    background: var(--gws-neu-inset);
+    background: var(--gws-neu-well);
     box-shadow: var(--gws-neu-inset-shadow);
 }
 

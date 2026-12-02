@@ -30,6 +30,7 @@
 
   <ItemGroup>
     <Compile Include="..\..\src\GwsBusinessSuite.App\SentinelWindowNavigation.cs" Link="Native\SentinelWindowNavigation.cs" />
+    <Compile Include="..\..\src\GwsBusinessSuite.App\MacWorkspaceNavigation.cs" Link="Native\MacWorkspaceNavigation.cs" />
   </ItemGroup>
 
   <ItemGroup>

@@ -38,6 +38,8 @@ public sealed class AdminThemeCssTests
         // Sidebar/top-bar text against the theme's primary color.
         AdminThemeCss.Contrast(Value(shared, "--gws-sidebar-text"), Value(shared, "--gws-sidebar-bg"))
             .Should().BeGreaterThanOrEqualTo(4.5);
+        AdminThemeCss.Contrast(Value(shared, "--gws-sidebar-text-strong"), Value(shared, "--gws-sidebar-bg"))
+            .Should().BeGreaterThanOrEqualTo(4.5);
         // Primary-button text against the accent.
         AdminThemeCss.Contrast(Value(shared, "--gws-accent-contrast"), Value(shared, "--gws-sidebar-accent"))
             .Should().BeGreaterThanOrEqualTo(3.0, "button labels are bold, large-text contrast applies");

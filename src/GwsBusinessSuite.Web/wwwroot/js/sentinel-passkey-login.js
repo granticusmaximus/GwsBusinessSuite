@@ -135,7 +135,9 @@ if (panel) {
 
     if (isEmbeddedWebKit()) {
         app.hidden = false;
-        idleText = 'Touch the sensor to open GWS Business Suite.';
+        mac.hidden = false;
+        mac.addEventListener('click', approveOnMac);
+        idleText = 'Use Touch ID here, or approve from the signed-in GWS app on your Mac.';
     } else {
         mac.hidden = false;
         mac.addEventListener('click', approveOnMac);
