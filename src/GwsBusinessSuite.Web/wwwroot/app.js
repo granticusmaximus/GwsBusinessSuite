@@ -1003,6 +1003,7 @@
 	// Bound once; it reads the strip on each update, since a page without the shell has none.
 	var statusStripBound = false;
 	var statusStripStopped = false;
+	var networkWentOffline = false;
 	var connectionStates = {
 		show: ['Reconnecting…', 'warning'], retrying: ['Reconnecting…', 'warning'], hide: ['Live', 'success'],
 		paused: ['Paused', 'neutral'], failed: ['Offline', 'danger'], rejected: ['Offline', 'danger'], 'resume-failed': ['Offline', 'danger']
@@ -1034,6 +1035,12 @@
 			})
 			.then(function (status) {
 				if (!status) return;
+				// The server answered after the browser reported the network down: Blazor's own events
+				// only cover a dropped circuit, so lift the Offline the browser event set.
+				if (networkWentOffline) {
+					networkWentOffline = false;
+					setStatusItem('connection', 'Live', 'success');
+				}
 				var jobs = status.jobsRunning;
 				setStatusItem('jobs', jobs === 0 ? 'No jobs running' : jobs + (jobs === 1 ? ' job running' : ' jobs running'), jobs > 0 ? 'info' : null);
 				// Which machine answers, when there are two (Mac first, AI droplet as backup).
@@ -1056,6 +1063,12 @@
 		}
 		document.addEventListener('gws:connection', function () { setStatusItem('connection', 'Offline', 'danger'); });
 		document.addEventListener('visibilitychange', refreshStatusStrip);
+		// The browser knows the network is gone before Blazor's reconnect events fire.
+		window.addEventListener('offline', function () {
+			networkWentOffline = true;
+			setStatusItem('connection', 'Offline', 'danger');
+		});
+		window.addEventListener('online', refreshStatusStrip);
 		window.setInterval(refreshStatusStrip, 30000);
 		refreshStatusStrip();
 	}

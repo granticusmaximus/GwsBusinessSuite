@@ -11,7 +11,7 @@ public static class SentinelOffline
     public const int MaxHtmlLength = 3_000_000;
 }
 
-public sealed record SentinelOfflinePageCopy(Guid Id, string Title, string? Icon, long UpdatedAtUnix, string Html);
+public sealed record SentinelOfflinePageCopy(Guid Id, string Title, string? Icon, long UpdatedAtUnix, string Html, bool Unchanged = false);
 
 public interface ISentinelOfflineService
 {
@@ -19,5 +19,8 @@ public interface ISentinelOfflineService
     // Throws ArgumentException when the person can't view the page or is at the limit.
     Task SetKeptOfflineAsync(Guid pageId, string username, bool keep, CancellationToken cancellationToken = default);
     // The person's kept pages they can still view (trashed or no-longer-shared pages are left out).
-    Task<IReadOnlyList<SentinelOfflinePageCopy>> GetCopiesAsync(string username, CancellationToken cancellationToken = default);
+    // known: page id -> UpdatedAtUnix the device already holds. A page still at that version comes
+    // back with Unchanged = true and no HTML, so only edited or newly kept pages are rendered and sent.
+    Task<IReadOnlyList<SentinelOfflinePageCopy>> GetCopiesAsync(string username, IReadOnlyDictionary<Guid, long>? known = null,
+        CancellationToken cancellationToken = default);
 }

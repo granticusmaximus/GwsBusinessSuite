@@ -1720,6 +1720,9 @@ app.MapGet("/admin/api/native/agent/commands", async (HttpContext httpContext,
 })
     .RequireAuthorization("ContentAccess");
 
+static object OfflinePageJson(GwsBusinessSuite.Application.Wiki.SentinelOfflinePageCopy copy) =>
+    new { id = copy.Id, title = copy.Title, icon = copy.Icon, updatedAtUnix = copy.UpdatedAtUnix, html = copy.Html, unchanged = copy.Unchanged };
+
 app.MapGet("/admin/api/native/offline-pages", async (
     HttpContext httpContext,
     GwsBusinessSuite.Application.Wiki.ISentinelOfflineService offline,
@@ -1729,10 +1732,31 @@ app.MapGet("/admin/api/native/offline-pages", async (
         return Results.BadRequest(new { error = "Missing X-GWS-Native header." });
     var username = httpContext.User.Identity?.Name;
     if (string.IsNullOrEmpty(username)) return Results.Unauthorized();
-    var copies = await offline.GetCopiesAsync(username, cancellationToken);
-    return Results.Json(copies.Select(copy => new { id = copy.Id, title = copy.Title, icon = copy.Icon, updatedAtUnix = copy.UpdatedAtUnix, html = copy.Html }));
+    var copies = await offline.GetCopiesAsync(username, cancellationToken: cancellationToken);
+    return Results.Json(copies.Select(OfflinePageJson));
 })
     .RequireAuthorization("ContentAccess");
+
+// Incremental sync: the app says which page versions it already holds, and pages still at that
+// version come back without their HTML. The list is still complete, so removals reach the device.
+app.MapPost("/admin/api/native/offline-pages", async (
+    NativeOfflinePagesRequest request,
+    HttpContext httpContext,
+    GwsBusinessSuite.Application.Wiki.ISentinelOfflineService offline,
+    CancellationToken cancellationToken) =>
+{
+    if (!IsNativeCall(httpContext)) return Results.BadRequest(new { error = "Missing X-GWS-Native header." });
+    var username = httpContext.User.Identity?.Name;
+    if (string.IsNullOrEmpty(username)) return Results.Unauthorized();
+    var known = (request.Known ?? [])
+        .Take(GwsBusinessSuite.Application.Wiki.SentinelOffline.MaxPagesPerUser)
+        .GroupBy(item => item.Id)
+        .ToDictionary(group => group.Key, group => group.First().UpdatedAtUnix);
+    var copies = await offline.GetCopiesAsync(username, known, cancellationToken);
+    return Results.Json(copies.Select(OfflinePageJson));
+})
+    .RequireAuthorization("ContentAccess")
+    .RequireRateLimiting("admin-mutation");
 
 // Page lock phase 3: Touch ID in the Mac app (SentinelDeviceKeys). Cookie session + the
 // X-GWS-Native header (a cross-site page can't send custom headers without CORS, which isn't
@@ -5737,6 +5761,8 @@ record NativeLockAuthenticatorRequest(string? Code);
 record NativeLockDeviceRequest(string? Name, string? PublicKey, string? Storage);
 record NativeLockChallengeRequest(Guid KeyId);
 record NativeLockUnlockRequest(Guid KeyId, string? Signature);
+record NativeOfflineKnownPage(Guid Id, long UpdatedAtUnix);
+record NativeOfflinePagesRequest(List<NativeOfflineKnownPage>? Known);
 record NativeQuickNoteRequest(string? Title, string? Markdown, bool? DailyNote = null, Guid? ContactId = null, Guid? BookingId = null);
 record NativeWorldNewsSummary(string? EventId, string? Model, string? Answer, int ArticleCount);
 record NativeWorldNewsEmbeddings(string? Model, List<NativeWorldNewsEmbedding>? Items);

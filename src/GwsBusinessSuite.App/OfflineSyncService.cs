@@ -42,11 +42,13 @@ public sealed class OfflineSyncService(NativeSessionClient session, OfflineStore
         try
         {
             var sent = await outbox.FlushAsync();
-            var (pages, error) = await session.GetOfflinePagesAsync();
+            var held = (await store.ReadIndexAsync()).Pages.Where(entry => store.HasHtml(entry.Id)).ToList();
+            var (pages, error) = await session.GetOfflinePagesAsync(held);
             if (pages is not null)
             {
                 await store.ReplaceAllAsync(pages, DateTimeOffset.UtcNow.ToUnixTimeSeconds());
-                SetStatus($"Synced {pages.Count} {(pages.Count == 1 ? "page" : "pages")}{(sent > 0 ? $", sent {sent} waiting {(sent == 1 ? "note" : "notes")}" : string.Empty)}.");
+                var updated = pages.Count(page => page.Html is not null);
+                SetStatus($"Synced {pages.Count} {(pages.Count == 1 ? "page" : "pages")}{(updated < pages.Count ? $" ({updated} updated)" : string.Empty)}{(sent > 0 ? $", sent {sent} waiting {(sent == 1 ? "note" : "notes")}" : string.Empty)}.");
             }
             else
             {

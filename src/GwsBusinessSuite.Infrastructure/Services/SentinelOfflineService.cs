@@ -30,7 +30,8 @@ public sealed class SentinelOfflineService(IAppDbContext db, ISentinelAccessServ
         await db.SaveChangesAsync(cancellationToken);
     }
 
-    public async Task<IReadOnlyList<SentinelOfflinePageCopy>> GetCopiesAsync(string username, CancellationToken cancellationToken = default)
+    public async Task<IReadOnlyList<SentinelOfflinePageCopy>> GetCopiesAsync(string username, IReadOnlyDictionary<Guid, long>? known = null,
+        CancellationToken cancellationToken = default)
     {
         var pageIds = await db.SentinelOfflinePages.AsNoTracking()
             .Where(item => item.Username == username)
@@ -52,10 +53,16 @@ public sealed class SentinelOfflineService(IAppDbContext db, ISentinelAccessServ
         foreach (var page in pages.Where(page => visible.Contains(new SentinelAccessTarget(page.Id, false)))
                      .OrderBy(page => page.Title, StringComparer.OrdinalIgnoreCase))
         {
+            var updatedAtUnix = (page.UpdatedAt ?? page.CreatedAt).ToUnixTimeSeconds();
+            var title = string.IsNullOrWhiteSpace(page.Title) ? "Untitled" : page.Title;
+            if (known is not null && known.TryGetValue(page.Id, out var heldUnix) && heldUnix == updatedAtUnix)
+            {
+                copies.Add(new SentinelOfflinePageCopy(page.Id, title, page.Icon, updatedAtUnix, string.Empty, Unchanged: true));
+                continue;
+            }
             var html = WikiBlockHtmlRenderer.RenderPage(WikiBlockJson.ParseBlocks(page.BlocksJson), allPages);
             if (html.Length > SentinelOffline.MaxHtmlLength) html = "<p><em>This page is too large to keep offline.</em></p>";
-            copies.Add(new SentinelOfflinePageCopy(page.Id, string.IsNullOrWhiteSpace(page.Title) ? "Untitled" : page.Title, page.Icon,
-                (page.UpdatedAt ?? page.CreatedAt).ToUnixTimeSeconds(), html));
+            copies.Add(new SentinelOfflinePageCopy(page.Id, title, page.Icon, updatedAtUnix, html));
         }
         return copies;
     }

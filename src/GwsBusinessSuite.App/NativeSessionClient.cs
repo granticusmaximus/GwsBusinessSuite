@@ -73,9 +73,13 @@ public sealed class NativeSessionClient(HttpClient httpClient)
     public static bool IsRetryable(string error) => error is SignInFirst or SessionExpired or Unreachable;
 
     // Offline reading (Sentinel item 12): copies of the pages this person keeps offline.
-    public async Task<(IReadOnlyList<(OfflinePageEntry Entry, string Html)>? Pages, string? Error)> GetOfflinePagesAsync(CancellationToken cancellationToken = default)
+    // known: the page versions already stored, so the server only sends HTML for what changed.
+    // A page the server marks unchanged has a null Html: the stored copy stays as it is.
+    public async Task<(IReadOnlyList<(OfflinePageEntry Entry, string? Html)>? Pages, string? Error)> GetOfflinePagesAsync(
+        IReadOnlyList<OfflinePageEntry> known, CancellationToken cancellationToken = default)
     {
-        var (json, error) = await GetJsonAsync("/admin/api/native/offline-pages", cancellationToken);
+        var (json, error) = await PostAsync("/admin/api/native/offline-pages",
+            new { known = known.Select(page => new { id = page.Id, updatedAtUnix = page.UpdatedAtUnix }).ToList() }, cancellationToken);
         if (json is not { ValueKind: JsonValueKind.Array } list) return (null, error ?? "The server sent something unexpected.");
         var pages = list.EnumerateArray().Select(item => (
             new OfflinePageEntry(
@@ -83,7 +87,9 @@ public sealed class NativeSessionClient(HttpClient httpClient)
                 item.GetProperty("title").GetString() ?? "Untitled",
                 item.TryGetProperty("icon", out var icon) && icon.ValueKind == JsonValueKind.String ? icon.GetString() : null,
                 item.GetProperty("updatedAtUnix").GetInt64()),
-            item.GetProperty("html").GetString() ?? string.Empty)).ToList();
+            item.TryGetProperty("unchanged", out var unchanged) && unchanged.ValueKind == JsonValueKind.True
+                ? null
+                : item.GetProperty("html").GetString() ?? string.Empty)).ToList();
         return (pages, null);
     }
 

@@ -164,6 +164,15 @@ public sealed class DesignSystemGuardTests
         menu.Should().Contain("gwsConfigureDeviceLogin:").And.Contain("workspace.ConfigureDeviceLogin()");
     }
 
+    [Fact]
+    public void SyncCatchUp_ShouldFollowTheNetworkAndTheMacForeground()
+    {
+        var script = File.ReadAllText(Path.Combine(Web, "wwwroot/app.js"));
+        script.Should().Contain("addEventListener('offline'").And.Contain("addEventListener('online', refreshStatusStrip)");
+        var app = File.ReadAllText(Path.GetFullPath(Path.Combine(Web, "../GwsBusinessSuite.App/App.xaml.cs")));
+        app.Should().Contain("override void OnResume()").And.Contain("_offlineSync.SyncAsync()");
+    }
+
     private static IEnumerable<string> AdminSheets() =>
         Files("*.razor.css").Prepend(Path.Combine(Web, "wwwroot/app.css"));
 
