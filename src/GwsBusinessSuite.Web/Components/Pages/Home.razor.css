@@ -1,9 +1,9 @@
 .gws-neu-dashboard {
-    --neu-surface: #191715;
-    --neu-surface-raised: #1d1a18;
-    --neu-highlight: rgba(255, 255, 255, .055);
-    --neu-shadow: rgba(0, 0, 0, .58);
-    --neu-inset: rgba(0, 0, 0, .42);
+    --neu-surface: var(--gws-neu-surface);
+    --neu-surface-raised: var(--gws-neu-raised);
+    --neu-highlight: var(--gws-neu-highlight);
+    --neu-shadow: var(--gws-neu-shadow);
+    --neu-inset: var(--gws-neu-inset);
     position: relative;
     isolation: isolate;
 }
@@ -14,74 +14,13 @@
     inset: -1.5rem -1.75rem auto;
     height: 18rem;
     border-radius: 0 0 2.5rem 2.5rem;
-    background:
-        radial-gradient(circle at 16% 8%, rgba(245, 158, 11, .11), transparent 34%),
-        radial-gradient(circle at 86% 0%, rgba(251, 191, 36, .05), transparent 28%);
+    background: linear-gradient(180deg, color-mix(in srgb, var(--gws-sidebar-accent) 4%, transparent), transparent);
     content: "";
     pointer-events: none;
 }
 
-:root[data-theme="light"] .gws-neu-dashboard {
-    --neu-surface: #eeece8;
-    --neu-surface-raised: #f1efeb;
-    --neu-highlight: rgba(255, 255, 255, .95);
-    --neu-shadow: rgba(108, 98, 88, .22);
-    --neu-inset: rgba(108, 98, 88, .18);
-}
-
-:root[data-theme="light"] .gws-neu-dashboard::before {
-    background:
-        radial-gradient(circle at 16% 8%, rgba(245, 158, 11, .16), transparent 34%),
-        radial-gradient(circle at 86% 0%, rgba(251, 191, 36, .09), transparent 28%);
-}
-
-:root[data-theme="light"] .gws-neu-dashboard ::deep .gws-page-header-actions .btn-primary {
-    color: var(--gws-sidebar-accent-hover);
-}
-
-/* One tactile action dock keeps the header controls related without competing with the cards. */
 .gws-neu-dashboard ::deep .gws-page-header-actions {
-    gap: .35rem;
-    padding: .35rem;
-    border: 1px solid color-mix(in srgb, var(--gws-panel-border) 55%, transparent);
-    border-radius: var(--gws-radius-lg);
-    background: var(--neu-surface);
-    box-shadow: 7px 7px 17px var(--neu-shadow), -5px -5px 13px var(--neu-highlight);
-}
-
-.gws-neu-dashboard ::deep .gws-page-header-actions .btn {
-    border-color: transparent;
-    border-radius: var(--gws-radius-md);
-    background: transparent;
-    box-shadow: none;
-    color: var(--gws-text-soft);
-}
-
-.gws-neu-dashboard ::deep .gws-page-header-actions .btn-primary {
-    border-color: color-mix(in srgb, var(--gws-sidebar-accent) 20%, transparent);
-    background: color-mix(in srgb, var(--gws-sidebar-accent) 15%, var(--neu-surface-raised));
-    box-shadow: 3px 3px 7px color-mix(in srgb, var(--neu-shadow) 65%, transparent),
-        -2px -2px 5px color-mix(in srgb, var(--neu-highlight) 70%, transparent);
-    color: var(--gws-sidebar-accent);
-}
-
-.gws-neu-dashboard ::deep .gws-page-header-actions .btn-outline-secondary {
-    box-shadow: inset 2px 2px 5px color-mix(in srgb, var(--neu-inset) 80%, transparent),
-        inset -2px -2px 5px color-mix(in srgb, var(--neu-highlight) 70%, transparent);
-}
-
-.gws-neu-dashboard ::deep .gws-page-header-actions .btn:hover {
-    color: var(--gws-text-strong);
-}
-
-.gws-neu-dashboard ::deep .gws-page-header-actions .btn-primary:hover {
-    background: color-mix(in srgb, var(--gws-sidebar-accent) 20%, var(--neu-surface-raised));
-    color: var(--gws-sidebar-accent);
-}
-
-.gws-neu-dashboard ::deep .gws-page-header-actions .btn:active {
-    box-shadow: inset 3px 3px 7px var(--neu-inset), inset -2px -2px 5px var(--neu-highlight);
-    transform: translateY(1px);
+    gap: .5rem;
 }
 
 .gws-neu-dashboard .gws-hint-banner {
@@ -97,10 +36,10 @@
 .gws-neu-dashboard .gws-attention-card,
 .gws-neu-dashboard .gws-module-card,
 .gws-neu-dashboard ::deep .gws-kpi-tile {
-    border-color: transparent;
-    border-radius: var(--gws-radius-lg);
-    background: linear-gradient(145deg, color-mix(in srgb, var(--neu-surface-raised) 96%, white), var(--neu-surface-raised));
-    box-shadow: 8px 8px 18px var(--neu-shadow), -6px -6px 14px var(--neu-highlight);
+    border-color: var(--gws-panel-border);
+    border-radius: var(--gws-radius-sm);
+    background: var(--neu-surface-raised);
+    box-shadow: var(--gws-neu-raised-shadow);
 }
 
 .gws-neu-dashboard .gws-attention-card,
@@ -115,9 +54,8 @@
 .gws-neu-dashboard .gws-attention-card:hover,
 .gws-neu-dashboard .gws-module-card:hover,
 .gws-neu-dashboard ::deep a.gws-kpi-tile:hover {
-    border-color: transparent !important;
-    box-shadow: 11px 11px 22px var(--neu-shadow), -7px -7px 17px var(--neu-highlight);
-    transform: translateY(-3px);
+    border-color: var(--gws-sidebar-accent) !important;
+    box-shadow: var(--gws-neu-raised-shadow);
 }
 
 .gws-neu-dashboard .gws-stat-icon,

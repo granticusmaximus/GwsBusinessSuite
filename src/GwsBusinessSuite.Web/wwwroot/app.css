@@ -23,20 +23,20 @@
     --gws-admin-bar-height: 52px;
     --gws-assistant-width: 400px;
     --gws-inspector-width: 440px;
-    --gws-sidebar-bg: #1c1917;
-    --gws-sidebar-hover-bg: #2a2522;
+    --gws-sidebar-bg: #202326;
+    --gws-sidebar-hover-bg: #303438;
     --gws-sidebar-text: #d6d3d1;
     --gws-sidebar-text-soft: #78716c;
     --gws-sidebar-text-strong: #fff;
-    --gws-admin-bar-bg: #141210;
-    --gws-body-bg: #141210;
-    --gws-panel-bg: #1c1917;
-    --gws-panel-bg-2: #231f1d;
-    --gws-panel-border: #292524;
+    --gws-admin-bar-bg: #191b1d;
+    --gws-body-bg: #191b1d;
+    --gws-panel-bg: #24272a;
+    --gws-panel-bg-2: #292c2f;
+    --gws-panel-border: #454a4d;
     --gws-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.35);
     --gws-shadow-md: 0 4px 16px rgba(0, 0, 0, 0.45);
-    --gws-neu-surface: #191715;
-    --gws-neu-raised: #211e1b;
+    --gws-neu-surface: #202326;
+    --gws-neu-raised: #292c2f;
     --gws-neu-highlight: rgba(255, 255, 255, .055);
     --gws-neu-shadow: rgba(0, 0, 0, .52);
     --gws-neu-inset: rgba(0, 0, 0, .38);
@@ -60,10 +60,10 @@
     /* Corners and type (18-11-26): every border-radius and font-size under 2rem uses these.
        DesignSystemGuardTests keeps new styles on them. */
     --gws-radius-xs: 4px;
-    --gws-radius-sm: 8px;
-    --gws-radius-md: 12px;
-    --gws-radius-lg: 16px;
-    --gws-radius-xl: 24px;
+    --gws-radius-sm: 6px;
+    --gws-radius-md: 8px;
+    --gws-radius-lg: 12px;
+    --gws-radius-xl: 18px;
     --gws-radius-pill: 999px;
     --gws-type-xs: .75rem;
     --gws-type-sm: .8125rem;
@@ -135,13 +135,13 @@
     --bs-primary-border-subtle: #5c4321;
     --bs-body-color: #fafaf9;
     --bs-body-color-rgb: 250, 250, 249;
-    --bs-body-bg: #141210;
-    --bs-body-bg-rgb: 20, 18, 16;
+    --bs-body-bg: #191b1d;
+    --bs-body-bg-rgb: 25, 27, 29;
     --bs-emphasis-color: #fafaf9;
     --bs-secondary-color: #a8a29e;
-    --bs-secondary-bg: #231f1d;
-    --bs-tertiary-bg: #1c1917;
-    --bs-border-color: #292524;
+    --bs-secondary-bg: #292c2f;
+    --bs-tertiary-bg: #24272a;
+    --bs-border-color: #454a4d;
     --bs-border-color-translucent: rgba(250, 250, 249, 0.12);
     --bs-link-color: #f59e0b;
     --bs-link-color-rgb: 245, 158, 11;
@@ -167,10 +167,10 @@
        text. --bs-dark is deliberately NOT touched here: .bg-dark (the SSH terminal
        panel) still needs a literal near-black, so .text-dark gets its own targeted
        fix below instead of flipping the shared variable. */
-    --bs-white: #231f1d;
-    --bs-white-rgb: 35, 31, 29;
-    --bs-light: #2a2522;
-    --bs-light-rgb: 42, 37, 34;
+    --bs-white: #292c2f;
+    --bs-white-rgb: 41, 44, 47;
+    --bs-light: #303438;
+    --bs-light-rgb: 48, 52, 56;
 }
 
 /* ── Light theme ─────────────────────────────────────────────
@@ -1579,7 +1579,7 @@ button.gws-nav-button { width: 100%; background: none; text-align: left; font-fa
 
 .card {
     border: 1px solid var(--gws-panel-border);
-    border-radius: calc(var(--gws-radius-md) + 3px) !important;
+    border-radius: var(--gws-radius-sm) !important;
     background: var(--gws-neu-raised);
     box-shadow: var(--gws-neu-raised-shadow);
     color: var(--gws-text-strong);
@@ -1601,7 +1601,7 @@ button.gws-nav-button { width: 100%; background: none; text-align: left; font-fa
 
 .btn {
     min-height: var(--gws-control-height);
-    border-radius: calc(var(--gws-radius-sm) + 3px);
+    border-radius: var(--gws-radius-xs);
     font-weight: 600;
     transition: background .15s ease, border-color .15s ease, box-shadow .15s ease, color .15s ease, transform .15s ease;
 }
@@ -7383,13 +7383,13 @@ a[download][aria-busy="true"] { opacity: .6; cursor: progress; }
 
 .btn-primary,
 :root[data-theme="light"] .btn-primary {
-    --bs-btn-color: #1c1917;
+    --bs-btn-color: var(--gws-accent-contrast);
     --bs-btn-bg: var(--gws-sidebar-accent);
     --bs-btn-border-color: transparent;
-    --bs-btn-hover-color: #1c1917;
+    --bs-btn-hover-color: var(--gws-accent-contrast);
     --bs-btn-hover-bg: var(--gws-sidebar-accent-hover);
     --bs-btn-hover-border-color: transparent;
-    --bs-btn-active-color: #1c1917;
+    --bs-btn-active-color: var(--gws-accent-contrast);
     --bs-btn-active-bg: var(--gws-sidebar-accent-hover);
     --bs-btn-active-border-color: transparent;
 }

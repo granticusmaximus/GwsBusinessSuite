@@ -75,6 +75,25 @@ public sealed class CmsThemePreviewBrowserTests(PlaywrightBrowserFixture fixture
     }
 
     [Fact]
+    public async Task CustomSurface_AlsoThemesRaisedCards()
+    {
+        await using var page = await fixture.Browser.NewPageAsync();
+        await page.RouteAsync("https://**/*", route => route.AbortAsync());
+        var stylesheet = await File.ReadAllTextAsync(Path.GetFullPath(Path.Combine(AppContext.BaseDirectory,
+            "../../../../../src/GwsBusinessSuite.Web/wwwroot/public-site.css")));
+        foreach (var surface in new[] { "#f4eee5", "#203040" })
+        {
+            var tokens = new DesignTokenSet([new DesignToken("Surface", surface)], [], []);
+            var html = PublicSiteHtmlRenderer.Layout("Preview", "", null, "<div class='gws-card'>Content</div>", tokens: tokens)
+                .Replace("<link rel=\"stylesheet\" href=\"/public-site.css\" />", $"<style>{stylesheet}</style>");
+            await page.SetContentAsync(html);
+            var actual = await page.Locator(".gws-card").EvaluateAsync<string>(
+                "el => getComputedStyle(el).getPropertyValue('--neu-raised').trim()");
+            actual.Should().Be(surface);
+        }
+    }
+
+    [Fact]
     public async Task Preview_PreventsLinkNavigationAndFormSubmission()
     {
         await using var page = await fixture.Browser.NewPageAsync();

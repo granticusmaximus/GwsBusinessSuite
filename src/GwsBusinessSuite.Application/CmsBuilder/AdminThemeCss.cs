@@ -14,7 +14,7 @@ namespace GwsBusinessSuite.Application.CmsBuilder;
 // and that needs the actual numbers.
 public static class AdminThemeCss
 {
-    private const string DarkCanvas = "#141210";
+    private const string DarkCanvas = "#191b1d";
     private const string LightCanvas = "#ffffff";
     private const string DarkInk = "#1c1917";
     private const string LightInk = "#fafaf9";

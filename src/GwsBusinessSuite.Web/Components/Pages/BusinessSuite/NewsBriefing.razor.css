@@ -1,7 +1,7 @@
 .brief-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; align-items: start; }
-.brief-panel { min-width: 0; padding: clamp(1rem, 2vw, 1.75rem); border: 1px solid var(--gws-panel-border); border-radius: var(--gws-radius-lg); background: var(--gws-neu-raised); box-shadow: var(--gws-neu-raised-shadow); }
+.brief-panel { min-width: 0; padding: clamp(1rem, 2vw, 1.5rem); border: 1px solid var(--gws-panel-border); border-radius: var(--gws-radius-sm); background: var(--gws-neu-raised); box-shadow: var(--gws-neu-raised-shadow); }
 .brief-world { grid-column: 1 / -1; }
-.brief-heading { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: .75rem; padding-bottom: 1rem; border-bottom: 2px solid var(--gws-panel-border); }
+.brief-heading { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: .75rem; padding-bottom: 1rem; border-bottom: 1px solid var(--gws-panel-border); }
 .brief-heading h2 { margin-bottom: .2rem; }
 .brief-eyebrow { margin: 0 0 .25rem; color: var(--gws-sidebar-accent); font-size: var(--gws-type-xs); font-weight: 700; text-transform: uppercase; letter-spacing: .06em; }
 .brief-panel h2 { font-size: var(--gws-type-xl); }
@@ -13,8 +13,8 @@
 .brief-world .brief-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 1.5rem; }
 .brief-world .brief-list-label { grid-column: 1 / -1; padding: 1.25rem 0 .25rem; border: 0; }
 .brief-list-label h3 { margin: 0; }
-.brief-world .brief-lead { grid-column: 1 / -1; padding: 1.5rem 0; }
-.brief-lead .brief-title { display: block; max-width: 30ch; color: var(--gws-text-strong); font: 700 clamp(1.6rem, 3vw, 2.5rem)/1.12 var(--gws-font-sans); letter-spacing: -.025em; text-decoration: none; }
+.brief-world .brief-lead { grid-column: 1 / -1; padding: 1.25rem 0; }
+.brief-lead .brief-title { display: block; max-width: 48ch; color: var(--gws-text-strong); font: 700 clamp(1.4rem, 2.3vw, 2rem)/1.2 var(--gws-font-sans); letter-spacing: -.025em; text-decoration: none; }
 .brief-lead .brief-title:hover { color: var(--gws-sidebar-accent); text-decoration: underline; }
 .brief-lead > p:not(.brief-meta):not(.brief-eyebrow) { max-width: 75ch; line-height: 1.55; }
 .brief-detail, .brief-library { margin: .5rem 0; }
