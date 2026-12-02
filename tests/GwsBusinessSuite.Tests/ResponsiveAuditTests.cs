@@ -2,6 +2,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using GwsBusinessSuite.Application.Abstractions;
+using GwsBusinessSuite.Application.CmsBuilder;
 using GwsBusinessSuite.Application.NewsIntelligence;
 using GwsBusinessSuite.Web.Components;
 using Microsoft.AspNetCore.Components;
@@ -646,6 +647,30 @@ public sealed class ResponsiveAuditTests(PlaywrightBrowserFixture fixture)
             Assert.True(geometry[0] <= 1, $"{width}px overflows by {geometry[0]}px");
             Assert.True(geometry[1] >= 0 && geometry[2] <= width + 1 && geometry[3] >= 0 && geometry[4] <= width + 1);
             Assert.True(await page.GetByRole(AriaRole.Link, new() { Name = "First section" }).IsVisibleAsync());
+        }
+    }
+
+    [Fact]
+    public async Task AdminPrimaryAction_ShouldRespectCustomAccentInBothThemes()
+    {
+        await using var page = await fixture.Browser.NewPageAsync();
+        var root = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../../src/GwsBusinessSuite.Web"));
+        var stylesheet = await File.ReadAllTextAsync(Path.Combine(root, "wwwroot/app.css"));
+        var theme = AdminThemeCss.Build(new DesignTokenSet([new DesignToken("Accent", "#0c4a6e")], [], []));
+        await page.SetContentAsync("<button class='btn btn-primary'>Action</button>");
+        await page.AddStyleTagAsync(new() { Content = stylesheet });
+        await page.AddStyleTagAsync(new() { Content = theme + ".btn { color: var(--bs-btn-color); background: var(--bs-btn-bg); }" });
+        foreach (var mode in new[] { "dark", "light" })
+        {
+            await page.EvaluateAsync("mode => document.documentElement.dataset.theme = mode", mode);
+            var colors = await page.Locator("button").EvaluateAsync<string[]>("""
+                el => {
+                    const style = getComputedStyle(el);
+                    const hex = color => '#' + color.match(/\d+/g).slice(0, 3).map(n => (+n).toString(16).padStart(2, '0')).join('');
+                    return [hex(style.color), hex(style.backgroundColor)];
+                }
+                """);
+            Assert.True(AdminThemeCss.Contrast(colors[0], colors[1]) >= 4.5, $"{mode}: {colors[0]} on {colors[1]}");
         }
     }
 

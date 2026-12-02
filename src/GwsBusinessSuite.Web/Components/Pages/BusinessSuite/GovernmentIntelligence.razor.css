@@ -9,7 +9,7 @@
     --civic-accent: var(--gws-sidebar-accent);
     --civic-accent-strong: var(--gws-sidebar-accent);
     --civic-accent-soft: color-mix(in srgb, var(--gws-sidebar-accent) 14%, transparent);
-    --civic-radius: 1rem;
+    --civic-radius: var(--gws-radius-sm);
     min-height: calc(100vh - 3.5rem);
     min-height: calc(100dvh - 3.5rem);
     margin: -1.5rem;
@@ -31,7 +31,7 @@
 
 .alert-danger, .alert-success { max-width: 1380px; margin-left: auto; margin-right: auto; }
 
-.civic-briefing { max-width: 1380px; margin: 0 auto 1rem; padding: clamp(1.2rem, 2vw, 2rem); overflow: hidden; border: 1px solid var(--gws-panel-border); border-radius: var(--gws-radius-lg); background: var(--gws-neu-raised); color: var(--gws-text-strong); box-shadow: var(--gws-neu-raised-shadow); }
+.civic-briefing { max-width: 1380px; margin: 0 auto 1rem; padding: clamp(1.2rem, 2vw, 2rem); overflow: hidden; border: 1px solid var(--gws-panel-border); border-radius: var(--gws-radius-sm); background: var(--gws-neu-raised); color: var(--gws-text-strong); box-shadow: var(--gws-neu-raised-shadow); }
 .briefing-lead { align-self: center; }
 .briefing-label { color: var(--gws-sidebar-accent); font-size: var(--gws-type-xs); font-weight: 850; letter-spacing: .12em; text-transform: uppercase; }
 .briefing-lead h2 { color: inherit; margin: .35rem 0 .4rem; font: 700 clamp(1.5rem, 2.5vw, 2.4rem)/1.05 var(--gws-font-sans); letter-spacing: -.025em; }
@@ -41,7 +41,7 @@
 .briefing-freshness > span { width: .45rem; height: .45rem; border-radius: 50%; background: #7dd3ad; box-shadow: 0 0 0 .2rem rgba(125,211,173,.13); }
 .briefing-freshness em { margin-left: .3rem; padding: .2rem .4rem; border: 1px solid var(--gws-panel-border); border-radius: var(--gws-radius-pill); color: var(--gws-text-soft); font-style: normal; }
 .scope-nav { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .65rem; max-width: 1380px; margin: 0 auto 1.5rem; }
-.scope-nav button { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: .65rem; min-width: 0; padding: .75rem .85rem; border: 1px solid var(--civic-line); border-radius: var(--gws-radius-md); background: var(--gws-glass-bg); backdrop-filter: var(--gws-glass-filter); color: var(--civic-muted); text-align: left; }
+.scope-nav button { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: .65rem; min-width: 0; padding: .75rem .85rem; border: 1px solid var(--civic-line); border-radius: var(--gws-radius-xs); background: var(--gws-neu-raised); color: var(--civic-muted); text-align: left; }
 .scope-nav button:hover { background: var(--civic-surface); color: var(--civic-ink); }
 .scope-nav button.active { border-color: var(--civic-accent-strong); background: var(--civic-surface); color: var(--civic-ink); box-shadow: var(--gws-neu-raised-shadow-sm), inset 0 -3px var(--civic-accent-strong); }
 .scope-nav i { color: var(--civic-accent-strong); }
@@ -115,19 +115,17 @@
    it automatically - no local state, no separate control, no duplicate mechanism to keep in
    sync. */
 :root:not([data-theme="light"]) .civic-watch {
-    --civic-bg: #141210;
-    --civic-surface: #1c1917;
-    --civic-surface-raised: #231f1d;
-    --civic-soft: #292524;
-    --civic-ink: #fafaf9;
-    --civic-muted: #a8a29e;
-    --civic-line: rgba(250, 250, 249, .12);
+    --civic-bg: var(--gws-body-bg);
+    --civic-surface: var(--gws-panel-bg);
+    --civic-surface-raised: var(--gws-panel-bg-2);
+    --civic-soft: var(--gws-panel-bg-2);
+    --civic-ink: var(--gws-text-strong);
+    --civic-muted: var(--gws-text-soft);
+    --civic-line: var(--gws-panel-border);
     --civic-accent: var(--gws-sidebar-accent);
     --civic-accent-strong: var(--gws-sidebar-accent);
     --civic-accent-soft: color-mix(in srgb, var(--gws-sidebar-accent) 14%, transparent);
-    background:
-        radial-gradient(circle at 95% 0, rgba(245,158,11,.08), transparent 24rem),
-        linear-gradient(180deg, #17140f 0, var(--civic-bg) 22rem);
+    background: var(--civic-bg);
 }
 :root:not([data-theme="light"]) .civic-watch ::deep .floor-video { background: #000; }
 :root:not([data-theme="light"]) .civic-watch .source-note { background: var(--civic-accent-soft); border-color: var(--civic-line); color: var(--civic-ink); }
