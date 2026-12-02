@@ -663,6 +663,12 @@ public sealed class ResponsiveAuditTests(PlaywrightBrowserFixture fixture)
         foreach (var mode in new[] { "dark", "light" })
         {
             await page.EvaluateAsync("mode => document.documentElement.dataset.theme = mode", mode);
+            await page.Locator("button").EvaluateAsync("""
+                async el => {
+                    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+                    await Promise.all(el.getAnimations().map(animation => animation.finished));
+                }
+                """);
             var colors = await page.Locator("button").EvaluateAsync<string[]>("""
                 el => {
                     const style = getComputedStyle(el);
