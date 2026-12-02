@@ -45,3 +45,12 @@
   separate containers, and sharing a secret needs `keychain-access-groups`, which stops the app
   launching (AGENTS.md). "Approve on my Mac" stays the way to sign in.
 - [-] Notifier backplane: only needed if the web app ever runs on more than one instance.
+
+## Standalone app icons (02-12-26)
+
+- [x] Grant picked Sentinel A, Kanban A, Overwatch A, World News B. Cropped to a standard
+  macOS icon canvas and built into `scripts/workspace-icons/<key>.icns`.
+- [x] `install-gws-workspaces.sh` gives each bundle its own icon (`CFBundleIconFile`, with the
+  catalog's `CFBundleIconName` removed); both installers re-install when an icon changes.
+- [ ] Look at the real Dock and Finder icons after `open gws` (Finder may need `killall Dock`
+  to drop its icon cache).

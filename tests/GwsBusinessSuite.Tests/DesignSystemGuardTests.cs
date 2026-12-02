@@ -173,6 +173,18 @@ public sealed class DesignSystemGuardTests
         app.Should().Contain("override void OnResume()").And.Contain("_offlineSync.SyncAsync()");
     }
 
+    [Fact]
+    public void MacWorkspaceApps_ShouldEachInstallWithTheirOwnIcon()
+    {
+        var scripts = Path.GetFullPath(Path.Combine(Web, "../../scripts"));
+        var icons = new[] { "sentinel", "kanban", "overwatch", "world-news" }
+            .Select(key => File.ReadAllBytes(Path.Combine(scripts, "workspace-icons", key + ".icns"))).ToList();
+        icons.Should().OnlyContain(icon => icon.Length > 1000 && icon[0] == (byte)'i' && icon[1] == (byte)'c' && icon[2] == (byte)'n' && icon[3] == (byte)'s');
+        icons.Select(Convert.ToBase64String).Distinct().Should().HaveCount(4);
+        var installer = File.ReadAllText(Path.Combine(scripts, "install-gws-workspaces.sh"));
+        installer.Should().Contain("workspace-icons").And.Contain("$icons/$key.icns").And.Contain("Delete :CFBundleIconName").And.Contain("CFBundleIconFile");
+    }
+
     private static IEnumerable<string> AdminSheets() =>
         Files("*.razor.css").Prepend(Path.Combine(Web, "wwwroot/app.css"));
 
