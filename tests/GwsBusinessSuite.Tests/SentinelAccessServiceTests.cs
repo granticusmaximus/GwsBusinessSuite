@@ -239,6 +239,24 @@ public sealed class SentinelAccessServiceTests
     }
 
     [Fact]
+    public async Task PrivateSentinel_OwnershipShouldIgnoreTheCaseOfTheRequestUsername()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        fixture.Db.AppUsers.AddRange(
+            new AppUser { Username = "Ann", Role = AppRoles.Author, IsActive = true },
+            new AppUser { Username = "Ben", Role = AppRoles.Admin, IsActive = true });
+        var annPage = AddPage(fixture, "Ann's page", createdBy: "ann");
+        var annDatabase = AddDatabase(fixture, "Ann's database", annPage.Id, createdBy: "ann");
+        var benChild = AddPage(fixture, "Ben's contribution", annPage.Id, createdBy: "Ben");
+        await fixture.Db.SaveChangesAsync();
+
+        (await fixture.Service.CanAccessAsync(annPage.Id, false, "ANN", SentinelAccessLevels.FullAccess)).Should().BeTrue();
+        (await fixture.Service.CanAccessAsync(annDatabase.Id, true, "ANN", SentinelAccessLevels.FullAccess)).Should().BeTrue();
+        (await fixture.Service.CanAccessAsync(benChild.Id, false, "ANN", SentinelAccessLevels.FullAccess)).Should().BeTrue();
+        (await fixture.Service.CanAccessAsync(annPage.Id, false, "BEN", SentinelAccessLevels.View)).Should().BeFalse();
+    }
+
+    [Fact]
     public async Task Files_ShouldOpenForTheUploader_OrWhoeverCanSeeAPageLinkingThem()
     {
         await using var fixture = await Fixture.CreateAsync();

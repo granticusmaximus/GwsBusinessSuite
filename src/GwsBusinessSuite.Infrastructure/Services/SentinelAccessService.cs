@@ -277,8 +277,8 @@ public sealed class SentinelAccessService(IAppDbContext dbContext, string? syste
             .Select(item => new { item.Id, item.ParentWikiPageId, item.CreatedBy })
             .ToListAsync(cancellationToken);
         var owners = await OwnerResolverAsync(cancellationToken);
-        var ownedPages = pageNodes.Where(item => owners(item.CreatedBy) == username).Select(item => item.Id).ToHashSet();
-        var ownedDatabases = databaseNodes.Where(item => owners(item.CreatedBy) == username).Select(item => item.Id).ToHashSet();
+        var ownedPages = pageNodes.Where(item => string.Equals(owners(item.CreatedBy), username, StringComparison.OrdinalIgnoreCase)).Select(item => item.Id).ToHashSet();
+        var ownedDatabases = databaseNodes.Where(item => string.Equals(owners(item.CreatedBy), username, StringComparison.OrdinalIgnoreCase)).Select(item => item.Id).ToHashSet();
         var principals = await GetPrincipalsAsync(username, cancellationToken);
         var permissionRows = await dbContext.SentinelResourcePermissions.AsNoTracking()
             .Where(item => principals.Contains(item.Username))
