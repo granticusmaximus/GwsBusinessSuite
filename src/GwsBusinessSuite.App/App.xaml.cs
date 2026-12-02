@@ -74,6 +74,16 @@ public partial class App : Microsoft.Maui.Controls.Application
 		_ = _session.LockSessionAsync();
 	}
 
+	// Back in the foreground: catch up straight away instead of waiting for the next 5-minute tick.
+	protected override void OnResume()
+	{
+		base.OnResume();
+#if MACCATALYST
+		if (StandaloneKind is not null) return;
+#endif
+		_ = _offlineSync.SyncAsync();
+	}
+
 	protected override void OnStart()
 	{
 		base.OnStart();

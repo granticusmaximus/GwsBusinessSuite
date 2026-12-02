@@ -4,8 +4,8 @@ namespace GwsBusinessSuite.App;
 
 // Offline reading (Sentinel item 12): read-only copies of the Sentinel pages marked "Keep offline",
 // as the server rendered them, kept in the app's data folder so the Offline tab can show them with
-// no connection. Each sync replaces the whole set (a page no longer kept, or no longer shared, is
-// removed). Files: offline/index.json + offline/<page id>.html.
+// no connection. Each sync fetches only pages that changed and drops the rest (a page no longer
+// kept, or no longer shared, is removed). Files: offline/index.json + offline/<page id>.html.
 public sealed record OfflinePageEntry(Guid Id, string Title, string? Icon, long UpdatedAtUnix)
 {
     public string Display => $"{(string.IsNullOrWhiteSpace(Icon) ? "📄" : Icon)} {Title}";
@@ -39,13 +39,15 @@ public sealed class OfflineStore(string folder)
         }
     }
 
+    public bool HasHtml(Guid pageId) => File.Exists(Path.Combine(folder, $"{pageId:N}.html"));
+
     public async Task<string?> ReadHtmlAsync(Guid pageId)
     {
         var path = Path.Combine(folder, $"{pageId:N}.html");
         return File.Exists(path) ? await File.ReadAllTextAsync(path) : null;
     }
 
-    public async Task ReplaceAllAsync(IReadOnlyList<(OfflinePageEntry Entry, string Html)> pages, long syncedUnix)
+    public async Task ReplaceAllAsync(IReadOnlyList<(OfflinePageEntry Entry, string? Html)> pages, long syncedUnix)
     {
         await _lock.WaitAsync();
         try
@@ -55,8 +57,10 @@ public sealed class OfflineStore(string folder)
             foreach (var (entry, html) in pages)
             {
                 var path = Path.Combine(folder, $"{entry.Id:N}.html");
+                // Unchanged on the server: keep the stored copy, unless it has gone missing.
+                if (html is null && File.Exists(path)) continue;
                 var temp = path + ".tmp";
-                await File.WriteAllTextAsync(temp, html);
+                await File.WriteAllTextAsync(temp, html ?? string.Empty);
                 File.Move(temp, path, overwrite: true);
             }
             foreach (var stale in Directory.EnumerateFiles(folder, "*.html").Where(file => !keep.Contains(Path.GetFileName(file))))

@@ -42,6 +42,25 @@ public sealed class SentinelOfflineTests
         (await service.IsKeptOfflineAsync(runbook.Id, "sam")).Should().BeFalse();
     }
 
+    [Fact]
+    public async Task Copies_ShouldSkipHtmlForPagesTheDeviceAlreadyHolds()
+    {
+        var (_, wiki, service) = await CreateAsync();
+        string Body(string text) => WikiBlockJson.Serialize([new WikiBlock(Guid.NewGuid(), WikiBlockTypes.Heading2, 0, [new WikiRichTextSpan(text)], new Dictionary<string, string>())]);
+        var first = await wiki.SavePageAsync(new WikiPageEditorModel { Title = "First", BlocksJson = Body("One") }, "grant");
+        var second = await wiki.SavePageAsync(new WikiPageEditorModel { Title = "Second", BlocksJson = Body("Two") }, "grant");
+        await service.SetKeptOfflineAsync(first.Id, "grant", true);
+        await service.SetKeptOfflineAsync(second.Id, "grant", true);
+        var all = await service.GetCopiesAsync("grant");
+
+        var known = new Dictionary<Guid, long> { [first.Id] = all.Single(c => c.Id == first.Id).UpdatedAtUnix, [second.Id] = 1 };
+        var next = await service.GetCopiesAsync("grant", known);
+
+        next.Should().HaveCount(2);
+        next.Single(c => c.Id == first.Id).Should().Match<SentinelOfflinePageCopy>(c => c.Unchanged && c.Html == string.Empty);
+        next.Single(c => c.Id == second.Id).Should().Match<SentinelOfflinePageCopy>(c => !c.Unchanged && c.Html.Length > 0);
+    }
+
     private static async Task<(ApplicationDbContext Db, WikiService Wiki, SentinelOfflineService Service)> CreateAsync()
     {
         var connection = new SqliteConnection("Data Source=:memory:");

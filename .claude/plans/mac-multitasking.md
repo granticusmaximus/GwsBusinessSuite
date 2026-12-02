@@ -30,3 +30,18 @@
   deployed-site and signed-in responsive checks were not run.
 - [ ] Verify native window interaction, Overwatch and sign-in on a Mac with the
   newly built applications; the isolated packaging check used the existing build.
+
+## Data sync follow-up (02-12-26)
+
+- [x] Status strip follows the browser's online/offline events; the Mac app re-syncs the
+  moment it returns to the foreground (`App.OnResume`).
+- [x] Incremental offline sync: the app sends the page versions it holds
+  (`POST /admin/api/native/offline-pages`), the server renders and sends only changed or
+  newly kept pages (`SentinelOfflinePageCopy.Unchanged`), and the full list still carries removals.
+- [-] General offline write queue for Kanban: not built. Kanban edits happen in the web view
+  over the Blazor circuit, so there is no native write path to queue, and the web app is
+  deliberately online-only (`SentinelOffline`). Quick Notes (the only native write) already queue.
+- [-] Shared sign-in token for the standalone apps: not built. They are sandboxed with
+  separate containers, and sharing a secret needs `keychain-access-groups`, which stops the app
+  launching (AGENTS.md). "Approve on my Mac" stays the way to sign in.
+- [-] Notifier backplane: only needed if the web app ever runs on more than one instance.
