@@ -30,7 +30,7 @@
     <Authorized Context="authState">
         <a class="gws-skip-link" href="#gws-main-content">Skip to main content</a>
         <div class="gws-layout @(IsChromelessRoute ? "gws-builder-mode" : "") @(_compact ? "gws-density-compact" : "")">
-            @if (!IsChromelessRoute)
+            @if (ShowSuiteChrome)
             {
                 <header class="gws-admin-bar">
                     <div class="gws-admin-bar-start">
@@ -83,7 +83,7 @@
             }
 
             <div class="gws-layout-body">
-                @if (!IsChromelessRoute)
+                @if (ShowSuiteChrome)
                 {
                     <aside class="gws-sidebar" id="gws-sidebar" aria-label="Admin navigation">
                         <NavMenu />
@@ -96,11 +96,11 @@
                     <main id="gws-main-content" tabindex="-1" class="gws-content @(IsChromelessRoute ? "gws-content-builder" : "")">
                         @Body
                     </main>
-                    @if (_offerCompact && !IsChromelessRoute)
+                    @if (_offerCompact && ShowSuiteChrome)
                     {
                         <DensityOffer @rendermode="InteractiveServer" />
                     }
-                    @if (!IsChromelessRoute)
+                    @if (ShowSuiteChrome)
                     {
                         @* The status strip (tech-forward T4): the live connection, automation jobs running,
                            SentinelGPT and the build, filled in by app.js (gwsStatusStrip) from
@@ -122,6 +122,11 @@
 
             @if (!IsChromelessRoute)
             {
+                <ToastHost @rendermode="InteractiveServer" />
+            }
+
+            @if (ShowSuiteChrome)
+            {
                 @* The phone bar (below 768px only): Menu opens the workspace rail and sub-nav as a
                    sheet, Search opens ⌘K, SentinelGPT opens the assistant panel. app.js handles all
                    three, so they work on static and interactive pages alike. *@
@@ -140,8 +145,6 @@
                         <i class="bi bi-stars" aria-hidden="true"></i><span>SentinelGPT</span>
                     </button>
                 </nav>
-
-                <ToastHost @rendermode="InteractiveServer" />
 
                 @* An enhanced navigation finishing while the palette is open must not reset it to this
                    markup (it closed the palette and cleared the search mid-word). data-permanent keeps
@@ -220,6 +223,9 @@
 </div>
 
 @code {
+    [CascadingParameter(Name = "StandaloneWorkspace")] private string? StandaloneWorkspace { get; set; }
+
+    private bool ShowSuiteChrome => StandaloneWorkspace is null && !IsChromelessRoute;
     private string _adminThemeCss = string.Empty;
     // The person's saved layout density (shell redesign R4), read on each request so an enhanced
     // navigation keeps what the account menu's switch saved.

@@ -503,6 +503,32 @@ h1:focus { outline: none; }
     min-height: 100dvh;
 }
 
+:root[data-gws-standalone] {
+    --gws-admin-bar-height: 0px;
+    --gws-status-strip-height: 0px;
+    --gws-bottom-bar-height: 0px;
+}
+:root[data-gws-standalone] :is(.gws-admin-bar, .gws-sidebar, .gws-sidebar-backdrop, .gws-status-strip, .gws-bottom-bar, .gws-command-layer, .gws-shortcuts-layer) {
+    display: none !important;
+}
+:root[data-gws-standalone] .gws-layout:not(.gws-builder-mode) .gws-body {
+    margin-left: 0;
+    margin-right: 0;
+}
+#gws-standalone-notice {
+    position: fixed;
+    z-index: 9999;
+    right: 1rem;
+    bottom: 1rem;
+    max-width: 24rem;
+    padding: .75rem 1rem;
+    border: 1px solid var(--gws-panel-border);
+    border-radius: var(--gws-radius-md);
+    background: var(--gws-panel-bg);
+    color: var(--gws-text-strong);
+    box-shadow: var(--gws-shadow-md);
+}
+
 /* Sticky rather than fixed: as the very first element in the document it
    behaves identically to fixed (there's no scroll distance to travel before
    it engages), but sticky keeps it participating in normal flow so no

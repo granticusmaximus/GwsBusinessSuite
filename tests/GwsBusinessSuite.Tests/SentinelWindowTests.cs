@@ -101,6 +101,35 @@ public sealed class SentinelWindowTests
     }
 
     [Theory]
+    [InlineData((int)MacWorkspaceKind.Sentinel, "/admin/sentinel/window", true)]
+    [InlineData((int)MacWorkspaceKind.Sentinel, "/admin/sentinel/present/6f9619ff-8b86-d011-b42d-00cf4fc964ff", true)]
+    [InlineData((int)MacWorkspaceKind.Sentinel, "/admin/boards", false)]
+    [InlineData((int)MacWorkspaceKind.Kanban, "/admin/boards/123", true)]
+    [InlineData((int)MacWorkspaceKind.Kanban, "/admin/boards-other", false)]
+    [InlineData((int)MacWorkspaceKind.Kanban, "/admin/world-news", false)]
+    [InlineData((int)MacWorkspaceKind.Overwatch, "/admin/osint/camera-sources", true)]
+    [InlineData((int)MacWorkspaceKind.Overwatch, "/admin/world-news", false)]
+    [InlineData((int)MacWorkspaceKind.WorldNews, "/admin/world-news/search", true)]
+    [InlineData((int)MacWorkspaceKind.WorldNews, "/admin/osint", false)]
+    public void StandaloneWorkspace_AllowsOnlyItsOwnRoutes(int kindValue, string path, bool allowed)
+    {
+        var kind = (MacWorkspaceKind)kindValue;
+        MacWorkspaceNavigation.IsWorkspacePath(kind, path).Should().Be(allowed);
+        MacWorkspaceNavigation.SafeLocation("https://example.test", kind, "https://example.test" + path)
+            .Should().Match(value => allowed || value == null);
+    }
+
+    [Fact]
+    public void StandaloneWorkspace_RestorationCannotChangeItsKind()
+    {
+        var saved = new Dictionary<string, string?> { [SentinelWindowNavigation.KindKey] = "world-news" };
+        MacWorkspaceNavigation.EffectiveSceneKind(MacWorkspaceKind.Kanban, saved, true)
+            .Should().Be(MacWorkspaceKind.Kanban);
+        MacWorkspaceNavigation.EffectiveSceneKind(null, saved, false)
+            .Should().Be(MacWorkspaceKind.WorldNews);
+    }
+
+    [Theory]
     [InlineData("https://example.test/admin", "https://example.test/admin/boards", true)]
     [InlineData("https://example.test/admin/", "https://example.test/admin", false)]
     [InlineData("https://example.test/admin/boards", "https://example.test/admin/boards", false)]

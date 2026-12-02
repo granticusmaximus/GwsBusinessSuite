@@ -110,14 +110,17 @@ public partial class App : Microsoft.Maui.Controls.Application
 		var state = activationState?.State is { } persisted
 			? persisted.ToDictionary(pair => pair.Key, pair => pair.Value)
 			: null;
-		var kind = MacWorkspaceNavigation.SceneKind(state, Windows.Any(w => w.Page is AppShell))
-			?? StandaloneKind;
+		var kind = MacWorkspaceNavigation.EffectiveSceneKind(StandaloneKind, state, Windows.Any(w => w.Page is AppShell));
 		if (kind is { } workspace)
 		{
 			string? query = null;
 			string? location = null;
-			state?.TryGetValue(SentinelWindowNavigation.QueryKey, out query);
-			state?.TryGetValue(MacWorkspaceNavigation.LocationKey, out location);
+			// A standalone bundle must not inherit another workspace's address or document.
+			if (StandaloneKind is null || state?.GetValueOrDefault(SentinelWindowNavigation.KindKey) == MacWorkspaceNavigation.Key(workspace))
+			{
+				state?.TryGetValue(SentinelWindowNavigation.QueryKey, out query);
+				state?.TryGetValue(MacWorkspaceNavigation.LocationKey, out location);
+			}
 			return BuildWorkspaceWindow(workspace, query, location);
 		}
 #endif
@@ -132,9 +135,15 @@ public partial class App : Microsoft.Maui.Controls.Application
 	}
 
 #if MACCATALYST
-	internal void OpenSentinelWindow(string? query = null) => OpenWindow(BuildWorkspaceWindow(MacWorkspaceKind.Sentinel, query));
+	internal void OpenSentinelWindow(string? query = null)
+	{
+		if (StandaloneKind is null) OpenWindow(BuildWorkspaceWindow(MacWorkspaceKind.Sentinel, query));
+	}
 
-	internal void OpenWorkspaceWindow(MacWorkspaceKind kind) => OpenWindow(BuildWorkspaceWindow(kind));
+	internal void OpenWorkspaceWindow(MacWorkspaceKind kind)
+	{
+		if (StandaloneKind is null) OpenWindow(BuildWorkspaceWindow(kind));
+	}
 
 	private Window BuildWorkspaceWindow(MacWorkspaceKind kind, string? query = null, string? location = null)
 	{

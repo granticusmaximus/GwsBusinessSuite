@@ -1,0 +1,29 @@
+@implements IDisposable
+@inject NavigationManager Navigation
+@inject IJSRuntime JS
+@using Microsoft.AspNetCore.Components.Routing
+@using GwsBusinessSuite.Application.NativeApp
+
+@code {
+    [Parameter, EditorRequired] public string Workspace { get; set; } = string.Empty;
+    private IDisposable? _registration;
+
+    protected override void OnAfterRender(bool firstRender)
+    {
+        if (firstRender)
+            _registration = Navigation.RegisterLocationChangingHandler(CheckNavigationAsync);
+    }
+
+    private async ValueTask CheckNavigationAsync(LocationChangingContext context)
+    {
+        var target = Navigation.ToAbsoluteUri(context.TargetLocation);
+        if (Uri.Compare(target, new Uri(Navigation.BaseUri), UriComponents.SchemeAndServer,
+                UriFormat.SafeUnescaped, StringComparison.OrdinalIgnoreCase) != 0
+            || StandaloneWorkspaceRoutes.CanNavigate(Workspace, target.AbsolutePath)) return;
+
+        context.PreventNavigation();
+        await JS.InvokeVoidAsync("gwsStandaloneNavigation.explain", context.CancellationToken);
+    }
+
+    public void Dispose() => _registration?.Dispose();
+}

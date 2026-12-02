@@ -54,22 +54,32 @@ public class AppDelegate : MauiUIApplicationDelegate
 		var openKanbanWindow = UICommand.Create("Open Kanban in New Window", null, new Selector("gwsOpenKanbanWindow:"), null);
 		var openOverwatchWindow = UICommand.Create("Open Overwatch in New Window", null, new Selector("gwsOpenOverwatchWindow:"), null);
 		var openNewsWindow = UICommand.Create("Open World News in New Window", null, new Selector("gwsOpenNewsWindow:"), null);
+		var openApps = UIMenu.Create("Open Apps", null, UIMenuIdentifier.None, default,
+			[
+				UICommand.Create("Sentinel", null, new Selector("gwsLaunchSentinel:"), null),
+				UICommand.Create("Kanban", null, new Selector("gwsLaunchKanban:"), null),
+				UICommand.Create("Overwatch", null, new Selector("gwsLaunchOverwatch:"), null),
+				UICommand.Create("World News", null, new Selector("gwsLaunchNews:"), null)
+			]);
 		// PWA phase 4 (07-11-26): this Mac is SentinelGPT's model for your phone and tablet.
 		var openAtLogin = UICommand.Create("Open at Login…", null, new Selector("gwsOpenAtLogin:"), null);
+		var reload = UICommand.Create("Reload", null, new Selector("gwsReloadWorkspace:"), null);
+		var signOut = UICommand.Create("Sign Out", null, new Selector("gwsSignOutWorkspace:"), null);
 		builder.InsertSiblingMenuAfter(
 			UIMenu.Create(string.Empty, null, UIMenuIdentifier.None, UIMenuOptions.DisplayInline,
 				App.StandaloneKind is null
-					? [checkForUpdates, setUpTouchId, signInWithTouchId, deviceLogin, openSentinelWindow, openKanbanWindow, openOverwatchWindow, openNewsWindow, openAtLogin]
-					: [checkForUpdates, setUpTouchId, signInWithTouchId, deviceLogin, openSentinelWindow, openKanbanWindow, openOverwatchWindow, openNewsWindow]),
+					? [checkForUpdates, setUpTouchId, signInWithTouchId, deviceLogin, openApps, openSentinelWindow, openKanbanWindow, openOverwatchWindow, openNewsWindow, openAtLogin]
+					: [checkForUpdates, setUpTouchId, signInWithTouchId, deviceLogin, reload, signOut]),
 			UIMenuIdentifier.About.GetConstant()!);
 
 		// The standard Mac commands for the web workspace (12-11-26): Settings..., Back, Forward and
 		// Find, with their usual keys. Find replaces the system Find group so Cmd+F has one owner.
-		// Reload stays off the menu: pages such as World News use Cmd+R themselves.
+		// The standalone Reload menu item has no shortcut: World News uses Cmd+R itself.
 		var settings = UIKeyCommand.Create(new NSString("Settings…"), null, new Selector("gwsSettings:"), ",", UIKeyModifierFlags.Command, null);
-		builder.InsertSiblingMenuAfter(
-			UIMenu.Create(string.Empty, null, UIMenuIdentifier.None, UIMenuOptions.DisplayInline, [settings]),
-			UIMenuIdentifier.About.GetConstant()!);
+		if (App.StandaloneKind is null)
+			builder.InsertSiblingMenuAfter(
+				UIMenu.Create(string.Empty, null, UIMenuIdentifier.None, UIMenuOptions.DisplayInline, [settings]),
+				UIMenuIdentifier.About.GetConstant()!);
 		var back = UIKeyCommand.Create(new NSString("Back"), null, new Selector("gwsBack:"), "[", UIKeyModifierFlags.Command, null);
 		var forward = UIKeyCommand.Create(new NSString("Forward"), null, new Selector("gwsForward:"), "]", UIKeyModifierFlags.Command, null);
 		builder.InsertChildMenuAtStart(
@@ -80,9 +90,10 @@ public class AppDelegate : MauiUIApplicationDelegate
 		// a menu key would take first.
 		var toggleSidebar = UICommand.Create("Toggle Sidebar", null, new Selector("gwsToggleSidebar:"), null);
 		var search = UICommand.Create("Search…", null, new Selector("gwsSearch:"), null);
-		builder.InsertChildMenuAtStart(
-			UIMenu.Create(string.Empty, null, UIMenuIdentifier.None, UIMenuOptions.DisplayInline, [toggleSidebar, search]),
-			UIMenuIdentifier.View.GetConstant()!);
+		if (App.StandaloneKind is null)
+			builder.InsertChildMenuAtStart(
+				UIMenu.Create(string.Empty, null, UIMenuIdentifier.None, UIMenuOptions.DisplayInline, [toggleSidebar, search]),
+				UIMenuIdentifier.View.GetConstant()!);
 		if (App.StandaloneKind is null)
 		{
 			var notes = UICommand.Create("Notes", null, new Selector("gwsOpenNotes:"), null);
@@ -97,9 +108,44 @@ public class AppDelegate : MauiUIApplicationDelegate
 			UIMenu.Create(string.Empty, null, UIMenuIdentifier.None, UIMenuOptions.DisplayInline, [find]));
 	}
 
+	[Export("gwsLaunchSentinel:")]
+	public void LaunchSentinel(NSObject sender) => LaunchWorkspace(MacWorkspaceKind.Sentinel);
+
+	[Export("gwsLaunchKanban:")]
+	public void LaunchKanban(NSObject sender) => LaunchWorkspace(MacWorkspaceKind.Kanban);
+
+	[Export("gwsLaunchOverwatch:")]
+	public void LaunchOverwatch(NSObject sender) => LaunchWorkspace(MacWorkspaceKind.Overwatch);
+
+	[Export("gwsLaunchNews:")]
+	public void LaunchNews(NSObject sender) => LaunchWorkspace(MacWorkspaceKind.WorldNews);
+
+	private static void LaunchWorkspace(MacWorkspaceKind kind) => MainThread.BeginInvokeOnMainThread(async () =>
+	{
+		if (App.StandaloneKind is not null) return;
+		using var url = new NSUrl(MacWorkspaceNavigation.LaunchScheme(kind) + "://open");
+		if (await UIApplication.SharedApplication.OpenUrlAsync(url, new UIApplicationOpenUrlOptions())) return;
+		var page = Microsoft.Maui.Controls.Application.Current?.Windows.FirstOrDefault()?.Page;
+		if (page is not null)
+			await page.DisplayAlertAsync("App not available",
+				$"GWS {MacWorkspaceNavigation.Title(kind)} could not be opened. Run the Mac installer to install or update the independent apps.", "OK");
+	});
+
+	[Export("gwsReloadWorkspace:")]
+	public void ReloadWorkspace(NSObject sender) => MainThread.BeginInvokeOnMainThread(() => WorkspacePage?.ReloadCurrentWorkspace());
+
+	[Export("gwsSignOutWorkspace:")]
+	public void SignOutWorkspace(NSObject sender) => MainThread.BeginInvokeOnMainThread(() => WorkspacePage?.SignOutWorkspace());
+
+	private static MainPage? WorkspacePage =>
+		MacToolbarActions.ActiveSentinelWindow
+		?? (App.StandaloneKind is null ? null : Microsoft.Maui.Controls.Application.Current?.Windows
+			.Select(window => window.Page).OfType<MainPage>().FirstOrDefault());
+
 	[Export("gwsSettings:")]
 	public void OpenSettings(NSObject sender)
 	{
+		if (App.StandaloneKind is not null) return;
 		if (MacToolbarActions.ActiveSentinelWindow is { IsSentinelWindow: true })
 		{
 			_ = Launcher.Default.OpenAsync(new Uri($"{AppEndpoints.BaseUrl}/admin/settings"));
@@ -158,7 +204,7 @@ public class AppDelegate : MauiUIApplicationDelegate
 	[Export("gwsFind:")]
 	public void FindInWorkspace(NSObject sender)
 	{
-		if (MacToolbarActions.ActiveSentinelWindow is { IsSentinelWindow: true } sentinel)
+		if (WorkspacePage is { IsSentinelWindow: true } sentinel)
 		{
 			sentinel.EvaluateWorkspaceScript("document.querySelector('.sentinel-global-search')?.click()");
 			return;
@@ -170,9 +216,9 @@ public class AppDelegate : MauiUIApplicationDelegate
 	// Also the toolbar's Sidebar and Search buttons (MacWindowToolbar).
 	internal static void RunInWorkspace(string script) => MainThread.BeginInvokeOnMainThread(async () =>
 	{
-		if (MacToolbarActions.ActiveSentinelWindow is { } sentinel)
+		if (WorkspacePage is { } workspace)
 		{
-			sentinel.EvaluateWorkspaceScript(script);
+			workspace.EvaluateWorkspaceScript(script);
 			return;
 		}
 		if (MacToolbarActions.EvaluateScript is null)
@@ -196,9 +242,9 @@ public class AppDelegate : MauiUIApplicationDelegate
 	[Export("gwsSignInWithTouchId:")]
 	public void SignInWithTouchId(NSObject sender) => MainThread.BeginInvokeOnMainThread(() =>
 	{
-		if (MacToolbarActions.ActiveSentinelWindow is { } sentinel)
+		if (WorkspacePage is { } workspace)
 		{
-			sentinel.SignInWithTouchId();
+			workspace.SignInWithTouchId();
 			return;
 		}
 		MacToolbarActions.SelectTab?.Invoke("MainPage");
@@ -208,9 +254,9 @@ public class AppDelegate : MauiUIApplicationDelegate
 	[Export("gwsSetUpTouchId:")]
 	public void SetUpTouchId(NSObject sender) => MainThread.BeginInvokeOnMainThread(() =>
 	{
-		if (MacToolbarActions.ActiveSentinelWindow is { } sentinel)
+		if (WorkspacePage is { } workspace)
 		{
-			sentinel.SetUpTouchId();
+			workspace.SetUpTouchId();
 			return;
 		}
 		MacToolbarActions.SelectTab?.Invoke("MainPage");
@@ -220,7 +266,7 @@ public class AppDelegate : MauiUIApplicationDelegate
 	[Export("gwsConfigureDeviceLogin:")]
 	public void ConfigureDeviceLogin(NSObject sender) => MainThread.BeginInvokeOnMainThread(async () =>
 	{
-		if (MacToolbarActions.ActiveSentinelWindow is { } workspace)
+		if (WorkspacePage is { } workspace)
 		{
 			workspace.ConfigureDeviceLogin();
 			return;

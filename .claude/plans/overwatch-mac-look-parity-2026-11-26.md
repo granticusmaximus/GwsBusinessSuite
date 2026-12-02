@@ -219,6 +219,17 @@ and every single version of the app." Continues .claude/plans/responsive-full-au
   logout, expiry and access-check flows. No acceptance criterion is claimed complete.
   An attempt to move E-002 to In Progress in the Mac app was not reflected on the board;
   it remains in To do as last observed. Investigate and verify the move before claiming it.
+  An isolated local Development server using a fresh database verified anonymous admin
+  denial, password login, authenticated admin access, and logout followed by denial.
+  A separate fresh database in Production mode verified that password-only login cannot
+  access admin, MFA enrollment grants access, and logout denies subsequent access.
+  The admin cookie's actual HTTP expiry is now exercised through authentication middleware
+  with a controlled clock: activity at seven hours does not renew it, and access is denied
+  after eight hours. A WebApplicationFactory attempt was removed: paths read before its
+  configuration overrides caused it to use the test output directory's database and keys
+  rather than the intended temporary paths. Future endpoint tests must isolate configuration
+  before application startup, including hosted services, and verify isolation before running.
+  Production endpoint checks remain manual; the live board move has not been verified.
 - [x] Waiting-on unblock (Grant 28-11-26): a card reaching Done any way (Status picker, bulk move,
       Undo, not only a drag) frees cards waiting on it, whatever their Blocked reason. Tests
       WaitingOn_ShouldUnblockEveryDependent_..., WaitingOn_ShouldStayBlocked_WhileAnotherDependencyIsOpen.

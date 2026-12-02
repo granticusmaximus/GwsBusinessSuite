@@ -73,6 +73,22 @@ public partial class MainPage : ContentPage
     internal void EvaluateWorkspaceScript(string script) => _ = WorkspaceView.EvaluateJavaScriptAsync(script);
     internal void SignInWithTouchId() => _ = SignInWithTouchIdAsync(reportProblems: true);
     internal void SetUpTouchId() => _ = SetUpTouchIdAsync();
+    internal void ReloadCurrentWorkspace()
+    {
+        if (CurrentWorkspaceLocation is null) ReloadWorkspace();
+        else OnReloadClicked(this, EventArgs.Empty);
+    }
+
+    internal void SignOutWorkspace()
+    {
+        _resumingSession = false;
+        _touchIdSigningIn = false;
+        _verifyTouchIdSessionAfterLoad = false;
+        HideTouchIdScreen();
+        BeginBlockingNavigation();
+        WorkspaceView.Source = AppEndpoints.BaseUrl + "/auth/logout";
+    }
+
     internal string? CurrentWorkspaceLocation => (WorkspaceView.Handler?.PlatformView as WKWebView)?.Url?.AbsoluteString;
 
     private void OnWorkspaceViewHandlerChanged(object? sender, EventArgs e)
@@ -82,9 +98,14 @@ public partial class MainPage : ContentPage
             MacWebViewCompatibility.Configure(webView);
             if (IsWorkspaceWindow && !ReferenceEquals(_workspaceChromeConfiguredView, webView))
             {
+                if (webView.NavigationDelegate is TrustedDownloadNavigationDelegate navigation)
+                    navigation.WorkspacePage = new WeakReference<MainPage>(this);
+                var standalone = App.StandaloneKind is { } kind
+                    ? $"\nwindow.__gwsStandaloneWorkspace = '{MacWorkspaceNavigation.Key(kind)}';"
+                    : "";
                 webView.Configuration.UserContentController.AddUserScript(new WKUserScript(
-                    new NSString("window.__gwsMacNativeChrome = false;"),
-                    WKUserScriptInjectionTime.AtDocumentStart, false));
+                    new NSString("window.__gwsMacNativeChrome = false;" + standalone),
+                    WKUserScriptInjectionTime.AtDocumentStart, true));
                 _workspaceChromeConfiguredView = webView;
             }
         }
@@ -178,9 +199,10 @@ public partial class MainPage : ContentPage
         if (IsWorkspaceWindow)
         {
             _resumingSession = _touchIdLock.IsSetUp;
-            DebugLog($"Sentinel window: loading {WorkspaceStartUrl} handler={(WorkspaceView.Handler is not null)}");
+            DebugLog($"Workspace window: loading {WorkspaceStartUrl} handler={(WorkspaceView.Handler is not null)}");
             BeginBlockingNavigation();
-            WorkspaceView.Source = WorkspaceStartUrl;
+            if (App.StandaloneKind is not null && !_resumingSession) await StartPasswordSignInAsync();
+            else WorkspaceView.Source = WorkspaceStartUrl;
             return;
         }
         await ClearStaleWebViewCacheAsync();
@@ -353,14 +375,25 @@ public partial class MainPage : ContentPage
             _ = HandleNativeRequestAsync(nativeUri.Host, nativeUri.Query);
             return;
         }
-        if (IsWorkspaceWindow && _touchIdSigningIn && Uri.TryCreate(args.Url, UriKind.Absolute, out var signInUri)
+#if MACCATALYST
+        if (App.StandaloneKind is { } standalone && Uri.TryCreate(args.Url, UriKind.Absolute, out var standaloneUri))
+        {
+            var destination = MacWorkspaceNavigation.ClassifyStandalone(AppEndpoints.BaseUrl, standalone, standaloneUri);
+            if (destination != StandaloneNavigationDestination.Allow)
+            {
+                args.Cancel = true;
+                HandleStandaloneDestination(destination, standaloneUri);
+                return;
+            }
+        }
+        else if (IsWorkspaceWindow && _touchIdSigningIn && Uri.TryCreate(args.Url, UriKind.Absolute, out var signInUri)
             && MacWorkspaceNavigation.ShouldReturnAfterSignIn(AppEndpoints.BaseUrl, signInUri, new Uri(WorkspaceStartUrl)))
         {
             args.Cancel = true;
             WorkspaceView.Source = WorkspaceStartUrl;
             return;
         }
-        if (IsSentinelWindow && Uri.TryCreate(args.Url, UriKind.Absolute, out var sentinelUri)
+        else if (IsSentinelWindow && Uri.TryCreate(args.Url, UriKind.Absolute, out var sentinelUri)
             && AppEndpoints.IsTrusted(sentinelUri))
         {
             var destination = SentinelWindowNavigation.Classify(sentinelUri);
@@ -378,6 +411,7 @@ public partial class MainPage : ContentPage
                 return;
             }
         }
+#endif
         SlowNavigationNotice.IsVisible = false;
         NavigationProgress.IsVisible = !LoadingOverlay.IsVisible;
         if (!Uri.TryCreate(args.Url, UriKind.Absolute, out var uri) || AppEndpoints.IsTrusted(uri))
@@ -394,6 +428,39 @@ public partial class MainPage : ContentPage
         _ = Launcher.Default.OpenAsync(uri);
     }
 
+#if MACCATALYST
+    internal void HandleStandaloneDestination(StandaloneNavigationDestination destination, Uri uri) =>
+        Dispatcher.Dispatch(() =>
+        {
+            if (destination == StandaloneNavigationDestination.Home)
+            {
+                WorkspaceView.Source = WorkspaceStartUrl;
+                return;
+            }
+            if (destination == StandaloneNavigationDestination.SentinelEditor)
+            {
+                WorkspaceView.Source = SentinelWindowNavigation.WindowUrl(AppEndpoints.BaseUrl,
+                    string.IsNullOrEmpty(uri.Query) ? SentinelWindowQuery : uri.Query) + uri.Fragment;
+                return;
+            }
+
+            ClearStandaloneNavigationProgress();
+            if (destination == StandaloneNavigationDestination.External)
+                _ = Launcher.Default.OpenAsync(uri);
+            else if (App.StandaloneKind is { } kind)
+                _ = DisplayAlertAsync("Open in GWS Business Suite",
+                    $"This page is outside {MacWorkspaceNavigation.Title(kind)}. Open it in GWS Business Suite instead.", "OK");
+        });
+
+    internal void ClearStandaloneNavigationProgress()
+    {
+        StopNavigationTimeout();
+        LoadingOverlay.IsVisible = false;
+        NavigationProgress.IsVisible = false;
+        SlowNavigationNotice.IsVisible = false;
+    }
+#endif
+
     // Does the Touch ID step, then tells the page (a "gws-native" DOM event). The page doesn't
     // trust the event: it asks the server whether the unlock or the new key is really there.
     private async Task HandleNativeRequestAsync(string action, string query = "")
@@ -402,6 +469,12 @@ public partial class MainPage : ContentPage
         if (action == "sentinel-window")
         {
 #if MACCATALYST
+            if (App.StandaloneKind is not null)
+            {
+                await DisplayAlertAsync("Open in GWS Business Suite",
+                    "Open additional suite windows from GWS Business Suite.", "OK");
+                return;
+            }
             if (Microsoft.Maui.Controls.Application.Current is App app) app.OpenSentinelWindow(query);
 #endif
             return;

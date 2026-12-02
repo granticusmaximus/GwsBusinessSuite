@@ -54,3 +54,18 @@
   catalog's `CFBundleIconName` removed); both installers re-install when an icon changes.
 - [ ] Look at the real Dock and Finder icons after `open gws` (Finder may need `killall Dock`
   to drop its icon cache).
+
+## Standalone app isolation and launcher
+
+### Progress
+
+- [x] Inspect the existing standalone bundles, navigation, scene restoration and menus.
+- [x] Keep each standalone app in its own workspace, including client-side navigation and restored scenes.
+- [x] Provide a main-app dropdown that launches the installed independent apps.
+- [x] Update the Mac guide and test the routing and isolated installer.
+- [x] Include the public World News live and corrections pages; verify the browser download using
+  an actual local HTTP response rather than a Playwright-fulfilled download.
+- [x] Run the release gate: PARTIAL, all local checks passed, including the Mac Release build and
+  full automated suite; deployed-site checks were not run.
+- [ ] Verify native interaction, launcher and Finder/Dock icons with the updated installed apps
+  after the matching server and app builds are installed.

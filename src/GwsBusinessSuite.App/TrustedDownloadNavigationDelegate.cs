@@ -16,6 +16,9 @@ internal sealed class TrustedDownloadNavigationDelegate(IWebViewHandler handler)
     private const WKNavigationActionPolicy ActionDownloadPolicy = (WKNavigationActionPolicy)2;
     private const WKNavigationResponsePolicy ResponseDownloadPolicy = (WKNavigationResponsePolicy)2;
     private readonly TrustedAppleDownloadDelegate _downloadDelegate = new();
+#if MACCATALYST
+    public WeakReference<MainPage>? WorkspacePage { get; set; }
+#endif
 
     public override void DecidePolicy(
         WKWebView webView,
@@ -24,7 +27,7 @@ internal sealed class TrustedDownloadNavigationDelegate(IWebViewHandler handler)
     {
         if (navigationAction.ShouldPerformDownload)
         {
-            decisionHandler(IsTrusted(navigationAction.Request.Url)
+            decisionHandler(CanDownload(navigationAction.Request.Url)
                 ? ActionDownloadPolicy
                 : WKNavigationActionPolicy.Cancel);
             return;
@@ -44,6 +47,13 @@ internal sealed class TrustedDownloadNavigationDelegate(IWebViewHandler handler)
         // scoped to genuine top-level navigations, which is the only kind it can ever resolve.
         if (navigationAction.TargetFrame is { MainFrame: false })
         {
+#if MACCATALYST
+            if (IsBlockedStandaloneFrame(navigationAction.Request.Url))
+            {
+                decisionHandler(WKNavigationActionPolicy.Cancel);
+                return;
+            }
+#endif
             decisionHandler(WKNavigationActionPolicy.Allow);
             return;
         }
@@ -57,9 +67,51 @@ internal sealed class TrustedDownloadNavigationDelegate(IWebViewHandler handler)
         WKNavigationResponse navigationResponse,
         Action<WKNavigationResponsePolicy> decisionHandler)
     {
+#if MACCATALYST
+        if (App.StandaloneKind is { } kind)
+        {
+            var response = navigationResponse.Response;
+            if (!navigationResponse.IsForMainFrame)
+            {
+                decisionHandler(IsBlockedStandaloneFrame(response.Url) || !navigationResponse.CanShowMimeType
+                    ? WKNavigationResponsePolicy.Cancel : WKNavigationResponsePolicy.Allow);
+                return;
+            }
+
+            // Check the final URL before WebKit displays it, including server-side redirects.
+            if (!Uri.TryCreate(response.Url?.AbsoluteString, UriKind.Absolute, out var uri))
+            {
+                decisionHandler(WKNavigationResponsePolicy.Cancel);
+                return;
+            }
+
+            var destination = MacWorkspaceNavigation.ClassifyStandalone(AppEndpoints.BaseUrl, kind, uri);
+            if (destination != StandaloneNavigationDestination.Allow)
+            {
+                decisionHandler(WKNavigationResponsePolicy.Cancel);
+                if (WorkspacePage?.TryGetTarget(out var workspace) == true)
+                    workspace.HandleStandaloneDestination(destination, uri);
+                return;
+            }
+
+            // PDF is displayable, but a workspace report with attachment disposition should
+            // still use the app's Downloads flow, even when the link has no download attribute.
+            var attachment = response is NSHttpUrlResponse http
+                && System.Net.Http.Headers.ContentDispositionHeaderValue.TryParse(
+                    http.GetHttpHeaderValue("Content-Disposition"), out var disposition)
+                && disposition.DispositionType.Equals("attachment", StringComparison.OrdinalIgnoreCase);
+            if (attachment || !navigationResponse.CanShowMimeType)
+            {
+                decisionHandler(CanDownload(response.Url) ? ResponseDownloadPolicy : WKNavigationResponsePolicy.Cancel);
+                if (WorkspacePage?.TryGetTarget(out var workspace) == true)
+                    workspace.ClearStandaloneNavigationProgress();
+                return;
+            }
+        }
+#endif
         if (!navigationResponse.CanShowMimeType)
         {
-            decisionHandler(IsTrusted(navigationResponse.Response.Url)
+            decisionHandler(CanDownload(navigationResponse.Response.Url)
                 ? ResponseDownloadPolicy
                 : WKNavigationResponsePolicy.Cancel);
             return;
@@ -80,8 +132,41 @@ internal sealed class TrustedDownloadNavigationDelegate(IWebViewHandler handler)
         WKNavigationResponse navigationResponse,
         WKDownload download) => download.WeakDelegate = _downloadDelegate;
 
-    private static bool IsTrusted(NSUrl? url) =>
-        Uri.TryCreate(url?.AbsoluteString, UriKind.Absolute, out var uri) && AppEndpoints.IsTrusted(uri);
+#if MACCATALYST
+    // WebKit reports an interrupted load when the app rejects a navigation or turns a response
+    // into a download. Neither should cover the current workspace with the network error screen.
+    public override void DidFailProvisionalNavigation(WKWebView webView, WKNavigation navigation, NSError error)
+    {
+        if (App.StandaloneKind is not null && IsCancelled(error)) return;
+        base.DidFailProvisionalNavigation(webView, navigation, error);
+    }
+
+    public override void DidFailNavigation(WKWebView webView, WKNavigation navigation, NSError error)
+    {
+        if (App.StandaloneKind is not null && IsCancelled(error)) return;
+        base.DidFailNavigation(webView, navigation, error);
+    }
+
+    private static bool IsCancelled(NSError error) =>
+        (error.Domain == "NSURLErrorDomain" && error.Code == -999)
+        || (error.Domain == "WebKitErrorDomain" && error.Code == 102);
+
+    private static bool IsBlockedStandaloneFrame(NSUrl? url) =>
+        App.StandaloneKind is { } kind
+        && Uri.TryCreate(url?.AbsoluteString, UriKind.Absolute, out var uri)
+        && MacWorkspaceNavigation.IsSameOrigin(AppEndpoints.BaseUrl, uri)
+        && MacWorkspaceNavigation.ClassifyStandalone(AppEndpoints.BaseUrl, kind, uri) != StandaloneNavigationDestination.Allow;
+#endif
+
+    private static bool CanDownload(NSUrl? url)
+    {
+        if (!Uri.TryCreate(url?.AbsoluteString, UriKind.Absolute, out var uri)) return false;
+#if MACCATALYST
+        if (App.StandaloneKind is { } kind)
+            return MacWorkspaceNavigation.CanDownload(AppEndpoints.BaseUrl, kind, uri);
+#endif
+        return AppEndpoints.IsTrusted(uri);
+    }
 }
 
 // Where a download goes. On the Mac it's saved to Downloads and opened in its app (a PDF in
