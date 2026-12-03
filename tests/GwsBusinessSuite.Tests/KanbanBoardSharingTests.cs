@@ -106,4 +106,50 @@ public sealed class KanbanBoardSharingTests : IAsyncLifetime
         var card = await _boards.AddCardAsync(_id, board.Columns[0].OptionId, "From a rule", "automation-engine");
         await _boards.MoveCardAsync(_id, card, board.Columns[1].OptionId, null, "automation-engine:chained");
     }
+
+    // Private per person (03-12-26): a board is a Sentinel database, so another Admin gets no
+    // more than anyone else. Before, every Admin saw and changed every board.
+    [Fact]
+    public async Task AnotherAdmin_ShouldNeitherSeeNorChange_SomeoneElsesBoard_UntilItIsShared()
+    {
+        _db.AppUsers.Add(new AppUser { Username = "bea", Role = AppRoles.Admin, IsActive = true });
+        await _db.SaveChangesAsync();
+        var board = (await _boards.GetBoardAsync(_id))!;
+
+        (await _boards.GetAccessAsync(_id, "bea")).Should().Be(new KanbanBoardAccess(false, false, false));
+        (await _boards.ListBoardsForAsync("bea")).Should().BeEmpty();
+        await _boards.Invoking(b => b.AddCardAsync(_id, board.Columns[0].OptionId, "Sneaky", "bea")).Should().ThrowAsync<InvalidOperationException>();
+        await _boards.Invoking(b => b.DeleteBoardAsync(_id, "bea")).Should().ThrowAsync<InvalidOperationException>();
+        await _boards.Invoking(b => b.SetEmailTokenAsync(_id, true, "bea")).Should().ThrowAsync<InvalidOperationException>();
+
+        await _access.SetPermissionAsync(_id, true, "bea", SentinelAccessLevels.Edit, "grant");
+        (await _boards.GetAccessAsync(_id, "bea")).Should().Be(new KanbanBoardAccess(true, true, true));
+        (await _boards.ListBoardsForAsync("bea")).Select(b => b.DatabaseId).Should().Equal(_id);
+        await _boards.AddCardAsync(_id, board.Columns[0].OptionId, "Shared work", "bea");
+        // Edit isn't ownership: only FullAccess deletes or publishes the board.
+        await _boards.Invoking(b => b.DeleteBoardAsync(_id, "bea")).Should().ThrowAsync<InvalidOperationException>();
+        await _boards.DeleteBoardAsync(_id, "grant");
+    }
+
+    [Fact]
+    public async Task ANameThatIsntAnExactMatch_ShouldGetTheSameAccessAsThePerson_NeverFullAccess()
+    {
+        // Before, "ANN" matched no non-admin account and so passed as if it were an admin.
+        (await _boards.GetAccessAsync(_id, "ANN")).Should().Be(new KanbanBoardAccess(false, false, false));
+        (await _boards.ListBoardsForAsync("ANN")).Should().BeEmpty();
+        await _boards.Invoking(b => b.RenameBoardAsync(_id, "Mine now", null, "ANN")).Should().ThrowAsync<InvalidOperationException>();
+
+        (await _boards.GetAccessAsync(_id, "Grant")).Should().Be(new KanbanBoardAccess(true, true, true));
+        (await _boards.ListBoardsForAsync("Grant")).Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task ABlankOrUnknownName_ShouldSeeNothing_AndABlankNameChangeNothing()
+    {
+        (await _boards.GetAccessAsync(_id, "")).Should().Be(new KanbanBoardAccess(false, false, false));
+        (await _boards.ListBoardsForAsync("")).Should().BeEmpty();
+        (await _boards.ListBoardsForAsync("automation-engine")).Should().BeEmpty();
+        (await _boards.GetMyDayAsync("")).Cards.Should().BeEmpty();
+        await _boards.Invoking(b => b.AddCardAsync(_id, null, "Nobody", "  ")).Should().ThrowAsync<InvalidOperationException>();
+    }
 }

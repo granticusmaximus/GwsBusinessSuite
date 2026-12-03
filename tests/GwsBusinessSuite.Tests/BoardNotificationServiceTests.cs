@@ -52,6 +52,21 @@ public sealed class BoardNotificationServiceTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Sweep_ShouldNotTellAnAdmin_AboutABoardNotSharedWithThem()
+    {
+        _db.AppUsers.Add(new AppUser { Username = "bea", Role = AppRoles.Admin, IsActive = true });
+        await _db.SaveChangesAsync();
+        var (id, board) = await NewBoardAsync();
+        await _notifications.SweepAsync(Now);
+        var card = await _boards.AddCardAsync(id, board.Columns[0].OptionId, "Private plans", "grant");
+        await AssignAsync(id, board, card, "grant", ["bea"]);
+
+        await _notifications.SweepAsync(Now);
+
+        (await _notifications.ListAsync("bea")).Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task Sweep_ShouldTellNewAssignees_ButNotOnTheFirstLook_NorOnCardsTheyMade()
     {
         var (id, board) = await NewBoardAsync();
@@ -135,6 +150,8 @@ public sealed class BoardNotificationServiceTests : IAsyncLifetime
     private async Task<(Guid Id, KanbanBoard Board)> NewBoardAsync()
     {
         var id = await _boards.CreateBoardAsync("Website relaunch", "personal", "grant");
+        // Sam is an admin, but a board is private to its owner until shared (03-12-26).
+        await new SentinelAccessService(_db).SetPermissionAsync(id, true, "sam", SentinelAccessLevels.Edit, "grant");
         return (id, (await _boards.GetBoardAsync(id))!);
     }
 

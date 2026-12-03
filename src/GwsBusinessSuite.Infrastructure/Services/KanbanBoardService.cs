@@ -135,13 +135,13 @@ public sealed partial class KanbanBoardService(IAppDbContext db, IWikiDatabaseSe
 
     public async Task DeleteBoardAsync(Guid databaseId, string performedBy, CancellationToken cancellationToken = default)
     {
-        await RequireAdminAsync(performedBy, cancellationToken);
+        await RequireAdminAsync(performedBy, cancellationToken, databaseId, SentinelAccessLevels.FullAccess);
         await databases.TrashDatabaseAsync(databaseId, performedBy, cancellationToken);
     }
 
     public async Task RestoreBoardAsync(Guid databaseId, string performedBy, CancellationToken cancellationToken = default)
     {
-        await RequireAdminAsync(performedBy, cancellationToken);
+        await RequireAdminAsync(performedBy, cancellationToken, databaseId, SentinelAccessLevels.FullAccess);
         await databases.RestoreDatabaseAsync(databaseId, performedBy, cancellationToken);
     }
 
@@ -250,7 +250,7 @@ public sealed partial class KanbanBoardService(IAppDbContext db, IWikiDatabaseSe
 
     public async Task<string?> SetEmailTokenAsync(Guid databaseId, bool on, string performedBy, CancellationToken cancellationToken = default)
     {
-        await RequireAdminAsync(performedBy, cancellationToken);
+        await RequireAdminAsync(performedBy, cancellationToken, databaseId, SentinelAccessLevels.FullAccess);
         var settings = await GetSettingsAsync(databaseId, cancellationToken);
         // Ten lower-case letters and digits: unguessable enough for an address that only accepts
         // mail from known, verified senders who can edit the board anyway.
@@ -1305,7 +1305,7 @@ public sealed partial class KanbanBoardService(IAppDbContext db, IWikiDatabaseSe
     public async Task<KanbanRoadmapView> PublishRoadmapAsync(Guid databaseId, IReadOnlyList<string> columns, bool votes, bool descriptions, string performedBy,
         CancellationToken cancellationToken = default)
     {
-        await RequireAdminAsync(performedBy, cancellationToken);
+        await RequireAdminAsync(performedBy, cancellationToken, databaseId, SentinelAccessLevels.FullAccess);
         if (access is null || secrets is null) throw new InvalidOperationException("Publishing isn't available here.");
         var board = await GetBoardAsync(databaseId, cancellationToken) ?? throw new InvalidOperationException("That board no longer exists.");
         var chosen = board.Columns.Where(column => column.OptionId is not null && columns.Contains(column.OptionId)).Select(column => column.OptionId!).ToList();
@@ -1326,7 +1326,7 @@ public sealed partial class KanbanBoardService(IAppDbContext db, IWikiDatabaseSe
 
     public async Task UnpublishRoadmapAsync(Guid databaseId, string performedBy, CancellationToken cancellationToken = default)
     {
-        await RequireAdminAsync(performedBy, cancellationToken);
+        await RequireAdminAsync(performedBy, cancellationToken, databaseId, SentinelAccessLevels.FullAccess);
         var settings = await GetSettingsAsync(databaseId, cancellationToken);
         if (settings.Roadmap is not { } roadmap) return;
         if (access is not null) await access.RevokePublicShareAsync(roadmap.ShareId, performedBy, cancellationToken);
@@ -1392,7 +1392,7 @@ public sealed partial class KanbanBoardService(IAppDbContext db, IWikiDatabaseSe
     {
         var today = DateOnly.FromDateTime(DateTime.Now);
         var cards = new List<KanbanMyDayCard>();
-        foreach (var summary in await ListBoardsAsync(cancellationToken))
+        foreach (var summary in await ListBoardsForAsync(username, cancellationToken))
         {
             if (await GetBoardAsync(summary.DatabaseId, cancellationToken) is not { } board) continue;
             var done = board.Columns.FirstOrDefault(column => column.Group == WikiDatabaseStatusGroups.Complete && column.OptionId is not null)?.OptionId;
@@ -1456,7 +1456,7 @@ public sealed partial class KanbanBoardService(IAppDbContext db, IWikiDatabaseSe
 
     public async Task LinkAsync(Guid databaseId, Guid rowId, string kind, Guid targetId, string performedBy, CancellationToken cancellationToken = default)
     {
-        await RequireAdminAsync(performedBy, cancellationToken);
+        await RequireAdminAsync(performedBy, cancellationToken, databaseId);
         if (!KanbanLinkKinds.All.Contains(kind)) throw new ArgumentException($"A card can't be linked to a {kind}.", nameof(kind));
         if (!await db.WikiDatabaseRows.AnyAsync(row => row.Id == rowId && row.WikiDatabaseId == databaseId && row.TrashedAt == null, cancellationToken))
             throw new InvalidOperationException("That card no longer exists.");
@@ -1542,7 +1542,7 @@ public sealed partial class KanbanBoardService(IAppDbContext db, IWikiDatabaseSe
 
     public async Task<Guid> AddCardFromTicketAsync(Guid databaseId, Guid ticketId, string? optionId, string performedBy, CancellationToken cancellationToken = default)
     {
-        await RequireAdminAsync(performedBy, cancellationToken);
+        await RequireAdminAsync(performedBy, cancellationToken, databaseId);
         var subject = await db.SupportTickets.AsNoTracking().Where(ticket => ticket.Id == ticketId).Select(ticket => ticket.Subject).FirstOrDefaultAsync(cancellationToken)
             ?? throw new InvalidOperationException("That ticket no longer exists.");
         var status = await StatusPropertyAsync(databaseId, cancellationToken);

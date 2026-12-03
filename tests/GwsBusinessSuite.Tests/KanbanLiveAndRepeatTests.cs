@@ -92,6 +92,56 @@ public sealed class KanbanLiveAndRepeatTests
         heard.Should().ContainSingle().Which.RowIds.Should().BeEmpty();
     }
 
+    // Live page trees (03-12-26): what changes Sentinel's tree reaches every other open window;
+    // a body edit doesn't. A database's own rename or a share on it also reaches its board.
+    [Fact]
+    public async Task ChangeHook_ShouldPublishTreeChanges_ButNotBodyEdits()
+    {
+        var notifier = new WikiDatabaseChangeNotifier(TimeProvider.System);
+        var trees = new SentinelTreeChangeNotifier(TimeProvider.System);
+        var heard = new List<WikiDatabaseChanged>();
+        var treeHeard = new List<SentinelTreeChanged>();
+        notifier.Changed += heard.Add;
+        trees.Changed += treeHeard.Add;
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        var options = new DbContextOptionsBuilder<ApplicationDbContext>()
+            .UseSqlite(connection)
+            .AddInterceptors(new WikiDatabaseChangeInterceptor(notifier, trees))
+            .Options;
+        await using var db = new ApplicationDbContext(options);
+        await db.Database.EnsureCreatedAsync();
+
+        var page = new WikiPage { Title = "Plans", Slug = "plans", CreatedBy = "grant" };
+        db.WikiPages.Add(page);
+        await db.SaveChangesAsync();
+        treeHeard.Should().ContainSingle().Which.PageIds.Should().Equal(page.Id);
+        treeHeard[0].Origin.Should().BeSameAs(db);
+        treeHeard[0].Actor.Should().Be("grant");
+
+        treeHeard.Clear();
+        page.BlocksJson = "[{\"id\":\"b\"}]";
+        page.ContentVersion++;
+        await db.SaveChangesAsync();
+        treeHeard.Should().BeEmpty();
+
+        page.Title = "Plans 2027";
+        page.UpdatedBy = "sam";
+        await db.SaveChangesAsync();
+        treeHeard.Should().ContainSingle().Which.Actor.Should().Be("sam");
+
+        treeHeard.Clear();
+        var database = await new GwsBusinessSuite.Infrastructure.Services.WikiDatabaseService(db).CreateDatabaseAsync("Tasks", null, "grant");
+        treeHeard.SelectMany(change => change.DatabaseIds).Should().Contain(database.Id);
+
+        treeHeard.Clear();
+        heard.Clear();
+        db.SentinelResourcePermissions.Add(new SentinelResourcePermission { TargetId = database.Id, IsDatabase = true, Username = "ann", CreatedBy = "grant" });
+        await db.SaveChangesAsync();
+        treeHeard.Should().ContainSingle().Which.DatabaseIds.Should().Equal(database.Id);
+        heard.Should().ContainSingle().Which.WikiDatabaseId.Should().Be(database.Id);
+    }
+
     [Fact]
     public async Task ChangeHook_ShouldPublishNothing_WhenTheSaveFails()
     {

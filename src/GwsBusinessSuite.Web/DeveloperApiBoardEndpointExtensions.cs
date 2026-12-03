@@ -22,17 +22,22 @@ public static class DeveloperApiBoardEndpointExtensions
             .RequireRateLimiting("developer-api")
             .RequireAuthorization(DeveloperApiPolicies.ForScope(DeveloperApiScopes.BoardsWrite));
 
-        // The boards to choose from, most recently active first.
-        api.MapGet("", async (IKanbanBoardService boards, CancellationToken ct) =>
-            Results.Ok((await boards.ListBoardsAsync(ct)).Select(board => new DeveloperApiBoardView(board.DatabaseId, board.Title, board.Icon, board.OpenCount))));
+        // The boards the key's owner can see (their own and those shared with them, never anyone
+        // else's), most recently active first.
+        api.MapGet("", async (ClaimsPrincipal user, IKanbanBoardService boards, CancellationToken ct) =>
+            OwnerOf(user) is not { } owner
+                ? Results.Forbid()
+                : Results.Ok((await boards.ListBoardsForAsync(owner, ct)).Select(board => new DeveloperApiBoardView(board.DatabaseId, board.Title, board.Icon, board.OpenCount))));
 
         api.MapPost("/cards", async (DeveloperApiCardRequest request, ClaimsPrincipal user, IKanbanBoardService boards, CancellationToken ct) =>
         {
+            if (OwnerOf(user) is not { } owner) return Results.Forbid();
             var text = request.Text?.Trim() ?? string.Empty;
             if (text.Length is 0 or > 300) return Results.BadRequest(new { error = "Write the card in 1 to 300 characters." });
-            var boardId = request.BoardId ?? (await boards.ListBoardsAsync(ct)).FirstOrDefault()?.DatabaseId;
-            if (boardId is not { } id || await boards.GetBoardAsync(id, ct) is not { } board) return Results.NotFound(new { error = "That board isn't there." });
-            var owner = user.FindFirstValue(DeveloperApiAuthenticationDefaults.OwnerUsernameClaim) ?? string.Empty;
+            var boardId = request.BoardId ?? (await boards.ListBoardsForAsync(owner, ct)).FirstOrDefault()?.DatabaseId;
+            // A board the owner can't edit answers the same as one that doesn't exist.
+            if (boardId is not { } id || !(await boards.GetAccessAsync(id, owner, ct)).CanEdit
+                || await boards.GetBoardAsync(id, ct) is not { } board) return Results.NotFound(new { error = "That board isn't there." });
             var card = KanbanQuickParse.Parse(text, board, DateOnly.FromDateTime(DateTime.Now), owner);
             if (card.Title.Length == 0) return Results.BadRequest(new { error = "The card needs a title as well as its tokens." });
             var column = board.Columns.FirstOrDefault(item => item.OptionId is not null && item.Group != WikiDatabaseStatusGroups.Complete) ?? board.Columns.First();
@@ -42,4 +47,7 @@ public static class DeveloperApiBoardEndpointExtensions
 
         return app;
     }
+
+    private static string? OwnerOf(ClaimsPrincipal user) =>
+        user.FindFirstValue(DeveloperApiAuthenticationDefaults.OwnerUsernameClaim) is { Length: > 0 } owner ? owner : null;
 }
