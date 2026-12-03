@@ -6,9 +6,9 @@ using Microsoft.EntityFrameworkCore;
 namespace GwsBusinessSuite.Infrastructure.Services;
 
 // Who can see and change a board. A board is a Sentinel database, so it follows Sentinel's
-// private-per-person rule (12-11-26): its owner (CreatedBy, or the creator's FullAccess grant) and
-// whoever it is shared with through a Sentinel View or Edit grant. Nobody else, Admins
-// included. Before 03-12-26 an Admin saw and changed every board, and a username that didn't
+// private-per-person rule (12-11-26) through ISentinelAccessService: its owner and whoever it is
+// shared with through a Sentinel View or Edit grant, and (E-001, 03-12-26) only members of the
+// workspace it's in. Nobody else, Admins included. Before 03-12-26 an Admin saw and changed every board, and a username that didn't
 // match a non-admin account exactly (wrong case, say) got full access too.
 // The Admin role still gates what reaches past a board: creating, deleting or publishing boards,
 // its email address, and links to contacts, tickets and invoices. On an existing board those also
@@ -23,7 +23,6 @@ public sealed partial class KanbanBoardService
         if (access is null) return new KanbanBoardAccess(true, true, true);
         if (await RoleOfAsync(username, cancellationToken) is not { } role) return new KanbanBoardAccess(false, false, false);
         var isAdmin = role == AppRoles.Admin;
-        if (await OwnsAsync(databaseId, username, cancellationToken)) return new KanbanBoardAccess(true, true, isAdmin);
         var canEdit = await access.CanAccessAsync(databaseId, true, username, SentinelAccessLevels.Edit, cancellationToken);
         var canView = canEdit || await access.CanAccessAsync(databaseId, true, username, SentinelAccessLevels.View, cancellationToken);
         return new KanbanBoardAccess(canView, canEdit, isAdmin && canView);
@@ -39,11 +38,6 @@ public sealed partial class KanbanBoardService
                 ids.Select(id => new SentinelAccessTarget(id, IsDatabase: true)).ToList(), username, SentinelAccessLevels.View, cancellationToken))
             .Select(target => target.TargetId)
             .ToHashSet();
-        var normalized = username.Trim().ToLower();
-        visible.UnionWith(await db.WikiDatabases.AsNoTracking()
-            .Where(database => ids.Contains(database.Id) && database.CreatedBy.ToLower() == normalized)
-            .Select(database => database.Id)
-            .ToListAsync(cancellationToken));
         return boards.Where(board => visible.Contains(board.DatabaseId)).ToList();
     }
 
@@ -55,8 +49,7 @@ public sealed partial class KanbanBoardService
         if (access is null) return;
         if (string.IsNullOrWhiteSpace(performedBy)) throw new InvalidOperationException("Sign in to change this board.");
         if (await RoleOfAsync(performedBy, cancellationToken) is null) return;
-        if (await OwnsAsync(databaseId, performedBy, cancellationToken)
-            || await access.CanAccessAsync(databaseId, true, performedBy, level, cancellationToken)) return;
+        if (await access.CanAccessAsync(databaseId, true, performedBy, level, cancellationToken)) return;
         var canView = await access.CanAccessAsync(databaseId, true, performedBy, SentinelAccessLevels.View, cancellationToken);
         throw new InvalidOperationException(canView
             ? "This board is shared with you to look at only - ask its owner for Edit access."
@@ -71,12 +64,6 @@ public sealed partial class KanbanBoardService
         var role = await RoleOfAsync(performedBy, cancellationToken);
         if (role is not null && role != AppRoles.Admin) throw new InvalidOperationException("Only an admin can do that.");
         if (databaseId is { } id) await RequireLevelAsync(id, performedBy, level, cancellationToken);
-    }
-
-    private Task<bool> OwnsAsync(Guid databaseId, string username, CancellationToken cancellationToken)
-    {
-        var normalized = username.Trim().ToLower();
-        return db.WikiDatabases.AsNoTracking().AnyAsync(database => database.Id == databaseId && database.CreatedBy.ToLower() == normalized, cancellationToken);
     }
 
     // The person's role, matched without regard to case; null when the name isn't a person.

@@ -25,6 +25,8 @@ public static class WikiBlockHtmlRenderer
         foreach (var span in spans)
         {
             var text = WebUtility.HtmlEncode(span.Text).Replace("\n", "<br />");
+            // An inline equation keeps its LaTeX between \( \), the delimiters KaTeX's auto-render reads.
+            if (span.Equation) text = $"<span class=\"wiki-inline-equation\">\\({text}\\)</span>";
             if (span.Code) text = $"<code>{text}</code>";
             if (span.Bold) text = $"<b>{text}</b>";
             if (span.Italic) text = $"<i>{text}</i>";
@@ -139,6 +141,8 @@ public static class WikiBlockHtmlRenderer
             // Live business data is Admin-only and never stored in the page, so a public share
             // (or any other static render) leaves the block out entirely.
             WikiBlockTypes.Business => string.Empty,
+            // Custom HTML runs only in Sentinel's sandboxed frame, never inlined into another page.
+            WikiBlockTypes.Html => string.Empty,
             WikiBlockTypes.Breadcrumb => $"<nav class=\"wiki-breadcrumb\"{indentStyle} aria-label=\"Breadcrumb\">{content}</nav>",
             WikiBlockTypes.TableOfContents => $"<nav class=\"wiki-table-of-contents\"{indentStyle}>Table of contents</nav>",
             // A workflow button only works inside Sentinel (it needs an Admin session), so

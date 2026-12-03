@@ -37,6 +37,10 @@ public interface IWikiDatabaseService
     // for propertyId's type, e.g. built via WikiPropertyValues.SetText/SetNumber/SetCheckbox on
     // an empty JsonObject and read back) - this method stays property-type-agnostic rather than
     // re-implementing per-type value construction that already exists on the caller's side.
+    // F-544 (03-12-26): copies of the given rows (values, page body, icon, cover), each placed in the
+    // same parent; computed and automatic values (formula, rollup, unique ID, created/edited) are
+    // left for the new row to work out. Returns how many were copied.
+    Task<int> DuplicateRowsAsync(Guid wikiDatabaseId, IReadOnlyCollection<Guid> rowIds, string performedBy, CancellationToken cancellationToken = default);
     Task<WikiDatabaseBulkUpdateResult> BulkSetPropertyValueAsync(
         Guid wikiDatabaseId, IReadOnlyList<Guid> rowIds, Guid propertyId, System.Text.Json.Nodes.JsonNode? value,
         string performedBy, CancellationToken cancellationToken = default);

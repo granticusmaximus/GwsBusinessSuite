@@ -178,6 +178,8 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
     public DbSet<PageTag> PageTags => Set<PageTag>();
     public DbSet<PageView> PageViews => Set<PageView>();
     public DbSet<SentinelWorkspaceMember> SentinelWorkspaceMembers => Set<SentinelWorkspaceMember>();
+    public DbSet<SentinelWorkspace> SentinelWorkspaces => Set<SentinelWorkspace>();
+    public DbSet<SentinelWorkspaceMembership> SentinelWorkspaceMemberships => Set<SentinelWorkspaceMembership>();
     public DbSet<SentinelResourcePermission> SentinelResourcePermissions => Set<SentinelResourcePermission>();
     public DbSet<SentinelPublicShare> SentinelPublicShares => Set<SentinelPublicShare>();
     public DbSet<SentinelPresenceLease> SentinelPresenceLeases => Set<SentinelPresenceLease>();
@@ -636,6 +638,12 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
         modelBuilder.Entity<OverwatchMapNote>().Property(x => x.Color).HasMaxLength(9);
         modelBuilder.Entity<OverwatchMapNote>().Property(x => x.ShareKey).HasMaxLength(64);
         modelBuilder.Entity<SentinelWorkspaceMember>().HasIndex(x => x.Username).IsUnique();
+        modelBuilder.Entity<SentinelWorkspace>().Property(x => x.Name).HasMaxLength(SentinelWorkspace.MaxNameLength);
+        modelBuilder.Entity<SentinelWorkspace>().HasIndex(x => new { x.OwnerUsername, x.IsPersonal });
+        modelBuilder.Entity<SentinelWorkspaceMembership>().HasIndex(x => new { x.WorkspaceId, x.Username }).IsUnique();
+        modelBuilder.Entity<SentinelWorkspaceMembership>().HasIndex(x => x.Username);
+        modelBuilder.Entity<WikiPage>().HasIndex(x => x.WorkspaceId);
+        modelBuilder.Entity<WikiDatabase>().HasIndex(x => x.WorkspaceId);
         modelBuilder.Entity<SentinelResourcePermission>()
             .HasIndex(x => new { x.TargetId, x.IsDatabase, x.Username })
             .IsUnique();

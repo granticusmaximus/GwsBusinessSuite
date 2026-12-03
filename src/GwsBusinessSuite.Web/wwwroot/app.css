@@ -7521,3 +7521,242 @@ a[download][aria-busy="true"] { opacity: .6; cursor: progress; }
 .media-watch-minutes, .media-watch-score { font-weight: 600; color: var(--gws-text-soft); border: 1px solid var(--gws-panel-border); }
 .media-watch-score i { margin-right: .1rem; }
 .media-watch-finished { opacity: .6; }
+
+/* F-001 / F-281 workspace switcher (03-12-26): heads the Sentinel sidebar. */
+.sentinel-workspace-switcher { min-width: 0; flex: 1 1 10rem; }
+.sentinel-workspace-current {
+    display: flex;
+    align-items: center;
+    gap: .5rem;
+    width: 100%;
+    min-width: 0;
+    min-height: 2.5rem;
+    padding: .3rem .45rem;
+    border: 0;
+    border-radius: var(--neu-radius-sm, .6rem);
+    background: transparent;
+    color: inherit;
+    text-align: left;
+}
+.sentinel-workspace-current:hover { background: var(--sentinel-hover); }
+.sentinel-workspace-current:focus-visible { outline: 2px solid var(--gws-focus-ring, var(--bs-primary)); outline-offset: 2px; }
+.sentinel-workspace-icon { font-size: var(--gws-type-lg); line-height: 1; }
+.sentinel-workspace-text { display: flex; flex-direction: column; min-width: 0; }
+.sentinel-workspace-text .fw-semibold { font-size: var(--gws-type-xs); }
+.sentinel-workspace-text small { color: var(--sentinel-faint); font-size: var(--gws-type-xs); }
+.sentinel-workspace-menu { max-height: min(70dvh, 28rem); overflow-y: auto; }
+/* The dialogs sit inside the toolbar, whose compact icon-button rule mustn't squash theirs. */
+.sentinel-nav-toolbar .sentinel-workspace-modal .btn { width: auto; min-height: 2.25rem; padding: .375rem .75rem; border: var(--bs-btn-border-width) solid var(--bs-btn-border-color); }
+.sentinel-nav-toolbar .sentinel-workspace-modal .btn-close { width: 1em; min-height: 1em; padding: .25em; border: 0; }
+.sentinel-nav-toolbar .sentinel-workspace-modal small { margin-top: 0; }
+.sentinel-workspace-modal .modal-content { background: var(--neu-surface, var(--bs-body-bg)); }
+/* The sidebar is sticky (its own stacking layer); lift it while a workspace dialog is open. */
+.sentinel-local-sidebar:has(.sentinel-workspace-modal) { z-index: 1062; overflow: visible; }
+
+/* F-012 tabs (03-12-26): one row above the open page, scrolling sideways when there are more
+   tabs than room, so a phone never wraps or overlaps them. */
+.sentinel-tabs {
+    display: flex;
+    align-items: stretch;
+    gap: .25rem;
+    min-width: 0;
+    padding: .35rem .5rem 0;
+    overflow-x: auto;
+    overflow-y: hidden;
+    border-bottom: 1px solid var(--sentinel-border);
+    scrollbar-width: thin;
+}
+.sentinel-tab {
+    display: flex;
+    align-items: center;
+    flex: 0 0 auto;
+    max-width: 14rem;
+    border-radius: var(--neu-radius-sm, .6rem) var(--neu-radius-sm, .6rem) 0 0;
+    background: transparent;
+}
+.sentinel-tab.is-active { background: var(--neu-surface, var(--bs-body-bg)); box-shadow: inset 0 -2px 0 var(--bs-primary); }
+.sentinel-tab-open,
+.sentinel-tab-close {
+    display: inline-flex;
+    align-items: center;
+    gap: .35rem;
+    min-width: 0;
+    min-height: 2rem;
+    padding: .2rem .5rem;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font-size: var(--gws-type-xs);
+}
+.sentinel-tab-open { max-width: 12rem; }
+.sentinel-tab-close { padding: .2rem .3rem; color: var(--sentinel-faint); }
+.sentinel-tab:hover, .sentinel-tab-close:hover { background: var(--sentinel-hover); }
+.sentinel-tab-open:focus-visible,
+.sentinel-tab-close:focus-visible { outline: 2px solid var(--gws-focus-ring, var(--bs-primary)); outline-offset: -2px; }
+.sentinel-tab-layouts { flex: 0 0 auto; margin-left: auto; }
+@media (pointer: coarse) {
+    .sentinel-tab-open, .sentinel-tab-close { min-height: 44px; min-width: 44px; justify-content: center; }
+}
+
+/* F-285 / F-625 / F-626 Sentinel Home (03-12-26). */
+.sentinel-home-entry { padding: .35rem .5rem; border-bottom: 1px solid var(--sentinel-border); }
+.sentinel-home-entry .sentinel-nav-item.is-active { background: var(--sentinel-hover); font-weight: 600; }
+.sentinel-home { container-type: inline-size; padding: clamp(1rem, 3cqi, 2rem); }
+.sentinel-home-header { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 1rem; margin-bottom: 1rem; }
+.sentinel-home-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr)); gap: .75rem; margin: 0 0 1rem; }
+.sentinel-home-stats > div { padding: .75rem 1rem; border-radius: var(--neu-radius, 1rem); background: var(--neu-surface, var(--bs-body-bg)); box-shadow: var(--neu-shadow-sm, none); }
+.sentinel-home-stats dt { font-size: var(--gws-type-xs); font-weight: 500; color: var(--sentinel-faint); }
+.sentinel-home-stats dd { margin: 0; font-size: var(--gws-type-xl); font-weight: 600; }
+.sentinel-home-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); gap: 1rem; }
+.sentinel-home-card { min-width: 0; padding: 1rem; border-radius: var(--neu-radius, 1rem); background: var(--neu-surface, var(--bs-body-bg)); box-shadow: var(--neu-shadow-sm, none); }
+.sentinel-home-link {
+    display: flex; align-items: center; gap: .5rem; width: 100%; min-width: 0; min-height: 2.25rem;
+    padding: .25rem .4rem; border: 0; border-radius: var(--neu-radius-sm, .6rem);
+    background: transparent; color: inherit; text-align: left; text-decoration: none;
+}
+.sentinel-home-link:hover { background: var(--sentinel-hover); }
+.sentinel-home-link:focus-visible { outline: 2px solid var(--gws-focus-ring, var(--bs-primary)); outline-offset: 1px; }
+.sentinel-home-link small { margin-left: auto; }
+.sentinel-home-file { display: flex; flex-direction: column; min-width: 0; margin-bottom: .25rem; }
+.sentinel-home-file .btn-link { align-self: flex-start; max-width: 100%; margin-left: 2rem; font-size: var(--gws-type-xs); }
+@media (pointer: coarse) { .sentinel-home-link { min-height: 44px; } }
+
+/* F-198 inline equations (03-12-26). */
+.wiki-inline-equation { display: inline-block; padding: 0 .15em; border-radius: .25rem; cursor: pointer; white-space: nowrap; vertical-align: baseline; }
+.wiki-inline-equation:hover { background: var(--sentinel-hover, rgba(0, 0, 0, .05)); }
+.wiki-inline-equation:focus-visible { outline: 2px solid var(--gws-focus-ring, var(--bs-primary)); outline-offset: 1px; }
+
+/* F-205 custom HTML blocks (03-12-26). */
+.wiki-html-block { display: flex; flex-direction: column; gap: .4rem; width: 100%; padding: .5rem; border: 1px dashed var(--sentinel-border, #d0d4dc); border-radius: var(--neu-radius-sm, .6rem); }
+.wiki-html-block-bar { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; }
+.wiki-html-block-label { margin-right: auto; font-size: var(--gws-type-xs); font-weight: 600; color: var(--sentinel-faint, #6b7280); }
+.wiki-html-block-source { font-family: var(--bs-font-monospace); font-size: var(--gws-type-xs); min-height: 8rem; resize: vertical; }
+.wiki-html-block-frame { width: 100%; min-height: 12rem; height: 16rem; border: 0; border-radius: .4rem; background: #fff; resize: vertical; overflow: auto; }
+.wiki-html-block-note { font-size: var(--gws-type-xs); color: var(--sentinel-faint, #6b7280); }
+
+/* F-224 emoji picker (03-12-26). */
+.wiki-icon-picker-search { flex: 1 1 10rem; min-width: 0; }
+.wiki-icon-picker-category { flex: 0 1 10rem; width: auto; }
+.wiki-icon-picker .wiki-icon-picker-grid { max-height: 14rem; overflow-y: auto; }
+
+/* F-232 small text, F-235 hidden comment buttons, F-236 outline, F-030 block flash (03-12-26). */
+.sentinel-document-canvas.is-small-text .wiki-block-editor { font-size: .875em; }
+.sentinel-document-canvas.hide-discussions .wiki-block-discussion { display: none !important; }
+.sentinel-outline {
+    position: sticky; top: 1rem; float: right; z-index: 2; box-sizing: border-box;
+    display: flex; flex-direction: column; gap: .1rem;
+    width: min(14rem, 40%); max-height: 60vh; overflow-y: auto; margin: 0 0 1rem 1rem; padding: .5rem;
+    border-radius: var(--neu-radius-sm, .6rem); background: var(--neu-surface, var(--bs-body-bg)); box-shadow: var(--neu-shadow-sm, 0 1px 3px rgba(0,0,0,.08));
+}
+.sentinel-outline-title { font-size: var(--gws-type-xs); font-weight: 600; color: var(--sentinel-faint, #6b7280); padding: 0 .35rem .25rem; }
+.sentinel-outline-item { border: 0; background: transparent; color: inherit; text-align: left; font-size: var(--gws-type-xs); padding: .2rem .35rem; border-radius: .35rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-height: 1.75rem; }
+.sentinel-outline-item.level-2 { padding-left: 1rem; }
+.sentinel-outline-item.level-3 { padding-left: 1.65rem; }
+.sentinel-outline-item:hover { background: var(--sentinel-hover); }
+.sentinel-outline-item:focus-visible { outline: 2px solid var(--gws-focus-ring, var(--bs-primary)); outline-offset: -2px; }
+@container gws-main (max-width: 640px) { .sentinel-outline { float: none; position: static; width: 100%; margin: 0 0 1rem; max-height: none; } }
+@media (pointer: coarse) { .sentinel-outline-item { min-height: 44px; } }
+@keyframes wiki-block-flash { from { background: rgba(255, 196, 0, .35); } to { background: transparent; } }
+.wiki-block.wiki-block-flash { animation: wiki-block-flash 1.6s ease-out; border-radius: .35rem; }
+
+/* F-655 template instructions (03-12-26). */
+.wiki-block[data-instruction="true"] .wiki-block-content { color: var(--sentinel-faint, #6b7280); font-style: italic; }
+
+/* F-261 row colours, F-528 gridlines (03-12-26). */
+.wiki-db-no-gridlines > :not(caption) > * > * { border-bottom-width: 0; }
+.wiki-db-row-colored > td { background: transparent; }
+.sentinel-color-swatch { display: inline-block; width: .9rem; height: .9rem; border-radius: .25rem; border: 1px solid rgba(0, 0, 0, .1); }
+.sentinel-view-style-menu .form-select, .sentinel-view-style-menu .form-control { width: auto; min-width: 6rem; flex: 1 1 7rem; }
+
+/* F-268 quick filters, F-270 wrapped cells, F-081 frozen first column (03-12-26). */
+.sentinel-quick-filters { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; min-width: 0; }
+.sentinel-quick-filters .form-select { width: auto; max-width: 12rem; }
+.sentinel-quick-filters .form-select.is-active { border-color: var(--bs-primary); font-weight: 600; }
+.wiki-db-wrap-cells td { white-space: normal; word-break: break-word; }
+.wiki-db-freeze-first th:nth-child(2), .wiki-db-freeze-first td:nth-child(2) { position: sticky; left: 0; z-index: 1; background: var(--neu-surface, var(--bs-body-bg)); box-shadow: 1px 0 0 var(--sentinel-border, #dee2e6); }
+
+/* F-435..F-440 public database views (03-12-26). */
+.sentinel-public-view-tabs { display: flex; flex-wrap: wrap; gap: .35rem; margin: 0 0 1rem; }
+.sentinel-public-view-tabs a { padding: .35rem .75rem; border-radius: 999px; text-decoration: none; color: inherit; background: var(--neu-surface, #f1f3f5); font-size: var(--gws-type-sm); min-height: 2rem; display: inline-flex; align-items: center; }
+.sentinel-public-view-tabs a.is-active { background: var(--bs-primary, #0d6efd); color: #fff; }
+.sentinel-public-table-wrap { overflow-x: auto; }
+.sentinel-public-table { width: 100%; border-collapse: collapse; font-size: var(--gws-type-sm); }
+.sentinel-public-table th, .sentinel-public-table td { padding: .45rem .6rem; border-bottom: 1px solid rgba(0, 0, 0, .08); text-align: left; vertical-align: top; }
+.sentinel-public-board { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(min(85vw, 16rem), 1fr); gap: .75rem; overflow-x: auto; padding-bottom: .5rem; }
+.sentinel-public-board-column { min-width: 0; padding: .6rem; border-radius: .75rem; background: rgba(0, 0, 0, .03); }
+.sentinel-public-board-column h2 { display: flex; align-items: center; gap: .4rem; font-size: var(--gws-type-sm); margin: 0 0 .5rem; }
+.sentinel-public-board-column h2 small { margin-left: auto; opacity: .6; }
+.sentinel-public-dot { width: .6rem; height: .6rem; border-radius: 50%; background: #adb5bd; }
+.sentinel-public-gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 14rem), 1fr)); gap: .75rem; }
+.sentinel-public-card { display: flex; flex-direction: column; gap: .2rem; padding: .7rem .8rem; margin-bottom: .5rem; border-radius: .6rem; background: var(--neu-surface, #fff); box-shadow: 0 1px 3px rgba(0, 0, 0, .08); font-size: var(--gws-type-sm); }
+.sentinel-public-card em { font-style: normal; opacity: .65; margin-right: .25rem; }
+.sentinel-public-timeline { display: flex; flex-direction: column; gap: .4rem; }
+.sentinel-public-timeline-row { display: grid; grid-template-columns: minmax(8rem, 30%) 1fr; gap: .75rem; align-items: center; }
+.sentinel-public-timeline-label { display: flex; flex-direction: column; min-width: 0; font-size: var(--gws-type-sm); }
+.sentinel-public-timeline-label small { opacity: .65; }
+.sentinel-public-timeline-track { position: relative; height: 1.1rem; border-radius: 999px; background: rgba(0, 0, 0, .05); }
+.sentinel-public-timeline-track span { position: absolute; top: 0; bottom: 0; border-radius: 999px; background: var(--bs-primary, #0d6efd); }
+@media (max-width: 575.98px) { .sentinel-public-timeline-row { grid-template-columns: 1fr; gap: .2rem; } }
+
+/* F-420 / F-421 critical path and slack (03-12-26). */
+.sentinel-db-timeline-bar.is-critical { box-shadow: inset 0 0 0 2px #dc2626; }
+.sentinel-db-timeline-float { display: inline-block; margin-left: .35rem; padding: 0 .4rem; border-radius: 999px; font-size: var(--gws-type-xs); background: rgba(0, 0, 0, .06); }
+.sentinel-db-timeline-float.is-critical { background: #fee2e2; color: #991b1b; font-weight: 600; }
+
+/* F-422 Gantt PDF export (03-12-26): "Print / PDF" prints only the timeline, full width. */
+@media print {
+    body[data-print-scope="timeline"] { visibility: hidden; }
+    body[data-print-scope="timeline"] .sentinel-db-timeline,
+    body[data-print-scope="timeline"] .sentinel-db-timeline * { visibility: visible; }
+    body[data-print-scope="timeline"] .sentinel-db-timeline { position: absolute; inset: 0 auto auto 0; width: 100%; }
+    body[data-print-scope="timeline"] .sentinel-db-timeline-print,
+    body[data-print-scope="timeline"] .sentinel-db-timeline-dates,
+    body[data-print-scope="timeline"] .sentinel-db-timeline-dependency-picker,
+    body[data-print-scope="timeline"] .sentinel-db-timeline-handle { display: none !important; }
+}
+
+/* F-424 hourly timeline (03-12-26). */
+.sentinel-db-timeline-day { width: auto; }
+.sentinel-db-hourly { display: flex; flex-direction: column; gap: .35rem; }
+.sentinel-db-hourly-ruler { position: relative; height: 1.2rem; margin-left: min(30%, 12rem); font-size: var(--gws-type-xs); color: var(--sentinel-faint, #6b7280); }
+.sentinel-db-hourly-ruler span { position: absolute; transform: translateX(-50%); }
+.sentinel-db-hourly-row { display: grid; grid-template-columns: min(30%, 12rem) 1fr; gap: .5rem; align-items: center; }
+.sentinel-db-hourly-label { display: flex; flex-direction: column; min-width: 0; font-size: var(--gws-type-sm); }
+.sentinel-db-hourly-label small { color: var(--sentinel-faint, #6b7280); }
+.sentinel-db-hourly-track { position: relative; height: 1.6rem; border-radius: .4rem; background: repeating-linear-gradient(90deg, rgba(0,0,0,.04) 0, rgba(0,0,0,.04) 1px, transparent 1px, transparent 12.5%); }
+.sentinel-db-hourly-bar { position: absolute; top: .2rem; bottom: .2rem; min-width: .5rem; border: 0; border-radius: .35rem; background: var(--bs-primary, #0d6efd); }
+.sentinel-db-hourly-bar.is-all-day { background: rgba(13, 110, 253, .35); }
+.sentinel-db-hourly-bar:focus-visible { outline: 2px solid var(--gws-focus-ring, var(--bs-primary)); outline-offset: 2px; }
+
+/* F-426 mind map view (03-12-26): a horizontal tree with connectors, scrolling sideways. */
+.sentinel-db-mindmap { overflow-x: auto; padding: 1rem .5rem; }
+.sentinel-db-mind-tree, .sentinel-db-mind-tree ul { list-style: none; margin: 0; padding: 0; }
+.sentinel-db-mind-tree li { display: flex; align-items: center; position: relative; }
+.sentinel-db-mind-tree ul { display: flex; flex-direction: column; gap: .35rem; padding-left: 1.75rem; position: relative; }
+.sentinel-db-mind-tree ul::before { content: ""; position: absolute; left: .4rem; top: .9rem; bottom: .9rem; border-left: 2px solid var(--sentinel-border, #d0d4dc); }
+.sentinel-db-mind-tree ul > li::before { content: ""; position: absolute; left: -1.35rem; width: 1.2rem; border-top: 2px solid var(--sentinel-border, #d0d4dc); }
+.sentinel-db-mind-node { flex: 0 0 auto; max-width: 16rem; padding: .3rem .7rem; border: 2px solid var(--sentinel-border, #d0d4dc); border-radius: 999px; background: var(--neu-surface, var(--bs-body-bg)); color: inherit; font-size: var(--gws-type-sm); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sentinel-db-mind-node.is-root { font-weight: 700; font-size: var(--gws-type-base); }
+.sentinel-db-mind-node.is-branch { font-weight: 600; }
+button.sentinel-db-mind-node:hover { background: var(--sentinel-hover); }
+button.sentinel-db-mind-node:focus-visible { outline: 2px solid var(--gws-focus-ring, var(--bs-primary)); outline-offset: 2px; }
+
+/* F-427..F-429 workload view (03-12-26). */
+.sentinel-db-workload-bar { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; margin-bottom: .5rem; }
+.sentinel-db-workload-scroll { overflow-x: auto; }
+.sentinel-db-workload-table th, .sentinel-db-workload-table td { text-align: center; white-space: nowrap; min-width: 2.75rem; }
+.sentinel-db-workload-table tbody th { text-align: left; position: sticky; left: 0; background: var(--neu-surface, var(--bs-body-bg)); }
+.sentinel-db-workload-table .is-weekend { opacity: .6; }
+.sentinel-db-workload-table td.is-busy { background: rgba(13, 110, 253, .12); }
+.sentinel-db-workload-table td.is-over { background: #fee2e2; color: #991b1b; font-weight: 600; }
+
+/* F-518..F-523 filter controls on embedded databases (03-12-26). */
+.wiki-db-control-bar { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; margin: .35rem 0; }
+.wiki-db-control-bar .form-select { width: auto; max-width: 12rem; }
+.wiki-db-control-bar .form-control { flex: 1 1 10rem; min-width: 0; }
+.wiki-db-control-personal { display: inline-flex; align-items: center; gap: .25rem; font-size: var(--gws-type-xs); }
+.wiki-db-control-add { border: 0; background: transparent; color: var(--sentinel-faint, #6b7280); font-size: var(--gws-type-xs); padding: .15rem .35rem; border-radius: .35rem; }
+.wiki-db-control-add:hover { background: var(--sentinel-hover); }
+
+/* F-433 embed view (03-12-26). */
+.sentinel-db-embed-frame { width: 100%; height: min(70vh, 40rem); border: 0; border-radius: var(--neu-radius-sm, .6rem); background: #000; }

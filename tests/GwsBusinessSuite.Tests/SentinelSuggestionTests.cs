@@ -97,8 +97,8 @@ public sealed class SentinelSuggestionTests
         var (intro, steps, old) = (Block("Welcome to the team."), Block("Step one: get a laptop."), Block("Outdated paragraph."));
         var page = await wiki.SavePageAsync(new WikiPageEditorModel { Title = "Onboarding", BlocksJson = WikiBlockJson.Serialize([intro, steps, old]) }, "lee");
         var access = new SentinelAccessService(db);
-        await access.SetPermissionAsync(page.Id, false, "sam", SentinelAccessLevels.Comment, "grant");
-        await access.SetPermissionAsync(page.Id, false, "lee", SentinelAccessLevels.Edit, "grant");
+        await access.SetPermissionAsync(page.Id, false, "sam", SentinelAccessLevels.Comment, "lee");
+        await access.SetPermissionAsync(page.Id, false, "lee", SentinelAccessLevels.Edit, "lee");
         return new Fixture(db, new SentinelSuggestionService(db, wiki, access, TimeProvider.System), page, intro, steps, old);
     }
 

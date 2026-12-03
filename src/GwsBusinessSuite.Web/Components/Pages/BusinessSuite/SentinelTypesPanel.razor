@@ -38,6 +38,16 @@
                         }
                     </select>
                     <button type="button" class="btn btn-sm btn-outline-danger" aria-label="@($"Remove field {field.Name}")" @onclick="() => _editing.Fields.Remove(field)">&times;</button>
+                    @if (field.Kind == SentinelPageTypes.Kinds.Page)
+                    {
+                        <select class="form-select form-select-sm sentinel-types-options" aria-label="@($"Pages of which type for {field.Name}")" @bind="field.SourceTypeId">
+                            <option value="">Pages of which type?</option>
+                            @foreach (var source in _types.Where(t => t.Id != _editing.Id))
+                            {
+                                <option value="@source.Id">@source.Icon @source.Name</option>
+                            }
+                        </select>
+                    }
                     @if (field.Kind == SentinelPageTypes.Kinds.Select)
                     {
                         <input class="form-control form-control-sm sentinel-types-options" aria-label="Options" placeholder="Options, separated by commas"
@@ -143,7 +153,11 @@
                                 var value = row.Values.GetValueOrDefault(field.Id);
                                 <td>
                                     @* Link values are stored only as absolute http(s)/mailto addresses (NormalizeValue). *@
-                                    @if (field.Kind == SentinelPageTypes.Kinds.Url && value is not null)
+                                    @if (field.Kind == SentinelPageTypes.Kinds.Page && value is not null && Guid.TryParse(value, out var linkedPageId))
+                                    {
+                                        <button type="button" class="btn btn-link btn-sm p-0 text-start" @onclick="() => OnOpenPage.InvokeAsync(linkedPageId)">@(_pageTitles.GetValueOrDefault(linkedPageId) ?? "a page")</button>
+                                    }
+                                    else if (field.Kind == SentinelPageTypes.Kinds.Url && value is not null)
                                     {
                                         <a href="@value" target="_blank" rel="noopener noreferrer">@value</a>
                                     }
@@ -232,8 +246,17 @@
     {
         if (_selected is null) return;
         var filters = _filters.Select(f => new SentinelTypeFilter(f.FieldId, f.Operator, f.Value)).ToList();
-        _rows = await PageTypes.QueryAsync(_selected.Id, await CurrentUserAccessor.GetCurrentUsernameAsync(), filters, _sortFieldId, _descending);
+        var username = await CurrentUserAccessor.GetCurrentUsernameAsync();
+        _rows = await PageTypes.QueryAsync(_selected.Id, username, filters, _sortFieldId, _descending);
+        // Titles for "page of a type" values, from the pages the person can see.
+        var titles = new Dictionary<Guid, string>();
+        foreach (var source in _selected.Fields.Where(f => f.Kind == SentinelPageTypes.Kinds.Page && f.SourceTypeId is not null).Select(f => f.SourceTypeId!.Value).Distinct())
+            foreach (var choice in await PageTypes.ChoicesAsync(source, username))
+                titles[choice.PageId] = $"{choice.Icon ?? "📄"} {choice.Title}";
+        _pageTitles = titles;
     }
+
+    private IReadOnlyDictionary<Guid, string> _pageTitles = new Dictionary<Guid, string>();
 
     private async Task AddFilterAsync()
     {
@@ -265,7 +288,7 @@
             : new TypeModel
             {
                 Id = type.Id, Name = type.Name, Icon = type.Icon, Description = type.Description,
-                Fields = type.Fields.Select(f => new FieldModel { Id = f.Id, Name = f.Name, Kind = f.Kind, Options = string.Join(", ", f.Options) }).ToList()
+                Fields = type.Fields.Select(f => new FieldModel { Id = f.Id, Name = f.Name, Kind = f.Kind, Options = string.Join(", ", f.Options), SourceTypeId = f.SourceTypeId?.ToString() }).ToList()
             };
     }
 
@@ -280,7 +303,8 @@
         {
             var saved = await PageTypes.SaveTypeAsync(new SentinelPageTypeEditor(_editing.Id, _editing.Name, _editing.Icon, _editing.Description,
                 _editing.Fields.Select(f => new SentinelTypeField(f.Id ?? string.Empty, f.Name, f.Kind,
-                    (f.Options ?? string.Empty).Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))).ToList()),
+                    (f.Options ?? string.Empty).Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries),
+                    Guid.TryParse(f.SourceTypeId, out var sourceTypeId) ? sourceTypeId : null)).ToList()),
                 await CurrentUserAccessor.GetCurrentUsernameAsync());
             _editing = null;
             _types = await PageTypes.ListTypesAsync(await CurrentUserAccessor.GetCurrentUsernameAsync());
@@ -322,6 +346,7 @@
         public string Name { get; set; } = string.Empty;
         public string Kind { get; set; } = SentinelPageTypes.Kinds.Text;
         public string? Options { get; set; }
+        public string? SourceTypeId { get; set; }
     }
 
     private sealed class FilterModel

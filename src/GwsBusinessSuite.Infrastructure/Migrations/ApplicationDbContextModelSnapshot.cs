@@ -8834,6 +8834,47 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                     b.ToTable("SentinelUnlockGrants");
                 });
 
+            modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.SentinelWorkspace", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CreatedBy")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Icon")
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("IsPersonal")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("OwnerUsername")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("OwnerUsername", "IsPersonal");
+
+                    b.ToTable("SentinelWorkspaces");
+                });
+
             modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.SentinelWorkspaceMember", b =>
                 {
                     b.Property<Guid>("Id")
@@ -8867,6 +8908,49 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                         .IsUnique();
 
                     b.ToTable("SentinelWorkspaceMembers");
+                });
+
+            modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.SentinelWorkspaceMembership", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CreatedBy")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset?>("LastOpenedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Role")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Username")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("WorkspaceId")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Username");
+
+                    b.HasIndex("WorkspaceId", "Username")
+                        .IsUnique();
+
+                    b.ToTable("SentinelWorkspaceMemberships");
                 });
 
             modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.SeoArticleAffiliateInteraction", b =>
@@ -10675,6 +10759,9 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                     b.Property<string>("UpdatedBy")
                         .HasColumnType("TEXT");
 
+                    b.Property<Guid?>("WorkspaceId")
+                        .HasColumnType("TEXT");
+
                     b.HasKey("Id");
 
                     b.HasIndex("NotionExportId")
@@ -10683,6 +10770,8 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                     b.HasIndex("NotionId");
 
                     b.HasIndex("TrashedAt");
+
+                    b.HasIndex("WorkspaceId");
 
                     b.ToTable("WikiDatabases");
                 });
@@ -11141,10 +11230,16 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                     b.Property<string>("FontStyle")
                         .HasColumnType("TEXT");
 
+                    b.Property<bool>("HideDiscussions")
+                        .HasColumnType("INTEGER");
+
                     b.Property<string>("Icon")
                         .HasColumnType("TEXT");
 
                     b.Property<bool>("IsFullWidth")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("IsSmallText")
                         .HasColumnType("INTEGER");
 
                     b.Property<Guid?>("LinkedBookingId")
@@ -11185,6 +11280,9 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                     b.Property<Guid?>("ParentWikiPageId")
                         .HasColumnType("TEXT");
 
+                    b.Property<bool>("ShowOutline")
+                        .HasColumnType("INTEGER");
+
                     b.Property<string>("Slug")
                         .IsRequired()
                         .HasColumnType("TEXT");
@@ -11220,6 +11318,9 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                     b.Property<long?>("VerifiedUntilUnix")
                         .HasColumnType("INTEGER");
 
+                    b.Property<Guid?>("WorkspaceId")
+                        .HasColumnType("TEXT");
+
                     b.HasKey("Id");
 
                     b.HasIndex("LinkedBookingId");
@@ -11238,6 +11339,8 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                         .IsUnique();
 
                     b.HasIndex("TrashedAt");
+
+                    b.HasIndex("WorkspaceId");
 
                     b.ToTable("WikiPages");
                 });

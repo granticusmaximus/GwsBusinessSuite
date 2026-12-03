@@ -20,6 +20,7 @@
         var dependencyProperty = ResolveTimelineDependencyProperty();
         var endProperty = ResolveTimelineEndProperty(dateProperty);
         var schedule = WikiDatabaseViewLogic.BuildTimelineSchedule(VisibleRows, dateProperty, dependencyProperty, endProperty);
+        var timelineFloat = WikiDatabaseViewLogic.TimelineFloat(schedule);
         var dateProperties = Database.Properties.Where(property => property.Type == WikiDatabasePropertyTypes.Date).ToList();
         <div class="sentinel-db-timeline" aria-label="Timeline for @Database.Title" @ref="_timelineContainerRef"
              data-schedule-start="@schedule.StartDate?.ToString("yyyy-MM-dd")" data-schedule-end="@schedule.EndDate?.ToString("yyyy-MM-dd")"
@@ -36,6 +37,10 @@
                         <span>Add a date to a row to place it on the schedule.</span>
                     }
                 </div>
+                <button type="button" class="btn btn-sm btn-outline-secondary sentinel-db-timeline-print" data-gws-print="timeline"
+                        title="Print the timeline, or save it as a PDF from the print dialog">
+                    <i class="bi bi-printer me-1" aria-hidden="true"></i>Print / PDF
+                </button>
                 <div class="sentinel-db-timeline-dates">
                     @if (CanEdit)
                     {
@@ -65,8 +70,42 @@
                     {
                         <span class="badge text-bg-secondary">@dependencyProperty.Name dependencies</span>
                     }
+                    @* F-424 (03-12-26): days, or one day by the hour. *@
+                    <div class="btn-group btn-group-sm" role="group" aria-label="Timeline scale">
+                        <button type="button" class="btn @(!_hourly ? "btn-secondary" : "btn-outline-secondary")" aria-pressed="@(!_hourly ? "true" : "false")" @onclick="() => _hourly = false">Days</button>
+                        <button type="button" class="btn @(_hourly ? "btn-secondary" : "btn-outline-secondary")" aria-pressed="@(_hourly ? "true" : "false")" @onclick="() => _hourly = true">Hours</button>
+                    </div>
+                    @if (_hourly)
+                    {
+                        <input type="date" class="form-control form-control-sm sentinel-db-timeline-day" aria-label="Day to show by the hour"
+                               value="@HourlyDay(schedule).ToString("yyyy-MM-dd")" @onchange="e => _hourlyDay = DateOnly.TryParse(e.Value?.ToString(), System.Globalization.CultureInfo.InvariantCulture, out var picked) ? picked : _hourlyDay" />
+                    }
                 </div>
             </header>
+            @if (_hourly)
+            {
+                var hourly = WikiDatabaseViewLogic.BuildHourlySchedule(VisibleRows, dateProperty, endProperty, HourlyDay(schedule), TimeZoneInfo.Local);
+                <div class="sentinel-db-hourly" role="list" aria-label="@($"Items on {HourlyDay(schedule):dd-MM-yy} by the hour")">
+                    <div class="sentinel-db-hourly-ruler" aria-hidden="true">
+                        @for (var hour = 0; hour < 24; hour += 3) { <span style="@($"left:{hour / 24d * 100:0.##}%")">@($"{hour:00}:00")</span> }
+                    </div>
+                    @foreach (var slot in hourly)
+                    {
+                        <div class="sentinel-db-hourly-row" role="listitem">
+                            <span class="sentinel-db-hourly-label text-truncate">@Title(slot.Row)
+                                <small>@(slot.AllDay ? "All day" : $"{slot.StartMinute / 60:00}:{slot.StartMinute % 60:00}–{Math.Min(slot.EndMinute, 1439) / 60:00}:{Math.Min(slot.EndMinute, 1439) % 60:00}")</small></span>
+                            <div class="sentinel-db-hourly-track">
+                                <button type="button" class="sentinel-db-hourly-bar @(slot.AllDay ? "is-all-day" : string.Empty)" @onclick="() => OnOpenRow.InvokeAsync(slot.Row.Id)"
+                                        style="@($"left:{slot.StartMinute / 1440d * 100:0.##}%;width:{(slot.EndMinute - slot.StartMinute) / 1440d * 100:0.##}%")"
+                                        aria-label="@($"Open {Title(slot.Row)}")"></button>
+                            </div>
+                        </div>
+                    }
+                    @if (hourly.Count == 0) { <p class="small text-secondary mb-0">Nothing on this day.</p> }
+                </div>
+            }
+            else
+            {
 
             @foreach (var item in schedule.DatedItems)
             {
@@ -99,9 +138,10 @@
                     </div>
                     <div class="sentinel-db-timeline-track" style="@TimelineBarStyle(item, schedule)"
                          data-row-id="@item.Row.Id" data-date="@item.Date?.ToString("yyyy-MM-dd")" data-end="@item.EndDate?.ToString("yyyy-MM-dd")">
-                        <button type="button" class="sentinel-db-timeline-bar"
+                        @{ var itemFloat = timelineFloat.GetValueOrDefault(item.Row.Id); }
+                        <button type="button" class="sentinel-db-timeline-bar @(itemFloat?.IsCritical == true ? "is-critical" : string.Empty)"
                                 @onclick="() => OnOpenRow.InvokeAsync(item.Row.Id)"
-                                title="@BarTitle(item, endProperty is not null)">
+                                title="@($"{BarTitle(item, endProperty is not null)}{(itemFloat is null ? string.Empty : itemFloat.IsCritical ? " · on the critical path" : $" · {itemFloat.SlackDays} {(itemFloat.SlackDays == 1 ? "day" : "days")} of slack")}")">
                             @if (CanEdit && endProperty is not null)
                             {
                                 <span class="sentinel-db-timeline-handle is-start" aria-hidden="true"></span>
@@ -112,6 +152,10 @@
                                 <span class="sentinel-db-timeline-handle is-end" aria-hidden="true"></span>
                             }
                         </button>
+                        @if (itemFloat is not null)
+                        {
+                            <span class="sentinel-db-timeline-float @(itemFloat.IsCritical ? "is-critical" : string.Empty)">@(itemFloat.IsCritical ? "Critical" : $"{itemFloat.SlackDays}d slack")</span>
+                        }
                         @if (item.DependsOnRowIds.Count > 0)
                         {
                             <div class="sentinel-db-timeline-links">
@@ -121,6 +165,7 @@
                         }
                     </div>
                 </article>
+            }
             }
 
             @if (schedule.UndatedItems.Count > 0)
@@ -313,6 +358,105 @@ else if (View.Type == WikiDatabaseViewTypes.Feed)
         }
     </div>
 }
+else if (View.Type == WikiDatabaseViewTypes.Embed)
+{
+    @* F-433 (03-12-26): YouTube, Vimeo, Spotify, Figma, CodePen and Loom addresses play here;
+       anything else is a link, never framed. *@
+    <div class="sentinel-db-embed">
+        @if (CanEdit)
+        {
+            <form class="d-flex gap-2 mb-2" @onsubmit="SaveEmbedAsync" @onsubmit:preventDefault>
+                <label class="visually-hidden" for="@($"embed-{View.Id}")">Address to show</label>
+                <input id="@($"embed-{View.Id}")" class="form-control form-control-sm" type="url" placeholder="https://www.figma.com/file/…"
+                       @bind="_embedDraft" @bind:event="oninput" />
+                <button type="submit" class="btn btn-sm btn-primary" disabled="@string.IsNullOrWhiteSpace(_embedDraft)">Show</button>
+            </form>
+        }
+        @if (WikiEmbedResolver.TryResolve(Config.EmbedUrl, out var embedSrc, out var provider))
+        {
+            <iframe class="sentinel-db-embed-frame" src="@embedSrc" title="@($"{provider} embed")" loading="lazy" referrerpolicy="strict-origin-when-cross-origin"
+                    sandbox="allow-scripts allow-same-origin allow-popups allow-presentation" allow="fullscreen; picture-in-picture"></iframe>
+        }
+        else if (!string.IsNullOrWhiteSpace(Config.EmbedUrl))
+        {
+            <p class="small">This address can't be shown inside Sentinel. <a href="@Config.EmbedUrl" target="_blank" rel="noopener noreferrer">Open it in a new tab</a>.</p>
+        }
+        else
+        {
+            <p class="small text-secondary mb-0">Paste a YouTube, Vimeo, Spotify, Figma, CodePen or Loom address to show it here.</p>
+        }
+    </div>
+}
+else if (View.Type == WikiDatabaseViewTypes.MindMap)
+{
+    @* F-426 (03-12-26): the database as a mind map; each row opens. *@
+    var titleProperty = Database.Properties.First(property => property.Type == WikiDatabasePropertyTypes.Title);
+    var groupProperty = Database.Properties.FirstOrDefault(property => property.Id.ToString() == Config.GroupByPropertyId
+        && property.Type is WikiDatabasePropertyTypes.Select or WikiDatabasePropertyTypes.Status);
+    var mind = WikiDatabaseViewLogic.BuildMindMap(Database.Title, VisibleRows, titleProperty, groupProperty);
+    <div class="sentinel-db-mindmap" aria-label="@($"Mind map of {Database.Title}")">
+        <ul class="sentinel-db-mind-tree" role="tree">@MindNode(mind, 1)</ul>
+    </div>
+}
+else if (View.Type == WikiDatabaseViewTypes.Workload)
+{
+    @* F-427..F-429 / F-084 (03-12-26): each person's work by day against capacity. *@
+    var personProperty = ResolveProperty(WikiDatabasePropertyTypes.Person);
+    var dateProperty = Database.Properties.FirstOrDefault(property => property.Id.ToString() == Config.SecondaryGroupByPropertyId && property.Type == WikiDatabasePropertyTypes.Date)
+        ?? Database.Properties.FirstOrDefault(property => property.Type == WikiDatabasePropertyTypes.Date);
+    if (personProperty is null || dateProperty is null)
+    {
+        <div class="alert alert-secondary py-2">A Workload view needs a Person property and a Date property.</div>
+    }
+    else
+    {
+        var endProperty = Database.Properties.FirstOrDefault(property => property.Id.ToString() == Config.TimelineEndPropertyId && property.Type == WikiDatabasePropertyTypes.Date);
+        var estimateProperty = Database.Properties.FirstOrDefault(property => property.Id.ToString() == Config.EstimatePropertyId && property.Type == WikiDatabasePropertyTypes.Number);
+        var workload = WikiDatabaseViewLogic.BuildWorkload(VisibleRows, personProperty, dateProperty, endProperty, estimateProperty, WorkloadStart, 14, Config.WorkloadCapacity);
+        <div class="sentinel-db-workload">
+            <div class="sentinel-db-workload-bar">
+                <button type="button" class="btn btn-sm btn-outline-secondary" aria-label="Previous two weeks" @onclick="() => _workloadOffset -= 14"><i class="bi bi-chevron-left" aria-hidden="true"></i></button>
+                <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => _workloadOffset = 0">This fortnight</button>
+                <button type="button" class="btn btn-sm btn-outline-secondary" aria-label="Next two weeks" @onclick="() => _workloadOffset += 14"><i class="bi bi-chevron-right" aria-hidden="true"></i></button>
+                <span class="small text-secondary">@(estimateProperty is null ? "Items per day" : $"{estimateProperty.Name} per day")@(Config.WorkloadCapacity is { } cap ? $" · capacity {cap:0.##}" : string.Empty)</span>
+                @if (CanEdit)
+                {
+                    <select class="form-select form-select-sm w-auto" aria-label="What to add up" @onchange="e => SaveWorkloadAsync(e.Value?.ToString(), Config.WorkloadCapacity)">
+                        <option value="" selected="@(estimateProperty is null)">Count items</option>
+                        @foreach (var number in Database.Properties.Where(property => property.Type == WikiDatabasePropertyTypes.Number))
+                        {
+                            <option value="@number.Id" selected="@(estimateProperty?.Id == number.Id)">Add up @number.Name</option>
+                        }
+                    </select>
+                    <input type="number" min="0" step="0.5" class="form-control form-control-sm w-auto" placeholder="Capacity" aria-label="Daily capacity"
+                           value="@Config.WorkloadCapacity" @onchange="e => SaveWorkloadAsync(Config.EstimatePropertyId, decimal.TryParse(e.Value?.ToString(), System.Globalization.NumberStyles.Number, System.Globalization.CultureInfo.InvariantCulture, out var capacity) && capacity > 0 ? capacity : null)" />
+                }
+            </div>
+            <div class="sentinel-db-workload-scroll">
+                <table class="table table-sm sentinel-db-workload-table">
+                    <thead><tr><th scope="col">Person</th>@foreach (var day in workload.Days) { <th scope="col" class="@(day.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday ? "is-weekend" : null)">@day.ToString("dd-MM")</th> }</tr></thead>
+                    <tbody>
+                        @foreach (var person in workload.People)
+                        {
+                            <tr>
+                                <th scope="row">@person.Username</th>
+                                @foreach (var cell in person.Days)
+                                {
+                                    <td class="@(cell.OverCapacity ? "is-over" : cell.Count > 0 ? "is-busy" : null)"
+                                        title="@($"{person.Username}, {cell.Day:dd-MM-yy}: {cell.Count} {(cell.Count == 1 ? "item" : "items")}{(estimateProperty is null ? string.Empty : $", {cell.Points:0.##} {estimateProperty.Name}")}{(cell.OverCapacity ? " - over capacity" : string.Empty)}")">
+                                        @(cell.Count == 0 ? string.Empty : estimateProperty is null ? cell.Count.ToString(System.Globalization.CultureInfo.InvariantCulture) : cell.Points.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture))
+                                    </td>
+                                }
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+            @if (workload.People.Count == 0) { <p class="small text-secondary mb-0">No one has dated work in this fortnight.</p> }
+            @if (workload.UnassignedItems > 0) { <p class="small text-secondary mb-0">@workload.UnassignedItems dated @(workload.UnassignedItems == 1 ? "item has" : "items have") no one assigned.</p> }
+        </div>
+    }
+}
 else if (View.Type == WikiDatabaseViewTypes.Dashboard)
 {
     var numericProperties = Database.Properties.Where(property => property.Type is WikiDatabasePropertyTypes.Number
@@ -342,10 +486,71 @@ else if (View.Type == WikiDatabaseViewTypes.Dashboard)
     [Parameter] public EventCallback<Guid> OnOpenRow { get; set; }
     [Parameter] public EventCallback OnChanged { get; set; }
 
+    private string? _embedDraft;
+
+    private async Task SaveEmbedAsync()
+    {
+        if (!CanEdit || string.IsNullOrWhiteSpace(_embedDraft)) return;
+        var url = _embedDraft.Trim();
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var parsed) || parsed.Scheme != Uri.UriSchemeHttps) return;
+        await WikiDatabaseService.SaveViewAsync(Database.Id, View.Id, View.Name, View.Type, Config with { EmbedUrl = url }, await CurrentUserAccessor.GetCurrentUsernameAsync());
+        _embedDraft = null;
+        await OnChanged.InvokeAsync();
+    }
+
+    // ---- F-426 mind map / F-427 workload (03-12-26) ----
+    private int _workloadOffset;
+    private DateOnly WorkloadStart
+    {
+        get
+        {
+            var today = DateOnly.FromDateTime(DateTime.Now);
+            var monday = today.AddDays(-(((int)today.DayOfWeek + 6) % 7));
+            return monday.AddDays(_workloadOffset);
+        }
+    }
+
+    private RenderFragment MindNode(WikiDatabaseMindNode node, int level) => __builder =>
+    {
+        <li role="treeitem" aria-level="@level" aria-expanded="@(node.Children.Count > 0 ? "true" : null)">
+            @if (node.RowId is { } rowId)
+            {
+                <button type="button" class="sentinel-db-mind-node" @onclick="() => OnOpenRow.InvokeAsync(rowId)">@node.Label</button>
+            }
+            else
+            {
+                <span class="sentinel-db-mind-node @(level == 1 ? "is-root" : "is-branch")" style="@(node.Color is { } color ? $"border-color:{color}" : null)">@node.Label</span>
+            }
+            @if (node.Children.Count > 0)
+            {
+                <ul role="group">@foreach (var child in node.Children) { @MindNode(child, level + 1) }</ul>
+            }
+        </li>
+    };
+
+    private async Task SaveWorkloadAsync(string? estimatePropertyId, decimal? capacity)
+    {
+        if (!CanEdit) return;
+        await WikiDatabaseService.SaveViewAsync(Database.Id, View.Id, View.Name, View.Type,
+            Config with { EstimatePropertyId = string.IsNullOrWhiteSpace(estimatePropertyId) ? null : estimatePropertyId, WorkloadCapacity = capacity },
+            await CurrentUserAccessor.GetCurrentUsernameAsync());
+        await OnChanged.InvokeAsync();
+    }
+
     private readonly Dictionary<Guid, string> _formValues = [];
     private bool _saving;
     private string? _formMessage;
     private Guid? _savingDependencyRowId;
+    private bool _hourly;
+    private DateOnly? _hourlyDay;
+
+    // The day shown by the hour: the one picked, else today when the plan covers it, else its start.
+    private DateOnly HourlyDay(WikiDatabaseTimelineSchedule schedule)
+    {
+        if (_hourlyDay is { } picked) return picked;
+        var today = DateOnly.FromDateTime(DateTime.Now);
+        return schedule.StartDate is { } start && schedule.EndDate is { } end && (today < start || today > end) ? start : today;
+    }
     private string? _timelineMessage;
     private bool _savingTimelineDates;
     private bool _savingChartType;

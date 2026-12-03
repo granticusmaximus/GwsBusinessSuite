@@ -103,6 +103,9 @@ public static class WikiMarkdownExporter
             case WikiBlockTypes.Equation:
                 markdown.Append("$$\n").Append(block.PlainText).Append("\n$$\n\n");
                 break;
+            case WikiBlockTypes.Html:
+                markdown.Append("_Custom HTML - open the page in Sentinel to see it._\n\n");
+                break;
             case WikiBlockTypes.MindMap:
                 // A mind map's Markdown form is its outline.
                 markdown.Append(SentinelMindMap.ToMarkdown(block.Props.GetValueOrDefault("doc"))).Append('\n');
@@ -237,6 +240,7 @@ public static class WikiMarkdownExporter
         string.Concat(spans.Select(span =>
         {
             var text = span.Text;
+            if (span.Equation) return $"${text}$";
             if (span.Code) text = $"`{text}`";
             if (span.Bold) text = $"**{text}**";
             if (span.Italic) text = $"_{text}_";

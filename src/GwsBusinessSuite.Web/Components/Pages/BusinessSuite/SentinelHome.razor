@@ -1,0 +1,149 @@
+@* F-285 Home, F-625 workspace dashboard, F-626 relevant file discovery (03-12-26): a start page
+   for the open workspace - where you were, what's yours to do, what changed and which files are
+   in play. Everything here is already filtered to what the person can see in this workspace. *@
+@using GwsBusinessSuite.Application.Wiki
+@inject ISentinelHomeService HomeService
+@inject ILogger<SentinelHome> Logger
+
+<section class="sentinel-home" aria-labelledby="sentinel-home-title">
+    <header class="sentinel-home-header">
+        <div>
+            <h1 id="sentinel-home-title" class="h4 mb-1">@Greeting, @Username</h1>
+            <p class="text-body-secondary mb-0">@(Workspace?.Icon) @(Workspace?.Name ?? "Sentinel")</p>
+        </div>
+        <div class="d-flex gap-2 flex-wrap">
+            <button type="button" class="btn btn-primary" @onclick="OnNewPage"><i class="bi bi-file-earmark-plus me-1" aria-hidden="true"></i>New page</button>
+            <button type="button" class="btn btn-outline-secondary" @onclick="OnClose"><i class="bi bi-x-lg me-1" aria-hidden="true"></i>Close Home</button>
+        </div>
+    </header>
+
+    <dl class="sentinel-home-stats" aria-label="This workspace at a glance">
+        <div><dt>Pages</dt><dd>@PageCount</dd></div>
+        <div><dt>Databases</dt><dd>@DatabaseCount</dd></div>
+        <div><dt>Open to-dos</dt><dd>@OpenTasks</dd></div>
+        <div><dt>Changed this week</dt><dd>@ChangedThisWeek</dd></div>
+    </dl>
+
+    <div class="sentinel-home-grid">
+        <section class="sentinel-home-card" aria-labelledby="home-recent">
+            <h2 id="home-recent" class="h6"><i class="bi bi-clock-history me-1" aria-hidden="true"></i>Jump back in</h2>
+            @if (Recents.Count == 0) { <p class="text-body-secondary small mb-0">Pages you open show up here.</p> }
+            <ul class="list-unstyled mb-0">
+                @foreach (var item in Recents.Take(8))
+                {
+                    <li><button type="button" class="sentinel-home-link" @onclick="() => OnOpen.InvokeAsync(new SentinelTab(item.Id, item.IsDatabase))">
+                        <span aria-hidden="true">@Icon(item.Icon, item.IsDatabase)</span><span class="text-truncate">@Title(item.Title)</span></button></li>
+                }
+            </ul>
+        </section>
+
+        <section class="sentinel-home-card" aria-labelledby="home-favorites">
+            <h2 id="home-favorites" class="h6"><i class="bi bi-star me-1" aria-hidden="true"></i>Favorites</h2>
+            @if (Favorites.Count == 0) { <p class="text-body-secondary small mb-0">Star a page in the sidebar to keep it here.</p> }
+            <ul class="list-unstyled mb-0">
+                @foreach (var item in Favorites.Take(8))
+                {
+                    <li><button type="button" class="sentinel-home-link" @onclick="() => OnOpen.InvokeAsync(new SentinelTab(item.Id, item.IsDatabase))">
+                        <span aria-hidden="true">@Icon(item.Icon, item.IsDatabase)</span><span class="text-truncate">@Title(item.Title)</span></button></li>
+                }
+            </ul>
+        </section>
+
+        <section class="sentinel-home-card" aria-labelledby="home-work">
+            <h2 id="home-work" class="h6"><i class="bi bi-check2-square me-1" aria-hidden="true"></i>My work</h2>
+            @if (MyWork.Count == 0) { <p class="text-body-secondary small mb-0">Nothing assigned to you, and no open to-dos.</p> }
+            <ul class="list-unstyled mb-0">
+                @foreach (var item in MyWork.Take(8))
+                {
+                    <li><button type="button" class="sentinel-home-link" @onclick="() => OnOpenWork.InvokeAsync(item)">
+                        <i class="bi @(item.Kind == SentinelMyWorkItem.OpenTask ? "bi-square" : "bi-person-check")" aria-hidden="true"></i>
+                        <span class="text-truncate">@(item.Kind == SentinelMyWorkItem.OpenTask ? Title(item.Context) : Title(item.Title))</span>
+                        <small class="text-body-secondary text-truncate">@(item.Kind == SentinelMyWorkItem.OpenTask ? item.Title : item.Context)</small></button></li>
+                }
+            </ul>
+        </section>
+
+        <section class="sentinel-home-card" aria-labelledby="home-updated">
+            <h2 id="home-updated" class="h6"><i class="bi bi-activity me-1" aria-hidden="true"></i>Recently updated</h2>
+            @if (Updated.Count == 0) { <p class="text-body-secondary small mb-0">Nothing here yet.</p> }
+            <ul class="list-unstyled mb-0">
+                @foreach (var item in Updated)
+                {
+                    <li><button type="button" class="sentinel-home-link" @onclick="() => OnOpen.InvokeAsync(new SentinelTab(item.Id, item.IsDatabase))">
+                        <span aria-hidden="true">@Icon(item.Icon, item.IsDatabase)</span><span class="text-truncate">@Title(item.Title)</span>
+                        <small class="text-body-secondary text-nowrap">@item.At.ToLocalTime().ToString("dd-MM-yy HH:mm")@(string.IsNullOrWhiteSpace(item.By) ? "" : $" · {item.By}")</small></button></li>
+                }
+            </ul>
+        </section>
+
+        <section class="sentinel-home-card sentinel-home-files" aria-labelledby="home-files">
+            <h2 id="home-files" class="h6"><i class="bi bi-paperclip me-1" aria-hidden="true"></i>Files in this workspace</h2>
+            @if (_files is null) { <LoadingIndicator Message="Finding files…" /> }
+            else if (_files.Count == 0) { <p class="text-body-secondary small mb-0">Files you attach to pages here show up here.</p> }
+            else
+            {
+                <ul class="list-unstyled mb-0">
+                    @foreach (var file in _files)
+                    {
+                        <li class="sentinel-home-file">
+                            <a href="@file.Url" target="_blank" rel="noopener" class="sentinel-home-link">
+                                <i class="bi @FileIcon(file.ContentType)" aria-hidden="true"></i><span class="text-truncate">@file.FileName</span>
+                                <small class="text-body-secondary text-nowrap">@Size(file.SizeBytes)</small></a>
+                            <button type="button" class="btn btn-sm btn-link p-0 text-truncate" @onclick="() => OnOpen.InvokeAsync(new SentinelTab(file.PageId, false))">on @file.PageTitle</button>
+                        </li>
+                    }
+                </ul>
+            }
+        </section>
+    </div>
+</section>
+
+@code {
+    public sealed record UpdatedItem(Guid Id, bool IsDatabase, string Title, string? Icon, DateTimeOffset At, string? By);
+
+    [Parameter, EditorRequired] public string Username { get; set; } = string.Empty;
+    [Parameter] public SentinelWorkspaceView? Workspace { get; set; }
+    [Parameter] public IReadOnlyList<SentinelNavigationItem> Recents { get; set; } = [];
+    [Parameter] public IReadOnlyList<SentinelNavigationItem> Favorites { get; set; } = [];
+    [Parameter] public IReadOnlyList<SentinelMyWorkItem> MyWork { get; set; } = [];
+    [Parameter] public IReadOnlyList<UpdatedItem> Updated { get; set; } = [];
+    [Parameter] public IReadOnlyCollection<Guid> PageIds { get; set; } = [];
+    [Parameter] public int PageCount { get; set; }
+    [Parameter] public int DatabaseCount { get; set; }
+    [Parameter] public int ChangedThisWeek { get; set; }
+    [Parameter] public EventCallback<SentinelTab> OnOpen { get; set; }
+    [Parameter] public EventCallback<SentinelMyWorkItem> OnOpenWork { get; set; }
+    [Parameter] public EventCallback OnNewPage { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+
+    private IReadOnlyList<SentinelHomeFile>? _files;
+    private Guid? _filesFor;
+    private int OpenTasks => MyWork.Count(item => item.Kind == SentinelMyWorkItem.OpenTask);
+
+    private static string Greeting => DateTime.Now.Hour >= 18 ? "Good evening" : DateTime.Now.Hour >= 12 ? "Good afternoon" : "Good morning";
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (_files is not null && _filesFor == Workspace?.Id) return;
+        _filesFor = Workspace?.Id;
+        try { _files = await HomeService.RecentFilesAsync(PageIds); }
+        catch (InvalidOperationException ex) { Logger.LogWarning(ex, "Listing Sentinel Home files failed."); _files = []; }
+    }
+
+    private static string Icon(string? icon, bool isDatabase) => string.IsNullOrWhiteSpace(icon) ? (isDatabase ? "🗄️" : "📄") : icon;
+    private static string Title(string? title) => string.IsNullOrWhiteSpace(title) ? "Untitled" : title;
+
+    private static string FileIcon(string contentType) => contentType switch
+    {
+        var type when type.StartsWith("image/", StringComparison.OrdinalIgnoreCase) => "bi-file-earmark-image",
+        var type when type.Contains("pdf", StringComparison.OrdinalIgnoreCase) => "bi-file-earmark-pdf",
+        var type when type.StartsWith("video/", StringComparison.OrdinalIgnoreCase) => "bi-file-earmark-play",
+        var type when type.StartsWith("audio/", StringComparison.OrdinalIgnoreCase) => "bi-file-earmark-music",
+        _ => "bi-file-earmark"
+    };
+
+    private static string Size(long bytes) =>
+        bytes >= 1024 * 1024 ? $"{bytes / (1024d * 1024d):0.#} MB"
+        : bytes >= 1024 ? $"{bytes / 1024d:0.#} KB"
+        : $"{bytes} B";
+}

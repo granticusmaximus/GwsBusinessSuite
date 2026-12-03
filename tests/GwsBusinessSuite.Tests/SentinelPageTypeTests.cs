@@ -114,4 +114,32 @@ public sealed class SentinelPageTypeTests
         await db.SaveChangesAsync();
         return (db, new WikiService(db), new SentinelPageTypeService(db, new SentinelAccessService(db), TimeProvider.System));
     }
+
+    // F-616 (03-12-26): a field whose choices are the pages of another type.
+    [Fact]
+    public async Task APageOfATypeField_ShouldOfferThatTypesPages_AndRefuseAnyOtherPage()
+    {
+        var (db, wiki, service) = await CreateAsync();
+        var client = await service.SaveTypeAsync(new SentinelPageTypeEditor(null, "Client", "🏢", "", []), "grant");
+        FluentActions.Invoking(() => SentinelPageTypes.NormalizeFields([new("", "Client", SentinelPageTypes.Kinds.Page, [])]))
+            .Should().Throw<ArgumentException>().WithMessage("*which type*");
+        var project = await service.SaveTypeAsync(new SentinelPageTypeEditor(null, "Project", "📁", "",
+            [new SentinelTypeField("", "Client", SentinelPageTypes.Kinds.Page, [], client.Id)]), "grant");
+        var field = project.Fields.Single();
+        field.SourceTypeId.Should().Be(client.Id);
+
+        var acme = await wiki.SavePageAsync(new WikiPageEditorModel { Title = "Acme" }, "grant");
+        var notAClient = await wiki.SavePageAsync(new WikiPageEditorModel { Title = "Random" }, "grant");
+        var launch = await wiki.SavePageAsync(new WikiPageEditorModel { Title = "Launch" }, "grant");
+        await service.AssignAsync(acme.Id, client.Id, "grant");
+        await service.AssignAsync(launch.Id, project.Id, "grant");
+
+        (await service.ChoicesAsync(client.Id, "grant")).Select(choice => choice.Title).Should().Equal("Acme");
+        (await service.SetValueAsync(launch.Id, project.Id, field.Id, acme.Id.ToString(), "grant")).Should().Be(acme.Id.ToString("D"));
+        await service.Invoking(s => s.SetValueAsync(launch.Id, project.Id, field.Id, notAClient.Id.ToString(), "grant"))
+            .Should().ThrowAsync<ArgumentException>();
+        await service.Invoking(s => s.SetValueAsync(launch.Id, project.Id, field.Id, "not a page", "grant"))
+            .Should().ThrowAsync<ArgumentException>();
+        _ = db;
+    }
 }

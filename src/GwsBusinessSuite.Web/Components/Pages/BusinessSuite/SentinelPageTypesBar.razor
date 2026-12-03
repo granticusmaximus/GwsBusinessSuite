@@ -45,6 +45,16 @@
                                 }
                             </select>
                             break;
+                        case SentinelPageTypes.Kinds.Page:
+                            <select id="@inputId" form="sentinel-no-form" class="form-select form-select-sm" disabled="@(!CanEdit)"
+                                    @onchange="e => SetAsync(assignment, field, e.Value?.ToString())">
+                                <option value="" selected="@(value is null)">-</option>
+                                @foreach (var choice in _choices.GetValueOrDefault(field.SourceTypeId ?? Guid.Empty) ?? [])
+                                {
+                                    <option value="@choice.PageId.ToString("D")" selected="@(value == choice.PageId.ToString("D"))">@(choice.Icon ?? "📄") @choice.Title</option>
+                                }
+                            </select>
+                            break;
                         default:
                             <input id="@inputId" form="sentinel-no-form" class="form-control form-control-sm" readonly="@(!CanEdit)"
                                    type="@(field.Kind switch { SentinelPageTypes.Kinds.Number => "number", SentinelPageTypes.Kinds.Date => "date", SentinelPageTypes.Kinds.Url => "url", _ => "text" })"
@@ -102,7 +112,14 @@
         var username = await CurrentUserAccessor.GetCurrentUsernameAsync();
         _assignments = await PageTypes.GetForPageAsync(WikiPageId, username);
         _types = await PageTypes.ListTypesAsync(username);
+        var choices = new Dictionary<Guid, IReadOnlyList<SentinelTypedPageRow>>();
+        foreach (var source in _assignments.SelectMany(a => a.Fields).Where(f => f.Kind == SentinelPageTypes.Kinds.Page && f.SourceTypeId is not null).Select(f => f.SourceTypeId!.Value).Distinct())
+            choices[source] = await PageTypes.ChoicesAsync(source, username);
+        _choices = choices;
     }
+
+    // F-616: the pages each "page of a type" field can choose from.
+    private IReadOnlyDictionary<Guid, IReadOnlyList<SentinelTypedPageRow>> _choices = new Dictionary<Guid, IReadOnlyList<SentinelTypedPageRow>>();
 
     private async Task AssignAsync(ChangeEventArgs e)
     {

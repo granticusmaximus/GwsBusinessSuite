@@ -33,6 +33,9 @@
 @inject SentinelCursorTracker CursorTracker
 @inject SentinelCollaborationNotifier CollaborationNotifier
 @inject SentinelTreeChangeNotifier TreeChanges
+@inject ISentinelWorkspaceManager WorkspaceManager
+@inject GwsBusinessSuite.Application.AdminPortal.IUserPreferenceService Preferences
+@inject SentinelWorkspaceScope WorkspaceScope
 @inject IAppDbContext CircuitDb
 @inject IConfiguration Configuration
 @inject IJSRuntime JS
@@ -329,10 +332,7 @@
            aria-label="Sentinel workspace browser">
         <div class="sentinel-nav-panel">
             <div class="sentinel-nav-toolbar">
-                <div>
-                    <span class="fw-semibold">@CurrentUsername</span>
-                    <small>Private workspace</small>
-                </div>
+                <SentinelWorkspaceSwitcher Username="@CurrentUsername" Current="_workspace" OnSwitch="SwitchWorkspaceAsync" OnCustomizeSidebar="() => _customizingSidebar = true" />
                 <div class="d-flex gap-1">
                     <div class="btn-group">
                         <button class="btn btn-sm btn-outline-secondary" @onclick="NewBlankPageAsync" disabled="@IsBusy" title="New blank page">
@@ -397,141 +397,166 @@
                     Searches titles and the contents of pages, attachments, databases, and rows.
                 </div>
             </div>
+            <div class="sentinel-home-entry">
+                <button type="button" class="sentinel-nav-item @(_showHome ? "is-active" : string.Empty)" aria-pressed="@(_showHome ? "true" : "false")"
+                        @onclick="() => _showHome = !_showHome">
+                    <i class="bi bi-house-door" aria-hidden="true"></i><span>Home</span>
+                </button>
+            </div>
             @if (string.IsNullOrWhiteSpace(SearchQuery)
                 && (Navigation.Favorites.Count > 0 || Navigation.Recents.Count > 0 || Mentions.Count > 0 || SavedSearches.Count > 0))
             {
                 <div class="sentinel-quick-navigation border-bottom">
-                    @if (SavedSearches.Count > 0)
+                    @* F-283 (03-12-26): the person chooses which sections show, and in what order. *@
+                    @foreach (var section in VisibleSidebarSections)
                     {
-                        <div class="sentinel-nav-section">
-                            <div class="sentinel-nav-heading"><i class="bi bi-bookmark-fill"></i> Saved searches</div>
-                            @foreach (var saved in SavedSearches)
+                        switch (section)
+                        {
+                            case SentinelSidebarSections.Saved:
+                            if (SavedSearches.Count > 0)
                             {
-                                <div class="sentinel-nav-item d-flex align-items-center">
-                                    <button type="button" class="btn btn-sm p-0 border-0 bg-transparent text-start flex-grow-1 d-flex align-items-center gap-2"
-                                            @onclick="() => RunSavedSearchAsync(saved.Query)" disabled="@IsBusy">
-                                        <i class="bi bi-search text-secondary"></i>
-                                        <span class="text-truncate">@saved.Query</span>
-                                    </button>
-                                    <button type="button" class="btn btn-sm p-0 border-0 bg-transparent text-secondary" @onclick="() => DeleteSavedSearchAsync(saved.Id)"
-                                            disabled="@IsBusy" aria-label="Delete saved search" title="Delete saved search">
-                                        <i class="bi bi-x"></i>
-                                    </button>
-                                </div>
-                            }
-                        </div>
-                    }
-                    @if (Navigation.Favorites.Count > 0)
-                    {
-                        <div class="sentinel-nav-section">
-                            <div class="sentinel-nav-heading"><i class="bi bi-star-fill text-warning"></i> Favorites</div>
-                            @foreach (var item in Navigation.Favorites)
-                            {
-                                <button type="button" class="sentinel-nav-item" @onclick="() => OpenNavigationItemAsync(item)" disabled="@IsBusy">
-                                    <span>@(string.IsNullOrWhiteSpace(item.Icon) ? (item.IsDatabase ? "🗄️" : "📄") : item.Icon)</span>
-                                    <span class="text-truncate">@(string.IsNullOrWhiteSpace(item.Title) ? "Untitled" : item.Title)</span>
-                                </button>
-                            }
-                        </div>
-                    }
-                    @if (Navigation.Recents.Count > 0)
-                    {
-                        <div class="sentinel-nav-section">
-                            <div class="sentinel-nav-heading"><i class="bi bi-clock-history"></i> Recent</div>
-                            @foreach (var item in Navigation.Recents.Take(5))
-                            {
-                                @* A div, not a <button>: WebKit (Safari, the Mac app) and Firefox never start a
-                                   drag from a button - the press just selects text - so this mirrors the
-                                   draggable wiki-tree-row instead, with role/tabindex/keydown for keyboard use. *@
-                                <div role="button" tabindex="0" class="sentinel-nav-item @(!item.IsDatabase ? "is-draggable" : string.Empty)"
-                                     aria-disabled="@(IsBusy ? "true" : "false")"
-                                     draggable="@(!item.IsDatabase ? "true" : "false")"
-                                     data-sentinel-drag-id="@(!item.IsDatabase ? item.Id.ToString() : null)"
-                                     data-sentinel-drag-database="false"
-                                     @ondragstart="() => StartDragRecentPage(item)"
-                                     @ondragend="EndDragNode"
-                                     @onclick="() => OpenRecentItemAsync(item)"
-                                     @onkeydown="e => OnRecentItemKeyDownAsync(e, item)"
-                                     title="@(!item.IsDatabase ? "Drag onto a page to make this page its child" : null)">
-                                    <span>@(string.IsNullOrWhiteSpace(item.Icon) ? (item.IsDatabase ? "🗄️" : "📄") : item.Icon)</span>
-                                    <span class="text-truncate">@(string.IsNullOrWhiteSpace(item.Title) ? "Untitled" : item.Title)</span>
-                                </div>
-                            }
-                        </div>
-                    }
-                    @if (MyWork.Count > 0)
-                    {
-                        <div class="sentinel-nav-section">
-                            <div class="sentinel-nav-heading"><i class="bi bi-check2-square"></i> My work</div>
-                            @if (_selectedMyWorkTasks.Count > 0)
-                            {
-                                <div class="sentinel-my-work-bar">
-                                    <span class="small fw-semibold">@_selectedMyWorkTasks.Count selected</span>
-                                    <button type="button" class="btn btn-xs btn-outline-danger" @onclick="() => _showMyWorkDeleteConfirm = true" disabled="@IsBusy">
-                                        <i class="bi bi-trash me-1"></i>Delete
-                                    </button>
-                                    <button type="button" class="btn btn-xs btn-link" @onclick="() => _selectedMyWorkTasks.Clear()" disabled="@IsBusy">Clear</button>
-                                </div>
-                            }
-                            @foreach (var item in MyWork.Take(8))
-                            {
-                                // A to-do is labelled by its own text (with its page underneath) -
-                                // labelling it by page title made every action item from one
-                                // meeting page read as an identical "Meetings" row.
-                                var isTask = item.Kind == SentinelMyWorkItem.OpenTask && item.SourceBlockId is not null;
-                                <div class="sentinel-my-work-row">
-                                    @if (isTask)
+                                <div class="sentinel-nav-section">
+                                    <div class="sentinel-nav-heading"><i class="bi bi-bookmark-fill"></i> Saved searches</div>
+                                    @foreach (var saved in SavedSearches)
                                     {
-                                        <input type="checkbox" class="form-check-input sentinel-my-work-select"
-                                               aria-label="@($"Select to-do: {item.Context}")"
-                                               checked="@_selectedMyWorkTasks.Contains(item)"
-                                               @onchange="e => ToggleMyWorkSelection(item, (bool)e.Value!)" disabled="@IsBusy" />
+                                        <div class="sentinel-nav-item d-flex align-items-center">
+                                            <button type="button" class="btn btn-sm p-0 border-0 bg-transparent text-start flex-grow-1 d-flex align-items-center gap-2"
+                                                    @onclick="() => RunSavedSearchAsync(saved.Query)" disabled="@IsBusy">
+                                                <i class="bi bi-search text-secondary"></i>
+                                                <span class="text-truncate">@saved.Query</span>
+                                            </button>
+                                            <button type="button" class="btn btn-sm p-0 border-0 bg-transparent text-secondary" @onclick="() => DeleteSavedSearchAsync(saved.Id)"
+                                                    disabled="@IsBusy" aria-label="Delete saved search" title="Delete saved search">
+                                                <i class="bi bi-x"></i>
+                                            </button>
+                                        </div>
                                     }
-                                    else
-                                    {
-                                        <i class="bi bi-person-check text-secondary"></i>
-                                    }
-                                    <button type="button" class="sentinel-nav-item" @onclick="() => OpenMyWorkItemAsync(item)" disabled="@IsBusy"
-                                            title="@(isTask ? $"{item.Context} — {item.Title}" : item.Context)">
-                                        <span class="sentinel-my-work-text">
-                                            <span class="text-truncate">@(isTask ? (string.IsNullOrWhiteSpace(item.Context) ? "Untitled to-do" : item.Context) : (string.IsNullOrWhiteSpace(item.Title) ? "Untitled" : item.Title))</span>
-                                            <small class="text-truncate text-secondary">@(isTask ? (string.IsNullOrWhiteSpace(item.Title) ? "Untitled" : item.Title) : item.Context)</small>
-                                        </span>
-                                    </button>
                                 </div>
                             }
-                        </div>
-                    }
-                    @if (NeedsReview.Count > 0)
-                    {
-                        <div class="sentinel-nav-section">
-                            <div class="sentinel-nav-heading"><i class="bi bi-patch-exclamation"></i> Needs review</div>
-                            @foreach (var item in NeedsReview.Take(6))
+                                break;
+                            case SentinelSidebarSections.Favorites:
+                            if (Navigation.Favorites.Count > 0)
                             {
-                                var expired = item.Reason == SentinelNeedsReviewReasons.Expired;
-                                <button type="button" class="sentinel-nav-item" @onclick="() => OpenPageAsync(item.PageId)" disabled="@IsBusy"
-                                        title="@(expired ? $"Verification expired {item.Since.ToLocalTime():dd-MM-yy}" : item.Reason == SentinelNeedsReviewReasons.NeverRead ? $"Nobody has opened it since {item.Since.ToLocalTime():dd-MM-yy}" : $"Never verified; last edited {item.Since.ToLocalTime():dd-MM-yy}")">
-                                    <i class="bi @(expired ? "bi-patch-exclamation-fill text-warning" : "bi-patch-question text-secondary")"></i>
-                                    <span class="sentinel-my-work-text">
-                                        <span class="text-truncate">@(string.IsNullOrWhiteSpace(item.Title) ? "Untitled" : item.Title)</span>
-                                        <small class="text-truncate text-secondary">@(expired ? "Verification expired" : item.Reason == SentinelNeedsReviewReasons.NeverRead ? "Never read" : "Never verified")@(item.OwnerUsername is { } owner ? $" · {owner}" : string.Empty)</small>
-                                    </span>
-                                </button>
+                                <div class="sentinel-nav-section">
+                                    <div class="sentinel-nav-heading"><i class="bi bi-star-fill text-warning"></i> Favorites</div>
+                                    @foreach (var item in Navigation.Favorites)
+                                    {
+                                        <button type="button" class="sentinel-nav-item" @onclick="() => OpenNavigationItemAsync(item)" disabled="@IsBusy">
+                                            <span>@(string.IsNullOrWhiteSpace(item.Icon) ? (item.IsDatabase ? "🗄️" : "📄") : item.Icon)</span>
+                                            <span class="text-truncate">@(string.IsNullOrWhiteSpace(item.Title) ? "Untitled" : item.Title)</span>
+                                        </button>
+                                    }
+                                </div>
                             }
-                        </div>
-                    }
-                    @if (Mentions.Count > 0)
-                    {
-                        <div class="sentinel-nav-section">
-                            <div class="sentinel-nav-heading"><i class="bi bi-at"></i> Mentions</div>
-                            @foreach (var mention in Mentions.Take(5))
+                                break;
+                            case SentinelSidebarSections.Recent:
+                            if (Navigation.Recents.Count > 0)
                             {
-                                <button type="button" class="sentinel-nav-item" @onclick="() => OpenPageAsync(mention.SourcePageId)" disabled="@IsBusy" title="@mention.Preview">
-                                    <i class="bi bi-file-earmark-text text-secondary"></i>
-                                    <span class="text-truncate">@mention.SourcePageTitle</span>
-                                </button>
+                                <div class="sentinel-nav-section">
+                                    <div class="sentinel-nav-heading"><i class="bi bi-clock-history"></i> Recent</div>
+                                    @foreach (var item in Navigation.Recents.Take(5))
+                                    {
+                                        @* A div, not a <button>: WebKit (Safari, the Mac app) and Firefox never start a
+                                           drag from a button - the press just selects text - so this mirrors the
+                                           draggable wiki-tree-row instead, with role/tabindex/keydown for keyboard use. *@
+                                        <div role="button" tabindex="0" class="sentinel-nav-item @(!item.IsDatabase ? "is-draggable" : string.Empty)"
+                                             aria-disabled="@(IsBusy ? "true" : "false")"
+                                             draggable="@(!item.IsDatabase ? "true" : "false")"
+                                             data-sentinel-drag-id="@(!item.IsDatabase ? item.Id.ToString() : null)"
+                                             data-sentinel-drag-database="false"
+                                             @ondragstart="() => StartDragRecentPage(item)"
+                                             @ondragend="EndDragNode"
+                                             @onclick="() => OpenRecentItemAsync(item)"
+                                             @onkeydown="e => OnRecentItemKeyDownAsync(e, item)"
+                                             title="@(!item.IsDatabase ? "Drag onto a page to make this page its child" : null)">
+                                            <span>@(string.IsNullOrWhiteSpace(item.Icon) ? (item.IsDatabase ? "🗄️" : "📄") : item.Icon)</span>
+                                            <span class="text-truncate">@(string.IsNullOrWhiteSpace(item.Title) ? "Untitled" : item.Title)</span>
+                                        </div>
+                                    }
+                                </div>
                             }
-                        </div>
+                                break;
+                            case SentinelSidebarSections.MyWork:
+                            if (MyWork.Count > 0)
+                            {
+                                <div class="sentinel-nav-section">
+                                    <div class="sentinel-nav-heading"><i class="bi bi-check2-square"></i> My work</div>
+                                    @if (_selectedMyWorkTasks.Count > 0)
+                                    {
+                                        <div class="sentinel-my-work-bar">
+                                            <span class="small fw-semibold">@_selectedMyWorkTasks.Count selected</span>
+                                            <button type="button" class="btn btn-xs btn-outline-danger" @onclick="() => _showMyWorkDeleteConfirm = true" disabled="@IsBusy">
+                                                <i class="bi bi-trash me-1"></i>Delete
+                                            </button>
+                                            <button type="button" class="btn btn-xs btn-link" @onclick="() => _selectedMyWorkTasks.Clear()" disabled="@IsBusy">Clear</button>
+                                        </div>
+                                    }
+                                    @foreach (var item in MyWork.Take(8))
+                                    {
+                                        // A to-do is labelled by its own text (with its page underneath) -
+                                        // labelling it by page title made every action item from one
+                                        // meeting page read as an identical "Meetings" row.
+                                        var isTask = item.Kind == SentinelMyWorkItem.OpenTask && item.SourceBlockId is not null;
+                                        <div class="sentinel-my-work-row">
+                                            @if (isTask)
+                                            {
+                                                <input type="checkbox" class="form-check-input sentinel-my-work-select"
+                                                       aria-label="@($"Select to-do: {item.Context}")"
+                                                       checked="@_selectedMyWorkTasks.Contains(item)"
+                                                       @onchange="e => ToggleMyWorkSelection(item, (bool)e.Value!)" disabled="@IsBusy" />
+                                            }
+                                            else
+                                            {
+                                                <i class="bi bi-person-check text-secondary"></i>
+                                            }
+                                            <button type="button" class="sentinel-nav-item" @onclick="() => OpenMyWorkItemAsync(item)" disabled="@IsBusy"
+                                                    title="@(isTask ? $"{item.Context} — {item.Title}" : item.Context)">
+                                                <span class="sentinel-my-work-text">
+                                                    <span class="text-truncate">@(isTask ? (string.IsNullOrWhiteSpace(item.Context) ? "Untitled to-do" : item.Context) : (string.IsNullOrWhiteSpace(item.Title) ? "Untitled" : item.Title))</span>
+                                                    <small class="text-truncate text-secondary">@(isTask ? (string.IsNullOrWhiteSpace(item.Title) ? "Untitled" : item.Title) : item.Context)</small>
+                                                </span>
+                                            </button>
+                                        </div>
+                                    }
+                                </div>
+                            }
+                                break;
+                            case SentinelSidebarSections.Review:
+                            if (NeedsReview.Count > 0)
+                            {
+                                <div class="sentinel-nav-section">
+                                    <div class="sentinel-nav-heading"><i class="bi bi-patch-exclamation"></i> Needs review</div>
+                                    @foreach (var item in NeedsReview.Take(6))
+                                    {
+                                        var expired = item.Reason == SentinelNeedsReviewReasons.Expired;
+                                        <button type="button" class="sentinel-nav-item" @onclick="() => OpenPageAsync(item.PageId)" disabled="@IsBusy"
+                                                title="@(expired ? $"Verification expired {item.Since.ToLocalTime():dd-MM-yy}" : item.Reason == SentinelNeedsReviewReasons.NeverRead ? $"Nobody has opened it since {item.Since.ToLocalTime():dd-MM-yy}" : $"Never verified; last edited {item.Since.ToLocalTime():dd-MM-yy}")">
+                                            <i class="bi @(expired ? "bi-patch-exclamation-fill text-warning" : "bi-patch-question text-secondary")"></i>
+                                            <span class="sentinel-my-work-text">
+                                                <span class="text-truncate">@(string.IsNullOrWhiteSpace(item.Title) ? "Untitled" : item.Title)</span>
+                                                <small class="text-truncate text-secondary">@(expired ? "Verification expired" : item.Reason == SentinelNeedsReviewReasons.NeverRead ? "Never read" : "Never verified")@(item.OwnerUsername is { } owner ? $" · {owner}" : string.Empty)</small>
+                                            </span>
+                                        </button>
+                                    }
+                                </div>
+                            }
+                                break;
+                            case SentinelSidebarSections.Mentions:
+                            if (Mentions.Count > 0)
+                            {
+                                <div class="sentinel-nav-section">
+                                    <div class="sentinel-nav-heading"><i class="bi bi-at"></i> Mentions</div>
+                                    @foreach (var mention in Mentions.Take(5))
+                                    {
+                                        <button type="button" class="sentinel-nav-item" @onclick="() => OpenPageAsync(mention.SourcePageId)" disabled="@IsBusy" title="@mention.Preview">
+                                            <i class="bi bi-file-earmark-text text-secondary"></i>
+                                            <span class="text-truncate">@mention.SourcePageTitle</span>
+                                        </button>
+                                    }
+                                </div>
+                            }
+                                break;
+                        }
                     }
                 </div>
             }
@@ -601,7 +626,7 @@
                         @if (branchNodeIds.Count > 0)
                         {
                             <div class="sentinel-tree-heading">
-                                <span>Private</span>
+                                <span>@(_workspace?.Name ?? "Private")</span>
                                 <button type="button"
                                         class="sentinel-tree-expand-all"
                                         @onclick="ToggleAllBranches"
@@ -708,6 +733,15 @@
                                                         <i class="bi bi-layout-split me-2"></i>Open to the side
                                                     </button>
                                                 }
+                                                @if (node.ParentId is null && _workspace is not null)
+                                                {
+                                                    @foreach (var destination in _myWorkspaces.Where(workspace => workspace.Id != _workspace.Id))
+                                                    {
+                                                        <button type="button" class="dropdown-item" @onclick="() => MoveNodeToWorkspaceAsync(node, destination)">
+                                                            <i class="bi bi-box-arrow-right me-2"></i>Move to @(destination.Icon) @destination.Name
+                                                        </button>
+                                                    }
+                                                }
                                                 <button type="button" class="dropdown-item text-danger" @onclick="() => DeleteNodeAsync(node)">
                                                     <i class="bi bi-trash me-2"></i>Move to Trash
                                                 </button>
@@ -735,6 +769,95 @@
     </aside>
 
     <main class="sentinel-main @(_sidePageId is null ? "" : "has-side-pane")">
+        @if (_customizingSidebar)
+        {
+            <div class="modal d-block sentinel-workspace-modal" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="sentinel-customize-sidebar-title"
+                 @onkeydown="@(e => { if (e.Key == "Escape") _customizingSidebar = false; })">
+                <div class="modal-dialog modal-dialog-centered">
+                    <div class="modal-content">
+                        <div class="modal-header">
+                            <h2 class="modal-title h5" id="sentinel-customize-sidebar-title">Customize sidebar</h2>
+                            <button type="button" class="btn-close" aria-label="Close" @onclick="() => _customizingSidebar = false"></button>
+                        </div>
+                        <div class="modal-body">
+                            <p class="text-body-secondary small">Choose the sections shown above your pages, and their order. A section with nothing in it stays out of the way.</p>
+                            <ul class="list-group">
+                                @for (var index = 0; index < _sidebarLayout.Order.Count; index++)
+                                {
+                                    var section = _sidebarLayout.Order[index];
+                                    var position = index;
+                                    var visible = !_sidebarLayout.Hidden.Contains(section);
+                                    <li class="list-group-item d-flex align-items-center gap-2">
+                                        <input type="checkbox" class="form-check-input" id="@($"sidebar-section-{section}")" checked="@visible"
+                                               @onchange="e => ToggleSidebarSectionAsync(section, (bool)e.Value!)" />
+                                        <label class="form-check-label flex-grow-1" for="@($"sidebar-section-{section}")">@SentinelSidebarSections.Label(section)</label>
+                                        <button type="button" class="btn btn-sm btn-outline-secondary" disabled="@(position == 0)"
+                                                aria-label="@($"Move {SentinelSidebarSections.Label(section)} up")" @onclick="() => MoveSidebarSectionAsync(section, -1)"><i class="bi bi-chevron-up" aria-hidden="true"></i></button>
+                                        <button type="button" class="btn btn-sm btn-outline-secondary" disabled="@(position == _sidebarLayout.Order.Count - 1)"
+                                                aria-label="@($"Move {SentinelSidebarSections.Label(section)} down")" @onclick="() => MoveSidebarSectionAsync(section, 1)"><i class="bi bi-chevron-down" aria-hidden="true"></i></button>
+                                    </li>
+                                }
+                            </ul>
+                        </div>
+                        <div class="modal-footer">
+                            <button type="button" class="btn btn-outline-secondary me-auto" @onclick="ResetSidebarAsync">Reset</button>
+                            <button type="button" class="btn btn-primary" @onclick="() => _customizingSidebar = false">Done</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="modal-backdrop show"></div>
+        }
+        @* F-012 tabs and F-011 saved layouts (03-12-26): the pages and databases open as tabs, kept per person. *@
+        @if (VisibleTabs.Count > 0 || _savedLayouts.Count > 0)
+        {
+            <div class="sentinel-tabs" role="tablist" aria-label="Open pages">
+                @foreach (var tab in VisibleTabs)
+                {
+                    var active = IsActiveTab(tab.Tab);
+                    <div class="sentinel-tab @(active ? "is-active" : string.Empty)">
+                        <button type="button" role="tab" class="sentinel-tab-open" aria-selected="@(active ? "true" : "false")"
+                                @onclick="() => OpenTabAsync(tab.Tab)" disabled="@IsBusy" title="@tab.Title">
+                            <span aria-hidden="true">@tab.Icon</span>
+                            <span class="text-truncate">@tab.Title</span>
+                        </button>
+                        <button type="button" class="sentinel-tab-close" aria-label="@($"Close tab {tab.Title}")" title="Close tab"
+                                @onclick="() => CloseTabAsync(tab.Tab)" disabled="@IsBusy"><i class="bi bi-x" aria-hidden="true"></i></button>
+                    </div>
+                }
+                <div class="dropdown sentinel-tab-layouts">
+                    <button type="button" class="sentinel-tab-open dropdown-toggle" data-bs-toggle="dropdown" aria-expanded="false" title="Saved layouts">
+                        <i class="bi bi-window-stack" aria-hidden="true"></i><span class="visually-hidden">Saved layouts</span>
+                    </button>
+                    <ul class="dropdown-menu dropdown-menu-end">
+                        <li><button type="button" class="dropdown-item" @onclick="SaveLayoutAsync" disabled="@(VisibleTabs.Count == 0)"><i class="bi bi-save me-2"></i>Save this layout…</button></li>
+                        @if (_savedLayouts.Count > 0)
+                        {
+                            <li><hr class="dropdown-divider" /></li>
+                            <li><h6 class="dropdown-header">Restore a layout</h6></li>
+                            @foreach (var savedLayout in _savedLayouts)
+                            {
+                                <li class="d-flex align-items-center">
+                                    <button type="button" class="dropdown-item flex-grow-1" @onclick="() => RestoreLayoutAsync(savedLayout)">@savedLayout.Name
+                                        <small class="text-body-secondary ms-1">@savedLayout.Tabs.Count @(savedLayout.Tabs.Count == 1 ? "tab" : "tabs")</small></button>
+                                    <button type="button" class="btn btn-sm btn-link text-danger" aria-label="@($"Delete layout {savedLayout.Name}")" title="Delete layout"
+                                            @onclick="() => DeleteLayoutAsync(savedLayout)"><i class="bi bi-trash" aria-hidden="true"></i></button>
+                                </li>
+                            }
+                        }
+                    </ul>
+                </div>
+            </div>
+        }
+        @if (_showHome)
+        {
+            <SentinelHome Username="@CurrentUsername" Workspace="_workspace"
+                          Recents="HomeItems(Navigation.Recents)" Favorites="HomeItems(Navigation.Favorites)" MyWork="MyWork"
+                          Updated="RecentlyUpdated()" PageIds="@WikiPages.Select(page => page.Id).ToList()"
+                          PageCount="WikiPages.Count" DatabaseCount="WikiDatabases.Count" ChangedThisWeek="ChangedThisWeek()"
+                          OnOpen="OpenFromHomeAsync" OnOpenWork="OpenWorkFromHomeAsync" OnNewPage="NewPageFromHomeAsync" OnClose="() => _showHome = false" />
+        }
+        <div class="sentinel-main-content" hidden="@_showHome">
         @if (SelectedDatabaseId is { } openDatabaseId)
         {
             <WikiDatabaseEditor WikiDatabaseId="openDatabaseId"
@@ -925,6 +1048,20 @@
                                         <i class="bi bi-check-lg"></i>
                                     }
                                 </button>
+                                @foreach (var option in new (string Key, string Label, bool On)[] {
+                                    ("small", "Small text", Editor.IsSmallText == true),
+                                    ("outline", "Show outline", Editor.ShowOutline == true),
+                                    ("comments", "Hide comment buttons", Editor.HideDiscussions == true) })
+                                {
+                                    <button type="button" class="dropdown-item d-flex justify-content-between align-items-center"
+                                            @onclick="() => TogglePageStyle(option.Key)">
+                                        @option.Label
+                                        @if (option.On)
+                                        {
+                                            <i class="bi bi-check-lg"></i>
+                                        }
+                                    </button>
+                                }
                                 <div class="sentinel-style-menu-heading">Font</div>
                                 @foreach (var font in new (string? Value, string Label)[] { (null, "Default"), ("serif", "Serif"), ("mono", "Monospace") })
                                 {
@@ -988,9 +1125,19 @@
                     </div>
                 }
 
-                <div class="sentinel-document-canvas @(!string.IsNullOrWhiteSpace(Editor.CoverImageUrl) ? "has-cover" : string.Empty) @(Editor.IsFullWidth ? "is-full-width" : string.Empty) @(Editor.FontStyle is "serif" or "mono" ? $"sentinel-font-{Editor.FontStyle}" : string.Empty)">
+                <div class="sentinel-document-canvas @(!string.IsNullOrWhiteSpace(Editor.CoverImageUrl) ? "has-cover" : string.Empty) @(Editor.IsFullWidth ? "is-full-width" : string.Empty) @(Editor.FontStyle is "serif" or "mono" ? $"sentinel-font-{Editor.FontStyle}" : string.Empty) @(Editor.IsSmallText == true ? "is-small-text" : string.Empty) @(Editor.HideDiscussions == true ? "hide-discussions" : string.Empty)">
                     <DataAnnotationsValidator />
                     <ValidationSummary />
+                    @if (OutlineHeadings() is { Count: > 0 } outline)
+                    {
+                        <nav class="sentinel-outline" aria-label="Page outline">
+                            <div class="sentinel-outline-title">Outline</div>
+                            @foreach (var heading in outline)
+                            {
+                                <button type="button" class="sentinel-outline-item level-@heading.Level" @onclick="() => ScrollToBlockAsync(heading.Id)">@heading.Text</button>
+                            }
+                        </nav>
+                    }
 
                     @if (!EditLocked && (string.IsNullOrWhiteSpace(Editor.CoverImageUrl) || string.IsNullOrWhiteSpace(Editor.Icon)))
                     {
@@ -1044,10 +1191,22 @@
                     @if (_showIconPicker)
                     {
                         <div class="wiki-icon-picker border rounded-3 p-2 mb-3">
-                            <div class="wiki-icon-picker-grid">
-                                @foreach (var emoji in CommonPageIcons)
+                            @* F-224 (03-12-26): search every emoji by name, or browse by category. *@
+                            <div class="d-flex flex-wrap gap-2 mb-2">
+                                <input class="form-control form-control-sm wiki-icon-picker-search" type="search" placeholder="Search emoji (e.g. rocket)"
+                                       aria-label="Search emoji" value="@_iconSearch" @oninput="e => _iconSearch = e.Value?.ToString() ?? string.Empty" />
+                                <select class="form-select form-select-sm wiki-icon-picker-category" aria-label="Emoji category" @bind="_iconCategory">
+                                    <option value="">Suggested</option>
+                                    @foreach (var category in SentinelEmojis.Categories)
+                                    {
+                                        <option value="@category">@category</option>
+                                    }
+                                </select>
+                            </div>
+                            <div class="wiki-icon-picker-grid" role="listbox" aria-label="Emoji">
+                                @foreach (var emoji in IconPickerChoices())
                                 {
-                                    <button type="button" class="wiki-icon-picker-option" @onclick="() => SelectIcon(emoji)">@emoji</button>
+                                    <button type="button" class="wiki-icon-picker-option" role="option" title="@emoji.Name" aria-label="@emoji.Name" @onclick="() => SelectIcon(emoji.Emoji)">@emoji.Emoji</button>
                                 }
                             </div>
                             <div class="d-flex align-items-center gap-2 mt-2">
@@ -1148,6 +1307,7 @@
             </EditForm>
         </div>
         }
+        </div>
         @if (_sidePageId is { } sidePageId)
         {
             <SentinelSidePane @ref="_sidePane" WikiPageId="sidePageId" OnClose="() => _sidePageId = null"
@@ -1755,7 +1915,18 @@
     {
         _showIconPicker = !_showIconPicker;
         _customIconInput = string.Empty;
+        _iconSearch = string.Empty;
+        _iconCategory = string.Empty;
     }
+
+    private string _iconSearch = string.Empty;
+    private string _iconCategory = string.Empty;
+
+    // Typed search wins; otherwise a chosen category, otherwise the common page icons.
+    private IEnumerable<SentinelEmoji> IconPickerChoices() =>
+        !string.IsNullOrWhiteSpace(_iconSearch) ? SentinelEmojis.Search(_iconSearch, 64)
+        : _iconCategory.Length > 0 ? SentinelEmojis.All.Where(item => item.Category == _iconCategory)
+        : CommonPageIcons.Select(icon => SentinelEmojis.All.FirstOrDefault(item => item.Emoji == icon) ?? new SentinelEmoji(icon, "icon", string.Empty, string.Empty));
 
     private void SelectIcon(string icon)
     {
@@ -1830,6 +2001,34 @@
 
     // Button blocks (wiki-block-editor.js createButtonSettings). Automation is Admin-only, so
     // only Admins see workflows to pick or can run one; everyone else gets an empty list.
+    // F-556: chosen blocks become a database under the open page; the editor swaps them for it.
+    public sealed record BlockRowSeedDto(string Title, bool? Done);
+
+    [JSInvokable]
+    public async Task<object?> ConvertBlocksToDatabase(string? title, List<BlockRowSeedDto> rows)
+    {
+        if (SelectedPageId is not { } pageId || !_canEditPage) return null;
+        try
+        {
+            var database = await SentinelBlocksToDatabase.ConvertAsync(WikiDatabaseService, pageId, title,
+                rows.Select(row => new SentinelBlockRowSeed(row.Title, row.Done)).ToList(), await CurrentUserNameAsync());
+            await LoadTreeAsync(selectFirstPage: false);
+            StateHasChanged();
+            return new { id = database.Id, title = database.Title, icon = database.Icon ?? string.Empty };
+        }
+        catch (ArgumentException ex)
+        {
+            ErrorMessage = ex.Message;
+            StateHasChanged();
+            return null;
+        }
+    }
+
+    // F-205: the sandboxed frame for a custom HTML block on the open page.
+    [JSInvokable]
+    public string? HtmlBlockFrameUrl(string blockId, string html) =>
+        SelectedPageId is { } pageId && Guid.TryParse(blockId, out var id) ? SentinelHtmlBlocks.Url(pageId, id, html) : null;
+
     [JSInvokable]
     public async Task<IReadOnlyList<ButtonWorkflowOption>> ListButtonWorkflows()
     {
@@ -3036,6 +3235,8 @@
         CursorTracker.Moved += HandleCursorsMoved;
         CollaborationNotifier.ContentSaved += HandleContentSaved;
         TreeChanges.Changed += HandleTreeChanged;
+        await LoadCurrentWorkspaceAsync();
+        await LoadLayoutPreferencesAsync();
         await LoadTreeAsync(selectFirstPage: false);
         await LoadWorkspaceNavigationAsync();
         await RestoreLastOpenedItemAsync();
@@ -3044,6 +3245,9 @@
         if (query.TryGetValue("page", out var requestedPage)
             && Guid.TryParse(requestedPage.ToString(), out var requestedPageId))
         {
+            // F-030: a link to one block scrolls to it once the page's editor is up.
+            if (query.TryGetValue("block", out var requestedBlock) && Guid.TryParse(requestedBlock.ToString(), out var requestedBlockId))
+                _pendingScrollBlockId = requestedBlockId;
             await OpenPageAsync(requestedPageId);
         }
         else if (query.TryGetValue("database", out var requestedDatabase)
@@ -3120,6 +3324,235 @@
     // else's private page reveals nothing, and a share that's removed takes the page away.
     // This circuit's own saves already reloaded the tree, so they're skipped.
     private CancellationTokenSource? _treeReloadDelay;
+
+    // ---- Workspaces (E-001 / F-001 / F-281, 03-12-26) ----
+    private SentinelWorkspaceView? _workspace;
+
+    private IReadOnlyList<SentinelWorkspaceView> _myWorkspaces = [];
+
+    private async Task LoadCurrentWorkspaceAsync()
+    {
+        try
+        {
+            _workspace = await WorkspaceManager.GetCurrentAsync(CurrentUsername);
+            _myWorkspaces = await WorkspaceManager.ListMineAsync(CurrentUsername);
+        }
+        catch (InvalidOperationException ex)
+        {
+            Logger.LogWarning(ex, "Loading the current Sentinel workspace failed.");
+            _workspace = null;
+        }
+        ApplyWorkspaceScope();
+    }
+
+    // New top-level pages land in the open workspace; personal is stored as null so it keeps
+    // following its owner.
+    private void ApplyWorkspaceScope() =>
+        WorkspaceScope.CreateIn = _workspace is null or { IsPersonal: true, IsOwner: true } ? null : _workspace.Id;
+
+    private async Task SwitchWorkspaceAsync(SentinelWorkspaceView workspace)
+    {
+        try
+        {
+            await WorkspaceManager.MarkOpenedAsync(workspace.Id, CurrentUsername);
+        }
+        catch (InvalidOperationException ex)
+        {
+            ErrorMessage = ex.Message;
+            return;
+        }
+        _workspace = workspace;
+        try { _myWorkspaces = await WorkspaceManager.ListMineAsync(CurrentUsername); }
+        catch (InvalidOperationException ex) { Logger.LogWarning(ex, "Listing Sentinel workspaces failed."); }
+        ApplyWorkspaceScope();
+        await LoadTreeAsync(selectFirstPage: false);
+    }
+
+    // ---- F-285 Home / F-625 dashboard (03-12-26) ----
+    private bool _showHome;
+
+    // Recents and favorites in the open workspace only.
+    private IReadOnlyList<SentinelNavigationItem> HomeItems(IReadOnlyList<SentinelNavigationItem> items) => items
+        .Where(item => item.IsDatabase ? WikiDatabases.Any(database => database.Id == item.Id) : WikiPages.Any(page => page.Id == item.Id))
+        .ToList();
+
+    private IReadOnlyList<SentinelHome.UpdatedItem> RecentlyUpdated() => WikiPages
+        .Select(page => new SentinelHome.UpdatedItem(page.Id, false, page.Title, page.Icon, page.UpdatedAt ?? page.CreatedAt, page.UpdatedBy ?? page.CreatedBy))
+        .Concat(WikiDatabases.Select(database => new SentinelHome.UpdatedItem(database.Id, true, database.Title, database.Icon, database.UpdatedAt ?? database.CreatedAt, database.UpdatedBy ?? database.CreatedBy)))
+        .OrderByDescending(item => item.At.UtcTicks)
+        .Take(8)
+        .ToList();
+
+    private int ChangedThisWeek()
+    {
+        var since = DateTimeOffset.UtcNow.AddDays(-7).UtcTicks;
+        return WikiPages.Count(page => (page.UpdatedAt ?? page.CreatedAt).UtcTicks >= since)
+            + WikiDatabases.Count(database => (database.UpdatedAt ?? database.CreatedAt).UtcTicks >= since);
+    }
+
+    private async Task OpenFromHomeAsync(SentinelTab item)
+    {
+        _showHome = false;
+        await OpenTabAsync(item);
+    }
+
+    private async Task OpenWorkFromHomeAsync(SentinelMyWorkItem item)
+    {
+        _showHome = false;
+        await OpenMyWorkItemAsync(item);
+    }
+
+    private async Task NewPageFromHomeAsync()
+    {
+        _showHome = false;
+        await NewBlankPageAsync();
+    }
+
+    // ---- F-283 sidebar sections, F-012 tabs, F-011 saved layouts (03-12-26) ----
+    private SentinelSidebarSections.Layout _sidebarLayout = SentinelSidebarSections.Parse(null);
+    private bool _customizingSidebar;
+    private IReadOnlyList<SentinelTab> _tabs = [];
+    private IReadOnlyList<SentinelSavedLayout> _savedLayouts = [];
+    private IEnumerable<string> VisibleSidebarSections => _sidebarLayout.Visible;
+
+    private sealed record VisibleTab(SentinelTab Tab, string Title, string Icon);
+
+    // Tabs for items in the open workspace; tabs elsewhere stay saved and show again there.
+    private IReadOnlyList<VisibleTab> VisibleTabs => _tabs
+        .Select(tab => tab.IsDatabase
+            ? WikiDatabases.FirstOrDefault(item => item.Id == tab.Id) is { } database
+                ? new VisibleTab(tab, string.IsNullOrWhiteSpace(database.Title) ? "Untitled" : database.Title, string.IsNullOrWhiteSpace(database.Icon) ? "🗄️" : database.Icon)
+                : null
+            : WikiPages.FirstOrDefault(item => item.Id == tab.Id) is { } page
+                ? new VisibleTab(tab, string.IsNullOrWhiteSpace(page.Title) ? "Untitled" : page.Title, string.IsNullOrWhiteSpace(page.Icon) ? "📄" : page.Icon)
+                : null)
+        .OfType<VisibleTab>()
+        .ToList();
+
+    private bool IsActiveTab(SentinelTab tab) => tab.IsDatabase ? SelectedDatabaseId == tab.Id : SelectedDatabaseId is null && SelectedPageId == tab.Id;
+
+    private async Task LoadLayoutPreferencesAsync()
+    {
+        try
+        {
+            _sidebarLayout = SentinelSidebarSections.Parse(await Preferences.GetAsync(CurrentUsername, GwsBusinessSuite.Application.AdminPortal.UserPreferenceRules.SentinelSidebar));
+            _tabs = SentinelTabs.ParseTabs(await Preferences.GetAsync(CurrentUsername, GwsBusinessSuite.Application.AdminPortal.UserPreferenceRules.SentinelTabs));
+            _savedLayouts = SentinelTabs.ParseLayouts(await Preferences.GetAsync(CurrentUsername, GwsBusinessSuite.Application.AdminPortal.UserPreferenceRules.SentinelLayouts));
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
+        {
+            Logger.LogWarning(ex, "Loading Sentinel layout preferences failed.");
+        }
+    }
+
+    private async Task SavePreferenceAsync(string key, string value)
+    {
+        try { await Preferences.SetAsync(CurrentUsername, key, value); }
+        catch (ArgumentException ex) { ErrorMessage = ex.Message; }
+    }
+
+    private Task SaveSidebarAsync() => SavePreferenceAsync(GwsBusinessSuite.Application.AdminPortal.UserPreferenceRules.SentinelSidebar, SentinelSidebarSections.Serialize(_sidebarLayout));
+
+    private Task ToggleSidebarSectionAsync(string section, bool visible)
+    {
+        _sidebarLayout = SentinelSidebarSections.Toggle(_sidebarLayout, section, visible);
+        return SaveSidebarAsync();
+    }
+
+    private Task MoveSidebarSectionAsync(string section, int offset)
+    {
+        _sidebarLayout = SentinelSidebarSections.Move(_sidebarLayout, section, offset);
+        return SaveSidebarAsync();
+    }
+
+    private Task ResetSidebarAsync()
+    {
+        _sidebarLayout = SentinelSidebarSections.Parse(null);
+        return SaveSidebarAsync();
+    }
+
+    private async Task TrackTabAsync(SentinelTab tab)
+    {
+        var next = SentinelTabs.Open(_tabs, tab);
+        if (ReferenceEquals(next, _tabs)) return;
+        _tabs = next;
+        await SavePreferenceAsync(GwsBusinessSuite.Application.AdminPortal.UserPreferenceRules.SentinelTabs, SentinelTabs.SerializeTabs(_tabs));
+    }
+
+    private Task OpenTabAsync(SentinelTab tab) => tab.IsDatabase ? OpenDatabaseAsync(tab.Id) : OpenPageAsync(tab.Id);
+
+    private async Task CloseTabAsync(SentinelTab tab)
+    {
+        var active = _tabs.FirstOrDefault(IsActiveTab);
+        var (tabs, next) = SentinelTabs.Close(_tabs, tab, active);
+        _tabs = tabs;
+        await SavePreferenceAsync(GwsBusinessSuite.Application.AdminPortal.UserPreferenceRules.SentinelTabs, SentinelTabs.SerializeTabs(_tabs));
+        if (next is not null) await OpenTabAsync(next);
+    }
+
+    private async Task SaveLayoutAsync()
+    {
+        var name = await JS.InvokeAsync<string?>("gwsPrompt.ask", "Name this layout (its tabs and the page open to the side):", "");
+        if (string.IsNullOrWhiteSpace(name)) return;
+        try
+        {
+            _savedLayouts = SentinelTabs.SaveLayout(_savedLayouts, new SentinelSavedLayout(name, VisibleTabs.Select(tab => tab.Tab).ToList(), _sidePageId));
+        }
+        catch (ArgumentException ex)
+        {
+            ErrorMessage = ex.Message;
+            return;
+        }
+        await SavePreferenceAsync(GwsBusinessSuite.Application.AdminPortal.UserPreferenceRules.SentinelLayouts, SentinelTabs.SerializeLayouts(_savedLayouts));
+        StatusMessage = $"Saved the layout '{name.Trim()}'.";
+    }
+
+    private async Task RestoreLayoutAsync(SentinelSavedLayout layout)
+    {
+        _tabs = layout.Tabs;
+        await SavePreferenceAsync(GwsBusinessSuite.Application.AdminPortal.UserPreferenceRules.SentinelTabs, SentinelTabs.SerializeTabs(_tabs));
+        if (layout.Tabs.Count > 0) await OpenTabAsync(layout.Tabs[0]);
+        if (layout.SidePageId is { } side && side != SelectedPageId && WikiPages.Any(page => page.Id == side)) _sidePageId = side;
+    }
+
+    private async Task DeleteLayoutAsync(SentinelSavedLayout layout)
+    {
+        _savedLayouts = _savedLayouts.Where(item => item != layout).ToList();
+        await SavePreferenceAsync(GwsBusinessSuite.Application.AdminPortal.UserPreferenceRules.SentinelLayouts, SentinelTabs.SerializeLayouts(_savedLayouts));
+    }
+
+    // A link, search result or favorite can open something in another workspace: the sidebar
+    // follows it there, so the tree shows where it lives.
+    private async Task FollowIntoWorkspaceAsync(Guid id, bool isDatabase)
+    {
+        if (_workspace is null) return;
+        if (isDatabase ? WikiDatabases.Any(item => item.Id == id) : WikiPages.Any(item => item.Id == id)) return;
+        try
+        {
+            if (await WorkspaceManager.WorkspaceOfAsync(id, isDatabase) is not { } workspaceId || workspaceId == _workspace.Id) return;
+            if (_myWorkspaces.FirstOrDefault(item => item.Id == workspaceId) is not { } destination) return;
+            await WorkspaceManager.MarkOpenedAsync(destination.Id, CurrentUsername);
+            _workspace = destination;
+            ApplyWorkspaceScope();
+            await LoadTreeAsync(selectFirstPage: false);
+        }
+        catch (InvalidOperationException ex)
+        {
+            Logger.LogWarning(ex, "Following an item into its Sentinel workspace failed.");
+        }
+    }
+
+    // A top-level page or database, with everything under it, to another workspace (owner only).
+    private async Task MoveNodeToWorkspaceAsync(WikiTreeNode node, SentinelWorkspaceView destination)
+    {
+        _openRowMenuNodeId = null;
+        await Work(async () =>
+        {
+            await WorkspaceManager.MoveToWorkspaceAsync(node.Id, node.IsDatabase, destination.Id, CurrentUsername);
+            await LoadTreeAsync(selectFirstPage: false);
+            StatusMessage = $"Moved '{node.Title}' to {destination.Name}.";
+        });
+    }
 
     private void HandleTreeChanged(SentinelTreeChanged change)
     {
@@ -3379,6 +3812,7 @@
             if (EditLocked) await _blockEditorModule.InvokeVoidAsync("setLocked", _blockEditorContainer, true);
             _blockEditorInitialized = true;
             _blockEditorSyncedGeneration = _editorGeneration;
+            await ScrollToPendingBlockAsync();
         }
         else if (SelectedDatabaseId is null && _blockEditorSyncedGeneration != _editorGeneration)
         {
@@ -3398,6 +3832,7 @@
             // the render tree. Reinitializing, rather than assuming the old WeakMap state still
             // owns this ElementReference, guarantees a loaded page renders its persisted blocks.
             await blockEditorModule.InvokeVoidAsync("setRemoteCursors", _blockEditorContainer, BuildRemoteCursorPayload());
+            await ScrollToPendingBlockAsync();
             _blockEditorSyncedGeneration = _editorGeneration;
         }
 
@@ -3702,6 +4137,21 @@
                 TrashedDatabases = TrashedDatabases.Where(database => manageableTrashTargets.Contains(
                     new SentinelAccessTarget(database.Id, IsDatabase: true))).ToList();
             }
+            if (_workspace is not null)
+            {
+                // F-281: the sidebar shows one workspace at a time.
+                var inWorkspace = await WorkspaceManager.FilterToWorkspaceAsync(
+                    WikiPages.Select(page => new SentinelAccessTarget(page.Id, IsDatabase: false))
+                        .Concat(WikiDatabases.Select(database => new SentinelAccessTarget(database.Id, IsDatabase: true)))
+                        .Concat(TrashedPages.Select(page => new SentinelAccessTarget(page.Id, IsDatabase: false)))
+                        .Concat(TrashedDatabases.Select(database => new SentinelAccessTarget(database.Id, IsDatabase: true)))
+                        .ToList(),
+                    _workspace.Id);
+                WikiPages = WikiPages.Where(page => inWorkspace.Contains(new SentinelAccessTarget(page.Id, IsDatabase: false))).ToList();
+                WikiDatabases = WikiDatabases.Where(database => inWorkspace.Contains(new SentinelAccessTarget(database.Id, IsDatabase: true))).ToList();
+                TrashedPages = TrashedPages.Where(page => inWorkspace.Contains(new SentinelAccessTarget(page.Id, IsDatabase: false))).ToList();
+                TrashedDatabases = TrashedDatabases.Where(database => inWorkspace.Contains(new SentinelAccessTarget(database.Id, IsDatabase: true))).ToList();
+            }
             if (selectFirstPage && WikiPages.Count > 0)
             {
                 await OpenPageAsync(WikiPages[0].Id);
@@ -3974,6 +4424,8 @@
             return;
         }
         _canEditOpenDatabase = await CanAccessPageOrDatabaseAsync(wikiDatabaseId, isDatabase: true, SentinelAccessLevels.Edit);
+        await FollowIntoWorkspaceAsync(wikiDatabaseId, isDatabase: true);
+        await TrackTabAsync(new SentinelTab(wikiDatabaseId, true));
 
         PushCurrentLocationToBackStack(recordHistory, newPageId: null, newDatabaseId: wikiDatabaseId);
         _mobileWorkspaceNavOpen = false;
@@ -4138,6 +4590,7 @@
         // UI instead of navigating straight past it.
         await FlushAutosaveAsync();
         if (PageConflict is not null) return;
+        await FollowIntoWorkspaceAsync(wikiPageId, isDatabase: false);
         // The same page never stays open in both panes.
         if (_sidePageId == wikiPageId)
         {
@@ -4184,6 +4637,7 @@
             SelectedDatabaseId = null;
             LeaveCursorTracking();
             SelectedPageId = page.Id;
+            await TrackTabAsync(new SentinelTab(page.Id, false));
             // SentinelGPT's agent: "this page" is the one open here (the panel still reads the text on screen).
             Assistant.Set(new GwsBusinessSuite.Application.Assistant.AssistantPageContext("Sentinel", "Sentinel page", page.Title, RecordId: page.Id.ToString()));
             _dailyNoteDate = DailyNotes.DateFromSystemKey(page.SystemKey);
@@ -4202,7 +4656,10 @@
                 CoverImageUrl = page.CoverImageUrl,
                 ParentWikiPageId = page.ParentWikiPageId,
                 IsFullWidth = page.IsFullWidth,
-                FontStyle = page.FontStyle
+                FontStyle = page.FontStyle,
+                IsSmallText = page.IsSmallText,
+                HideDiscussions = page.HideDiscussions,
+                ShowOutline = page.ShowOutline
             };
             _editorGeneration++;
             PageConflict = null;
@@ -5112,6 +5569,50 @@
     {
         Editor.FontStyle = fontStyle;
         ScheduleAutosave();
+    }
+
+    // F-232 small text, F-236 outline, F-235 comment buttons (03-12-26).
+    private void TogglePageStyle(string key)
+    {
+        switch (key)
+        {
+            case "small": Editor.IsSmallText = Editor.IsSmallText != true; break;
+            case "outline": Editor.ShowOutline = Editor.ShowOutline != true; break;
+            case "comments": Editor.HideDiscussions = Editor.HideDiscussions != true; break;
+        }
+        ScheduleAutosave();
+    }
+
+    // The page's headings for the floating outline, from what the editor last reported.
+    private IReadOnlyList<(Guid Id, int Level, string Text)> OutlineHeadings() =>
+        Editor.ShowOutline == true
+            ? WikiBlockJson.ParseBlocks(Editor.BlocksJson)
+                .Where(block => block.Type is WikiBlockTypes.Heading1 or WikiBlockTypes.Heading2 or WikiBlockTypes.Heading3 && block.PlainText.Trim().Length > 0)
+                .Select(block => (block.Id, block.Type == WikiBlockTypes.Heading1 ? 1 : block.Type == WikiBlockTypes.Heading2 ? 2 : 3, block.PlainText.Trim()))
+                .ToList()
+            : [];
+
+    private Guid? _pendingScrollBlockId;
+
+    private async Task ScrollToPendingBlockAsync()
+    {
+        if (_pendingScrollBlockId is not { } blockId) return;
+        _pendingScrollBlockId = null;
+        await ScrollToBlockAsync(blockId);
+    }
+
+    // F-030: a link to one block of the open page, for the block menu's "Copy link to block".
+    [JSInvokable]
+    public string? BlockLink(string blockId) =>
+        SelectedPageId is { } pageId && Guid.TryParse(blockId, out var id)
+            ? Navigator.ToAbsoluteUri($"admin/sentinel?page={pageId}&block={id}").ToString()
+            : null;
+
+    private async Task ScrollToBlockAsync(Guid blockId)
+    {
+        if (_blockEditorModule is null) return;
+        try { await _blockEditorModule.InvokeVoidAsync("scrollToBlock", _blockEditorContainer, blockId.ToString()); }
+        catch (Exception ex) when (ex is JSException or JSDisconnectedException or ObjectDisposedException) { }
     }
 
     private async Task ToggleFavoriteAsync(Guid targetId, bool isDatabase)

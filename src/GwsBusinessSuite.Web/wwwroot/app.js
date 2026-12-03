@@ -844,7 +844,13 @@
 			if (event.target.closest('[data-gws-shortcuts-close]')) closeShortcuts();
 			if (event.target.closest('[data-gws-theme-toggle]')) toggleTheme();
 			if (event.target.closest('[data-gws-focus-toggle]')) toggleFocusMode();
-			if (event.target.closest('[data-gws-print]')) window.print();
+			// data-gws-print="timeline" (F-422) prints just that part of the page (app.css @media print).
+			var printTrigger = event.target.closest('[data-gws-print]');
+			if (printTrigger) {
+				var printScope = printTrigger.getAttribute('data-gws-print');
+				if (printScope) document.body.dataset.printScope = printScope;
+				window.print();
+			}
 			var focusTrigger = event.target.closest('[data-gws-focus]');
 			if (focusTrigger) focusField(focusTrigger.getAttribute('data-gws-focus'));
 		});
@@ -1583,3 +1589,6 @@ window.gwsReader = {
 	stop: function () { if (this.canSpeak()) window.speechSynthesis.cancel(); },
 	speaking: function () { return this.canSpeak() && (window.speechSynthesis.speaking || window.speechSynthesis.pending); }
 };
+
+// F-422: a scoped print (data-gws-print="timeline") clears its scope once the print dialog closes.
+window.addEventListener('afterprint', function () { delete document.body.dataset.printScope; });

@@ -59,13 +59,16 @@ public static class WikiBlockTypes
     // Mind map (28-11-26): the tree in props["doc"], drawn by sentinel-mindmap.js (jsMind); the rich
     // text is its topics, rebuilt on save (SentinelMindMap).
     public const string MindMap = "mindmap";
+    // Custom HTML (F-205, 03-12-26): markup in props["html"], shown in Sentinel only, in a
+    // sandboxed frame of its own (SentinelHtmlBlocks). Exports and public shares leave it out.
+    public const string Html = "html";
 
     public static readonly IReadOnlyList<string> All =
     [
         Paragraph, Heading1, Heading2, Heading3, BulletedListItem, NumberedListItem,
         ToDo, Toggle, Quote, Callout, Code, Divider, Image, Embed, Video, Audio, File, Pdf,
         PageLink, LinkedDatabase, InlineDatabase,
-        Table, Equation, Diagram, Business, Canvas, MindMap, Breadcrumb, TableOfContents, Button, SyncedBlock, Columns, Tab, Markdown
+        Table, Equation, Diagram, Business, Canvas, MindMap, Html, Breadcrumb, TableOfContents, Button, SyncedBlock, Columns, Tab, Markdown
     ];
 
     public static bool IsListItem(string type) => type is BulletedListItem or NumberedListItem;
@@ -80,7 +83,9 @@ public sealed record WikiRichTextSpan(
     bool Code = false,
     string? Link = null,
     string? TextColor = null,
-    string? BackgroundColor = null);
+    string? BackgroundColor = null,
+    // F-198 (03-12-26): an inline equation - Text is its LaTeX source, drawn with KaTeX.
+    bool Equation = false);
 
 // A named pane inside a Tab block. Tab blocks keep these in Props["tabsJson"] so each
 // label travels with its rich-text content when tabs are reordered in the browser editor.

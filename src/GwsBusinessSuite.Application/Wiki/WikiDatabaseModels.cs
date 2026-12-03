@@ -37,7 +37,9 @@ public sealed record WikiDatabasePropertyConfiguration(
     // Text-shaped properties only (Text/Url/Email/Phone) - a .NET regex the value must match.
     // An invalid pattern is treated as "no pattern" rather than rejecting every value (see
     // WikiDatabasePropertyValidation), so a typo in the pattern can't lock the whole property.
-    string? ValidationPattern = null)
+    string? ValidationPattern = null,
+    // F-260 (03-12-26): Number properties only - how values show (WikiNumberFormats).
+    string? NumberFormat = null)
 {
     public static WikiDatabasePropertyConfiguration Empty { get; } = new([], null, null, null, null, null, null);
 }
@@ -76,6 +78,9 @@ public static class WikiDatabaseRollupAggregations
 public sealed record WikiDatabaseFilter(string PropertyId, string Operator, string Value);
 
 public sealed record WikiDatabaseSort(string PropertyId, string Direction);
+
+// F-261 conditional colouring: a filter-shaped condition and one of WikiRichTextColors.
+public sealed record WikiDatabaseColorRule(WikiDatabaseFilter Condition, string Color);
 
 // A nested AND/OR filter tree, mirroring Notion's filter-group builder. Kept as a separate,
 // optional field alongside the legacy flat WikiDatabaseFilter list (rather than replacing it)
@@ -140,7 +145,20 @@ public sealed record WikiDatabaseViewConfig(
     WikiDatabaseFormSettings? FormSettings = null,
     // Timeline view only: a second Date property read as each row's end, so bars span start to
     // end and can be stretched. GroupByPropertyId stays the start; null keeps one-day markers.
-    string? TimelineEndPropertyId = null)
+    string? TimelineEndPropertyId = null,
+    // F-261 (03-12-26): rows matching a rule take its colour (the first matching rule wins).
+    IReadOnlyList<WikiDatabaseColorRule>? ColorRules = null,
+    // F-528 / F-529 (03-12-26): a table view without cell borders, or without its New row button.
+    bool HideGridlines = false,
+    bool HideNewRowButton = false,
+    // F-270 / F-081 (03-12-26): table cells wrap long text; the title column stays put while scrolling.
+    bool WrapCells = false,
+    bool FreezeFirstColumn = false,
+    // Workload view: the Number property summed per day (null counts items) and the daily capacity.
+    string? EstimatePropertyId = null,
+    decimal? WorkloadCapacity = null,
+    // Embed view: the address it shows.
+    string? EmbedUrl = null)
 {
     public static WikiDatabaseViewConfig Empty { get; } = new([], [], null, null, [], [], new Dictionary<string, string>(), null, null, null, null);
 }
@@ -239,7 +257,15 @@ public static class WikiDatabaseViewConfigJson
                     parsed.ChartType,
                     parsed.SecondaryGroupByPropertyId,
                     parsed.FormSettings,
-                    parsed.TimelineEndPropertyId);
+                    parsed.TimelineEndPropertyId,
+                    parsed.ColorRules,
+                    parsed.HideGridlines,
+                    parsed.HideNewRowButton,
+                    parsed.WrapCells,
+                    parsed.FreezeFirstColumn,
+                    parsed.EstimatePropertyId,
+                    parsed.WorkloadCapacity,
+                    parsed.EmbedUrl);
         }
         catch (JsonException) { return WikiDatabaseViewConfig.Empty; }
     }
@@ -272,6 +298,7 @@ public sealed class WikiDatabasePropertyEditor
     public decimal? MinValue { get; set; }
     public decimal? MaxValue { get; set; }
     public string? ValidationPattern { get; set; }
+    public string? NumberFormat { get; set; }
 }
 
 public sealed class WikiDatabaseRowEditor
@@ -399,7 +426,9 @@ public static class WikiPropertyValues
             WikiDatabasePropertyTypes.CreatedBy => rowCreatedBy ?? string.Empty,
             WikiDatabasePropertyTypes.LastEditedBy => rowUpdatedBy ?? rowCreatedBy ?? string.Empty,
             WikiDatabasePropertyTypes.Checkbox => GetCheckbox(values, property.Id) ? "✓" : string.Empty,
-            WikiDatabasePropertyTypes.Number => GetNumber(values, property.Id)?.ToString() ?? string.Empty,
+            WikiDatabasePropertyTypes.Number => GetNumber(values, property.Id) is { } number
+                ? WikiNumberFormats.Format(number, WikiDatabasePropertyConfig.Parse(property).NumberFormat)
+                : string.Empty,
             WikiDatabasePropertyTypes.Date => GetDate(values, property.Id)?.ToLocalTime().ToString("dd-MM-yy") ?? string.Empty,
             // Uploaded files show by name rather than as their stored "sentinel-file:..." reference.
             WikiDatabasePropertyTypes.Files =>
@@ -475,7 +504,7 @@ public static class WikiDatabasePropertyConfig
                     parsed.RollupPropertyId, parsed.RollupAggregation,
                     parsed.AutomationWorkflowId, parsed.ButtonLabel, parsed.UniqueIdPrefix,
                     parsed.AiPromptTemplate, parsed.AiModel,
-                    parsed.IsRequired, parsed.MinValue, parsed.MaxValue, parsed.ValidationPattern);
+                    parsed.IsRequired, parsed.MinValue, parsed.MaxValue, parsed.ValidationPattern, parsed.NumberFormat);
         }
         catch (JsonException) { return WikiDatabasePropertyConfiguration.Empty; }
     }
@@ -503,7 +532,8 @@ public static class WikiDatabasePropertyConfig
             configuration.IsRequired,
             configuration.MinValue,
             configuration.MaxValue,
-            configuration.ValidationPattern), WikiPropertyValues.Options);
+            configuration.ValidationPattern,
+            configuration.NumberFormat), WikiPropertyValues.Options);
 
     private sealed record PropertyConfigDto(
         IReadOnlyList<WikiDatabasePropertyOption>? Options,
@@ -521,7 +551,46 @@ public static class WikiDatabasePropertyConfig
         bool IsRequired = false,
         decimal? MinValue = null,
         decimal? MaxValue = null,
-        string? ValidationPattern = null);
+        string? ValidationPattern = null,
+        string? NumberFormat = null);
+}
+
+// F-260 number formats (03-12-26). Written out by hand, never through a culture's currency
+// format: CI and the container run with the invariant culture, where "C" prints "¤".
+public static class WikiNumberFormats
+{
+    public const string Plain = "number";
+    public const string Commas = "commas";
+    public const string Percent = "percent";
+    public const string Dollar = "dollar";
+    public const string Euro = "euro";
+    public const string Pound = "pound";
+    public const string Yen = "yen";
+
+    public static readonly IReadOnlyList<(string Key, string Label)> All =
+    [
+        (Plain, "Number"), (Commas, "Number with commas"), (Percent, "Percent"),
+        (Dollar, "US dollar"), (Euro, "Euro"), (Pound, "Pound"), (Yen, "Yen")
+    ];
+
+    public static bool IsKnown(string? format) => format is not null && All.Any(item => item.Key == format);
+
+    public static string Format(decimal value, string? format)
+    {
+        var invariant = System.Globalization.CultureInfo.InvariantCulture;
+        string Money(string symbol, string pattern) =>
+            (value < 0 ? "-" : string.Empty) + symbol + Math.Abs(value).ToString(pattern, invariant);
+        return format switch
+        {
+            Commas => value.ToString("#,##0.##########", invariant),
+            Percent => value.ToString("0.##", invariant) + "%",
+            Dollar => Money("$", "#,##0.00"),
+            Euro => Money("€", "#,##0.00"),
+            Pound => Money("£", "#,##0.00"),
+            Yen => Money("¥", "#,##0"),
+            _ => value.ToString(invariant)
+        };
+    }
 }
 
 // Property-level validation (Required, Number min/max, a regex pattern for text-shaped
@@ -666,6 +735,56 @@ public static class WikiDatabaseViewLogic
         var results = group.Conditions.Select(condition => MatchesFilter(row, propertiesById, condition))
             .Concat(group.Groups.Select(nested => MatchesGroup(row, propertiesById, nested)));
         return group.Combinator == WikiDatabaseFilterGroup.Or ? results.Any(matched => matched) : results.All(matched => matched);
+    }
+
+    // F-268 quick filters and F-434 Me mode (03-12-26): a person's own narrowing of a view, never
+    // saved to it. Picks are property -> option id (select, status, multi-select), "true"/"false"
+    // (checkbox) or a username (person). Me keeps rows that name the person in any Person
+    // property, or, in a database with none, the rows they created.
+    public static IReadOnlyList<WikiDatabaseRow> ApplyQuickFilters(IReadOnlyList<WikiDatabaseRow> rows, IReadOnlyList<WikiDatabaseProperty> properties,
+        IReadOnlyDictionary<Guid, string> picks, string? me)
+    {
+        var byId = properties.ToDictionary(property => property.Id);
+        var people = properties.Where(property => property.Type == WikiDatabasePropertyTypes.Person).Select(property => property.Id).ToList();
+        return rows.Where(row =>
+        {
+            var values = WikiPropertyValues.ParseObject(row.PropertyValuesJson);
+            foreach (var (propertyId, pick) in picks)
+            {
+                if (string.IsNullOrEmpty(pick) || !byId.TryGetValue(propertyId, out var property)) continue;
+                var matches = property.Type switch
+                {
+                    WikiDatabasePropertyTypes.Select or WikiDatabasePropertyTypes.Status => string.Equals(WikiPropertyValues.GetText(values, propertyId), pick, StringComparison.Ordinal),
+                    WikiDatabasePropertyTypes.MultiSelect => WikiPropertyValues.GetMultiSelect(values, propertyId).Contains(pick, StringComparer.Ordinal),
+                    WikiDatabasePropertyTypes.Person => WikiPropertyValues.GetMultiSelect(values, propertyId).Contains(pick, StringComparer.OrdinalIgnoreCase),
+                    WikiDatabasePropertyTypes.Checkbox => WikiPropertyValues.GetCheckbox(values, propertyId) == (pick == "true"),
+                    _ => true
+                };
+                if (!matches) return false;
+            }
+            if (string.IsNullOrWhiteSpace(me)) return true;
+            return people.Count > 0
+                ? people.Any(id => WikiPropertyValues.GetMultiSelect(values, id).Contains(me, StringComparer.OrdinalIgnoreCase))
+                : string.Equals(row.CreatedBy, me, StringComparison.OrdinalIgnoreCase);
+        }).ToList();
+    }
+
+    public static bool IsQuickFilterable(WikiDatabaseProperty property) => property.Type is WikiDatabasePropertyTypes.Select
+        or WikiDatabasePropertyTypes.Status or WikiDatabasePropertyTypes.MultiSelect or WikiDatabasePropertyTypes.Person or WikiDatabasePropertyTypes.Checkbox;
+
+    // F-261: the colour of the first rule this row matches, or null. A rule whose property is gone
+    // or whose colour isn't one Sentinel knows is skipped rather than colouring every row.
+    public static string? RowColor(WikiDatabaseRow row, IReadOnlyList<WikiDatabaseProperty> properties, IReadOnlyList<WikiDatabaseColorRule>? rules)
+    {
+        if (rules is null || rules.Count == 0) return null;
+        var byId = properties.ToDictionary(property => property.Id);
+        foreach (var rule in rules)
+        {
+            if (!WikiRichTextColors.TryNormalize(rule.Color, out var color)) continue;
+            if (!Guid.TryParse(rule.Condition.PropertyId, out var id) || !byId.ContainsKey(id)) continue;
+            if (MatchesFilter(row, byId, rule.Condition)) return color;
+        }
+        return null;
     }
 
     private static bool MatchesFilter(WikiDatabaseRow row, IReadOnlyDictionary<Guid, WikiDatabaseProperty> propertiesById, WikiDatabaseFilter filter)
@@ -998,6 +1117,142 @@ public static class WikiDatabaseViewLogic
             items.Where(item => item.Date is null).ToList());
     }
 
+    // F-426 mind map view (03-12-26): the database in the middle; a branch per option of the group
+    // property (when there is one, plus one for rows without a value), then each row, with its
+    // sub-items under it.
+    public static WikiDatabaseMindNode BuildMindMap(string databaseTitle, IReadOnlyList<WikiDatabaseRow> rows, WikiDatabaseProperty titleProperty, WikiDatabaseProperty? groupProperty)
+    {
+        var ids = rows.Select(row => row.Id).ToHashSet();
+        var children = rows.Where(row => row.ParentRowId is { } parent && ids.Contains(parent)).ToLookup(row => row.ParentRowId!.Value);
+        WikiDatabaseMindNode Node(WikiDatabaseRow row, HashSet<Guid> path)
+        {
+            var title = WikiPropertyValues.GetText(WikiPropertyValues.ParseObject(row.PropertyValuesJson), titleProperty.Id);
+            var kids = path.Add(row.Id) ? children[row.Id].Select(child => Node(child, path)).ToList() : [];
+            path.Remove(row.Id);
+            return new WikiDatabaseMindNode(row.Id, string.IsNullOrWhiteSpace(title) ? "Untitled" : title, null, kids);
+        }
+        var roots = rows.Where(row => row.ParentRowId is null || !ids.Contains(row.ParentRowId.Value)).ToList();
+        if (groupProperty is null)
+            return new WikiDatabaseMindNode(null, databaseTitle, null, roots.Select(row => Node(row, [])).ToList());
+        var options = WikiDatabasePropertyConfig.GetOptions(groupProperty);
+        var byOption = roots.ToLookup(row => WikiPropertyValues.GetText(WikiPropertyValues.ParseObject(row.PropertyValuesJson), groupProperty.Id) ?? string.Empty);
+        var branches = options.Select(option => new WikiDatabaseMindNode(null, option.Label, option.Color, byOption[option.Id].Select(row => Node(row, [])).ToList())).ToList();
+        var none = byOption.Where(group => options.All(option => option.Id != group.Key)).SelectMany(group => group).ToList();
+        if (none.Count > 0) branches.Add(new WikiDatabaseMindNode(null, $"No {groupProperty.Name}", null, none.Select(row => Node(row, [])).ToList()));
+        return new WikiDatabaseMindNode(null, databaseTitle, null, branches);
+    }
+
+    // F-427..F-429 workload (03-12-26): for each person named in the Person property, their items
+    // on each day from `from` (an item spans its start to end date), and the estimate summed per
+    // day (each item counts 1 without an estimate property). Over capacity is flagged.
+    public static WikiDatabaseWorkload BuildWorkload(IReadOnlyList<WikiDatabaseRow> rows, WikiDatabaseProperty personProperty, WikiDatabaseProperty dateProperty,
+        WikiDatabaseProperty? endProperty, WikiDatabaseProperty? estimateProperty, DateOnly from, int days, decimal? capacity)
+    {
+        var dayList = Enumerable.Range(0, Math.Clamp(days, 1, 62)).Select(from.AddDays).ToList();
+        var load = new Dictionary<string, Dictionary<DateOnly, (int Count, decimal Points)>>(StringComparer.OrdinalIgnoreCase);
+        var unassigned = 0;
+        foreach (var row in rows)
+        {
+            var values = WikiPropertyValues.ParseObject(row.PropertyValuesJson);
+            if (WikiPropertyValues.GetDate(values, dateProperty.Id) is not { } startValue) continue;
+            var start = DateOnly.FromDateTime(startValue.UtcDateTime);
+            var end = endProperty is not null && WikiPropertyValues.GetDate(values, endProperty.Id) is { } endValue && DateOnly.FromDateTime(endValue.UtcDateTime) >= start
+                ? DateOnly.FromDateTime(endValue.UtcDateTime) : start;
+            var points = estimateProperty is null ? 1m : WikiPropertyValues.GetNumber(values, estimateProperty.Id) ?? 0m;
+            var spanDays = end.DayNumber - start.DayNumber + 1;
+            var people = WikiPropertyValues.GetMultiSelect(values, personProperty.Id).Where(name => !string.IsNullOrWhiteSpace(name)).ToList();
+            if (people.Count == 0) { unassigned++; continue; }
+            foreach (var person in people)
+            {
+                if (!load.TryGetValue(person, out var byDay)) load[person] = byDay = [];
+                foreach (var day in dayList.Where(day => day >= start && day <= end))
+                {
+                    var (count, sum) = byDay.GetValueOrDefault(day);
+                    // An estimate spread over several days counts a share on each.
+                    byDay[day] = (count + 1, sum + points / spanDays);
+                }
+            }
+        }
+        var people2 = load.OrderBy(pair => pair.Key, StringComparer.OrdinalIgnoreCase)
+            .Select(pair => new WikiDatabaseWorkloadPerson(pair.Key, dayList.Select(day =>
+            {
+                var (count, sum) = pair.Value.GetValueOrDefault(day);
+                return new WikiDatabaseWorkloadCell(day, count, Math.Round(sum, 2), capacity is { } limit && sum > limit);
+            }).ToList()))
+            .ToList();
+        return new WikiDatabaseWorkload(dayList, people2, unassigned);
+    }
+
+    // F-424 hourly timeline (03-12-26): one day's items by time of day, in the viewer's time zone.
+    // A date picked without a time (stored at midnight UTC) is an all-day item. An item running
+    // past midnight is cut to the part on this day; one without an end lasts an hour.
+    public static IReadOnlyList<WikiDatabaseHourlyItem> BuildHourlySchedule(
+        IReadOnlyList<WikiDatabaseRow> rows, WikiDatabaseProperty dateProperty, WikiDatabaseProperty? endProperty, DateOnly day, TimeZoneInfo zone)
+    {
+        var result = new List<WikiDatabaseHourlyItem>();
+        foreach (var row in rows)
+        {
+            var values = WikiPropertyValues.ParseObject(row.PropertyValuesJson);
+            if (WikiPropertyValues.GetDate(values, dateProperty.Id) is not { } start) continue;
+            var end = endProperty is null ? null : WikiPropertyValues.GetDate(values, endProperty.Id);
+            var allDay = start.UtcDateTime.TimeOfDay == TimeSpan.Zero && (end is null || end.Value.UtcDateTime.TimeOfDay == TimeSpan.Zero);
+            if (allDay)
+            {
+                var first = DateOnly.FromDateTime(start.UtcDateTime);
+                var last = end is { } e ? DateOnly.FromDateTime(e.UtcDateTime) : first;
+                if (day >= first && day <= (last < first ? first : last)) result.Add(new WikiDatabaseHourlyItem(row, 0, 24 * 60, true));
+                continue;
+            }
+            var localStart = TimeZoneInfo.ConvertTime(start, zone);
+            var localEnd = end is { } endValue && endValue > start ? TimeZoneInfo.ConvertTime(endValue, zone) : localStart.AddHours(1);
+            var dayStart = new DateTimeOffset(day.ToDateTime(TimeOnly.MinValue), zone.GetUtcOffset(day.ToDateTime(TimeOnly.MinValue)));
+            var dayEnd = dayStart.AddDays(1);
+            if (localEnd <= dayStart || localStart >= dayEnd) continue;
+            var from = localStart < dayStart ? 0 : (int)(localStart - dayStart).TotalMinutes;
+            var to = localEnd > dayEnd ? 24 * 60 : (int)Math.Ceiling((localEnd - dayStart).TotalMinutes);
+            result.Add(new WikiDatabaseHourlyItem(row, from, Math.Max(to, from + 15), false));
+        }
+        return result.OrderBy(item => !item.AllDay).ThenBy(item => item.StartMinute).ThenBy(item => item.Row.SortOrder).ToList();
+    }
+
+    // F-420 critical path and F-421 slack (03-12-26), from the schedule's own dates. Slack is how
+    // many days an item can finish later without pushing back anything that waits on it, or the
+    // end of the whole plan; items with none are on the critical path. Only meaningful when the
+    // timeline has dependencies; a dependency loop (refused on save) just gives zero.
+    public static IReadOnlyDictionary<Guid, WikiDatabaseTimelineFloat> TimelineFloat(WikiDatabaseTimelineSchedule schedule)
+    {
+        var items = schedule.DatedItems.ToDictionary(item => item.Row.Id);
+        if (items.Count == 0 || items.Values.All(item => item.DependsOnRowIds.Count == 0)) return new Dictionary<Guid, WikiDatabaseTimelineFloat>();
+        var finish = items.ToDictionary(pair => pair.Key, pair => pair.Value.EndDate ?? pair.Value.Date!.Value);
+        var planEnd = finish.Values.Max();
+        var successors = items.Values
+            .SelectMany(item => item.DependsOnRowIds.Where(items.ContainsKey).Select(dependency => (dependency, successor: item.Row.Id)))
+            .ToLookup(pair => pair.dependency, pair => pair.successor);
+        var latestFinish = new Dictionary<Guid, DateOnly>();
+        DateOnly LatestFinish(Guid id, HashSet<Guid> path)
+        {
+            if (latestFinish.TryGetValue(id, out var known)) return known;
+            if (!path.Add(id)) return finish[id];
+            var latest = planEnd;
+            foreach (var successor in successors[id])
+            {
+                // A successor can start no earlier than the day after this finishes; it may itself
+                // have room to slip, which this item inherits.
+                var successorSlack = LatestFinish(successor, path).DayNumber - finish[successor].DayNumber;
+                var limit = items[successor].Date!.Value.AddDays(successorSlack - 1);
+                if (limit < latest) latest = limit;
+            }
+            path.Remove(id);
+            latestFinish[id] = latest;
+            return latest;
+        }
+        return items.Keys.ToDictionary(id => id, id =>
+        {
+            var slack = Math.Max(0, LatestFinish(id, []).DayNumber - finish[id].DayNumber);
+            return new WikiDatabaseTimelineFloat(slack, slack == 0);
+        });
+    }
+
     public static void EnsureAcyclicTimelineDependencies(
         Guid changedRowId,
         IReadOnlyDictionary<Guid, IReadOnlyList<Guid>> dependenciesByRow)
@@ -1137,6 +1392,18 @@ public sealed record WikiDatabaseTimelineItem(
     DateOnly? Date,
     IReadOnlyList<Guid> DependsOnRowIds,
     DateOnly? EndDate = null);
+
+public sealed record WikiDatabaseTimelineFloat(int SlackDays, bool IsCritical);
+
+public sealed record WikiDatabaseMindNode(Guid? RowId, string Label, string? Color, IReadOnlyList<WikiDatabaseMindNode> Children);
+
+public sealed record WikiDatabaseWorkloadCell(DateOnly Day, int Count, decimal Points, bool OverCapacity);
+
+public sealed record WikiDatabaseWorkloadPerson(string Username, IReadOnlyList<WikiDatabaseWorkloadCell> Days);
+
+public sealed record WikiDatabaseWorkload(IReadOnlyList<DateOnly> Days, IReadOnlyList<WikiDatabaseWorkloadPerson> People, int UnassignedItems);
+
+public sealed record WikiDatabaseHourlyItem(WikiDatabaseRow Row, int StartMinute, int EndMinute, bool AllDay);
 
 public sealed record WikiDatabaseTimelineSchedule(
     DateOnly? StartDate,

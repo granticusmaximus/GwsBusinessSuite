@@ -751,6 +751,9 @@ public sealed class WikiPage : AuditableEntity
     public Guid? LinkedBookingId { get; set; }
     public int SortOrder { get; set; }
     public Guid? ParentWikiPageId { get; set; }
+    // E-001 workspaces (03-12-26): read on a root page only - a sub-page belongs to its root's
+    // workspace. Null means the root owner's personal workspace.
+    public Guid? WorkspaceId { get; set; }
     // Null for pages authored directly in this app. Set on the page's first Notion sync and
     // used thereafter for upsert-by-external-id reconciliation - see NotionSyncService.
     public string? NotionId { get; set; }
@@ -779,6 +782,11 @@ public sealed class WikiPage : AuditableEntity
     // revision snapshot when changed. Null FontStyle means "use the default sans font".
     public bool IsFullWidth { get; set; }
     public string? FontStyle { get; set; }
+    // F-232 / F-235 / F-236 (03-12-26): more of the page's own style menu - smaller text, the
+    // per-block comment buttons hidden, and a floating outline of its headings.
+    public bool IsSmallText { get; set; }
+    public bool HideDiscussions { get; set; }
+    public bool ShowOutline { get; set; }
     // Page verification (SentinelPageVerificationService): who answers for the page, and who
     // last confirmed it's accurate until when. Times are Unix seconds because SQLite can't
     // compare DateTimeOffset in a query, and the lapse sweep filters on VerifiedUntilUnix.
@@ -1294,6 +1302,28 @@ public sealed class SentinelWorkspaceMember : AuditableEntity
     public string Role { get; set; } = SentinelWorkspaceRoles.Member;
 }
 
+// E-001 (03-12-26, Grant): a named area for content and members. Everyone has one personal
+// workspace (IsPersonal) and can create more. Membership never shows content by itself: a member
+// still needs the page shared with them, and a share opens nothing without membership. The owner
+// alone adds and removes members.
+public sealed class SentinelWorkspace : AuditableEntity
+{
+    public const int MaxNameLength = 80;
+    public required string Name { get; set; }
+    public string? Icon { get; set; }
+    public required string OwnerUsername { get; set; }
+    public bool IsPersonal { get; set; }
+}
+
+public sealed class SentinelWorkspaceMembership : AuditableEntity
+{
+    public Guid WorkspaceId { get; set; }
+    public required string Username { get; set; }
+    public string Role { get; set; } = SentinelWorkspaceRoles.Member;
+    // The workspace a person opened last is the one Sentinel opens next time.
+    public DateTimeOffset? LastOpenedAt { get; set; }
+}
+
 public sealed class SentinelResourcePermission : AuditableEntity
 {
     public Guid TargetId { get; set; }
@@ -1559,6 +1589,12 @@ public static class WikiDatabaseViewTypes
     public const string Map = "map";
     public const string Feed = "feed";
     public const string Dashboard = "dashboard";
+    // F-426 (03-12-26): rows as a mind map (branches by a select property, sub-items beneath).
+    public const string MindMap = "mindmap";
+    // F-427 / F-428 / F-429 / F-084 (03-12-26): each person's work by day against a daily capacity.
+    public const string Workload = "workload";
+    // F-433 (03-12-26): a page from a known embed provider (WikiEmbedResolver) shown as a view.
+    public const string Embed = "embed";
 }
 
 // Slots into the same sidebar tree as WikiPage (ParentWikiPageId). Page blocks may reference
@@ -1569,6 +1605,8 @@ public sealed class WikiDatabase : AuditableEntity
     public required string Title { get; set; }
     public string? Icon { get; set; }
     public Guid? ParentWikiPageId { get; set; }
+    // See WikiPage.WorkspaceId: read only when the database has no parent page.
+    public Guid? WorkspaceId { get; set; }
     public int SortOrder { get; set; }
     // See WikiPage.NotionId/NotionArchivedAt - same upsert-by-external-id + soft-archive
     // reconciliation, applied to databases instead of pages.

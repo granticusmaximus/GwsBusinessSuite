@@ -27,7 +27,9 @@ public sealed class WikiService(
     Application.Community.IActivityFeedService? activityFeedService = null,
     // Optional, resolved by DI in production - page lock encryption (SentinelPageLock). Without
     // it a locked page can't be saved at all.
-    ISentinelPageLockCrypto? lockCrypto = null) : IWikiService
+    ISentinelPageLockCrypto? lockCrypto = null,
+    // E-001: the workspace a new top-level page lands in (null = the creator's personal one).
+    SentinelWorkspaceScope? workspaceScope = null) : IWikiService
 {
     // Was a flat 20-revision cap (hard-deleted anything past it); replaced in Phase 4.4 with a
     // time-tiered policy closer to Notion's own page history - see TrimOldRevisionsAsync.
@@ -264,6 +266,9 @@ public sealed class WikiService(
         page.Icon = string.IsNullOrWhiteSpace(editor.Icon) ? null : editor.Icon.Trim();
         page.CoverImageUrl = string.IsNullOrWhiteSpace(editor.CoverImageUrl) ? null : editor.CoverImageUrl.Trim();
         page.IsFullWidth = editor.IsFullWidth;
+        if (editor.IsSmallText is { } smallText) page.IsSmallText = smallText;
+        if (editor.HideDiscussions is { } hideDiscussions) page.HideDiscussions = hideDiscussions;
+        if (editor.ShowOutline is { } showOutline) page.ShowOutline = showOutline;
         page.FontStyle = string.IsNullOrWhiteSpace(editor.FontStyle) ? null : editor.FontStyle.Trim();
         page.UpdatedAt = now;
         page.UpdatedBy = performedBy;
@@ -275,6 +280,7 @@ public sealed class WikiService(
             // against cycles. Letting a content save silently re-parent it too would leave
             // stale/colliding SortOrder values under whichever parent it lands on.
             page.ParentWikiPageId = editor.ParentWikiPageId;
+            if (page.ParentWikiPageId is null) page.WorkspaceId = workspaceScope?.CreateIn;
             await dbContext.WikiPages.AddAsync(page, cancellationToken);
         }
         else
@@ -587,6 +593,7 @@ public sealed class WikiService(
                 .AnyAsync(item => item.Id == parentId && item.TrashedAt == null, cancellationToken);
             if (!parentIsAvailable)
             {
+                page.WorkspaceId = await SentinelWorkspacePlacement.RootWorkspaceAsync(dbContext, parentId, cancellationToken);
                 page.ParentWikiPageId = null;
             }
         }
@@ -692,6 +699,9 @@ public sealed class WikiService(
         siblings.Insert(Math.Clamp(newSortOrder, 0, siblings.Count), page);
 
         var now = DateTimeOffset.UtcNow;
+        // To the top level from inside a page: it stays in that page's workspace.
+        if (newParentWikiPageId is null && page.ParentWikiPageId is { } oldParent)
+            page.WorkspaceId = await SentinelWorkspacePlacement.RootWorkspaceAsync(dbContext, oldParent, cancellationToken);
         page.ParentWikiPageId = newParentWikiPageId;
         for (var index = 0; index < siblings.Count; index++)
         {

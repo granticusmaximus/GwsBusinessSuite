@@ -30,6 +30,11 @@ public sealed class WikiPageEditorModel
     public bool IsFullWidth { get; set; }
 
     public string? FontStyle { get; set; }
+    // F-232 / F-235 / F-236 style settings. Null keeps what the page has, so the many callers that
+    // rebuild this model from a page never reset them; only the page's style menu sends them.
+    public bool? IsSmallText { get; set; }
+    public bool? HideDiscussions { get; set; }
+    public bool? ShowOutline { get; set; }
     // The editor's sign-in session ("sid" claim, set server-side). Saving a locked page needs a
     // live unlock for the person saving in this session (see SentinelPageLock).
     public string? LockSessionId { get; set; }

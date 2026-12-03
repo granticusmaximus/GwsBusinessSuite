@@ -23,11 +23,14 @@ public static partial class SentinelPageTypes
         public const string Checkbox = "checkbox";
         public const string Url = "url";
         public const string Person = "person";
-        public static readonly IReadOnlyList<string> All = [Text, Number, Date, Select, Checkbox, Url, Person];
+        // F-616 (03-12-26): the choices are the pages of another type (SentinelTypeField.SourceTypeId),
+        // like a Tana field whose options come from a supertag. The value is the chosen page's id.
+        public const string Page = "page";
+        public static readonly IReadOnlyList<string> All = [Text, Number, Date, Select, Checkbox, Url, Person, Page];
 
         public static string Label(string kind) => kind switch
         {
-            Number => "Number", Date => "Date", Select => "Select", Checkbox => "Checkbox", Url => "Link", Person => "Person", _ => "Text"
+            Number => "Number", Date => "Date", Select => "Select", Checkbox => "Checkbox", Url => "Link", Person => "Person", Page => "Page of a type", _ => "Text"
         };
     }
 
@@ -45,7 +48,7 @@ public static partial class SentinelPageTypes
         {
             Kinds.Number or Kinds.Date => [(Is, "is"), (Greater, kind == Kinds.Date ? "after" : ">"), (Less, kind == Kinds.Date ? "before" : "<"), (Empty, "is empty"), (NotEmpty, "is not empty")],
             Kinds.Checkbox => [(Is, "is")],
-            Kinds.Select or Kinds.Person => [(Is, "is"), (IsNot, "is not"), (Empty, "is empty"), (NotEmpty, "is not empty")],
+            Kinds.Select or Kinds.Person or Kinds.Page => [(Is, "is"), (IsNot, "is not"), (Empty, "is empty"), (NotEmpty, "is not empty")],
             _ => [(Contains, "contains"), (Is, "is"), (Empty, "is empty"), (NotEmpty, "is not empty")]
         };
     }
@@ -91,7 +94,8 @@ public static partial class SentinelPageTypes
                     .Distinct(StringComparer.OrdinalIgnoreCase).ToList()
                 : [];
             if (options.Count > MaxOptions || options.Any(option => option.Length > 60)) throw new ArgumentException($"A select field can have up to {MaxOptions} options of up to 60 characters.");
-            result.Add(new SentinelTypeField(id, name, field.Kind, options));
+            if (field.Kind == Kinds.Page && field.SourceTypeId is null) throw new ArgumentException($"Choose which type's pages \"{name}\" offers.");
+            result.Add(new SentinelTypeField(id, name, field.Kind, options, field.Kind == Kinds.Page ? field.SourceTypeId : null));
         }
         if (result.Count > MaxFields) throw new ArgumentException($"A type can have up to {MaxFields} fields.");
         return result;
@@ -124,6 +128,8 @@ public static partial class SentinelPageTypes
                 return uri.AbsoluteUri;
             case Kinds.Person:
                 return value.Length > 100 ? value[..100] : value;
+            case Kinds.Page:
+                return Guid.TryParse(value, out var pageId) ? pageId.ToString("D") : throw new ArgumentException($"{field.Name} needs a page.");
             default:
                 return value.Length > MaxTextValue ? value[..MaxTextValue] : value;
         }
@@ -190,7 +196,7 @@ public static partial class SentinelPageTypes
     private static partial Regex FieldId();
 }
 
-public sealed record SentinelTypeField(string Id, string Name, string Kind, IReadOnlyList<string> Options);
+public sealed record SentinelTypeField(string Id, string Name, string Kind, IReadOnlyList<string> Options, Guid? SourceTypeId = null);
 
 public sealed record SentinelTypeFilter(string FieldId, string Operator, string? Value);
 
@@ -214,6 +220,9 @@ public interface ISentinelPageTypeService
     Task UnassignAsync(Guid pageId, Guid typeId, string username, CancellationToken cancellationToken = default);
     // Returns the stored (normalized) value; throws ArgumentException for a value the field can't hold.
     Task<string?> SetValueAsync(Guid pageId, Guid typeId, string fieldId, string? value, string username, CancellationToken cancellationToken = default);
+    // F-616: the pages a "page of a type" field can choose from - pages of its source type that the
+    // person can view, by title.
+    Task<IReadOnlyList<SentinelTypedPageRow>> ChoicesAsync(Guid sourceTypeId, string username, CancellationToken cancellationToken = default);
     // Pages with the type that the user can view, filtered (all filters must match) and sorted.
     Task<IReadOnlyList<SentinelTypedPageRow>> QueryAsync(
         Guid typeId, string username, IReadOnlyList<SentinelTypeFilter> filters, string? sortFieldId, bool descending,

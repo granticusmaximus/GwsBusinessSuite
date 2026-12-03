@@ -588,6 +588,13 @@ using (var scope = app.Services.CreateScope())
             }
         }
     });
+    // E-001 workspaces (03-12-26): everyone gets a personal workspace before the first request, and
+    // whoever their content is already shared with joins it as a member, so no share stops working.
+    await TrySeedStepAsync("EnsureSentinelPersonalWorkspaces", async () =>
+    {
+        var made = await scope.ServiceProvider.GetRequiredService<GwsBusinessSuite.Application.Wiki.ISentinelWorkspaceManager>().EnsureAllPersonalWorkspacesAsync();
+        if (made > 0) app.Logger.LogInformation("Gave {Count} people their personal Sentinel workspace.", made);
+    });
 }
 
 // Configure the HTTP request pipeline.
@@ -720,12 +727,20 @@ app.Use(async (context, next) =>
             // main-thread work) fully functional while the globe itself stayed invisible.
             "worker-src 'self' blob: https://cdn.jsdelivr.net;",
             // www.openstreetmap.org: the CMS map widget's official, key-free embed.
-            allowTurnstile ? "frame-src 'self' https://challenges.cloudflare.com https://www.openstreetmap.org;" : "frame-src 'self' https://www.openstreetmap.org;",
+            // The embed providers WikiEmbedResolver knows (embed blocks, F-433 embed views): without
+            // them here every YouTube/Vimeo/Spotify/Figma/CodePen/Loom embed was blocked (03-12-26).
+            (allowTurnstile ? "frame-src 'self' https://challenges.cloudflare.com https://www.openstreetmap.org " : "frame-src 'self' https://www.openstreetmap.org ")
+                + GwsBusinessSuite.Application.Wiki.WikiEmbedResolver.FrameSources + ";",
             "frame-ancestors 'self';",
             "object-src 'none';",
             "base-uri 'self';",
             "form-action 'self';"
         ]);
+        // F-205 custom HTML blocks: their own document, sandboxed (an opaque origin, so its
+        // scripts reach neither this app's cookies, storage nor pages) and allowed to run only
+        // its own inline code with no network access.
+        if (context.Request.Path.StartsWithSegments(GwsBusinessSuite.Application.Wiki.SentinelHtmlBlocks.RoutePrefix))
+            headers["Content-Security-Policy"] = GwsBusinessSuite.Application.Wiki.SentinelHtmlBlocks.ContentSecurityPolicy;
         return Task.CompletedTask;
     });
     await next(context);
@@ -914,6 +929,54 @@ app.MapGet("/admin/sentinel/files/{id:guid}", async (
         file.ContentType,
         fileDownloadName: canRenderInline ? null : file.FileName,
         enableRangeProcessing: true);
+})
+    .RequireAuthorization("ContentAccess")
+    .RequireRateLimiting("public-read");
+
+// F-224: the emoji Sentinel offers (page icons, ":name" in the editor). The same for everyone.
+app.MapGet("/admin/api/sentinel/emoji", (HttpContext httpContext) =>
+{
+    httpContext.Response.Headers.CacheControl = "private, max-age=86400";
+    return Results.Ok(GwsBusinessSuite.Application.Wiki.SentinelEmojis.All.Select(item => new { emoji = item.Emoji, name = item.Name, keywords = item.Keywords, category = item.Category }));
+})
+    .RequireAuthorization("ContentAccess");
+
+// F-205 custom HTML: one block's saved markup as its own sandboxed document (see
+// SentinelHtmlBlocks; the CSP middleware above gives this route its own policy). A page or a
+// database row; only someone who can view it gets the markup, and a locked page has none to give.
+app.MapGet(GwsBusinessSuite.Application.Wiki.SentinelHtmlBlocks.RoutePrefix + "/{ownerId:guid}/{blockId:guid}", async (
+    Guid ownerId,
+    Guid blockId,
+    IAppDbContext dbContext,
+    ISentinelAccessService access,
+    HttpContext httpContext,
+    CancellationToken cancellationToken) =>
+{
+    var username = httpContext.User.Identity?.Name ?? string.Empty;
+    var page = await dbContext.WikiPages.AsNoTracking()
+        .Where(item => item.Id == ownerId && item.TrashedAt == null)
+        .Select(item => new { item.BlocksJson })
+        .FirstOrDefaultAsync(cancellationToken);
+    string? blocksJson = null;
+    if (page is not null)
+    {
+        if (await access.CanAccessAsync(ownerId, false, username, GwsBusinessSuite.Domain.Entities.SentinelAccessLevels.View, cancellationToken))
+            blocksJson = page.BlocksJson;
+    }
+    else
+    {
+        var row = await dbContext.WikiDatabaseRows.AsNoTracking()
+            .Where(item => item.Id == ownerId && item.TrashedAt == null)
+            .Select(item => new { item.WikiDatabaseId, item.BlocksJson })
+            .FirstOrDefaultAsync(cancellationToken);
+        if (row is not null && await access.CanAccessAsync(row.WikiDatabaseId, true, username, GwsBusinessSuite.Domain.Entities.SentinelAccessLevels.View, cancellationToken))
+            blocksJson = row.BlocksJson;
+    }
+    if (blocksJson is null) return Results.NotFound();
+    var html = GwsBusinessSuite.Application.Wiki.SentinelHtmlBlocks.Find(GwsBusinessSuite.Application.Wiki.WikiBlockJson.ParseBlocks(blocksJson), blockId);
+    if (html is null) return Results.NotFound();
+    httpContext.Response.Headers.CacheControl = "private, no-cache";
+    return Results.Content(GwsBusinessSuite.Application.Wiki.SentinelHtmlBlocks.Document(html), "text/html; charset=utf-8");
 })
     .RequireAuthorization("ContentAccess")
     .RequireRateLimiting("public-read");
