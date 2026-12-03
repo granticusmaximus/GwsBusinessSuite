@@ -130,6 +130,7 @@ public static class DependencyInjection
         services.AddSingleton<SemanticIndexSaveChangesInterceptor>();
         services.AddSingleton<ActivityFeedSaveChangesInterceptor>();
         services.AddSingleton<WikiDatabaseChangeNotifier>();
+        services.AddSingleton<SentinelTreeChangeNotifier>();
         services.AddSingleton<SupportTicketNotifier>();
         services.AddSingleton<BillingNotifier>();
         services.AddSingleton<RecordPresenceTracker>();

@@ -34,3 +34,34 @@ public sealed class WikiDatabaseChangeNotifier(TimeProvider timeProvider)
         }
     }
 }
+
+// Sentinel's page tree changed: a page or database was added, renamed, moved, trashed, restored
+// or deleted, or a share on one was granted, changed or removed. It carries ids only, never
+// titles or content, so each listener reloads through its own access filter.
+public sealed record SentinelTreeChanged(
+    IReadOnlyCollection<Guid> PageIds,
+    IReadOnlyCollection<Guid> DatabaseIds,
+    string Actor,
+    object? Origin,
+    DateTimeOffset OccurredAt);
+
+/// <summary>
+/// Live page trees: every open Sentinel window (the main app, the standalone Sentinel app, a
+/// browser tab) reloads its tree when another one changes it. Published by
+/// WikiDatabaseChangeInterceptor after the save succeeds. Process-local, like the notifier above.
+/// </summary>
+public sealed class SentinelTreeChangeNotifier(TimeProvider timeProvider)
+{
+    public event Action<SentinelTreeChanged>? Changed;
+
+    public void Publish(IReadOnlyCollection<Guid> pageIds, IReadOnlyCollection<Guid> databaseIds, string actor, object? origin)
+    {
+        var change = new SentinelTreeChanged(pageIds, databaseIds, actor, origin, timeProvider.GetUtcNow());
+        if (Changed is not { } handlers) return;
+        foreach (var handler in handlers.GetInvocationList().Cast<Action<SentinelTreeChanged>>())
+        {
+            try { handler(change); }
+            catch (Exception) { }
+        }
+    }
+}

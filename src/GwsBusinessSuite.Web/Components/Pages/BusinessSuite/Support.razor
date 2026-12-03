@@ -405,7 +405,7 @@ else
 
     private async Task LoadBoardsAsync()
     {
-        if (_boards.Count == 0) _boards = await Boards.ListBoardsAsync();
+        if (_boards.Count == 0) _boards = await Boards.ListBoardsForAsync(await CurrentUserAccessor.GetCurrentUsernameAsync());
     }
 
     private async Task AddToBoardAsync(ChangeEventArgs e)

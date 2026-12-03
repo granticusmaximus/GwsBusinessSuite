@@ -69,3 +69,23 @@
   full automated suite; deployed-site checks were not run.
 - [ ] Verify native interaction, launcher and Finder/Dock icons with the updated installed apps
   after the matching server and app builds are installed.
+
+## Privacy and live sync audit (03-12-26)
+
+Gaps found across the standalone apps (all share one server, so sync and privacy live there):
+
+- [x] Boards ignored Sentinel's private-per-person rule: every Admin saw and changed every board,
+  and a username that didn't exactly match a non-admin (wrong case, blank) got full access.
+  `KanbanBoardService.Access.cs` now sends every person through owner + Sentinel grants
+  (batched `GetAccessibleTargetsAsync`), fails closed for blank and unknown names, and keeps the
+  Admin role only for what reaches past a board. On an existing board those actions also need
+  FullAccess (delete, restore, publish, email) or Edit (links, tickets).
+- [x] Developer API `/api/v1/boards` listed and wrote to every board: now the key owner's only.
+- [x] My Day, Support's "Add to board" and the board-notification sweep (bell + digest email)
+  used the unfiltered list or told every Admin: now per person.
+- [x] Live sync: `WikiDatabaseChangeInterceptor` also publishes `SentinelTreeChanged` (page or
+  database added, renamed, moved, trashed, deleted, shared). Sentinel's tree reloads on it, through
+  its access filter. Database-level changes and shares also reach `WikiDatabaseChangeNotifier`, so
+  an open board follows a rename, trash or revoked share, and the Boards list updates live.
+- [-] Overwatch areas and alerts were already scoped per user; World News is public data.
+- [ ] Watch it on two signed-in apps at once (main + standalone Kanban/Sentinel).

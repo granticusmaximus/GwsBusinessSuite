@@ -7,7 +7,11 @@
 @using GwsBusinessSuite.Application.Boards
 @using Microsoft.AspNetCore.Components.Authorization
 @using GwsBusinessSuite.Domain.Entities
+@using GwsBusinessSuite.Application.Wiki
+@implements IDisposable
 @inject IKanbanBoardService BoardService
+@inject WikiDatabaseChangeNotifier ChangeNotifier
+@inject IAppDbContext CircuitDb
 @inject ICurrentUserAccessor CurrentUserAccessor
 @inject NavigationManager Navigation
 @inject ILogger<Boards> Logger
@@ -154,6 +158,7 @@ else
         _username = await CurrentUserAccessor.GetCurrentUsernameAsync();
         _isAdmin = (await AuthenticationState).User.IsInRole(AppRoles.Admin);
         _creating = NewQuery == "1" && _isAdmin;
+        ChangeNotifier.Changed += OnDatabaseChanged;
         try
         {
             _boards = await BoardService.ListBoardsForAsync(_username);
@@ -235,5 +240,45 @@ else
         {
             _busy = false;
         }
+    }
+
+    // Live list (03-12-26): a board added, renamed, trashed, shared or worked on in another window
+    // (the main app, the standalone Kanban app, a browser tab) shows here a moment later. Card
+    // edits on boards that aren't listed are ignored; a database-level change could be a new board
+    // or a new share, so it reloads. The reload is the same per-person list, so another person's
+    // private board never appears.
+    private CancellationTokenSource? _liveDelay;
+
+    private void OnDatabaseChanged(WikiDatabaseChanged change)
+    {
+        if (ReferenceEquals(change.Origin, CircuitDb)) return;
+        if (change.RowIds.Count > 0 && (_boards ?? []).All(board => board.DatabaseId != change.WikiDatabaseId)) return;
+        _ = InvokeAsync(ReloadSoonAsync);
+    }
+
+    private async Task ReloadSoonAsync()
+    {
+        _liveDelay?.Cancel();
+        _liveDelay?.Dispose();
+        var delay = _liveDelay = new CancellationTokenSource();
+        try
+        {
+            await Task.Delay(1000, delay.Token);
+            if (_busy || _renamingId is not null) return;
+            _boards = await BoardService.ListBoardsForAsync(_username, delay.Token);
+            StateHasChanged();
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "Refreshing the boards list failed.");
+        }
+    }
+
+    public void Dispose()
+    {
+        ChangeNotifier.Changed -= OnDatabaseChanged;
+        _liveDelay?.Cancel();
+        _liveDelay?.Dispose();
     }
 }

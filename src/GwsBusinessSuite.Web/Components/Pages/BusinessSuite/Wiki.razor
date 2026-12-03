@@ -32,6 +32,8 @@
 @inject ICurrentUserAccessor CurrentUserAccessor
 @inject SentinelCursorTracker CursorTracker
 @inject SentinelCollaborationNotifier CollaborationNotifier
+@inject SentinelTreeChangeNotifier TreeChanges
+@inject IAppDbContext CircuitDb
 @inject IConfiguration Configuration
 @inject IJSRuntime JS
 @inject NavigationManager Navigator
@@ -3033,6 +3035,7 @@
         _ = WatchUnlockExpiryAsync();
         CursorTracker.Moved += HandleCursorsMoved;
         CollaborationNotifier.ContentSaved += HandleContentSaved;
+        TreeChanges.Changed += HandleTreeChanged;
         await LoadTreeAsync(selectFirstPage: false);
         await LoadWorkspaceNavigationAsync();
         await RestoreLastOpenedItemAsync();
@@ -3109,6 +3112,38 @@
             Logger.LogDebug(ex, "Reconciling a merged save of Sentinel page {WikiPageId} was skipped.", Editor.WikiPageId);
             return false;
         }
+    }
+
+    // Live page trees (03-12-26): a page or database added, renamed, moved, trashed or shared in
+    // another window (the main app, the standalone Sentinel app, a browser tab) shows here a
+    // moment later. The reload goes through LoadTreeAsync's access filter, so a change to someone
+    // else's private page reveals nothing, and a share that's removed takes the page away.
+    // This circuit's own saves already reloaded the tree, so they're skipped.
+    private CancellationTokenSource? _treeReloadDelay;
+
+    private void HandleTreeChanged(SentinelTreeChanged change)
+    {
+        if (ReferenceEquals(change.Origin, CircuitDb)) return;
+        _ = InvokeAsync(ReloadTreeSoonAsync);
+    }
+
+    private async Task ReloadTreeSoonAsync()
+    {
+        if (_disposeCts.IsCancellationRequested) return;
+        _treeReloadDelay?.Cancel();
+        _treeReloadDelay?.Dispose();
+        var delay = _treeReloadDelay = CancellationTokenSource.CreateLinkedTokenSource(_disposeCts.Token);
+        try
+        {
+            await Task.Delay(600, delay.Token);
+            // Never alongside an autosave: both use this circuit's DbContext.
+            await _saveLock.WaitAsync(delay.Token);
+            try { await LoadTreeAsync(selectFirstPage: false); }
+            finally { _saveLock.Release(); }
+            StateHasChanged();
+        }
+        catch (OperationCanceledException) { }
+        catch (ObjectDisposedException) { }
     }
 
     private void HandleContentSaved(SentinelContentSaved change)
@@ -5195,6 +5230,9 @@
 
         CursorTracker.Moved -= HandleCursorsMoved;
         CollaborationNotifier.ContentSaved -= HandleContentSaved;
+        TreeChanges.Changed -= HandleTreeChanged;
+        _treeReloadDelay?.Cancel();
+        _treeReloadDelay?.Dispose();
         LeaveCursorTracking();
         await _disposeCts.CancelAsync();
 
