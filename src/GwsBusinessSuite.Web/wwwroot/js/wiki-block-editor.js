@@ -52,6 +52,7 @@ const BLOCK_TYPES = [
     { type: '__columns_sidebar_right', label: 'Right sidebar section', icon: '▥', group: 'Layout sections', description: 'A wide content column and a narrow right column.', keywords: 'columns layout section sidebar right' },
     { type: 'tab', label: 'Tabs', icon: '▤', group: 'Layout sections', description: 'Organize content into switchable tabs.', keywords: 'tabbed container panes' },
     { type: 'table_of_contents', label: 'Table of contents', icon: '☷', group: 'Advanced & inline blocks', description: 'Auto-generates a list of jump links using your page headings.', keywords: 'outline headings' },
+    { type: 'html', label: 'Custom HTML', icon: '</>', group: 'Advanced & inline blocks', description: 'Your own HTML and script, shown in a sandboxed frame.', keywords: 'html embed widget code markup script iframe' },
     { type: 'equation', label: 'Block equation', icon: '∑', group: 'Advanced & inline blocks', description: 'Centers standard LaTeX scientific formulas.', keywords: 'math formula latex' },
     { type: 'diagram', label: 'Diagram', icon: '◇', group: 'Advanced & inline blocks', description: 'Flowcharts, sequence diagrams and more, written in Mermaid.', keywords: 'mermaid flowchart sequence chart graph gantt' },
     { type: 'canvas', label: 'Whiteboard', icon: '⬚', group: 'Advanced & inline blocks', description: 'An infinite board for sticky notes, shapes, arrows, drawing and page cards.', keywords: 'canvas whiteboard board draw sticky miro figjam' },
@@ -314,6 +315,18 @@ export function setBlocks(container, blocksJson, historyKey = null) {
 
 // Suggested edits (Sentinel item 24): while on, edits aren't kept as a local draft; turning it
 // off drops any draft so the page reloads as stored.
+// F-236 outline and F-030 block links (03-12-26): bring a block into view and flash it.
+export function scrollToBlock(container, blockId) {
+    const target = container?.querySelector(`.wiki-block[data-block-id="${CSS.escape(String(blockId || ''))}"]`);
+    if (!target) return false;
+    target.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    target.classList.remove('wiki-block-flash');
+    void target.offsetWidth;
+    target.classList.add('wiki-block-flash');
+    setTimeout(() => target.classList.remove('wiki-block-flash'), 2000);
+    return true;
+}
+
 export function setSuggesting(container, suggesting) {
     const state = states.get(container);
     if (!state) return;
@@ -750,6 +763,7 @@ function createBlockElement(block, state) {
     if (block.props && block.props.notionChildPage === 'true') {
         el.classList.add('wiki-notion-child-page-link');
     }
+    if (block.props && block.props.instruction === 'true') el.dataset.instruction = 'true';
     if (block.type === 'to_do' && block.props && block.props.checked === 'true') el.dataset.checked = 'true';
     if (block.type === 'numbered_list_item') el.dataset.number = (block.props && block.props.number) || '';
     if (block.type === 'toggle') el.dataset.open = block.props && block.props.open === 'true' ? 'true' : 'false';
@@ -1021,6 +1035,11 @@ function createBlockBody(block, state) {
         return body;
     }
 
+    if (block.type === 'html') {
+        body.appendChild(createHtmlBody(block, state));
+        return body;
+    }
+
     if (block.type === 'to_do') {
         const checkbox = document.createElement('input');
         checkbox.type = 'checkbox';
@@ -1096,6 +1115,107 @@ function createBlockBody(block, state) {
 const LIVE_REFRESH_MS = 30000;
 const LIVE_KINDS_WITH_RECORD = new Set(['contact', 'deal', 'ticket', 'chart']);
 const LIVE_KIND_NAMES = { contact: 'CRM contact', deal: 'Deal', ticket: 'Support ticket', chart: 'BI chart', calendar: 'Content calendar', time: 'Time tracking' };
+
+// ---- F-205 custom HTML (03-12-26): the source is edited here; it runs only in a sandboxed frame
+// whose document the server serves from the saved page (SentinelHtmlBlocks), never in this page. ----
+const HTML_BLOCK_MAX = 50000;
+
+function createHtmlBody(block, state) {
+    const wrapper = document.createElement('div');
+    wrapper.className = 'wiki-html-block';
+    wrapper.contentEditable = 'false';
+    let html = String((block.props && block.props.html) || '');
+
+    const bar = document.createElement('div');
+    bar.className = 'wiki-html-block-bar';
+    const label = document.createElement('span');
+    label.className = 'wiki-html-block-label';
+    label.textContent = 'Custom HTML';
+    const edit = document.createElement('button');
+    edit.type = 'button';
+    edit.className = 'btn btn-sm btn-outline-secondary';
+    const refresh = document.createElement('button');
+    refresh.type = 'button';
+    refresh.className = 'btn btn-sm btn-outline-secondary';
+    refresh.textContent = 'Refresh preview';
+    bar.append(label, edit, refresh);
+
+    const source = document.createElement('textarea');
+    source.className = 'form-control wiki-html-block-source';
+    source.spellcheck = false;
+    source.maxLength = HTML_BLOCK_MAX;
+    source.rows = 8;
+    source.value = html;
+    source.setAttribute('aria-label', 'Custom HTML source');
+    source.placeholder = '<div class="card">Hello</div>\n<script>/* runs sandboxed */</script>';
+    source.readOnly = !!state.locked;
+
+    const frame = document.createElement('iframe');
+    frame.className = 'wiki-html-block-frame';
+    frame.setAttribute('sandbox', 'allow-scripts allow-popups');
+    frame.setAttribute('referrerpolicy', 'no-referrer');
+    frame.title = 'Custom HTML';
+    frame.loading = 'lazy';
+    const note = document.createElement('div');
+    note.className = 'wiki-html-block-note';
+
+    let editing = html.length === 0 && !state.locked;
+    const showEditing = () => {
+        source.hidden = !editing;
+        edit.textContent = editing ? 'Done' : 'Edit HTML';
+        edit.hidden = !!state.locked;
+    };
+    const store = () => {
+        const el = wrapper.closest('.wiki-block');
+        if (!el) return;
+        let stored = {};
+        try { stored = JSON.parse(el.dataset.propsJson || '{}'); } catch { stored = {}; }
+        stored.html = html;
+        el.dataset.propsJson = JSON.stringify(stored);
+        scheduleNotify(state);
+    };
+    const loadPreview = () => {
+        const el = wrapper.closest('.wiki-block');
+        if (!html.trim()) {
+            frame.hidden = true;
+            note.textContent = 'Write some HTML to see it here.';
+            return;
+        }
+        if (!el || !state.dotNetRef) return;
+        state.dotNetRef.invokeMethodAsync('HtmlBlockFrameUrl', el.dataset.blockId, html).then(url => {
+            if (!url) throw new Error('no url');
+            frame.hidden = false;
+            note.textContent = 'Shows what was last saved. Scripts run in a sandbox, away from Sentinel.';
+            frame.src = url;
+        }).catch(() => {
+            frame.hidden = true;
+            note.textContent = 'The preview shows once the page is saved.';
+        });
+    };
+    let refreshTimer = null;
+    source.addEventListener('input', () => {
+        html = source.value.slice(0, HTML_BLOCK_MAX);
+        store();
+    });
+    // Autosave runs a moment after typing stops; the preview follows once it has.
+    source.addEventListener('blur', () => {
+        clearTimeout(refreshTimer);
+        refreshTimer = setTimeout(loadPreview, 2500);
+    });
+    source.addEventListener('keydown', event => event.stopPropagation());
+    edit.addEventListener('click', () => {
+        editing = !editing;
+        showEditing();
+        if (editing) source.focus();
+        else loadPreview();
+    });
+    refresh.addEventListener('click', loadPreview);
+
+    showEditing();
+    wrapper.append(bar, source, frame, note);
+    queueMicrotask(loadPreview);
+    return wrapper;
+}
 
 function createLiveBlockBody(block, state) {
     const props = block.props || {};
@@ -1471,6 +1591,72 @@ function renderDiagramInto(el, source) {
         return;
     }
     window.wikiMermaid.renderInto(el, source);
+}
+
+// ---- F-198 inline equations (03-12-26): typing $$x^2$$ inside text makes an inline equation;
+// clicking one edits its LaTeX. The span is not editable text, so the caret steps over it. ----
+function inlineEquationHtml(latex) {
+    const safe = escapeHtml(latex);
+    return `<span class="wiki-inline-equation" contenteditable="false" tabindex="0" role="button" data-latex="${safe}" aria-label="Equation: ${safe}" title="Edit equation">${safe}</span>`;
+}
+
+function renderInlineEquations(root) {
+    if (!root || !window.katex) return;
+    root.querySelectorAll('.wiki-inline-equation:not([data-rendered])').forEach(el => {
+        try {
+            window.katex.render(el.dataset.latex || '', el, { throwOnError: false, displayMode: false });
+            el.dataset.rendered = 'true';
+        } catch { /* leave the source showing */ }
+    });
+}
+
+function editInlineEquation(state, el) {
+    const ask = window.gwsPrompt?.ask;
+    if (!ask) return;
+    Promise.resolve(ask('Edit the equation (LaTeX). Leave it empty to remove it.', el.dataset.latex || '')).then(answer => {
+        if (answer === null || answer === undefined) return;
+        const latex = String(answer).trim();
+        if (!latex) {
+            el.remove();
+        } else {
+            el.dataset.latex = latex;
+            el.setAttribute('aria-label', `Equation: ${latex}`);
+            delete el.dataset.rendered;
+            el.textContent = latex;
+            renderInlineEquations(el.parentElement);
+        }
+        scheduleNotify(state);
+    });
+}
+
+// Called on input: "$$...$$" just typed before the caret becomes an inline equation.
+function checkInlineEquationTrigger(state, content) {
+    const selection = window.getSelection();
+    if (!selection || selection.rangeCount === 0) return false;
+    const node = selection.anchorNode;
+    if (!node || node.nodeType !== Node.TEXT_NODE || !content.contains(node)) return false;
+    const before = node.textContent.slice(0, selection.anchorOffset);
+    const match = before.match(/\$\$([^$\n]+)\$\$$/);
+    if (!match) return false;
+    const start = selection.anchorOffset - match[0].length;
+    const range = document.createRange();
+    range.setStart(node, start);
+    range.setEnd(node, selection.anchorOffset);
+    range.deleteContents();
+    const holder = document.createElement('span');
+    holder.innerHTML = inlineEquationHtml(match[1].trim());
+    const equation = holder.firstChild;
+    range.insertNode(equation);
+    const after = document.createTextNode('\u00a0');
+    equation.after(after);
+    const caret = document.createRange();
+    caret.setStart(after, 1);
+    caret.collapse(true);
+    selection.removeAllRanges();
+    selection.addRange(caret);
+    renderInlineEquations(content);
+    scheduleNotify(state);
+    return true;
 }
 
 function renderKatexInto(el, latex) {
@@ -2457,7 +2643,148 @@ function renderInlineDatabase(wrapper, state, databaseId, resetDatabase) {
     });
 }
 
+// ---- F-518..F-523 filter controls (03-12-26): a control on an embedded database narrows its rows.
+// Shared (stored with the block, the same for everyone) or just for me (this browser only). The
+// value can be plain text (contains), or start with =, !=, >, >=, < or <= (a filter formula). ----
+// Block props are strings, so the control is kept as JSON text.
+function readBlockControl(blockEl) {
+    try {
+        const raw = JSON.parse(blockEl?.dataset.propsJson || '{}').control;
+        return raw ? JSON.parse(raw) : null;
+    } catch { return null; }
+}
+
+function controlStorageKey(blockEl) { return `gws.sentinel.control.${blockEl?.dataset.blockId || ''}`; }
+
+function controlValue(blockEl, control) {
+    if (!control) return '';
+    if (control.personal) {
+        try { return localStorage.getItem(controlStorageKey(blockEl)) || ''; } catch { return ''; }
+    }
+    return String(control.value || '');
+}
+
+function writeBlockControl(state, blockEl, control) {
+    let stored = {};
+    try { stored = JSON.parse(blockEl.dataset.propsJson || '{}'); } catch { stored = {}; }
+    if (control) stored.control = JSON.stringify(control); else delete stored.control;
+    blockEl.dataset.propsJson = JSON.stringify(stored);
+    notifyChanged(state);
+}
+
+function matchesControl(cellText, expression) {
+    const text = String(cellText || '').trim();
+    const raw = String(expression || '').trim();
+    if (!raw) return true;
+    const match = raw.match(/^(>=|<=|!=|=|>|<)\s*(.*)$/);
+    if (!match) return text.toLowerCase().includes(raw.toLowerCase());
+    const [, op, target] = match;
+    const left = Number(text.replace(/[^0-9.\-]/g, ''));
+    const right = Number(target);
+    const numeric = text !== '' && target !== '' && !Number.isNaN(left) && !Number.isNaN(right);
+    switch (op) {
+        case '=': return numeric ? left === right : text.toLowerCase() === target.toLowerCase();
+        case '!=': return numeric ? left !== right : text.toLowerCase() !== target.toLowerCase();
+        case '>': return numeric && left > right;
+        case '>=': return numeric && left >= right;
+        case '<': return numeric && left < right;
+        case '<=': return numeric && left <= right;
+        default: return true;
+    }
+}
+
+function applyBlockControl(snapshot, blockEl) {
+    const control = readBlockControl(blockEl);
+    const value = controlValue(blockEl, control);
+    if (!control || !value) return snapshot;
+    const rows = (snapshot.rows || []).filter(row => matchesControl((row.cells || []).find(cell => cell.propertyId === control.propertyId)?.value, value));
+    return { ...snapshot, rows };
+}
+
+function renderControlBar(wrapper, state, snapshot, blockEl, rerender) {
+    const control = readBlockControl(blockEl);
+    const canEdit = snapshot.canEdit !== false && !state.locked;
+    if (!control && !canEdit) return null;
+    const bar = document.createElement('div');
+    bar.className = 'wiki-db-control-bar';
+    if (!control) {
+        const add = document.createElement('button');
+        add.type = 'button';
+        add.className = 'wiki-db-control-add';
+        add.textContent = '+ Filter control';
+        add.title = 'Add a box that filters this database on the page';
+        add.addEventListener('click', () => {
+            const first = (snapshot.properties || []).find(property => property.type !== 'title') || (snapshot.properties || [])[0];
+            if (!first) return;
+            writeBlockControl(state, blockEl, { propertyId: first.id, value: '', personal: false });
+            rerender();
+        });
+        bar.appendChild(add);
+        return bar;
+    }
+    const property = document.createElement('select');
+    property.className = 'form-select form-select-sm';
+    property.setAttribute('aria-label', 'Property the control filters');
+    property.disabled = !canEdit;
+    for (const item of snapshot.properties || []) {
+        const option = document.createElement('option');
+        option.value = item.id;
+        option.textContent = item.name;
+        option.selected = item.id === control.propertyId;
+        property.appendChild(option);
+    }
+    property.addEventListener('change', () => { writeBlockControl(state, blockEl, { ...control, propertyId: property.value }); rerender(); });
+    const input = document.createElement('input');
+    input.className = 'form-control form-control-sm';
+    input.placeholder = 'Filter… (text, or =, !=, >, <)';
+    input.setAttribute('aria-label', 'Filter value');
+    input.value = controlValue(blockEl, control);
+    let timer = null;
+    input.addEventListener('input', () => {
+        clearTimeout(timer);
+        timer = setTimeout(() => {
+            if (control.personal) {
+                try { localStorage.setItem(controlStorageKey(blockEl), input.value); } catch { /* storage unavailable */ }
+            } else {
+                writeBlockControl(state, blockEl, { ...control, value: input.value });
+            }
+            rerender(true);
+        }, 300);
+    });
+    input.addEventListener('keydown', event => event.stopPropagation());
+    const reset = document.createElement('button');
+    reset.type = 'button';
+    reset.className = 'btn btn-sm btn-outline-secondary';
+    reset.textContent = 'Reset';
+    reset.addEventListener('click', () => {
+        if (control.personal) { try { localStorage.removeItem(controlStorageKey(blockEl)); } catch { /* ignore */ } }
+        else writeBlockControl(state, blockEl, { ...control, value: '' });
+        rerender();
+    });
+    const personalLabel = document.createElement('label');
+    personalLabel.className = 'wiki-db-control-personal';
+    const personal = document.createElement('input');
+    personal.type = 'checkbox';
+    personal.checked = !!control.personal;
+    personal.disabled = !canEdit;
+    personal.addEventListener('change', () => { writeBlockControl(state, blockEl, { ...control, personal: personal.checked, value: personal.checked ? '' : control.value }); rerender(); });
+    personalLabel.append(personal, document.createTextNode(' Just for me'));
+    bar.append(property, input, reset, personalLabel);
+    if (canEdit) {
+        const remove = document.createElement('button');
+        remove.type = 'button';
+        remove.className = 'btn btn-sm btn-link';
+        remove.textContent = 'Remove';
+        remove.addEventListener('click', () => { writeBlockControl(state, blockEl, null); rerender(); });
+        bar.appendChild(remove);
+    }
+    return bar;
+}
+
 function renderInlineDatabaseSnapshot(wrapper, state, snapshot, resetDatabase, selectedViewId = null, options = {}) {
+    const controlBlockEl = wrapper.closest('.wiki-block');
+    const fullSnapshot = snapshot;
+    snapshot = applyBlockControl(snapshot, controlBlockEl);
     wrapper.innerHTML = '';
     const views = snapshot.views || [];
     const activeView = views.find(view => view.id === selectedViewId) || views[0] || null;
@@ -2476,7 +2803,13 @@ function renderInlineDatabaseSnapshot(wrapper, state, snapshot, resetDatabase, s
     const identityIcon = document.createElement('span');
     identityIcon.textContent = snapshot.icon || '▤';
     const identityTitle = document.createElement('strong');
-    identityTitle.textContent = snapshot.title;
+    // F-530 (03-12-26): a heading of its own for this block, without renaming the database.
+    const blockEl = wrapper.closest('.wiki-block');
+    const readDisplayTitle = () => {
+        try { return String(JSON.parse(blockEl?.dataset.propsJson || '{}').displayTitle || ''); } catch { return ''; }
+    };
+    identityTitle.textContent = readDisplayTitle() || snapshot.title;
+    if (readDisplayTitle()) identityTitle.title = `Database: ${snapshot.title}`;
     identity.append(identityIcon, identityTitle);
     if (options.isLinked && activeView) {
         const viewName = document.createElement('span');
@@ -2497,6 +2830,25 @@ function renderInlineDatabaseSnapshot(wrapper, state, snapshot, resetDatabase, s
     change.textContent = 'Change source';
     change.addEventListener('click', resetDatabase);
     headerActions.appendChild(open);
+    if (canEdit && blockEl && !state.locked && window.gwsPrompt?.ask) {
+        const rename = document.createElement('button');
+        rename.type = 'button';
+        rename.textContent = 'Heading…';
+        rename.title = 'Show a different heading here (the database keeps its name)';
+        rename.addEventListener('click', () => {
+            Promise.resolve(window.gwsPrompt.ask(`Heading for this block. Leave it empty to show "${snapshot.title}".`, readDisplayTitle())).then(answer => {
+                if (answer === null || answer === undefined) return;
+                let stored = {};
+                try { stored = JSON.parse(blockEl.dataset.propsJson || '{}'); } catch { stored = {}; }
+                const value = String(answer).trim().slice(0, 120);
+                if (value) stored.displayTitle = value; else delete stored.displayTitle;
+                blockEl.dataset.propsJson = JSON.stringify(stored);
+                identityTitle.textContent = value || snapshot.title;
+                notifyChanged(state);
+            });
+        });
+        headerActions.appendChild(rename);
+    }
     if (options.changeView) {
         const changeView = document.createElement('button');
         changeView.type = 'button';
@@ -2506,6 +2858,18 @@ function renderInlineDatabaseSnapshot(wrapper, state, snapshot, resetDatabase, s
     }
     headerActions.appendChild(change);
     header.append(identity, headerActions);
+    let controlBar = null;
+    if (controlBlockEl) {
+        controlBar = renderControlBar(wrapper, state, fullSnapshot, controlBlockEl, keepFocus => {
+            const focused = keepFocus ? document.activeElement : null;
+            const caret = focused?.selectionStart;
+            renderInlineDatabaseSnapshot(wrapper, state, fullSnapshot, resetDatabase, selectedViewId, options);
+            if (keepFocus) {
+                const again = wrapper.querySelector('.wiki-db-control-bar input.form-control');
+                if (again) { again.focus(); if (caret !== undefined && caret !== null) again.setSelectionRange(caret, caret); }
+            }
+        });
+    }
 
     const viewTabs = document.createElement('div');
     viewTabs.className = 'wiki-inline-database-views';
@@ -2605,6 +2969,7 @@ function renderInlineDatabaseSnapshot(wrapper, state, snapshot, resetDatabase, s
     }
 
     wrapper.append(header);
+    if (controlBar) wrapper.append(controlBar);
     if (views.length > 0 && !options.isLinked) wrapper.append(viewTabs);
     wrapper.append(scroller);
     if (!isBoard && options.allowCreate !== false && canEdit) {
@@ -2862,18 +3227,57 @@ function createInlineCellEditor(state, databaseId, rowId, property, value, onSav
     return input;
 }
 
+function clearInstruction(blockEl) {
+    if (!blockEl || blockEl.dataset.instruction !== 'true') return;
+    delete blockEl.dataset.instruction;
+    let stored = {};
+    try { stored = JSON.parse(blockEl.dataset.propsJson || '{}'); } catch { stored = {}; }
+    delete stored.instruction;
+    blockEl.dataset.propsJson = JSON.stringify(stored);
+}
+
 function createContentEditable(block, state) {
     const content = document.createElement('div');
     content.className = 'wiki-block-content';
     content.contentEditable = 'plaintext-only' in document.body ? 'plaintext-only' : 'true';
     content.dataset.placeholder = placeholderFor(block.type);
     content.innerHTML = htmlFromRichText(block.richText || []);
+    renderInlineEquations(content);
+    content.addEventListener('click', event => {
+        const equation = event.target.closest?.('.wiki-inline-equation');
+        if (equation && content.contains(equation)) {
+            event.preventDefault();
+            editInlineEquation(state, equation);
+        }
+    });
 
-    content.addEventListener('keydown', event => onContentKeyDown(state, content, event));
+    content.addEventListener('keydown', event => {
+        const equation = event.target.closest?.('.wiki-inline-equation');
+        if (equation && (event.key === 'Enter' || event.key === ' ')) {
+            event.preventDefault();
+            editInlineEquation(state, equation);
+            return;
+        }
+        onContentKeyDown(state, content, event);
+    });
+    // F-655 template instructions: focusing one selects its guidance so typing replaces it.
+    content.addEventListener('focus', () => {
+        if (content.closest('.wiki-block')?.dataset.instruction !== 'true') return;
+        requestAnimationFrame(() => {
+            const range = document.createRange();
+            range.selectNodeContents(content);
+            const selection = window.getSelection();
+            selection.removeAllRanges();
+            selection.addRange(range);
+        });
+    });
     content.addEventListener('input', () => {
+        clearInstruction(content.closest('.wiki-block'));
+        if (checkInlineEquationTrigger(state, content)) return;
         checkSlashTrigger(state, content);
         checkWikiLinkTrigger(state, content);
         checkMentionTrigger(state, content);
+        checkEmojiTrigger(state, content);
         checkMarkdownShortcut(state, content);
         scheduleNotify(state);
         reportCursor(state, content);
@@ -3237,9 +3641,36 @@ function canIndentBlock(blockEl) {
 // -> mousedown-commit template proven by markdownEditor.js's wiki-link autocomplete) -------
 
 function blockPickerItems(state) {
-    // Suggested templates first (Notion surfaces suggestions above the generic block list too),
-    // then every real block type, then the Create-a-page/Create-a-database pseudo-entries.
-    return [...state.suggestedBlockTemplates, ...BLOCK_TYPES];
+    // F-228 (03-12-26): the blocks this person used last come first, under "Recent". Then
+    // suggested templates (Notion surfaces suggestions above the generic block list too), then
+    // every real block type, then the Create-a-page/Create-a-database pseudo-entries.
+    return [...recentBlockPickerItems(), ...state.suggestedBlockTemplates, ...BLOCK_TYPES];
+}
+
+const SLASH_RECENT_KEY = 'gws.sentinel.slashRecent';
+const SLASH_RECENT_MAX = 5;
+
+function readSlashRecents() {
+    try {
+        const saved = JSON.parse(localStorage.getItem(SLASH_RECENT_KEY) || '[]');
+        return Array.isArray(saved) ? saved.filter(type => typeof type === 'string').slice(0, SLASH_RECENT_MAX) : [];
+    } catch {
+        return [];
+    }
+}
+
+function recentBlockPickerItems() {
+    return readSlashRecents()
+        .map(type => BLOCK_TYPES.find(item => item.type === type))
+        .filter(Boolean)
+        .map(item => ({ ...item, group: 'Recent' }));
+}
+
+function rememberSlashItem(item) {
+    // Only real block types: templates and one-off pickers change from page to page.
+    if (!item || !BLOCK_TYPES.some(entry => entry.type === item.type)) return;
+    const next = [item.type, ...readSlashRecents().filter(type => type !== item.type)].slice(0, SLASH_RECENT_MAX);
+    try { localStorage.setItem(SLASH_RECENT_KEY, JSON.stringify(next)); } catch { /* private mode or full */ }
 }
 
 // Shared commit handler for both the "/" trigger and the "+" button - most items just convert
@@ -3248,6 +3679,7 @@ function blockPickerItems(state) {
 // second search menu in place, or splice in reusable content), so they need their own branches
 // instead of falling into convertBlockType.
 function commitBlockPickerItem(state, blockEl, item) {
+    rememberSlashItem(item);
     if (CREATE_MENU_TYPES.has(item.type)) {
         createChildFromPicker(state, blockEl, item.type === '__create_database');
         return;
@@ -3543,7 +3975,9 @@ function checkSlashTrigger(state, content) {
     if (!match) return;
 
     const query = match[1].toLowerCase();
-    const matches = blockPickerItems(state).filter(item => `${item.label} ${item.type} ${item.keywords || ''}`
+    // While typing a filter the Recent copies would only repeat matches below them.
+    const candidates = query ? [...state.suggestedBlockTemplates, ...BLOCK_TYPES] : blockPickerItems(state);
+    const matches = candidates.filter(item => `${item.label} ${item.type} ${item.keywords || ''}`
         .toLowerCase()
         .includes(query));
     if (matches.length === 0) return;
@@ -3769,6 +4203,75 @@ function checkMentionTrigger(state, content) {
             commit: suggestion => insertMention(state, content, query, suggestion)
         });
     }).catch(() => { /* circuit may be gone */ });
+}
+
+// ---- F-224 emoji (03-12-26): ":name" offers matching emoji (SentinelEmojis, fetched once). ----
+let emojiListPromise = null;
+
+function loadEmojiList() {
+    if (!emojiListPromise) {
+        emojiListPromise = fetch('/admin/api/sentinel/emoji', { credentials: 'same-origin', headers: { Accept: 'application/json' } })
+            .then(response => (response.ok ? response.json() : []))
+            .catch(() => []);
+    }
+    return emojiListPromise;
+}
+
+function searchEmojiList(list, query) {
+    const text = query.toLowerCase();
+    const rank = item => item.name.startsWith(text) ? 0 : item.name.includes(text) ? 1
+        : (item.keywords || '').split(' ').some(word => word.startsWith(text)) ? 2 : 9;
+    return list.map(item => ({ item, score: rank(item) }))
+        .filter(entry => entry.score < 9)
+        .sort((a, b) => a.score - b.score || a.item.name.length - b.item.name.length)
+        .slice(0, 8)
+        .map(entry => entry.item);
+}
+
+function checkEmojiTrigger(state, content) {
+    const range = getCaretRange(content);
+    if (!range) return;
+    const match = textBefore(content, range).match(/(?:^|\s):([a-z0-9_]{2,20})$/i);
+    if (!match) return;
+    const query = match[1];
+    const requestId = ++state.mentionRequestId;
+    loadEmojiList().then(list => {
+        if (requestId !== state.mentionRequestId) return;
+        const found = searchEmojiList(Array.isArray(list) ? list : [], query);
+        if (found.length === 0) return;
+        openSuggestionMenu(state, {
+            kind: 'mention',
+            anchor: content,
+            ariaLabel: 'Insert an emoji',
+            items: found,
+            icon: item => item.emoji,
+            label: item => item.name,
+            description: item => item.category,
+            commit: item => insertTypedReplacement(state, content, query.length + 1, item.emoji)
+        });
+    });
+}
+
+// Replaces the last `length` characters typed before the caret with text.
+function insertTypedReplacement(state, content, length, text) {
+    const range = getCaretRange(content);
+    if (!range) return;
+    const before = textBefore(content, range);
+    const position = resolveTextOffset(content, Math.max(0, before.length - length));
+    const replace = document.createRange();
+    replace.setStart(position.node, position.offset);
+    replace.setEnd(range.endContainer, range.endOffset);
+    replace.deleteContents();
+    const node = document.createTextNode(text);
+    replace.insertNode(node);
+    const caret = document.createRange();
+    caret.setStartAfter(node);
+    caret.collapse(true);
+    const selection = window.getSelection();
+    selection.removeAllRanges();
+    selection.addRange(caret);
+    closeMentionMenu(state);
+    scheduleNotify(state);
 }
 
 function insertMention(state, content, query, suggestion) {
@@ -4482,6 +4985,8 @@ function openBlockMenu(state, blockEl, anchorEl) {
         { label: 'Outdent', icon: '←', action: () => outdentBlock(state, blockEl), disabled: blockIndent(blockEl) === 0 },
         { label: 'Move up', icon: '↑', action: () => moveBlock(state, blockEl, -1), disabled: !previousPeerRoot(blockEl) },
         { label: 'Move down', icon: '↓', action: () => moveBlock(state, blockEl, 1), disabled: !nextPeerRoot(blockEl) },
+        { label: 'Copy link to block', icon: '🔗', action: () => copyBlockLink(state, blockEl) },
+        { label: 'Turn into database', icon: '🗄', action: () => convertBlocksToDatabase(state, blockEl), disabled: blocksForDatabase(state, blockEl).length === 0 },
         { label: 'Delete', icon: '🗑', action: () => deleteBlockAction(state, blockEl) }
     ];
     if (state.discussionsEnabled) {
@@ -4508,6 +5013,66 @@ function openBlockMenu(state, blockEl, anchorEl) {
 
     document.body.appendChild(menu);
     state.blockMenu = menu;
+}
+
+// F-030 (03-12-26): the page's address with this block in it; opening it scrolls to the block.
+function copyBlockLink(state, blockEl) {
+    state.dotNetRef.invokeMethodAsync('BlockLink', blockEl.dataset.blockId).then(url => {
+        if (!url) return;
+        return navigator.clipboard?.writeText(url).then(() => {
+            blockEl.classList.add('wiki-block-flash');
+            setTimeout(() => blockEl.classList.remove('wiki-block-flash'), 1200);
+        });
+    }).catch(() => { /* no clipboard permission, or the circuit is gone */ });
+}
+
+// ---- F-556 (03-12-26): blocks into a database. The selected blocks, or else the run of list
+// items or to-dos this block belongs to, or just this block. ----
+const DATABASE_SOURCE_TYPES = new Set(['paragraph', 'bulleted_list_item', 'numbered_list_item', 'to_do', 'heading_1', 'heading_2', 'heading_3', 'toggle', 'quote', 'callout']);
+
+function blocksForDatabase(state, blockEl) {
+    const selection = state.blockSelection?.blockEls;
+    let blocks;
+    if (selection && selection.includes(blockEl)) {
+        blocks = selection;
+    } else if (['bulleted_list_item', 'numbered_list_item', 'to_do'].includes(blockEl.dataset.blockType)) {
+        const type = blockEl.dataset.blockType;
+        const indent = blockIndent(blockEl);
+        const same = el => el && el.classList.contains('wiki-block') && el.dataset.blockType === type && blockIndent(el) === indent;
+        let start = blockEl;
+        while (same(start.previousElementSibling)) start = start.previousElementSibling;
+        blocks = [];
+        for (let el = start; same(el); el = el.nextElementSibling) blocks.push(el);
+    } else {
+        blocks = [blockEl];
+    }
+    return blocks.filter(el => DATABASE_SOURCE_TYPES.has(el.dataset.blockType) && blockPlainText(el).trim().length > 0);
+}
+
+function convertBlocksToDatabase(state, blockEl) {
+    const blocks = blocksForDatabase(state, blockEl);
+    if (blocks.length === 0) return;
+    const previous = blocks[0].previousElementSibling;
+    const heading = previous && /^heading_/.test(previous.dataset.blockType || '') ? blockPlainText(previous).trim() : '';
+    const rows = blocks.map(el => ({
+        title: blockPlainText(el).trim(),
+        done: el.dataset.blockType === 'to_do' ? el.dataset.checked === 'true' : null
+    }));
+    state.dotNetRef.invokeMethodAsync('ConvertBlocksToDatabase', heading || null, rows).then(database => {
+        if (!database || !isUuid(database.id) || !blocks[0].isConnected) return;
+        const created = createBlockElement({
+            id: crypto.randomUUID(),
+            type: 'inline_database',
+            indentLevel: blockIndent(blocks[0]),
+            richText: [],
+            props: { databaseId: database.id, databaseTitle: database.title || 'Untitled database', databaseIcon: database.icon || '', databaseViewId: '', databaseViewName: '' }
+        }, state);
+        blocks[0].before(created);
+        blocks.forEach(el => el.remove());
+        clearBlockSelection(state);
+        refreshBlockPresentation(state.container);
+        notifyChanged(state);
+    }).catch(() => { /* circuit may be gone */ });
 }
 
 function closeBlockMenu(state) {
@@ -4842,6 +5407,12 @@ function walkRichText(node, marks, spans) {
         if (child.nodeType !== Node.ELEMENT_NODE) continue;
         if (child.tagName === 'BR') { spans.push({ text: '\n', ...marks }); continue; }
 
+        // F-198: an inline equation is one span holding its LaTeX; its KaTeX drawing isn't text.
+        if (child.classList.contains('wiki-inline-equation')) {
+            const latex = child.dataset.latex || '';
+            if (latex) spans.push({ text: latex, ...marks, equation: true });
+            continue;
+        }
         const nextMarks = { ...marks };
         const tag = child.tagName.toLowerCase();
         if (tag === 'b' || tag === 'strong') nextMarks.bold = true;
@@ -4861,6 +5432,8 @@ function walkRichText(node, marks, spans) {
 }
 
 function marksEqual(a, b) {
+    // Two equations side by side stay two equations.
+    if (a.equation || b.equation) return false;
     return !!a.bold === !!b.bold && !!a.italic === !!b.italic
         && !!a.strikethrough === !!b.strikethrough && !!a.underline === !!b.underline
         && !!a.code === !!b.code
@@ -4881,6 +5454,7 @@ function mergeAdjacentSpans(spans) {
 
 function htmlFromRichText(spans) {
     return spans.map(span => {
+        if (span.equation) return inlineEquationHtml(span.text);
         let html = escapeHtml(span.text).replace(/\n/g, '<br>');
         if (span.code) html = `<code>${html}</code>`;
         if (span.bold) html = `<b>${html}</b>`;

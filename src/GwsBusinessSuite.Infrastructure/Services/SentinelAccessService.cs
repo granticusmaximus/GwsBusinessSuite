@@ -63,6 +63,7 @@ public sealed class SentinelAccessService(IAppDbContext dbContext, string? syste
         {
             throw new ArgumentException("That department no longer exists.", nameof(username));
         }
+        if (!SentinelPrincipals.IsDepartment(username)) await RequireWorkspaceMemberAsync(targetId, isDatabase, username, performedBy, cancellationToken);
         var permission = await dbContext.SentinelResourcePermissions
             .FirstOrDefaultAsync(item => item.TargetId == targetId && item.IsDatabase == isDatabase && item.Username == username, cancellationToken);
         if (permission is null)
@@ -78,6 +79,29 @@ public sealed class SentinelAccessService(IAppDbContext dbContext, string? syste
         permission.UpdatedAt = DateTimeOffset.UtcNow;
         permission.UpdatedBy = performedBy;
         await dbContext.SaveChangesAsync(cancellationToken);
+    }
+
+    // E-001 (Grant, 02-12-26): a share reaches only members of the item's workspace, and only the
+    // workspace's owner adds members. So the owner sharing with someone new adds them as they
+    // share; anyone else is told to ask the owner first.
+    private async Task RequireWorkspaceMemberAsync(Guid targetId, bool isDatabase, string username, string performedBy, CancellationToken cancellationToken)
+    {
+        var owners = await OwnerResolverAsync(cancellationToken);
+        var map = await SentinelWorkspaceMap.LoadAsync(dbContext, owners, cancellationToken);
+        var (explicitId, rootOwner) = map.Root(targetId, isDatabase);
+        var workspace = explicitId is { } id ? map.Find(id) : map.Personal(rootOwner);
+        if (workspace is null)
+        {
+            if (rootOwner is null) return;
+            workspace = await SentinelPersonalWorkspaces.EnsureAsync(dbContext, rootOwner, owners, DateTimeOffset.UtcNow, cancellationToken);
+        }
+        if ((await SentinelWorkspaceMemberLookup.OfAsync(dbContext, username, cancellationToken)).Contains(workspace.Id)) return;
+        if (!string.Equals(workspace.OwnerUsername, performedBy?.Trim(), StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException($"{username} isn't a member of the \"{workspace.Name}\" workspace. Ask its owner, {workspace.OwnerUsername}, to add them first.");
+        dbContext.SentinelWorkspaceMemberships.Add(new SentinelWorkspaceMembership
+        {
+            WorkspaceId = workspace.Id, Username = username, Role = SentinelWorkspaceRoles.Member, CreatedAt = DateTimeOffset.UtcNow, CreatedBy = performedBy!
+        });
     }
 
     public async Task RemovePermissionAsync(Guid permissionId, string performedBy, CancellationToken cancellationToken = default)
@@ -294,6 +318,14 @@ public sealed class SentinelAccessService(IAppDbContext dbContext, string? syste
                 group => group.Key,
                 group => group.MaxBy(item => AccessRanks.GetValueOrDefault(item.AccessLevel, -1))!.AccessLevel);
 
+        // E-001 workspaces (03-12-26, Grant): on top of all that, the person must belong to the
+        // workspace the item is in (own it or have been added by its owner). Membership alone
+        // opens nothing; a share opens nothing without membership. Content made before
+        // workspaces whose owner has no personal workspace yet keeps its old rule until startup
+        // gives them one (SentinelWorkspaceManager.EnsureAllPersonalWorkspacesAsync).
+        var workspaces = await SentinelWorkspaceMap.LoadAsync(dbContext, owners, cancellationToken);
+        var memberOf = await SentinelWorkspaceMemberLookup.OfAsync(dbContext, username, cancellationToken);
+
         var accessibleTargets = new HashSet<SentinelAccessTarget>();
         foreach (var target in distinctTargets)
         {
@@ -301,7 +333,8 @@ public sealed class SentinelAccessService(IAppDbContext dbContext, string? syste
                 ? SentinelAccessLevels.FullAccess
                 : ResolveEffectiveAccess(target, pageParents, databaseParents, accessByTarget);
             if (effectiveAccess is not null
-                && AccessRanks.GetValueOrDefault(effectiveAccess, -1) >= requiredRank)
+                && AccessRanks.GetValueOrDefault(effectiveAccess, -1) >= requiredRank
+                && (workspaces.WorkspaceOf(target.TargetId, target.IsDatabase) is not { } workspace || memberOf.Contains(workspace.Id)))
             {
                 accessibleTargets.Add(target);
             }
@@ -313,20 +346,8 @@ public sealed class SentinelAccessService(IAppDbContext dbContext, string? syste
     // Who owns a page or database, from its CreatedBy: the person who made it. Anything the app or
     // a sync made ("system", an import, a feature) belongs to the Sentinel system owner, Grant's
     // choice on 12-11-26: Sentinel:SystemOwner when set, otherwise the longest-standing Admin.
-    private async Task<Func<string, string?>> OwnerResolverAsync(CancellationToken cancellationToken)
-    {
-        var users = await dbContext.AppUsers.AsNoTracking()
-            .Select(item => new { item.Username, item.Role, item.CreatedAt })
-            .ToListAsync(cancellationToken);
-        var known = users.Select(item => item.Username).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var canonical = users.GroupBy(item => item.Username, StringComparer.OrdinalIgnoreCase)
-            .ToDictionary(group => group.Key, group => group.First().Username, StringComparer.OrdinalIgnoreCase);
-        // SQLite can't order DateTimeOffset: sorted here, in memory.
-        var systemOwner = systemOwnerUsername is { Length: > 0 } configured && known.Contains(configured)
-            ? canonical[configured]
-            : users.Where(item => item.Role == AppRoles.Admin).OrderBy(item => item.CreatedAt).ThenBy(item => item.Username).FirstOrDefault()?.Username;
-        return createdBy => createdBy is not null && canonical.TryGetValue(createdBy, out var owner) ? owner : systemOwner;
-    }
+    private Task<Func<string, string?>> OwnerResolverAsync(CancellationToken cancellationToken) =>
+        SentinelOwners.ResolverAsync(dbContext, systemOwnerUsername, cancellationToken);
 
     public async Task<bool> CanViewFileAsync(Guid fileId, string username, CancellationToken cancellationToken = default)
     {

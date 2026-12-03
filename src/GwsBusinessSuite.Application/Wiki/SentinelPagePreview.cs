@@ -68,6 +68,7 @@ public static partial class SentinelPagePreviewBuilder
             WikiBlockTypes.Table => new("media", "Table"),
             WikiBlockTypes.Diagram => new("media", "Diagram"),
             WikiBlockTypes.Canvas => new("media", "Whiteboard"),
+            WikiBlockTypes.Html => new("media", "Custom HTML"),
             WikiBlockTypes.MindMap => new("media", "Mind map: " + Clean(SentinelMindMap.Topics(block.Props.GetValueOrDefault("doc")).FirstOrDefault().Topic ?? text)),
             WikiBlockTypes.Business => new("media", SentinelLiveBlockKinds.Describe(block)),
             WikiBlockTypes.LinkedDatabase or WikiBlockTypes.InlineDatabase => new("media", "Database" + Caption(block)),

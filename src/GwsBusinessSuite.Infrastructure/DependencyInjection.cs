@@ -1381,6 +1381,8 @@ public static class DependencyInjection
         services.AddHostedService<AutomationCredentialRefreshBackgroundService>();
         services.AddHostedService<CmsScheduledPublishBackgroundService>();
         services.AddScoped<IWikiSyncedBlockService, WikiSyncedBlockService>();
+        services.AddScoped<SentinelWorkspaceScope>();
+        services.AddScoped<ISentinelHomeService, SentinelHomeService>();
         services.AddScoped<IWikiService, WikiService>();
         // SentinelGPT's agent (30-10-26): the runner is a singleton that opens a scope per turn, so
         // the toolsets (scoped) never share a page's DbContext.
@@ -1492,6 +1494,7 @@ public static class DependencyInjection
         services.AddScoped<ISentinelCollaborationService, SentinelCollaborationService>();
         // Sentinel:SystemOwner owns what the app or a sync made (private Sentinel, 12-11-26).
         services.AddScoped<ISentinelAccessService>(sp => new SentinelAccessService(sp.GetRequiredService<IAppDbContext>(), configuration["Sentinel:SystemOwner"]));
+        services.AddScoped<ISentinelWorkspaceManager>(sp => new SentinelWorkspaceManager(sp.GetRequiredService<IAppDbContext>(), configuration["Sentinel:SystemOwner"], sp.GetService<TimeProvider>()));
         services.AddScoped<ISentinelPageVerificationService, SentinelPageVerificationService>();
         services.AddScoped<ISentinelDatabaseRuleService, SentinelDatabaseRuleService>();
         services.AddScoped<ISentinelReminderService, SentinelReminderService>();

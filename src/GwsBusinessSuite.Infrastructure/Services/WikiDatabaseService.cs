@@ -21,7 +21,9 @@ public sealed class WikiDatabaseService(
     IAppDbContext dbContext,
     IAutomationTriggerService? automationTriggerService = null,
     IOllamaService? ollama = null,
-    IServiceProvider? services = null) : IWikiDatabaseService
+    IServiceProvider? services = null,
+    // E-001: the workspace a new top-level database lands in (null = the creator's personal one).
+    SentinelWorkspaceScope? workspaceScope = null) : IWikiDatabaseService
 {
     // Resolved on use, not injected: a handler (the board service) depends on this service.
     private async Task NotifyRowChangedAsync(Guid wikiDatabaseId, Guid rowId, JsonObject before, JsonObject after, string performedBy, CancellationToken cancellationToken)
@@ -146,6 +148,7 @@ public sealed class WikiDatabaseService(
         {
             Title = string.IsNullOrWhiteSpace(title) ? "Untitled Database" : title.Trim(),
             ParentWikiPageId = parentWikiPageId,
+            WorkspaceId = parentWikiPageId is null ? workspaceScope?.CreateIn : null,
             SortOrder = siblingOrders.Count == 0 ? 0 : siblingOrders.Max() + 1,
             CreatedAt = now,
             CreatedBy = performedBy
@@ -262,6 +265,7 @@ public sealed class WikiDatabaseService(
             Title = $"{source.Title} Copy",
             Icon = source.Icon,
             ParentWikiPageId = source.ParentWikiPageId,
+            WorkspaceId = source.WorkspaceId,
             SortOrder = source.SortOrder + 1,
             CreatedAt = now,
             CreatedBy = performedBy
@@ -546,6 +550,7 @@ public sealed class WikiDatabaseService(
             Title = string.IsNullOrWhiteSpace(snapshot.Title) ? "Untitled Database" : snapshot.Title.Trim(),
             Icon = snapshot.Icon,
             ParentWikiPageId = parentWikiPageId,
+            WorkspaceId = parentWikiPageId is null ? workspaceScope?.CreateIn : null,
             SortOrder = siblingOrders.Count == 0 ? 0 : siblingOrders.Max() + 1,
             CreatedAt = now,
             CreatedBy = performedBy
@@ -749,6 +754,7 @@ public sealed class WikiDatabaseService(
                 .AnyAsync(item => item.Id == parentId && item.TrashedAt == null, cancellationToken);
             if (!parentIsAvailable)
             {
+                database.WorkspaceId = await SentinelWorkspacePlacement.RootWorkspaceAsync(dbContext, parentId, cancellationToken);
                 database.ParentWikiPageId = null;
             }
         }
@@ -830,6 +836,8 @@ public sealed class WikiDatabaseService(
         siblings.Insert(Math.Clamp(newSortOrder, 0, siblings.Count), database);
 
         var now = DateTimeOffset.UtcNow;
+        if (newParentWikiPageId is null && database.ParentWikiPageId is { } oldParent)
+            database.WorkspaceId = await SentinelWorkspacePlacement.RootWorkspaceAsync(dbContext, oldParent, cancellationToken);
         database.ParentWikiPageId = newParentWikiPageId;
         for (var index = 0; index < siblings.Count; index++)
         {
@@ -912,7 +920,8 @@ public sealed class WikiDatabaseService(
             editor.IsRequired,
             editor.Type == WikiDatabasePropertyTypes.Number ? editor.MinValue : null,
             editor.Type == WikiDatabasePropertyTypes.Number ? editor.MaxValue : null,
-            WikiDatabasePropertyValidation.PatternEligibleTypes.Contains(editor.Type) && !string.IsNullOrWhiteSpace(editor.ValidationPattern) ? editor.ValidationPattern.Trim() : null);
+            WikiDatabasePropertyValidation.PatternEligibleTypes.Contains(editor.Type) && !string.IsNullOrWhiteSpace(editor.ValidationPattern) ? editor.ValidationPattern.Trim() : null,
+            editor.Type == WikiDatabasePropertyTypes.Number && WikiNumberFormats.IsKnown(editor.NumberFormat) && editor.NumberFormat != WikiNumberFormats.Plain ? editor.NumberFormat : null);
         await ValidatePropertyConfigurationAsync(wikiDatabaseId, property.Id, editor.Type, configuration, cancellationToken);
         if (!isNew && editor.Type == WikiDatabasePropertyTypes.Relation
             && previousConfiguration.RelatedDatabaseId != configuration.RelatedDatabaseId)
@@ -1183,6 +1192,38 @@ public sealed class WikiDatabaseService(
         await dbContext.SentinelImportedFiles.AddAsync(file, cancellationToken);
         await dbContext.SaveChangesAsync(cancellationToken);
         return WikiFileValues.Format(file.Id, name);
+    }
+
+    private static readonly HashSet<string> NotCopiedOnDuplicate =
+    [
+        WikiDatabasePropertyTypes.Formula, WikiDatabasePropertyTypes.Rollup, WikiDatabasePropertyTypes.UniqueId,
+        WikiDatabasePropertyTypes.CreatedTime, WikiDatabasePropertyTypes.CreatedBy,
+        WikiDatabasePropertyTypes.LastEditedTime, WikiDatabasePropertyTypes.LastEditedBy, WikiDatabasePropertyTypes.Button
+    ];
+
+    public async Task<int> DuplicateRowsAsync(Guid wikiDatabaseId, IReadOnlyCollection<Guid> rowIds, string performedBy, CancellationToken cancellationToken = default)
+    {
+        if (rowIds.Count == 0) return 0;
+        var properties = await dbContext.WikiDatabaseProperties.AsNoTracking()
+            .Where(property => property.WikiDatabaseId == wikiDatabaseId)
+            .Select(property => new { property.Id, property.Type })
+            .ToListAsync(cancellationToken);
+        var copied = properties.Where(property => !NotCopiedOnDuplicate.Contains(property.Type)).Select(property => property.Id.ToString()).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var rows = await dbContext.WikiDatabaseRows.AsNoTracking()
+            .Where(row => row.WikiDatabaseId == wikiDatabaseId && rowIds.Contains(row.Id) && row.TrashedAt == null)
+            .OrderBy(row => row.SortOrder)
+            .ToListAsync(cancellationToken);
+        foreach (var row in rows)
+        {
+            var values = new Dictionary<string, JsonNode?>(StringComparer.OrdinalIgnoreCase);
+            foreach (var (key, value) in WikiPropertyValues.ParseObject(row.PropertyValuesJson))
+                if (copied.Contains(key)) values[key] = value?.DeepClone();
+            await SaveRowAsync(wikiDatabaseId, new WikiDatabaseRowEditor
+            {
+                ParentRowId = row.ParentRowId, BlocksJson = row.BlocksJson, Icon = row.Icon, CoverImageUrl = row.CoverImageUrl, Values = values
+            }, performedBy, cancellationToken);
+        }
+        return rows.Count;
     }
 
     public async Task<WikiDatabaseRow> SaveRowAsync(

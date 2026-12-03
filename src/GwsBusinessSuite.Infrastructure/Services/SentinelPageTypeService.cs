@@ -117,6 +117,10 @@ public sealed class SentinelPageTypeService(IAppDbContext db, ISentinelAccessSer
         var field = SentinelPageTypes.ParseFields(type.FieldsJson).FirstOrDefault(item => item.Id == fieldId)
             ?? throw new ArgumentException("That field no longer exists.");
         var normalized = SentinelPageTypes.NormalizeValue(field, value);
+        // F-616: only a page of the field's source type, and one this person can see.
+        if (field.Kind == SentinelPageTypes.Kinds.Page && normalized is not null && field.SourceTypeId is { } sourceTypeId
+            && !(await ChoicesAsync(sourceTypeId, username, cancellationToken)).Any(choice => choice.PageId.ToString("D") == normalized))
+            throw new ArgumentException($"{field.Name} must be a page you can see that has that type.");
         var values = new Dictionary<string, string>(SentinelPageTypes.ParseValues(assignment.ValuesJson));
         if (normalized is null) values.Remove(fieldId);
         else values[fieldId] = normalized;
@@ -126,6 +130,11 @@ public sealed class SentinelPageTypeService(IAppDbContext db, ISentinelAccessSer
         await db.SaveChangesAsync(cancellationToken);
         return normalized;
     }
+
+    public async Task<IReadOnlyList<SentinelTypedPageRow>> ChoicesAsync(Guid sourceTypeId, string username, CancellationToken cancellationToken = default) =>
+        (await QueryAsync(sourceTypeId, username, [], null, false, cancellationToken))
+            .OrderBy(row => row.Title, StringComparer.OrdinalIgnoreCase)
+            .ToList();
 
     public async Task<IReadOnlyList<SentinelTypedPageRow>> QueryAsync(
         Guid typeId, string username, IReadOnlyList<SentinelTypeFilter> filters, string? sortFieldId, bool descending,

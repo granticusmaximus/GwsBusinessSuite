@@ -106,23 +106,91 @@
     }
     else if (_database is not null)
     {
-        var titleProperty = _database.Properties.First(property => property.Type == WikiDatabasePropertyTypes.Title);
+        var model = SentinelPublicDatabaseView.Build(_database, ViewId);
         <article>
             <div class="sentinel-public-brand">SENTINEL DATABASE</div>
             <h1><span>@_database.Icon</span> @_database.Title</h1>
-            <div class="sentinel-public-database">
-                @foreach (var row in _database.Rows.OrderBy(row => row.SortOrder))
-                {
-                    <section>
-                        <strong>@(WikiPropertyValues.GetText(WikiPropertyValues.ParseObject(row.PropertyValuesJson), titleProperty.Id) ?? "Untitled")</strong>
-                        @foreach (var property in _database.Properties.Where(property => property.Id != titleProperty.Id))
+            @* F-435..F-440 (03-12-26): the database's views as tabs, each in its own layout. *@
+            @if (model.Views.Count > 1)
+            {
+                <nav class="sentinel-public-view-tabs" aria-label="Views">
+                    @foreach (var view in model.Views)
+                    {
+                        <a href="@($"/sentinel/share/{Token}?view={view.Id}")" class="@(view.Id == model.Active?.Id ? "is-active" : null)"
+                           aria-current="@(view.Id == model.Active?.Id ? "page" : null)">@view.Name</a>
+                    }
+                </nav>
+            }
+            @switch (model.Layout)
+            {
+                case SentinelPublicDatabaseView.Table:
+                    <div class="sentinel-public-table-wrap">
+                        <table class="sentinel-public-table">
+                            <thead><tr>@foreach (var column in model.Columns) { <th scope="col">@column.Name</th> }</tr></thead>
+                            <tbody>
+                                @foreach (var card in model.Cards)
+                                {
+                                    <tr>
+                                        <th scope="row">@card.Title</th>
+                                        @foreach (var column in model.Columns.Skip(1))
+                                        {
+                                            <td>@card.Fields.FirstOrDefault(field => field.Name == column.Name).Value</td>
+                                        }
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                    break;
+                case SentinelPublicDatabaseView.Board:
+                    <div class="sentinel-public-board">
+                        @foreach (var group in model.Groups)
                         {
-                            var value = WikiPropertyValues.GetDisplayText(property, WikiPropertyValues.ParseObject(row.PropertyValuesJson), row.CreatedAt);
-                            if (!string.IsNullOrWhiteSpace(value)) { <span>@property.Name: @value</span> }
+                            <section class="sentinel-public-board-column" aria-label="@group.Label">
+                                <h2><span class="sentinel-public-dot" style="@(group.Color is { } color ? $"background:{color}" : null)"></span>@group.Label <small>@group.Cards.Count</small></h2>
+                                @foreach (var card in group.Cards) { @PublicCard(card) }
+                            </section>
                         }
-                    </section>
-                }
-            </div>
+                    </div>
+                    break;
+                case SentinelPublicDatabaseView.Gallery:
+                    <div class="sentinel-public-gallery">
+                        @foreach (var card in model.Cards) { @PublicCard(card) }
+                    </div>
+                    break;
+                case SentinelPublicDatabaseView.Timeline:
+                    <div class="sentinel-public-timeline" role="list">
+                        @foreach (var card in model.Cards)
+                        {
+                            var (left, width) = SentinelPublicDatabaseView.Bar(card, model.RangeStart!.Value, model.RangeEnd!.Value);
+                            <div class="sentinel-public-timeline-row" role="listitem">
+                                <div class="sentinel-public-timeline-label">@card.Title
+                                    <small>@card.Start!.Value.ToLocalTime().ToString("dd-MM-yy")@(card.End is { } end && end.Date != card.Start.Value.Date ? $" → {end.ToLocalTime():dd-MM-yy}" : string.Empty)</small></div>
+                                <div class="sentinel-public-timeline-track"><span style="@($"left:{left.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)}%;width:{width.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)}%")"></span></div>
+                            </div>
+                        }
+                    </div>
+                    break;
+                case SentinelPublicDatabaseView.Dated:
+                    <div class="sentinel-public-database">
+                        @foreach (var card in model.Cards)
+                        {
+                            <section><strong>@card.Start!.Value.ToLocalTime().ToString("dd-MM-yy") · @card.Title</strong>
+                                @foreach (var field in card.Fields) { <span>@field.Name: @field.Value</span> }</section>
+                        }
+                    </div>
+                    break;
+                default:
+                    <div class="sentinel-public-database">
+                        @foreach (var card in model.Cards)
+                        {
+                            <section><strong>@card.Title</strong>
+                                @foreach (var field in card.Fields) { <span>@field.Name: @field.Value</span> }</section>
+                        }
+                    </div>
+                    break;
+            }
+            @if (model.Cards.Count == 0) { <p class="text-secondary">Nothing to show in this view.</p> }
         </article>
     }
     else if (_automationStatus is not null)
@@ -173,6 +241,12 @@
     [SupplyParameterFromQuery(Name = "q")] public string? Query { get; set; }
     [SupplyParameterFromQuery(Name = "unlock")] public string? Unlock { get; set; }
     [CascadingParameter] public HttpContext? HttpContext { get; set; }
+    [SupplyParameterFromQuery(Name = "view")] public Guid? ViewId { get; set; }
+
+    private static RenderFragment PublicCard(SentinelPublicDatabaseView.Card card) => @<div class="sentinel-public-card">
+        <strong>@card.Title</strong>
+        @foreach (var field in card.Fields.Take(4)) { <span><em>@field.Name</em> @field.Value</span> }
+    </div>;
     private SentinelPublishedSite.Site? _site;
     private IReadOnlyList<SentinelPublishedSite.SearchResult>? _results;
     private bool _notInSite;

@@ -350,6 +350,15 @@ else
                                         </div>
                                         @if (property.Type == WikiDatabasePropertyTypes.Number)
                                         {
+                                            <div class="col-md-3">
+                                                <select class="form-select form-select-sm" aria-label="@($"Number format for {property.Name}")"
+                                                        @onchange="e => SetPropertyNumberFormatAsync(property, e.Value?.ToString())" disabled="@IsBusy">
+                                                    @foreach (var format in WikiNumberFormats.All)
+                                                    {
+                                                        <option value="@format.Key" selected="@((propertyConfig.NumberFormat ?? WikiNumberFormats.Plain) == format.Key)">@format.Label</option>
+                                                    }
+                                                </select>
+                                            </div>
                                             <div class="col-md-2">
                                                 <input class="form-control form-control-sm" type="number" placeholder="Min"
                                                        value="@propertyConfig.MinValue" aria-label="@($"Minimum value for {property.Name}")"
@@ -764,6 +773,121 @@ else
                                         </div>
                                     }
                                 }
+                            </div>
+                        </details>
+
+                        @* F-268 quick filters and F-434 Me mode (03-12-26): this person's narrowing, never saved. *@
+                        <div class="sentinel-quick-filters" role="group" aria-label="Quick filters">
+                            <button type="button" class="btn btn-sm @(_meMode ? "btn-secondary" : "btn-outline-secondary")" aria-pressed="@(_meMode ? "true" : "false")"
+                                    title="Only rows that name you (or that you made)" @onclick="() => _meMode = !_meMode">
+                                <i class="bi bi-person me-1" aria-hidden="true"></i>Only mine
+                            </button>
+                            @foreach (var quick in Database.Properties.Where(WikiDatabaseViewLogic.IsQuickFilterable).OrderBy(p => p.SortOrder).Take(4))
+                            {
+                                var quickId = quick.Id;
+                                <select class="form-select form-select-sm @(_quickPicks.ContainsKey(quickId) ? "is-active" : string.Empty)" aria-label="@($"Quick filter: {quick.Name}")"
+                                        @onchange="e => SetQuickPick(quickId, e.Value?.ToString())">
+                                    <option value="" selected="@(!_quickPicks.ContainsKey(quickId))">@quick.Name: any</option>
+                                    @foreach (var choice in QuickChoices(quick))
+                                    {
+                                        <option value="@choice.Value" selected="@(_quickPicks.GetValueOrDefault(quickId) == choice.Value)">@quick.Name: @choice.Label</option>
+                                    }
+                                </select>
+                            }
+                            @if (_quickPicks.Count > 0 || _meMode)
+                            {
+                                <button type="button" class="btn btn-sm btn-link" @onclick="ClearQuickFilters">Clear</button>
+                            }
+                        </div>
+
+                        @* F-261 / F-528 / F-529 (03-12-26): this view's colours and table chrome. *@
+                        <details class="sentinel-page-properties-menu sentinel-view-style-menu">
+                            <summary class="btn btn-sm btn-outline-secondary">
+                                <i class="bi bi-palette me-1"></i>View style
+                                @if ((ActiveViewConfig?.ColorRules?.Count ?? 0) > 0)
+                                {
+                                    <span class="badge text-bg-secondary ms-1">@ActiveViewConfig!.ColorRules!.Count</span>
+                                }
+                            </summary>
+                            <div class="sentinel-page-properties-popover">
+                                <div class="form-check">
+                                    <input class="form-check-input" type="checkbox" id="@($"gridlines-{ActiveView.Id}")" checked="@(ActiveViewConfig?.HideGridlines != true)"
+                                           @onchange="e => UpdateActiveViewConfigAsync(config => config with { HideGridlines = !(bool)e.Value! })" disabled="@(IsBusy || !CanEdit)" />
+                                    <label class="form-check-label small" for="@($"gridlines-{ActiveView.Id}")">Show gridlines</label>
+                                </div>
+                                <div class="form-check mb-2">
+                                    <input class="form-check-input" type="checkbox" id="@($"newrow-{ActiveView.Id}")" checked="@(ActiveViewConfig?.HideNewRowButton != true)"
+                                           @onchange="e => UpdateActiveViewConfigAsync(config => config with { HideNewRowButton = !(bool)e.Value! })" disabled="@(IsBusy || !CanEdit)" />
+                                    <label class="form-check-label small" for="@($"newrow-{ActiveView.Id}")">Show the New row button</label>
+                                </div>
+                                <div class="form-check">
+                                    <input class="form-check-input" type="checkbox" id="@($"wrap-{ActiveView.Id}")" checked="@(ActiveViewConfig?.WrapCells == true)"
+                                           @onchange="e => UpdateActiveViewConfigAsync(config => config with { WrapCells = (bool)e.Value! })" disabled="@(IsBusy || !CanEdit)" />
+                                    <label class="form-check-label small" for="@($"wrap-{ActiveView.Id}")">Wrap cells</label>
+                                </div>
+                                <div class="form-check mb-2">
+                                    <input class="form-check-input" type="checkbox" id="@($"freeze-{ActiveView.Id}")" checked="@(ActiveViewConfig?.FreezeFirstColumn == true)"
+                                           @onchange="e => UpdateActiveViewConfigAsync(config => config with { FreezeFirstColumn = (bool)e.Value! })" disabled="@(IsBusy || !CanEdit)" />
+                                    <label class="form-check-label small" for="@($"freeze-{ActiveView.Id}")">Freeze the first column</label>
+                                </div>
+                                <button type="button" class="btn btn-sm btn-outline-secondary mb-2" @onclick="DuplicateActiveViewAsync" disabled="@(IsBusy || !CanEdit)">
+                                    <i class="bi bi-copy me-1" aria-hidden="true"></i>Duplicate this view
+                                </button>
+                                <div class="sentinel-page-properties-heading">Colour rows when…</div>
+                                @foreach (var (rule, index) in (ActiveViewConfig?.ColorRules ?? []).Select((rule, index) => (rule, index)))
+                                {
+                                    var ruleIndex = index;
+                                    <div class="d-flex flex-wrap align-items-center gap-1 mb-1 sentinel-color-rule">
+                                        <span class="sentinel-color-swatch wiki-rich-text-bg-@rule.Color" aria-hidden="true"></span>
+                                        <span class="small text-truncate">@ColorRuleLabel(rule)</span>
+                                        <button type="button" class="btn btn-sm btn-link text-danger ms-auto" aria-label="@($"Remove colour rule: {ColorRuleLabel(rule)}")"
+                                                @onclick="() => RemoveColorRuleAsync(ruleIndex)" disabled="@(IsBusy || !CanEdit)"><i class="bi bi-x-lg" aria-hidden="true"></i></button>
+                                    </div>
+                                }
+                                <div class="d-flex flex-wrap gap-1 mt-1">
+                                    <select class="form-select form-select-sm" aria-label="Colour rule property" @bind="_newColorRulePropertyId">
+                                        <option value="">Property…</option>
+                                        @foreach (var property in Database.Properties.Where(p => ColorRuleOperators(p.Type).Count > 0).OrderBy(p => p.SortOrder))
+                                        {
+                                            <option value="@property.Id">@property.Name</option>
+                                        }
+                                    </select>
+                                    @if (ColorRuleProperty() is { } ruleProperty)
+                                    {
+                                        <select class="form-select form-select-sm" aria-label="Colour rule condition" @bind="_newColorRuleOperator">
+                                            @foreach (var op in ColorRuleOperators(ruleProperty.Type))
+                                            {
+                                                <option value="@op.Key">@op.Label</option>
+                                            }
+                                        </select>
+                                        @if (_newColorRuleOperator is not ("isChecked" or "isNotChecked"))
+                                        {
+                                            @if (ruleProperty.Type is WikiDatabasePropertyTypes.Select or WikiDatabasePropertyTypes.Status)
+                                            {
+                                                <select class="form-select form-select-sm" aria-label="Colour rule value" @bind="_newColorRuleValue">
+                                                    <option value="">Option…</option>
+                                                    @foreach (var option in WikiDatabasePropertyConfig.GetOptions(ruleProperty))
+                                                    {
+                                                        <option value="@option.Id">@option.Label</option>
+                                                    }
+                                                </select>
+                                            }
+                                            else
+                                            {
+                                                <input class="form-control form-control-sm" aria-label="Colour rule value" placeholder="Value"
+                                                       type="@(ruleProperty.Type == WikiDatabasePropertyTypes.Number ? "number" : ruleProperty.Type == WikiDatabasePropertyTypes.Date ? "date" : "text")"
+                                                       @bind="_newColorRuleValue" @bind:event="oninput" />
+                                            }
+                                        }
+                                    }
+                                    <select class="form-select form-select-sm" aria-label="Colour" @bind="_newColorRuleColor">
+                                        @foreach (var color in WikiRichTextColors.Supported.Order())
+                                        {
+                                            <option value="@color">@(char.ToUpperInvariant(color[0]) + color[1..])</option>
+                                        }
+                                    </select>
+                                    <button type="button" class="btn btn-sm btn-outline-primary" @onclick="AddColorRuleAsync" disabled="@(IsBusy || !CanEdit || !CanAddColorRule)">Add rule</button>
+                                </div>
                             </div>
                         </details>
                     </div>
@@ -1214,6 +1338,15 @@ else
                             }
                             <button type="button" class="btn btn-sm btn-primary" @onclick="ApplyBulkEditAsync" disabled="@IsBusy">Apply</button>
                         }
+                        @if (CanEdit)
+                        {
+                            <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="DuplicateSelectedRowsAsync" disabled="@IsBusy">
+                                <i class="bi bi-copy me-1" aria-hidden="true"></i>Duplicate
+                            </button>
+                            <button type="button" class="btn btn-sm btn-outline-danger" @onclick="TrashSelectedRowsAsync" disabled="@IsBusy">
+                                <i class="bi bi-trash me-1" aria-hidden="true"></i>Move to trash
+                            </button>
+                        }
                         <button type="button" class="btn btn-sm btn-link" @onclick="ClearRowSelection" disabled="@IsBusy">Clear selection</button>
                         @if (_bulkResult is { } bulkResult)
                         {
@@ -1223,8 +1356,12 @@ else
                         }
                     </div>
                 }
+                @if (_rowActionMessage is { } rowActionMessage)
+                {
+                    <div class="small text-success mb-2" role="status">@rowActionMessage</div>
+                }
                 <div class="table-responsive">
-                    <table class="table table-sm align-middle">
+                    <table class="table table-sm align-middle @(ActiveViewConfig?.HideGridlines == true ? "wiki-db-no-gridlines" : string.Empty) @(ActiveViewConfig?.WrapCells == true ? "wiki-db-wrap-cells" : string.Empty) @(ActiveViewConfig?.FreezeFirstColumn == true ? "wiki-db-freeze-first" : string.Empty)">
                         <thead>
                             <tr>
                                 <th style="width:2rem">
@@ -1243,7 +1380,8 @@ else
                             @foreach (var rowDisplay in TableRows.Take(_tableRowWindowSize))
                             {
                                 var row = rowDisplay.Row;
-                                <tr>
+                                var rowColor = WikiDatabaseViewLogic.RowColor(row, Database.Properties.ToList(), ActiveViewConfig?.ColorRules);
+                                <tr class="@(rowColor is null ? null : $"wiki-db-row-colored wiki-rich-text-bg-{rowColor}")">
                                     <td>
                                         <input class="form-check-input" type="checkbox" aria-label="@($"Select {GetDatabaseRowTitle(Database, row)}")"
                                                checked="@_selectedRowIds.Contains(row.Id)"
@@ -1549,9 +1687,12 @@ else
                         <span class="small text-secondary">Showing @_tableRowWindowSize of @TableRows.Count rows.</span>
                     </div>
                 }
-                <button type="button" class="btn btn-sm btn-outline-primary" @onclick="AddRowAsync" disabled="@IsBusy">
-                    <i class="bi bi-plus-lg me-1"></i>New row
-                </button>
+                @if (ActiveViewConfig?.HideNewRowButton != true)
+                {
+                    <button type="button" class="btn btn-sm btn-outline-primary" @onclick="AddRowAsync" disabled="@IsBusy">
+                        <i class="bi bi-plus-lg me-1"></i>New row
+                    </button>
+                }
             }
         </div>
     </div>
@@ -1603,7 +1744,10 @@ else
         (WikiDatabaseViewTypes.Form, "Form"),
         (WikiDatabaseViewTypes.Map, "Map"),
         (WikiDatabaseViewTypes.Feed, "Feed"),
-        (WikiDatabaseViewTypes.Dashboard, "Dashboard")
+        (WikiDatabaseViewTypes.Dashboard, "Dashboard"),
+        (WikiDatabaseViewTypes.MindMap, "Mind map"),
+        (WikiDatabaseViewTypes.Workload, "Workload"),
+        (WikiDatabaseViewTypes.Embed, "Embed")
     ];
     private static readonly IReadOnlyList<string> CalendarWeekdays = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
@@ -1747,6 +1891,8 @@ else
             var config = ActiveViewConfig ?? WikiDatabaseViewConfig.Empty;
             var filtered = WikiDatabaseViewLogic.ApplyFilters(
                 Database.Rows.ToList(), Database.Properties.ToList(), config.Filters, config.FilterGroup);
+            if (_quickPicks.Count > 0 || _meMode)
+                filtered = WikiDatabaseViewLogic.ApplyQuickFilters(filtered, Database.Properties.ToList(), _quickPicks, _meMode ? _me : null);
             return WikiDatabaseViewLogic.ApplySort(filtered, Database.Properties.ToList(), config.Sorts);
         }
     }
@@ -1811,8 +1957,11 @@ else
 
     protected override async Task OnParametersSetAsync()
     {
+        _me ??= await CurrentUserNameAsync();
         if (Database?.Id != WikiDatabaseId)
         {
+            _quickPicks.Clear();
+            _meMode = false;
             _activeViewId = null;
             _tableRowWindowSize = TableRowWindowStep;
             await ReloadAsync();
@@ -2096,6 +2245,15 @@ else
         var user = await CurrentUserNameAsync();
         var editor = CreatePropertyEditor(property);
         editor.IsRequired = isRequired;
+        await WikiDatabaseService.SavePropertyAsync(WikiDatabaseId, editor, user);
+        await ReloadAsync();
+    });
+
+    private async Task SetPropertyNumberFormatAsync(WikiDatabaseProperty property, string? format) => await Work(async () =>
+    {
+        var user = await CurrentUserNameAsync();
+        var editor = CreatePropertyEditor(property);
+        editor.NumberFormat = format;
         await WikiDatabaseService.SavePropertyAsync(WikiDatabaseId, editor, user);
         await ReloadAsync();
     });
@@ -2443,8 +2601,15 @@ else
                 or WikiDatabasePropertyTypes.MultiSelect or WikiDatabasePropertyTypes.Checkbox or WikiDatabasePropertyTypes.Text
                 or WikiDatabasePropertyTypes.Formula or WikiDatabasePropertyTypes.Rollup),
             WikiDatabaseViewTypes.Map => Database?.Properties.FirstOrDefault(property => property.Type == WikiDatabasePropertyTypes.Place),
+            WikiDatabaseViewTypes.MindMap => Database?.Properties.FirstOrDefault(property => property.Type is WikiDatabasePropertyTypes.Status or WikiDatabasePropertyTypes.Select),
+            WikiDatabaseViewTypes.Workload => Database?.Properties.FirstOrDefault(property => property.Type == WikiDatabasePropertyTypes.Person),
             _ => null
         };
+        if (type == WikiDatabaseViewTypes.Workload && (preferredProperty is null || Database?.Properties.Any(property => property.Type == WikiDatabasePropertyTypes.Date) != true))
+        {
+            ErrorMessage = "Add a Person property and a Date property before creating a Workload view.";
+            return;
+        }
 
         if (type == WikiDatabaseViewTypes.Timeline && preferredProperty is null)
         {
@@ -2480,7 +2645,13 @@ else
             }
             var config = new WikiDatabaseViewConfig(
                 [], [], preferredProperty?.Id.ToString(),
-                DependencyPropertyId: dependencyProperty?.Id.ToString());
+                DependencyPropertyId: dependencyProperty?.Id.ToString(),
+                SecondaryGroupByPropertyId: type == WikiDatabaseViewTypes.Workload
+                    ? Database?.Properties.FirstOrDefault(property => property.Type == WikiDatabasePropertyTypes.Date)?.Id.ToString() : null,
+                EstimatePropertyId: type == WikiDatabaseViewTypes.Workload
+                    ? (Database?.Properties.FirstOrDefault(property => property.Type == WikiDatabasePropertyTypes.Number && property.Name.Contains("estimate", StringComparison.OrdinalIgnoreCase))
+                        ?? Database?.Properties.FirstOrDefault(property => property.Type == WikiDatabasePropertyTypes.Number && property.Name.Contains("point", StringComparison.OrdinalIgnoreCase)))?.Id.ToString()
+                    : null);
             var view = await WikiDatabaseService.SaveViewAsync(WikiDatabaseId, null, name, type, config, user);
             await ReloadAsync();
             _activeViewId = view.Id;
@@ -2712,6 +2883,28 @@ else
         _bulkResult = null;
     }
 
+    // F-543 / F-544 (03-12-26): the selected rows to the trash (restorable) or copied.
+    private Task TrashSelectedRowsAsync() => Work(async () =>
+    {
+        var user = await CurrentUserNameAsync();
+        var ids = _selectedRowIds.ToList();
+        foreach (var id in ids) await WikiDatabaseService.TrashRowAsync(WikiDatabaseId, id, user);
+        _selectedRowIds.Clear();
+        _bulkResult = null;
+        _rowActionMessage = $"Moved {ids.Count} {(ids.Count == 1 ? "row" : "rows")} to the trash. Restore them from the database's trash.";
+        await ReloadAsync();
+    });
+
+    private Task DuplicateSelectedRowsAsync() => Work(async () =>
+    {
+        var copied = await WikiDatabaseService.DuplicateRowsAsync(WikiDatabaseId, _selectedRowIds.ToList(), await CurrentUserNameAsync());
+        _selectedRowIds.Clear();
+        _rowActionMessage = $"Made {copied} {(copied == 1 ? "copy" : "copies")}.";
+        await ReloadAsync();
+    });
+
+    private string? _rowActionMessage;
+
     private async Task ApplyBulkEditAsync()
     {
         if (_bulkPropertyId is not { } propertyId) return;
@@ -2808,6 +3001,97 @@ else
             (order[index], order[targetIndex]) = (order[targetIndex], order[index]);
             return config with { PagePropertyOrder = order };
         });
+
+    // ---- F-268 quick filters, F-434 Me mode, F-082 duplicate view (03-12-26) ----
+    private readonly Dictionary<Guid, string> _quickPicks = new();
+    private bool _meMode;
+    private string? _me;
+
+    private void SetQuickPick(Guid propertyId, string? value)
+    {
+        if (string.IsNullOrEmpty(value)) _quickPicks.Remove(propertyId);
+        else _quickPicks[propertyId] = value;
+        _tableRowWindowSize = TableRowWindowStep;
+    }
+
+    private void ClearQuickFilters()
+    {
+        _quickPicks.Clear();
+        _meMode = false;
+    }
+
+    private IEnumerable<(string Value, string Label)> QuickChoices(WikiDatabaseProperty property) => property.Type switch
+    {
+        WikiDatabasePropertyTypes.Checkbox => [("true", "checked"), ("false", "not checked")],
+        WikiDatabasePropertyTypes.Person => (Database?.Rows ?? [])
+            .SelectMany(row => WikiPropertyValues.GetMultiSelect(WikiPropertyValues.ParseObject(row.PropertyValuesJson), property.Id))
+            .Where(name => !string.IsNullOrWhiteSpace(name))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Order(StringComparer.OrdinalIgnoreCase)
+            .Select(name => (name, name)),
+        _ => WikiDatabasePropertyConfig.GetOptions(property).Select(option => (option.Id, option.Label))
+    };
+
+    private async Task DuplicateActiveViewAsync()
+    {
+        if (ActiveView is not { } view || Database is null) return;
+        await Work(async () =>
+        {
+            var copy = await WikiDatabaseService.SaveViewAsync(WikiDatabaseId, null, $"{view.Name} (copy)", view.Type,
+                ActiveViewConfig ?? WikiDatabaseViewConfig.Empty, await CurrentUserNameAsync());
+            await ReloadAsync();
+            await SelectViewAsync(copy.Id);
+        });
+    }
+
+    // ---- F-261 conditional colouring (03-12-26) ----
+    private string _newColorRulePropertyId = string.Empty;
+    private string _newColorRuleOperator = string.Empty;
+    private string _newColorRuleValue = string.Empty;
+    private string _newColorRuleColor = "yellow";
+
+    private WikiDatabaseProperty? ColorRuleProperty() =>
+        Guid.TryParse(_newColorRulePropertyId, out var id) ? Database?.Properties.FirstOrDefault(p => p.Id == id) : null;
+
+    private static IReadOnlyList<(string Key, string Label)> ColorRuleOperators(string type) => type switch
+    {
+        WikiDatabasePropertyTypes.Text or WikiDatabasePropertyTypes.Title or WikiDatabasePropertyTypes.Url => [("contains", "contains"), ("equals", "is")],
+        WikiDatabasePropertyTypes.Number => [("greaterThan", "is more than"), ("lessThan", "is less than"), ("equals", "equals")],
+        WikiDatabasePropertyTypes.Select or WikiDatabasePropertyTypes.Status => [("equals", "is")],
+        WikiDatabasePropertyTypes.Checkbox => [("isChecked", "is checked"), ("isNotChecked", "is not checked")],
+        WikiDatabasePropertyTypes.Date => [("before", "is before"), ("after", "is after"), ("equals", "is on")],
+        _ => []
+    };
+
+    private bool CanAddColorRule => ColorRuleProperty() is { } property
+        && ColorRuleOperators(property.Type).Any(op => op.Key == EffectiveColorRuleOperator(property))
+        && (EffectiveColorRuleOperator(property) is "isChecked" or "isNotChecked" || !string.IsNullOrWhiteSpace(_newColorRuleValue));
+
+    // The first condition is selected until the person picks another.
+    private string EffectiveColorRuleOperator(WikiDatabaseProperty property) =>
+        ColorRuleOperators(property.Type).Any(op => op.Key == _newColorRuleOperator) ? _newColorRuleOperator : ColorRuleOperators(property.Type)[0].Key;
+
+    private string ColorRuleLabel(WikiDatabaseColorRule rule)
+    {
+        var property = Guid.TryParse(rule.Condition.PropertyId, out var id) ? Database?.Properties.FirstOrDefault(p => p.Id == id) : null;
+        if (property is null) return "(a deleted property)";
+        var op = ColorRuleOperators(property.Type).FirstOrDefault(item => item.Key == rule.Condition.Operator).Label ?? rule.Condition.Operator;
+        var value = property.Type is WikiDatabasePropertyTypes.Select or WikiDatabasePropertyTypes.Status
+            ? WikiDatabasePropertyConfig.GetOptions(property).FirstOrDefault(option => option.Id == rule.Condition.Value)?.Label ?? rule.Condition.Value
+            : rule.Condition.Value;
+        return rule.Condition.Operator is "isChecked" or "isNotChecked" ? $"{property.Name} {op}" : $"{property.Name} {op} {value}";
+    }
+
+    private async Task AddColorRuleAsync()
+    {
+        if (ColorRuleProperty() is not { } property || !CanAddColorRule) return;
+        var rule = new WikiDatabaseColorRule(new WikiDatabaseFilter(property.Id.ToString(), EffectiveColorRuleOperator(property), _newColorRuleValue.Trim()), _newColorRuleColor);
+        await UpdateActiveViewConfigAsync(config => config with { ColorRules = [.. config.ColorRules ?? [], rule] });
+        _newColorRuleValue = string.Empty;
+    }
+
+    private Task RemoveColorRuleAsync(int index) =>
+        UpdateActiveViewConfigAsync(config => config with { ColorRules = (config.ColorRules ?? []).Where((_, i) => i != index).ToList() });
 
     private async Task UpdateActiveViewConfigAsync(Func<WikiDatabaseViewConfig, WikiDatabaseViewConfig> update)
     {
@@ -3330,7 +3614,8 @@ else
             IsRequired = config.IsRequired,
             MinValue = config.MinValue,
             MaxValue = config.MaxValue,
-            ValidationPattern = config.ValidationPattern
+            ValidationPattern = config.ValidationPattern,
+            NumberFormat = config.NumberFormat
         };
     }
 
@@ -3413,6 +3698,9 @@ else
         WikiDatabaseViewTypes.Gallery => "bi-grid",
         WikiDatabaseViewTypes.Calendar => "bi-calendar3",
         WikiDatabaseViewTypes.Timeline => "bi-calendar-range",
+        WikiDatabaseViewTypes.MindMap => "bi-diagram-3",
+        WikiDatabaseViewTypes.Workload => "bi-people",
+        WikiDatabaseViewTypes.Embed => "bi-window",
         WikiDatabaseViewTypes.Chart => "bi-bar-chart",
         WikiDatabaseViewTypes.Form => "bi-ui-checks",
         WikiDatabaseViewTypes.Map => "bi-map",

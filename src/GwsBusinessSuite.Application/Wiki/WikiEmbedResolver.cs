@@ -46,6 +46,9 @@ public static class WikiEmbedResolver
             (match, _) => $"https://www.loom.com/embed/{match.Groups["id"].Value}")
     ];
 
+    // The CSP frame-src entries for the providers above; keep in step with them.
+    public const string FrameSources = "https://www.youtube.com https://player.vimeo.com https://open.spotify.com https://www.figma.com https://codepen.io https://www.loom.com";
+
     public static bool TryResolve(string? url, out string embedUrl, out string providerLabel)
     {
         embedUrl = string.Empty;

@@ -14,7 +14,9 @@ public static class SentinelStarterTemplates
         new SentinelStarterTemplate("meeting-notes", "🗓️", "Meeting notes", "Meeting Notes", MeetingNotesBlocks()),
         new SentinelStarterTemplate("project-tracker", "📋", "Project tracker", "Project Tracker", ProjectTrackerBlocks()),
         new SentinelStarterTemplate("roadmap", "🧭", "Roadmap", "Roadmap", RoadmapBlocks()),
-        new SentinelStarterTemplate("todo-list", "✅", "To-do list", "To-do List", TodoListBlocks())
+        new SentinelStarterTemplate("todo-list", "✅", "To-do list", "To-do List", TodoListBlocks()),
+        // F-649 (03-12-26): a dated post for the workspace, with guidance in instruction text.
+        new SentinelStarterTemplate("blog-post", "📰", "Blog post", "New blog post", BlogPostBlocks())
     ];
 
     public static SentinelStarterTemplate? Find(string key) =>
@@ -25,11 +27,11 @@ public static class SentinelStarterTemplates
         Heading1("Meeting Notes"),
         Paragraph("Date: · Attendees: "),
         Heading2("Agenda"),
-        Bullet("Topic one"),
-        Bullet("Topic two"),
+        Instruction(Bullet("Topic one")),
+        Instruction(Bullet("Topic two")),
         Heading2("Action items"),
-        ToDo("Follow up on..."),
-        ToDo("Follow up on...")
+        Instruction(ToDo("Follow up on...")),
+        Instruction(ToDo("Follow up on..."))
     ];
 
     private static IReadOnlyList<WikiBlock> ProjectTrackerBlocks() =>
@@ -64,6 +66,25 @@ public static class SentinelStarterTemplates
         Heading2("Later"),
         Bullet("Ideas being considered")
     ];
+
+    private static IReadOnlyList<WikiBlock> BlogPostBlocks() =>
+    [
+        Instruction(Paragraph("By you · today's date")),
+        Instruction(Paragraph("Open with one or two sentences saying what this post is about and why it matters now.")),
+        Heading2("What happened"),
+        Instruction(Paragraph("The news itself: what changed, shipped or was decided.")),
+        Heading2("What it means for you"),
+        Instruction(Bullet("Who is affected and what they should do")),
+        Heading2("What's next"),
+        Instruction(Paragraph("Dates, follow-ups, and where to ask questions."))
+    ];
+
+    // F-655 template instructions (03-12-26): guidance shown in grey italics; the editor selects it
+    // on click so the first keystroke replaces it, and the block stops being an instruction.
+    public const string InstructionProp = "instruction";
+
+    private static WikiBlock Instruction(WikiBlock block) =>
+        block with { Props = new Dictionary<string, string>(block.Props) { [InstructionProp] = "true" } };
 
     private static WikiBlock Paragraph(string text) => TextBlock(WikiBlockTypes.Paragraph, text);
     private static WikiBlock Heading1(string text) => TextBlock(WikiBlockTypes.Heading1, text);

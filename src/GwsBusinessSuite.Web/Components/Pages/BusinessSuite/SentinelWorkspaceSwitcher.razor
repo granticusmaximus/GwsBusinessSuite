@@ -1,0 +1,280 @@
+@* F-001 / F-281 workspaces (03-12-26): switch, create, rename and delete workspaces, and (owners)
+   add and remove members. Membership shows nothing by itself: members still open only what's
+   shared with them (E-001, Grant 02-12-26). *@
+@using GwsBusinessSuite.Application.Wiki
+@inject ISentinelWorkspaceManager Workspaces
+@inject ILogger<SentinelWorkspaceSwitcher> Logger
+
+<div class="sentinel-workspace-switcher">
+    <div class="dropdown">
+        <button type="button" class="sentinel-workspace-current dropdown-toggle" data-bs-toggle="dropdown" aria-expanded="false"
+                aria-label="@($"Workspace: {Current?.Name}. Switch workspace")">
+            <span class="sentinel-workspace-icon" aria-hidden="true">@(Current?.Icon ?? "🗂️")</span>
+            <span class="sentinel-workspace-text">
+                <span class="fw-semibold text-truncate">@Current?.Name</span>
+                <small>@Subtitle(Current)</small>
+            </span>
+        </button>
+        <ul class="dropdown-menu sentinel-workspace-menu">
+            <li><h6 class="dropdown-header">Workspaces</h6></li>
+            @foreach (var workspace in _mine)
+            {
+                <li>
+                    <button type="button" class="dropdown-item @(workspace.Id == Current?.Id ? "active" : string.Empty)"
+                            aria-current="@(workspace.Id == Current?.Id ? "true" : null)"
+                            @onclick="() => SwitchAsync(workspace)">
+                        <span aria-hidden="true">@(workspace.Icon ?? "🗂️")</span> @workspace.Name
+                        <small class="text-body-secondary ms-1">@Subtitle(workspace)</small>
+                    </button>
+                </li>
+            }
+            <li><hr class="dropdown-divider" /></li>
+            @if (OnCustomizeSidebar.HasDelegate)
+            {
+                <li><button type="button" class="dropdown-item" @onclick="() => OnCustomizeSidebar.InvokeAsync()"><i class="bi bi-layout-sidebar me-1"></i>Customize sidebar</button></li>
+            }
+            <li><button type="button" class="dropdown-item" @onclick="OpenCreate"><i class="bi bi-plus-lg me-1"></i>New workspace</button></li>
+            @if (Current is { IsOwner: true })
+            {
+                <li><button type="button" class="dropdown-item" @onclick="OpenManageAsync"><i class="bi bi-people me-1"></i>Members and settings</button></li>
+            }
+            else if (Current is not null)
+            {
+                <li><button type="button" class="dropdown-item" @onclick="OpenManageAsync"><i class="bi bi-people me-1"></i>Members</button></li>
+            }
+        </ul>
+    </div>
+</div>
+
+@if (_creating)
+{
+    <div class="modal d-block sentinel-workspace-modal" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="sentinel-workspace-create-title" @onkeydown="OnModalKey">
+        <div class="modal-dialog modal-dialog-centered">
+            <form class="modal-content" @onsubmit="CreateAsync" @onsubmit:preventDefault>
+                <div class="modal-header">
+                    <h2 class="modal-title h5" id="sentinel-workspace-create-title">New workspace</h2>
+                    <button type="button" class="btn-close" aria-label="Close" @onclick="CloseDialogs"></button>
+                </div>
+                <div class="modal-body">
+                    <p class="text-body-secondary small">A separate area for pages, databases and members. Members you add see only what you share with them.</p>
+                    <div class="row g-2">
+                        <div class="col-3">
+                            <label class="form-label" for="sentinel-workspace-icon">Icon</label>
+                            <input id="sentinel-workspace-icon" class="form-control" maxlength="16" @bind="_icon" @bind:event="oninput" />
+                        </div>
+                        <div class="col-9">
+                            <label class="form-label" for="sentinel-workspace-name">Name</label>
+                            <input id="sentinel-workspace-name" class="form-control" maxlength="@GwsBusinessSuite.Domain.Entities.SentinelWorkspace.MaxNameLength" required
+                                   @bind="_name" @bind:event="oninput" autofocus />
+                        </div>
+                    </div>
+                    @if (_error is not null) { <div class="alert alert-danger mt-3 mb-0" role="alert">@_error</div> }
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-outline-secondary" @onclick="CloseDialogs">Cancel</button>
+                    <button type="submit" class="btn btn-primary" disabled="@(_busy || string.IsNullOrWhiteSpace(_name))">Create workspace</button>
+                </div>
+            </form>
+        </div>
+    </div>
+    <div class="modal-backdrop show"></div>
+}
+
+@if (_managing && Current is not null)
+{
+    <div class="modal d-block sentinel-workspace-modal" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="sentinel-workspace-manage-title" @onkeydown="OnModalKey">
+        <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h2 class="modal-title h5" id="sentinel-workspace-manage-title">@(Current.Icon ?? "🗂️") @Current.Name</h2>
+                    <button type="button" class="btn-close" aria-label="Close" @onclick="CloseDialogs"></button>
+                </div>
+                <div class="modal-body">
+                    @if (Current.IsOwner)
+                    {
+                        <form class="row g-2 mb-3" @onsubmit="RenameAsync" @onsubmit:preventDefault>
+                            <div class="col-3">
+                                <label class="form-label" for="sentinel-workspace-rename-icon">Icon</label>
+                                <input id="sentinel-workspace-rename-icon" class="form-control" maxlength="16" @bind="_icon" @bind:event="oninput" />
+                            </div>
+                            <div class="col-6">
+                                <label class="form-label" for="sentinel-workspace-rename">Name</label>
+                                <input id="sentinel-workspace-rename" class="form-control" maxlength="@GwsBusinessSuite.Domain.Entities.SentinelWorkspace.MaxNameLength" @bind="_name" @bind:event="oninput" />
+                            </div>
+                            <div class="col-3 d-flex align-items-end">
+                                <button type="submit" class="btn btn-outline-primary w-100" disabled="@(_busy || string.IsNullOrWhiteSpace(_name))">Save</button>
+                            </div>
+                        </form>
+                    }
+                    <h3 class="h6">Members</h3>
+                    <p class="text-body-secondary small">Members see only the pages shared with them. Share a page from its Share menu.</p>
+                    <ul class="list-group mb-3">
+                        @foreach (var member in _members)
+                        {
+                            <li class="list-group-item d-flex align-items-center justify-content-between gap-2">
+                                <span><i class="bi @(member.Role == "owner" ? "bi-star-fill" : "bi-person") me-1" aria-hidden="true"></i>@member.Username
+                                    <small class="text-body-secondary">@(member.Role == "owner" ? "Owner" : "Member")</small></span>
+                                @if (Current.IsOwner && member.Role != "owner")
+                                {
+                                    <button type="button" class="btn btn-sm btn-outline-danger" disabled="@_busy"
+                                            aria-label="@($"Remove {member.Username}")" @onclick="() => RemoveAsync(member.Username)">Remove</button>
+                                }
+                            </li>
+                        }
+                    </ul>
+                    @if (Current.IsOwner)
+                    {
+                        <form class="input-group" @onsubmit="AddAsync" @onsubmit:preventDefault>
+                            <label class="visually-hidden" for="sentinel-workspace-add-member">Username to add</label>
+                            <input id="sentinel-workspace-add-member" class="form-control" placeholder="Username" @bind="_newMember" @bind:event="oninput" />
+                            <button type="submit" class="btn btn-primary" disabled="@(_busy || string.IsNullOrWhiteSpace(_newMember))">Add member</button>
+                        </form>
+                    }
+                    @if (_error is not null) { <div class="alert alert-danger mt-3 mb-0" role="alert">@_error</div> }
+                </div>
+                <div class="modal-footer">
+                    @if (Current.IsOwner && !Current.IsPersonal)
+                    {
+                        <button type="button" class="btn btn-outline-danger me-auto" disabled="@_busy" @onclick="DeleteAsync">Delete workspace</button>
+                    }
+                    <button type="button" class="btn btn-outline-secondary" @onclick="CloseDialogs">Close</button>
+                </div>
+            </div>
+        </div>
+    </div>
+    <div class="modal-backdrop show"></div>
+}
+
+@code {
+    [Parameter, EditorRequired] public string Username { get; set; } = string.Empty;
+    [Parameter] public SentinelWorkspaceView? Current { get; set; }
+    [Parameter] public EventCallback<SentinelWorkspaceView> OnSwitch { get; set; }
+    [Parameter] public EventCallback OnCustomizeSidebar { get; set; }
+
+    private IReadOnlyList<SentinelWorkspaceView> _mine = [];
+    private IReadOnlyList<SentinelWorkspaceMemberView> _members = [];
+    private bool _creating;
+    private bool _managing;
+    private bool _busy;
+    private string _name = string.Empty;
+    private string? _icon;
+    private string _newMember = string.Empty;
+    private string? _error;
+
+    private Guid? _loadedFor;
+    private bool _loaded;
+
+    // The parent re-renders often; the list is fetched only when the workspace changes.
+    protected override async Task OnParametersSetAsync()
+    {
+        if (_loaded && _loadedFor == Current?.Id) return;
+        _loaded = true;
+        _loadedFor = Current?.Id;
+        await ReloadAsync();
+    }
+
+    private async Task ReloadAsync()
+    {
+        try { _mine = await Workspaces.ListMineAsync(Username); }
+        catch (InvalidOperationException ex) { Logger.LogWarning(ex, "Listing workspaces failed."); _mine = []; }
+    }
+
+    private static string Subtitle(SentinelWorkspaceView? workspace) => workspace switch
+    {
+        null => string.Empty,
+        { IsPersonal: true, IsOwner: true } => "Your personal workspace",
+        { IsOwner: true } => workspace.MemberCount == 1 ? "1 member" : $"{workspace.MemberCount} members",
+        _ => $"{workspace.OwnerUsername}'s"
+    };
+
+    private async Task SwitchAsync(SentinelWorkspaceView workspace)
+    {
+        if (workspace.Id == Current?.Id) return;
+        await OnSwitch.InvokeAsync(workspace);
+    }
+
+    private void OpenCreate()
+    {
+        _error = null;
+        _name = string.Empty;
+        _icon = "🗂️";
+        _creating = true;
+    }
+
+    private async Task OpenManageAsync()
+    {
+        if (Current is null) return;
+        _error = null;
+        _name = Current.Name;
+        _icon = Current.Icon;
+        _newMember = string.Empty;
+        await LoadMembersAsync();
+        _managing = true;
+    }
+
+    private async Task LoadMembersAsync()
+    {
+        if (Current is null) return;
+        try { _members = await Workspaces.ListMembersAsync(Current.Id, Username); }
+        catch (InvalidOperationException ex) { _error = ex.Message; }
+    }
+
+    private void CloseDialogs()
+    {
+        _creating = false;
+        _managing = false;
+        _error = null;
+    }
+
+    private void OnModalKey(KeyboardEventArgs e)
+    {
+        if (e.Key == "Escape") CloseDialogs();
+    }
+
+    private async Task RunAsync(Func<Task> action)
+    {
+        _busy = true;
+        _error = null;
+        try { await action(); }
+        catch (Exception ex) when (ex is InvalidOperationException or ArgumentException) { _error = ex.Message; }
+        finally { _busy = false; }
+    }
+
+    private Task CreateAsync() => RunAsync(async () =>
+    {
+        var created = await Workspaces.CreateAsync(_name, _icon, Username);
+        _creating = false;
+        await ReloadAsync();
+        await OnSwitch.InvokeAsync(created);
+    });
+
+    private Task RenameAsync() => RunAsync(async () =>
+    {
+        await Workspaces.RenameAsync(Current!.Id, _name, _icon, Username);
+        await ReloadAsync();
+        if (_mine.FirstOrDefault(item => item.Id == Current.Id) is { } renamed) await OnSwitch.InvokeAsync(renamed);
+    });
+
+    private Task AddAsync() => RunAsync(async () =>
+    {
+        await Workspaces.AddMemberAsync(Current!.Id, _newMember, Username);
+        _newMember = string.Empty;
+        await LoadMembersAsync();
+        await ReloadAsync();
+    });
+
+    private Task RemoveAsync(string member) => RunAsync(async () =>
+    {
+        await Workspaces.RemoveMemberAsync(Current!.Id, member, Username);
+        await LoadMembersAsync();
+        await ReloadAsync();
+    });
+
+    private Task DeleteAsync() => RunAsync(async () =>
+    {
+        await Workspaces.DeleteAsync(Current!.Id, Username);
+        _managing = false;
+        await ReloadAsync();
+        await OnSwitch.InvokeAsync(_mine[0]);
+    });
+}

@@ -43,10 +43,20 @@ public static class UserPreferenceRules
 
     public static string BoardFilters(Guid databaseId) => BoardFiltersPrefix + databaseId.ToString("N");
 
-    public static string DefaultFor(string key) => key.StartsWith(BoardFiltersPrefix, StringComparison.Ordinal) ? "{}" : ValuesFor(key)[0];
+    // Sentinel's own per-person layout (03-12-26): F-283 sidebar sections, F-012 open tabs and
+    // F-011 saved layouts, each a JSON object defaulting to "{}".
+    public const string SentinelSidebar = "sentinel:sidebar";
+    public const string SentinelTabs = "sentinel:tabs";
+    public const string SentinelLayouts = "sentinel:layouts";
+    private static readonly HashSet<string> SentinelJsonKeys = [SentinelSidebar, SentinelTabs, SentinelLayouts];
+    private const int MaxSentinelJsonLength = 16000;
 
-    public static bool IsAllowed(string key, string value) => key.StartsWith(BoardFiltersPrefix, StringComparison.Ordinal)
-        ? value.Length <= MaxBoardFiltersLength && IsJsonObject(value)
+    private static bool IsJsonKey(string key) => key.StartsWith(BoardFiltersPrefix, StringComparison.Ordinal) || SentinelJsonKeys.Contains(key);
+
+    public static string DefaultFor(string key) => IsJsonKey(key) ? "{}" : ValuesFor(key)[0];
+
+    public static bool IsAllowed(string key, string value) => IsJsonKey(key)
+        ? value.Length <= (SentinelJsonKeys.Contains(key) ? MaxSentinelJsonLength : MaxBoardFiltersLength) && IsJsonObject(value)
         : ValuesFor(key).Contains(value, StringComparer.Ordinal);
 
     private static bool IsJsonObject(string value)

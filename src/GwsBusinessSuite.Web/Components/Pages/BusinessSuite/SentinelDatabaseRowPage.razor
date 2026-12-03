@@ -392,6 +392,11 @@
 
     private Task OpenMentioningPageAsync(Guid wikiPageId) => OnOpenPage.InvokeAsync(wikiPageId);
 
+    // F-205: the sandboxed frame for a custom HTML block on this row's page.
+    [JSInvokable]
+    public string? HtmlBlockFrameUrl(string blockId, string html) =>
+        Guid.TryParse(blockId, out var id) ? GwsBusinessSuite.Application.Wiki.SentinelHtmlBlocks.Url(Row.Id, id, html) : null;
+
     [JSInvokable]
     public Task OnBlocksChanged(string blocksJson)
     {
