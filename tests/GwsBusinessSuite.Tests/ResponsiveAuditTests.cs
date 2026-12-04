@@ -106,7 +106,8 @@ public sealed class ResponsiveAuditTests(PlaywrightBrowserFixture fixture)
     ];
 
     // Open states the entry-page crawl never sees: drawers, menus, dialogs, editor panels.
-    // Steps run in order ("click:<selector>", "hover:<selector>", "press:<key>", "type:<text>"); the first must be
+    // Steps run in order ("click:<selector>", "hover:<selector>", "press:<key>", "type:<text>",
+    // "caret:end" puts the caret at the end of the focused editable element); the first must be
     // visible on the device or the state is recorded as not applicable (e.g. a phone-only menu
     // button on a desktop). Scope limits the target/covered checks to the opened panel -
     // everything beneath a drawer's backdrop is covered on purpose; "@aria-controls" means the
@@ -127,7 +128,7 @@ public sealed class ResponsiveAuditTests(PlaywrightBrowserFixture fixture)
         new("^/admin/sentinel$", "share", ["click:button[title='Share this page']"], ".sentinel-share-popover"),
         // Notion-style hover controls beside a block, with the "+" tooltip showing.
         new(@"^/admin/sentinel(\?page=[^&]+)?$", "block controls", ["hover:main .wiki-block-content >> visible=true", "hover:.wiki-block:hover > .wiki-block-gutter .wiki-block-add"], ".wiki-block:hover > .wiki-block-gutter"),
-        new("^/admin/sentinel$", "block menu", ["click:main [contenteditable]", "press:End", "press:Enter", "type:/"], ".wiki-slash-menu"),
+        new("^/admin/sentinel$", "block menu", ["click:main [contenteditable]", "caret:end", "press:Enter", "type:/"], ".wiki-slash-menu"),
         new("^/admin/pages/[^/]+/edit$", "all modules", ["click:.desk-module-button:has-text('All modules')"], ".studio-panel-left:not([hidden])"),
         new("^/admin/pages/[^/]+/edit$", "page settings", ["click:.desk-nav-button:has-text('Page settings')"], "#desk-inspector"),
     ];
@@ -1176,6 +1177,23 @@ public sealed class ResponsiveAuditTests(PlaywrightBrowserFixture fixture)
                 case "type":
                     await page.Keyboard.TypeAsync(value, new() { Delay = 50 });
                     break;
+                // End only reaches the end of the wrapped line, so on a width where the paragraph
+                // wrapped, Enter split it and "/" landed before the rest of the text: no slash menu
+                // on some devices and not others (04-12-26).
+                case "caret" when value == "end":
+                    await page.EvaluateAsync("""
+                        () => {
+                          const el = document.activeElement, range = document.createRange();
+                          range.selectNodeContents(el);
+                          range.collapse(false);
+                          const selection = getSelection();
+                          selection.removeAllRanges();
+                          selection.addRange(range);
+                        }
+                        """);
+                    break;
+                default:
+                    throw new InvalidOperationException($"Unknown audit step '{step}'.");
             }
         }
         // Wait for the panel rather than a fixed pause: a story that loads its reports first took
