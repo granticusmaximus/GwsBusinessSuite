@@ -142,7 +142,7 @@ CIRCL MISP OSINT feed, Mastodon infosec chatter, security news RSS with IOC extr
 ATT&CK tagging); Toolbox (CVSS 3.1 calculator, photo check with ELA and metadata, document
 metadata); Terminal (host picker adding gws-ai through the web droplet, saved passive commands);
 Phase 5 Overwatch (all items listed above). JARM is out (needs hand-built TLS ClientHellos).
-- [ ] Phase 5: Overwatch. Done: shadow geolocation, pin status/categories, KML/KMZ/GeoJSON,
+- [x] Phase 5: Overwatch. Done: shadow geolocation, pin status/categories, KML/KMZ/GeoJSON,
   measuring (already existed), BEST ORDER stop ordering (OSRM trip), SUBMARINE CABLES
   (TeleGeography, CC BY-NC-SA), BOTNET C2 (Feodo by country), ship sanctions flag (OFAC/UK vessel
   names on the ships layer), "what's here" (already existed: hover card via Overpass).
@@ -168,5 +168,14 @@ Phase 5 Overwatch (all items listed above). JARM is out (needs hand-built TLS Cl
   OverwatchCameraHistory.razor (a child component) used tg-sun-tool, tg-toggle, tg-input and
   tg-favorites-empty, styled only in OverwatchGrid.razor.css; those rules now have
   `.tg-side-panel ::deep` forms.
-- [ ] Final release gate for this continuation. Live vision-model quality, the production
-  SSH alias, and installed MapKit interactions are separate acceptance checks.
+- [x] Final release gate (04-12-26): passed with the CI fix (release-20261204T233354Z.md);
+  f5ace67b pushed.
+- Acceptance checks:
+  - [ ] gws-ai Terminal alias: checked 04-12-26, the web droplet had NO "gws-ai" SSH alias
+    (root's config lists only github.com), so the Terminal's "gws-ai via the web droplet" can't
+    connect. Port 22 on gws-ai is reachable from the web droplet. Setting it up creates new trust
+    between the droplets, which the permission checker leaves to Grant: run
+    setup-gws-ai-alias.sh (dedicated key, host key pinned to SHA256:H7qrQtDS…, Host block).
+  - [ ] Vision-model photo location: needs the vision model set in Settings → SentinelGPT;
+    no local model answered to test it.
+  - [ ] Installed MapKit interactions: on screen in the Mac app after `open gws`.

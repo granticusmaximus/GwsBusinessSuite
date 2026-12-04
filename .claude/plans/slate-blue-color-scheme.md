@@ -30,5 +30,14 @@ status; Overwatch moves to slate blue too.
   01-12-26 migration gave it, following that migration's pattern. Other sites and chosen colours stay.
 - [x] Native Mac screens (splash, loading, offline, capture, SentinelGPT) switched to slate;
   the awaiting-confirmation border keeps amber as the highlight. UI_DESIGN_SYSTEM.md updated.
-- [ ] Neutral greys are still hard-coded in places (Atlas stone values); a later pass can move
-  them to tokens too.
+- [x] Neutral greys (04-12-26): the 148 hard-coded stone greys in app.css and seven scoped
+  stylesheets now come from one --gws-stone-50…900 scale at the top of app.css; no colour changed.
+  Guard: AdminStylesheets_ShouldTakeNeutralGreysFromTheStoneScale. The public site keeps its own
+  tokens (public-site.css, cms-public.css).
+- [x] Mac app (04-12-26, Grant): every Button gets FilledButtonHandler (no Mac bezel), so a set
+  colour fills the whole button; the palette's PrimaryDark was still amber #D97706 (dark-mode
+  buttons) and is now #7FA3D9 with #0F1720 text in both themes; Capture/Voice Notes buttons and
+  checkboxes (#2563EB), the SentinelGPT link text (#0B93F6), the user chat bubble and main-page
+  borders (amber-brown) moved to slate; the app icon, splash, Touch ID image and Android colours
+  are slate. Toolbar icons are template images macOS tints itself. Amber stays only on the
+  awaiting-confirmation border (NativeSessionClient). Guard: MacAppDesignGuardTests.

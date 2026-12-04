@@ -29,7 +29,7 @@
                 HorizontalOptions="Center"
                 VerticalOptions="Start"
                 BackgroundColor="#231F1D"
-                Stroke="#66501F"
+                Stroke="#3A5578"
                 StrokeShape="RoundRectangle 8">
             <HorizontalStackLayout Spacing="10" VerticalOptions="Center">
                 <Label Text="This page is taking longer than expected. You can keep using the current page."
@@ -118,7 +118,7 @@
                         HeightRequest="48"
                         Padding="0"
                         BackgroundColor="#231F1D"
-                        Stroke="#66501F"
+                        Stroke="#3A5578"
                         StrokeShape="RoundRectangle 12">
                     <Label Text="S"
                            HorizontalTextAlignment="Center"
@@ -162,7 +162,7 @@
                             Padding="0"
                             HorizontalOptions="Start"
                             BackgroundColor="#2B2215"
-                            Stroke="#66501F"
+                            Stroke="#3A5578"
                             StrokeShape="RoundRectangle 10">
                         <Label Text="S"
                                HorizontalTextAlignment="Center"

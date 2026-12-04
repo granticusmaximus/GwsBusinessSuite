@@ -297,5 +297,21 @@ public sealed class DesignSystemGuardTests
             .ToList();
         offenders.Should().BeEmpty("accents come from the slate blue scheme's tokens");
     }
+
+    // 04-12-26: the admin's neutral greys are the --gws-stone-* scale in app.css. Only that scale
+    // names the hexes. The public site keeps its own token set (public-site.css, cms-public.css).
+    [Fact]
+    public void AdminStylesheets_ShouldTakeNeutralGreysFromTheStoneScale()
+    {
+        var stone = new Regex(@"#(?:fafaf9|f5f5f4|e7e5e4|d6d3d1|a8a29e|78716c|57534e|44403c|292524|1c1917)\b", RegexOptions.IgnoreCase);
+        var scaleLine = new Regex(@"^\s*--gws-stone-\d+\s*:");
+        var offenders = new[] { Path.Combine(Web, "wwwroot", "app.css") }
+            .Concat(Directory.EnumerateFiles(Path.Combine(Web, "Components"), "*.razor.css", SearchOption.AllDirectories))
+            .SelectMany(path => File.ReadLines(path).Select((line, index) => (path, line, index)))
+            .Where(item => stone.IsMatch(item.line) && !scaleLine.IsMatch(item.line))
+            .Select(item => $"{Path.GetRelativePath(Web, item.path)}:{item.index + 1}")
+            .ToList();
+        offenders.Should().BeEmpty("greys come from var(--gws-stone-N)");
+    }
 }
 
