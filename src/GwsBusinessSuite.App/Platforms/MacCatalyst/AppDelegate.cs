@@ -1,7 +1,9 @@
 using System.Runtime.InteropServices;
 using CoreFoundation;
 using Foundation;
+using GwsBusinessSuite.Application.NativeApp;
 using ObjCRuntime;
+using System.Text.Json;
 using UIKit;
 
 namespace GwsBusinessSuite.App;
@@ -76,10 +78,9 @@ public class AppDelegate : MauiUIApplicationDelegate
 		// Find, with their usual keys. Find replaces the system Find group so Cmd+F has one owner.
 		// The standalone Reload menu item has no shortcut: World News uses Cmd+R itself.
 		var settings = UIKeyCommand.Create(new NSString("Settings…"), null, new Selector("gwsSettings:"), ",", UIKeyModifierFlags.Command, null);
-		if (App.StandaloneKind is null)
-			builder.InsertSiblingMenuAfter(
-				UIMenu.Create(string.Empty, null, UIMenuIdentifier.None, UIMenuOptions.DisplayInline, [settings]),
-				UIMenuIdentifier.About.GetConstant()!);
+		builder.InsertSiblingMenuAfter(
+			UIMenu.Create(string.Empty, null, UIMenuIdentifier.None, UIMenuOptions.DisplayInline, [settings]),
+			UIMenuIdentifier.About.GetConstant()!);
 		var back = UIKeyCommand.Create(new NSString("Back"), null, new Selector("gwsBack:"), "[", UIKeyModifierFlags.Command, null);
 		var forward = UIKeyCommand.Create(new NSString("Forward"), null, new Selector("gwsForward:"), "]", UIKeyModifierFlags.Command, null);
 		builder.InsertChildMenuAtStart(
@@ -143,9 +144,23 @@ public class AppDelegate : MauiUIApplicationDelegate
 			.Select(window => window.Page).OfType<MainPage>().FirstOrDefault());
 
 	[Export("gwsSettings:")]
-	public void OpenSettings(NSObject sender)
+	public void OpenSettings(NSObject sender) => MainThread.BeginInvokeOnMainThread(async () =>
 	{
-		if (App.StandaloneKind is not null) return;
+		var page = CurrentSettingsPage;
+		if (page is null) return;
+		const string github = "Check GitHub for Updates…";
+		const string portal = "Portal Settings";
+		const string source = "Update from Local Checkout…";
+		var standalone = App.StandaloneKind is not null;
+		var choice = await page.DisplayActionSheetAsync("Settings", "Cancel", null,
+			standalone ? [github] : [github, portal, source]);
+		if (choice == github) await CheckForUpdatesAsync();
+		else if (choice == source) await OpenLocalUpdaterAsync(page);
+		else if (choice == portal) OpenPortalSettings();
+	});
+
+	private static void OpenPortalSettings()
+	{
 		if (MacToolbarActions.ActiveSentinelWindow is { IsSentinelWindow: true })
 		{
 			_ = Launcher.Default.OpenAsync(new Uri($"{AppEndpoints.BaseUrl}/admin/settings"));
@@ -282,15 +297,57 @@ public class AppDelegate : MauiUIApplicationDelegate
 	[Export("gwsCheckForUpdates:")]
 	public void CheckForUpdates(NSObject sender) => MainThread.BeginInvokeOnMainThread(async () => await CheckForUpdatesAsync());
 
-	// This app runs in the App Sandbox, so it can't read the repo, build, or replace itself in
-	// /Applications. It hands the job to GWS Updater, a small helper outside the sandbox that
-	// install-gws-mac.sh installs: the helper checks the source folder, asks, and runs the update.
+	private static Page? CurrentSettingsPage => (Page?)WorkspacePage
+		?? Microsoft.Maui.Controls.Application.Current?.Windows.FirstOrDefault()?.Page;
+	private static readonly HttpClient ReleaseClient = new() { Timeout = TimeSpan.FromSeconds(15) };
+	private static bool _checkingRelease;
+
 	private static async Task CheckForUpdatesAsync()
 	{
-		var opened = await UIApplication.SharedApplication.OpenUrlAsync(new NSUrl("gws-update://check"), new UIApplicationOpenUrlOptions());
+		var page = CurrentSettingsPage;
+		if (page is null || _checkingRelease) return;
+		_checkingRelease = true;
+		try
+		{
+			using var request = new HttpRequestMessage(HttpMethod.Get, MacReleaseCatalog.Feed);
+			request.Headers.UserAgent.ParseAdd("GWSBusinessSuite-Mac");
+			request.Headers.Accept.ParseAdd("application/vnd.github+json");
+			using var response = await ReleaseClient.SendAsync(request);
+			response.EnsureSuccessStatusCode();
+			using var releases = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync());
+			var release = MacReleaseCatalog.Latest(releases.RootElement);
+			if (release is null)
+			{
+				await page.DisplayAlertAsync("Check for Updates", "There is no published Mac installer on GitHub yet.", "OK");
+				return;
+			}
+			var installed = AppInfo.Current.Version;
+			if (!MacReleaseCatalog.IsNewer(release.Version, installed))
+			{
+				await page.DisplayAlertAsync("Check for Updates", $"Version {installed} is up to date.", "OK");
+				return;
+			}
+			if (await page.DisplayAlertAsync("Mac update available",
+					$"Version {release.Version} is available. Open GitHub to download the installer, then quit the GWS apps before running it.",
+					"Open GitHub", "Later"))
+				await Launcher.Default.OpenAsync(release.Page);
+		}
+		catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException
+			or InvalidOperationException or KeyNotFoundException)
+		{
+			await page.DisplayAlertAsync("Check for Updates", "GitHub’s Mac release information couldn’t be loaded. Try again in a moment.", "OK");
+		}
+		finally
+		{
+			_checkingRelease = false;
+		}
+	}
+
+	private static async Task OpenLocalUpdaterAsync(Page page)
+	{
+		using var url = new NSUrl("gws-update://check");
+		var opened = await UIApplication.SharedApplication.OpenUrlAsync(url, new UIApplicationOpenUrlOptions());
 		if (opened) return;
-		var page = Microsoft.Maui.Controls.Application.Current?.Windows.FirstOrDefault()?.Page;
-		if (page is null) return;
 		await page.DisplayAlertAsync("Check for Updates",
 			"The updater isn't installed on this Mac yet. Run ./scripts/install-gws-mac.sh once from the source folder (or `open gws`) and it's set up from then on.",
 			"OK");

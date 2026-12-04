@@ -5,9 +5,9 @@ public website and publishing, its customers and money, its knowledge base, its 
 monitoring, and the platform it all runs on. It is a Blazor Server web app with a native Mac app,
 an installable phone and tablet app (PWA), and an on-device AI assistant, SentinelGPT.
 
-It runs in Docker on a single server. AI work runs on the signed-in Mac through local
-[Ollama](https://ollama.com) models, so the server needs no GPU and no paid AI service, and
-most data sources are public and need no API key.
+The server runs in Docker. Depending on configuration, AI requests can use
+[Ollama](https://ollama.com) on the signed-in Mac, or a separately configured Ollama host.
+Many intelligence feeds use public data. Some providers require their own API keys.
 
 ## Screenshots
 
@@ -40,7 +40,7 @@ The admin side is organised into workspaces, each a rail icon with its own pages
 
 **SentinelGPT** is available on every admin page. It answers questions with citations from the
 app's own data, and with your approval it acts through tools: pages, databases, boards, CRM and
-automations. It uses only models running on your own Mac.
+automations. It uses the deployment's configured Ollama routing.
 
 **The public site** (pages, articles, portfolio, forms and newsletters) is served by the same
 app from the CMS.
@@ -50,13 +50,31 @@ app from the CMS.
 - **Web:** any modern browser. Admin pages adapt from phone to desktop.
 - **Mac app** (`src/GwsBusinessSuite.App`, .NET MAUI on Mac Catalyst): the admin pages in a
   native window with a toolbar and menus, a native MapKit Overwatch, local Ollama models,
-  on-device dictation and text recognition, and offline reading. Install or update it with
-  `./scripts/install-gws-mac.sh` (or **Check for Updates** in the app).
+  on-device dictation and text recognition, and offline reading. **Open Apps** launches
+  the installed Sentinel, Kanban, Overwatch, and World News apps. Each opens its own tools
+  in a separate window and keeps its own sign-in.
 - **Sentinel menu bar** (`src/GwsBusinessSuite.SentinelMenuBar`): a Mac menu-bar companion for
   quick notes and board cards.
 - **Phones and tablets:** install the site as an app (PWA) for push notifications and
   passkey sign-in.
 - **SentinelCLI** (`src/SentinelCLI`): a terminal coding agent on local Ollama models.
+
+## Install and update on Mac
+
+The downloadable installer is an Apple silicon package for macOS 14 or later. Once a
+Mac release is published, download `GWS-Business-Suite-macOS-arm64.pkg` from
+[GitHub Releases](https://github.com/granticusmaximus/GwsBusinessSuite/releases), quit any
+open GWS apps, then open the package in Installer. It puts the main app and the four
+independent workspace apps in Applications. The apps connect to the hosted GWS service.
+The installer does not need a source checkout, .NET, or Xcode on the receiving Mac.
+
+In the Mac app, choose **Settings… → Check GitHub for Updates…**. If a newer installer is
+available, the app offers to open its release page. The download and install are manual.
+
+For a local build, run `./scripts/install-gws-mac.sh` from the checkout. That install also
+includes the Sentinel menu-bar companion. Use **Settings… → Update from Local Checkout…**
+in the main app to run the local updater. Maintainers can prepare the downloadable package
+using the [Mac release plan](.claude/plans/mac-github-releases.md).
 
 ## Repository structure
 

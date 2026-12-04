@@ -117,7 +117,12 @@ install_workspace() (
   "$plistbuddy" -c 'Add :CFBundleURLTypes:0:CFBundleURLSchemes array' "$plist"
   "$plistbuddy" -c "Add :CFBundleURLTypes:0:CFBundleURLSchemes:0 string gws-workspace-$key" "$plist"
   /usr/bin/plutil -convert xml1 -o "$work/entitlements.plist" "$entitlements"
-  /usr/bin/codesign --force --sign - --entitlements "$work/entitlements.plist" --timestamp=none "$built"
+  if [ -n "${GWS_WORKSPACE_SIGN_IDENTITY:-}" ]; then
+    /usr/bin/codesign --force --sign "$GWS_WORKSPACE_SIGN_IDENTITY" --options runtime \
+      --entitlements "$work/entitlements.plist" --timestamp "$built"
+  else
+    /usr/bin/codesign --force --sign - --entitlements "$work/entitlements.plist" --timestamp=none "$built"
+  fi
   /usr/bin/codesign --verify --deep --strict "$built"
   if [ -d "$target" ]; then
     mv "$target" "$work/previous.app"
