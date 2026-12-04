@@ -7,8 +7,8 @@
 
     <!-- Mirrors the canonical GWS web design tokens in wwwroot/app.css. -->
     <Color x:Key="Primary">#7FA3D9</Color>
-    <Color x:Key="PrimaryDark">#D97706</Color>
-    <Color x:Key="PrimaryDarkText">#1C1917</Color>
+    <Color x:Key="PrimaryDark">#7FA3D9</Color>
+    <Color x:Key="PrimaryDarkText">#0F1720</Color>
     <Color x:Key="Secondary">#231F1D</Color>
     <Color x:Key="SecondaryDarkText">#9DB9E6</Color>
     <Color x:Key="Tertiary">#141210</Color>

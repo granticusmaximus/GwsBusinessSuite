@@ -3,7 +3,7 @@
     --rm-bg: #f7f6f3;
     --rm-panel: #ffffff;
     --rm-border: #e4e1dc;
-    --rm-text: #1c1917;
+    --rm-text: var(--gws-stone-900);
     --rm-soft: #6b6560;
     --rm-accent: #c2410c;
     min-height: 100dvh;
@@ -14,7 +14,7 @@
 }
 
 @media (prefers-color-scheme: dark) {
-    .rm { --rm-bg: #121110; --rm-panel: #1c1a18; --rm-border: #2e2b28; --rm-text: #f4f2ef; --rm-soft: #a8a29e; --rm-accent: var(--gws-sidebar-accent); }
+    .rm { --rm-bg: #121110; --rm-panel: #1c1a18; --rm-border: #2e2b28; --rm-text: #f4f2ef; --rm-soft: var(--gws-stone-400); --rm-accent: var(--gws-sidebar-accent); }
 }
 
 /* The app's global heading colour follows the admin theme; the roadmap has its own palette. */

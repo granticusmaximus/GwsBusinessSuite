@@ -29,6 +29,9 @@ public static class MauiProgram
 				handlers.AddHandler<Picker, MacMenuPickerHandler>();
 				// Buttons filled edge to edge, without the Mac bezel; see FilledButton.
 				handlers.AddHandler<FilledButton, FilledButtonHandler>();
+				// 04-12-26 (Grant): every button, not only FilledButton, so a button's colour always
+				// fills the whole button instead of showing as a box around the Mac bezel.
+				handlers.AddHandler<Button, FilledButtonHandler>();
 				if (App.StandaloneKind is not null)
 					handlers.AddHandler<WebView, StandaloneWorkspaceWebViewHandler>();
 #endif

@@ -33,10 +33,10 @@
         <Grid Grid.Row="3" Padding="16,10,16,0" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="10">
             <Entry x:Name="TitleEntry" Placeholder="Note title" PlaceholderColor="#78716C" TextColor="#FAFAF9" BackgroundColor="#1C1917" MaxLength="200" />
             <HorizontalStackLayout Grid.Column="1" Spacing="4" VerticalOptions="Center">
-                <CheckBox x:Name="DailyNoteCheckBox" Color="#2563EB" VerticalOptions="Center" />
+                <CheckBox x:Name="DailyNoteCheckBox" Color="#7FA3D9" VerticalOptions="Center" />
                 <Label Text="Today's daily note" TextColor="#E7E5E4" FontSize="12" VerticalOptions="Center" />
             </HorizontalStackLayout>
-            <Button Grid.Column="2" Text="Save to Sentinel" BackgroundColor="#2563EB" TextColor="#FAFAF9" CornerRadius="8" Clicked="OnSaveClicked" />
+            <Button Grid.Column="2" Text="Save to Sentinel" BackgroundColor="#7FA3D9" TextColor="#0F1720" CornerRadius="8" Clicked="OnSaveClicked" />
         </Grid>
 
         <Grid Grid.Row="4" Padding="16,10,16,0" ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="10">
@@ -51,7 +51,7 @@
             <Entry Grid.Column="1" x:Name="ContactNameEntry" Placeholder="Name" PlaceholderColor="#78716C" TextColor="#FAFAF9" BackgroundColor="#1C1917" />
             <Entry Grid.Column="2" x:Name="ContactEmailEntry" Placeholder="Email" PlaceholderColor="#78716C" TextColor="#FAFAF9" BackgroundColor="#1C1917" Keyboard="Email" />
             <Entry Grid.Column="3" x:Name="ContactCompanyEntry" Placeholder="Company" PlaceholderColor="#78716C" TextColor="#FAFAF9" BackgroundColor="#1C1917" />
-            <Button Grid.Column="4" Text="Add to CRM" BackgroundColor="#2563EB" TextColor="#FAFAF9" CornerRadius="8" Clicked="OnAddContactClicked" />
+            <Button Grid.Column="4" Text="Add to CRM" BackgroundColor="#7FA3D9" TextColor="#0F1720" CornerRadius="8" Clicked="OnAddContactClicked" />
         </Grid>
     </Grid>
 </ContentPage>

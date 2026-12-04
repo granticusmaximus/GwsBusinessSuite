@@ -40,9 +40,9 @@
     max-width: 100vw;
     display: flex;
     flex-direction: column;
-    background: var(--gws-panel-bg, #1c1917);
-    color: var(--gws-text-strong, #fafaf9);
-    border-left: 1px solid var(--gws-panel-border, #292524);
+    background: var(--gws-panel-bg, var(--gws-stone-900));
+    color: var(--gws-text-strong, var(--gws-stone-50));
+    border-left: 1px solid var(--gws-panel-border, var(--gws-stone-800));
     box-shadow: var(--gws-shadow-md, 0 12px 32px rgba(0, 0, 0, 0.45));
     z-index: 1035;
 }
@@ -52,7 +52,7 @@
     align-items: center;
     gap: .5rem;
     padding: .75rem 1rem;
-    border-bottom: 1px solid var(--gws-panel-border, #292524);
+    border-bottom: 1px solid var(--gws-panel-border, var(--gws-stone-800));
 }
 
 .gws-assistant-title {
@@ -92,14 +92,14 @@
     max-width: 85%;
     padding: .5rem .75rem;
     border-radius: var(--gws-radius-md) var(--gws-radius-md) var(--gws-radius-xs) var(--gws-radius-md);
-    background: var(--gws-panel-bg-2, #292524);
+    background: var(--gws-panel-bg-2, var(--gws-stone-800));
     white-space: pre-wrap;
     overflow-wrap: anywhere;
 }
 
 .gws-assistant-answer {
     padding-bottom: .5rem;
-    border-bottom: 1px solid var(--gws-panel-border, #292524);
+    border-bottom: 1px solid var(--gws-panel-border, var(--gws-stone-800));
 }
 
 .gws-assistant-text {
@@ -121,7 +121,7 @@
     white-space: pre-wrap;
     padding: .5rem;
     border-radius: var(--gws-radius-sm);
-    background: var(--gws-panel-bg-2, #292524);
+    background: var(--gws-panel-bg-2, var(--gws-stone-800));
 }
 
 .gws-assistant-text ::deep table {
@@ -130,7 +130,7 @@
 
 .gws-assistant-text ::deep :is(th, td) {
     padding: .15rem .4rem;
-    border: 1px solid var(--gws-panel-border, #292524);
+    border: 1px solid var(--gws-panel-border, var(--gws-stone-800));
 }
 
 .gws-assistant-activity,
@@ -239,7 +239,7 @@
     display: grid;
     gap: .5rem;
     padding: .75rem 1rem 1rem;
-    border-top: 1px solid var(--gws-panel-border, #292524);
+    border-top: 1px solid var(--gws-panel-border, var(--gws-stone-800));
 }
 
 .gws-assistant-selection {

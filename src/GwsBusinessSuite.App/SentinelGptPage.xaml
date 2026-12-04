@@ -201,7 +201,7 @@
                         <Grid Padding="0,6">
 
                             <Border IsVisible="{Binding IsUser}" Padding="14,9" HorizontalOptions="End" MaximumWidthRequest="480"
-                                    BackgroundColor="#292219" Stroke="#5B4324" StrokeShape="RoundRectangle 12">
+                                    BackgroundColor="#1A2433" Stroke="#3A5578" StrokeShape="RoundRectangle 12">
                                 <FlyoutBase.ContextFlyout>
                                     <MenuFlyout>
                                         <MenuFlyoutItem Text="Copy" Clicked="OnCopyMessageClicked" CommandParameter="{Binding}" />
@@ -257,7 +257,7 @@
                                                         <Button Text="{Binding DeclineLabel}" IsVisible="{Binding AwaitingConfirm}" Clicked="OnAgentDeclineClicked"
                                                                 FontSize="12" Padding="10,2" BackgroundColor="Transparent" TextColor="#A8A29E" />
                                                         <Button Text="Open" IsVisible="{Binding ShowOpen}" Clicked="OnAgentOpenClicked"
-                                                                FontSize="12" Padding="10,2" BackgroundColor="Transparent" TextColor="#0B93F6" />
+                                                                FontSize="12" Padding="10,2" BackgroundColor="Transparent" TextColor="#9DB9E6" />
                                                         <Button Text="Undo" IsVisible="{Binding CanUndo}" Clicked="OnAgentUndoClicked"
                                                                 FontSize="12" Padding="10,2" BackgroundColor="Transparent" TextColor="#A8A29E" />
                                                     </HorizontalStackLayout>

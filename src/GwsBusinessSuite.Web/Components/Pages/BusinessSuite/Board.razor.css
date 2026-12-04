@@ -243,7 +243,7 @@
     height: 1.125rem;
     border-radius: 50%;
     font-size: var(--gws-type-xs);
-    color: var(--gws-accent-contrast, #1c1917);
+    color: var(--gws-accent-contrast, var(--gws-stone-900));
     background: var(--gws-sidebar-accent);
 }
 

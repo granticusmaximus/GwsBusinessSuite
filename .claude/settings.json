@@ -327,7 +327,8 @@
       "Bash(curl -s -m 20 \"https://kandrive.gov/main-808365b4dcbc9540f2c3.js\" -o /tmp/kandrive-main.js)",
       "Bash(curl -s \"https://map.wyoroad.info/ags/rest/services/WTIMAP/WebCameras_v2/MapServer?f=json\")",
       "Bash(curl -s \"https://sanjuanpuertorico.org/api/v1/traffic\" -H \"User-Agent: Mozilla/5.0\")",
-      "Bash(curl -s \"https://sanjuanpuertorico.org/api/traffic\" -H \"User-Agent: Mozilla/5.0\")"
+      "Bash(curl -s \"https://sanjuanpuertorico.org/api/traffic\" -H \"User-Agent: Mozilla/5.0\")",
+      "Bash(ssh -i ~/.ssh/do_deploy:*)"
     ],
     "additionalDirectories": [
       "/dev"

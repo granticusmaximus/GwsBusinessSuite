@@ -4,6 +4,7 @@ namespace GwsBusinessSuite.App;
 // so a plain Button is a native macOS push button: its bezel keeps its own height and colour inside
 // the frame, and BackgroundColor and the border only show around it, as a box around a smaller
 // button. FilledButtonHandler turns the bezel off, so the background fills the whole button.
+// Since 04-12-26 MauiProgram gives every Button this handler, not only FilledButton.
 public sealed class FilledButton : Button
 {
 }
