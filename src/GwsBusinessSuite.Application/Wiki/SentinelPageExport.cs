@@ -94,6 +94,9 @@ public static partial class SentinelExportFlattener
                 foreach (var line in block.PlainText.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
                     yield return new ExportListItem("•", Plain(line), level);
                 break;
+            case WikiBlockTypes.Search:
+                yield return new ExportNote("Search: " + (block.Props.GetValueOrDefault("query") ?? string.Empty));
+                break;
             case WikiBlockTypes.Html:
                 yield return new ExportNote("Custom HTML - open the page in Sentinel to see it.");
                 break;

@@ -52,6 +52,7 @@ const BLOCK_TYPES = [
     { type: '__columns_sidebar_right', label: 'Right sidebar section', icon: '▥', group: 'Layout sections', description: 'A wide content column and a narrow right column.', keywords: 'columns layout section sidebar right' },
     { type: 'tab', label: 'Tabs', icon: '▤', group: 'Layout sections', description: 'Organize content into switchable tabs.', keywords: 'tabbed container panes' },
     { type: 'table_of_contents', label: 'Table of contents', icon: '☷', group: 'Advanced & inline blocks', description: 'Auto-generates a list of jump links using your page headings.', keywords: 'outline headings' },
+    { type: 'search', label: 'Search results', icon: '🔎', group: 'Advanced & inline blocks', description: 'Lists the pages that match a search, kept up to date.', keywords: 'search query find results macro' },
     { type: 'html', label: 'Custom HTML', icon: '</>', group: 'Advanced & inline blocks', description: 'Your own HTML and script, shown in a sandboxed frame.', keywords: 'html embed widget code markup script iframe' },
     { type: 'equation', label: 'Block equation', icon: '∑', group: 'Advanced & inline blocks', description: 'Centers standard LaTeX scientific formulas.', keywords: 'math formula latex' },
     { type: 'diagram', label: 'Diagram', icon: '◇', group: 'Advanced & inline blocks', description: 'Flowcharts, sequence diagrams and more, written in Mermaid.', keywords: 'mermaid flowchart sequence chart graph gantt' },
@@ -1040,6 +1041,11 @@ function createBlockBody(block, state) {
         return body;
     }
 
+    if (block.type === 'search') {
+        body.appendChild(createSearchBody(block, state));
+        return body;
+    }
+
     if (block.type === 'to_do') {
         const checkbox = document.createElement('input');
         checkbox.type = 'checkbox';
@@ -1115,6 +1121,65 @@ function createBlockBody(block, state) {
 const LIVE_REFRESH_MS = 30000;
 const LIVE_KINDS_WITH_RECORD = new Set(['contact', 'deal', 'ticket', 'chart']);
 const LIVE_KIND_NAMES = { contact: 'CRM contact', deal: 'Deal', ticket: 'Support ticket', chart: 'BI chart', calendar: 'Content calendar', time: 'Time tracking' };
+
+// ---- F-662 search block (03-12-26): a saved query whose live results (only pages the reader
+// can open) list under it. ----
+function createSearchBody(block, state) {
+    const wrapper = document.createElement('div');
+    wrapper.className = 'wiki-search-block';
+    wrapper.contentEditable = 'false';
+    let query = String((block.props && block.props.query) || '');
+    const input = document.createElement('input');
+    input.type = 'search';
+    input.className = 'form-control form-control-sm';
+    input.placeholder = 'Search Sentinel…';
+    input.value = query;
+    input.readOnly = !!state.locked;
+    input.setAttribute('aria-label', 'Search query for this block');
+    const list = document.createElement('ul');
+    list.className = 'wiki-search-block-results';
+    const load = () => {
+        list.replaceChildren();
+        if (!query.trim() || !state.dotNetRef) return;
+        state.dotNetRef.invokeMethodAsync('SearchForBlock', query).then(results => {
+            list.replaceChildren();
+            if (!results || results.length === 0) {
+                const empty = document.createElement('li');
+                empty.className = 'wiki-search-block-empty';
+                empty.textContent = 'Nothing matches yet.';
+                list.appendChild(empty);
+                return;
+            }
+            for (const result of results) {
+                const item = document.createElement('li');
+                const open = document.createElement('button');
+                open.type = 'button';
+                open.textContent = `${result.icon || (result.isDatabase ? '🗄️' : '📄')} ${result.title || 'Untitled'}`;
+                open.addEventListener('click', () => state.dotNetRef.invokeMethodAsync(result.isDatabase ? 'OpenLinkedDatabase' : 'OpenWikiPageFromSearchBlock', result.id).catch(() => { }));
+                item.appendChild(open);
+                list.appendChild(item);
+            }
+        }).catch(() => { /* not available here */ });
+    };
+    let timer = null;
+    input.addEventListener('input', () => {
+        query = input.value.slice(0, 200);
+        const el = wrapper.closest('.wiki-block');
+        if (el) {
+            let stored = {};
+            try { stored = JSON.parse(el.dataset.propsJson || '{}'); } catch { stored = {}; }
+            stored.query = query;
+            el.dataset.propsJson = JSON.stringify(stored);
+            scheduleNotify(state);
+        }
+        clearTimeout(timer);
+        timer = setTimeout(load, 400);
+    });
+    input.addEventListener('keydown', event => event.stopPropagation());
+    wrapper.append(input, list);
+    queueMicrotask(load);
+    return wrapper;
+}
 
 // ---- F-205 custom HTML (03-12-26): the source is edited here; it runs only in a sandboxed frame
 // whose document the server serves from the saved page (SentinelHtmlBlocks), never in this page. ----
@@ -1433,13 +1498,43 @@ function createButtonSettings(block, state) {
     const action = document.createElement('select');
     action.className = 'form-select form-select-sm';
     action.setAttribute('aria-label', 'What the button does');
-    for (const [value, label] of [['link', 'Open a link'], ['workflow', 'Run an automation']]) {
+    for (const [value, label] of [['link', 'Open a link'], ['workflow', 'Run an automation'], ['template', 'Insert a template']]) {
         const option = document.createElement('option');
         option.value = value;
         option.textContent = label;
         action.appendChild(option);
     }
-    action.value = props.action === 'workflow' ? 'workflow' : 'link';
+    action.value = props.action === 'workflow' || props.action === 'template' ? props.action : 'link';
+
+    // F-310 template button (03-12-26): inserts a saved block template under the button.
+    const template = document.createElement('select');
+    template.className = 'form-select form-select-sm';
+    template.setAttribute('aria-label', 'Template to insert');
+    const currentTemplate = document.createElement('option');
+    currentTemplate.value = props.templateId || '';
+    currentTemplate.textContent = props.templateName || 'Choose a template…';
+    template.appendChild(currentTemplate);
+    let templatesLoaded = false;
+    const loadTemplates = () => {
+        if (templatesLoaded) return;
+        templatesLoaded = true;
+        state.dotNetRef.invokeMethodAsync('ListButtonTemplates').then(items => {
+            template.replaceChildren();
+            const placeholder = document.createElement('option');
+            placeholder.value = '';
+            placeholder.textContent = items && items.length ? 'Choose a template…' : 'No block templates yet';
+            template.appendChild(placeholder);
+            for (const item of items || []) {
+                const option = document.createElement('option');
+                option.value = item.id;
+                option.textContent = item.name;
+                template.appendChild(option);
+            }
+            template.value = props.templateId || '';
+        }).catch(() => { templatesLoaded = false; });
+    };
+    template.addEventListener('focus', loadTemplates);
+    template.addEventListener('mousedown', loadTemplates);
 
     const url = document.createElement('input');
     url.type = 'text';
@@ -1493,17 +1588,22 @@ function createButtonSettings(block, state) {
         stored.url = url.value.trim();
         stored.workflowId = workflow.value || '';
         stored.workflowName = workflow.value ? (workflow.selectedOptions[0]?.textContent || '') : '';
+        stored.templateId = template.value || '';
+        stored.templateName = template.value ? (template.selectedOptions[0]?.textContent || '') : '';
         el.dataset.propsJson = JSON.stringify(stored);
         notifyChanged(state);
     };
     const refresh = () => {
         const isWorkflow = action.value === 'workflow';
-        url.hidden = isWorkflow;
+        const isTemplate = action.value === 'template';
+        url.hidden = isWorkflow || isTemplate;
         workflow.hidden = !isWorkflow;
-        run.textContent = isWorkflow ? 'Run' : 'Open';
+        template.hidden = !isTemplate;
+        run.textContent = isWorkflow ? 'Run' : isTemplate ? 'Insert' : 'Open';
         status.textContent = '';
     };
-    action.addEventListener('change', () => { refresh(); save(); if (action.value === 'workflow') loadWorkflows(); });
+    action.addEventListener('change', () => { refresh(); save(); if (action.value === 'workflow') loadWorkflows(); if (action.value === 'template') loadTemplates(); });
+    template.addEventListener('change', save);
     url.addEventListener('change', save);
     url.addEventListener('keydown', event => { if (event.key === 'Enter') { event.preventDefault(); save(); } });
     workflow.addEventListener('change', save);
@@ -1516,9 +1616,20 @@ function createButtonSettings(block, state) {
             else status.textContent = 'Enter a web address (https://…) or a path in this site first.';
             return;
         }
+        if (action.value === 'template') {
+            if (!template.value) { status.textContent = 'Choose a template first.'; return; }
+            if (state.locked) return;
+            // The template's blocks go in after the button (the block picker's own path).
+            const blockEl = row.closest('.wiki-block');
+            if (blockEl) focusBlock(blockEl);
+            state.dotNetRef.invokeMethodAsync('InsertBlockTemplateById', template.value).catch(() => { status.textContent = 'The template could not be inserted.'; });
+            return;
+        }
         if (!workflow.value) { status.textContent = 'Choose a workflow first.'; return; }
         const name = workflow.selectedOptions[0]?.textContent || 'the workflow';
-        if (!window.confirm(`Run "${name}" from "${label}"?`)) return;
+        // Not window.confirm: it crashes the Mac app's web view (AGENTS.md).
+        const confirmed = window.gwsPrompt?.confirm ? await window.gwsPrompt.confirm(`Run "${name}" from "${label}"?`) : false;
+        if (!confirmed) return;
         run.disabled = true;
         status.textContent = 'Running…';
         try {
@@ -1531,7 +1642,7 @@ function createButtonSettings(block, state) {
     });
 
     refresh();
-    row.append(action, url, workflow, run, status);
+    row.append(action, url, workflow, template, run, status);
     return row;
 }
 
@@ -2218,11 +2329,80 @@ function createMediaBody(block, state) {
     preview.className = 'wiki-media-preview';
     renderMediaPreview(preview, block.type, url, (block.props && block.props.fileName) || '', (block.props && block.props.mediaKind) || '');
 
+    // F-657 (03-12-26): replacing a file or link keeps the ones before it, newest first, to open
+    // or bring back (props.versionsJson).
+    const versions = document.createElement('details');
+    versions.className = 'wiki-media-versions';
+    const readVersions = () => {
+        const el = wrapper.closest('.wiki-block');
+        try { return JSON.parse(JSON.parse(el?.dataset.propsJson || '{}').versionsJson || '[]'); } catch { return []; }
+    };
+    const writeVersions = list => {
+        const el = wrapper.closest('.wiki-block');
+        if (!el) return;
+        let stored = {};
+        try { stored = JSON.parse(el.dataset.propsJson || '{}'); } catch { stored = {}; }
+        stored.versionsJson = JSON.stringify(list.slice(0, 20));
+        el.dataset.propsJson = JSON.stringify(stored);
+    };
+    const renderVersions = () => {
+        const list = readVersions();
+        const wasOpen = versions.open;
+        versions.replaceChildren();
+        versions.hidden = list.length === 0;
+        if (list.length === 0) return;
+        const summary = document.createElement('summary');
+        summary.textContent = `Earlier versions (${list.length})`;
+        versions.appendChild(summary);
+        list.forEach((version, index) => {
+            const row = document.createElement('div');
+            row.className = 'wiki-media-version';
+            const link = document.createElement('a');
+            link.href = safeRichTextHref(version.url) || '#';
+            link.target = '_blank';
+            link.rel = 'noopener noreferrer';
+            link.textContent = version.fileName || version.url;
+            const when = document.createElement('small');
+            when.textContent = version.at ? new Date(version.at).toLocaleString('en-GB', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }).replace(/\//g, '-').replace(',', '') : '';
+            const restore = document.createElement('button');
+            restore.type = 'button';
+            restore.className = 'btn btn-sm btn-link';
+            restore.textContent = 'Restore';
+            restore.disabled = !!state.locked;
+            restore.addEventListener('click', () => {
+                const rest = list.filter((_, i) => i !== index);
+                const current = input.value.trim();
+                const el = wrapper.closest('.wiki-block');
+                if (current) rest.unshift({ url: current, fileName: el?.dataset.fileName || '', at: new Date().toISOString() });
+                writeVersions(rest);
+                input.value = version.url;
+                if (el) { el.dataset.url = version.url; if (version.fileName) el.dataset.fileName = version.fileName; }
+                lastUrl = version.url;
+                wrapper.classList.toggle('has-source', true);
+                renderMediaPreview(preview, block.type, version.url, version.fileName || '', el?.dataset.mediaKind || '');
+                renderVersions();
+                notifyChanged(state);
+            });
+            row.append(link, when, restore);
+            versions.appendChild(row);
+        });
+        versions.open = wasOpen;
+    };
+    let lastUrl = url;
+
     const commit = () => {
         const el = wrapper.closest('.wiki-block');
-        el.dataset.url = input.value.trim();
-        wrapper.classList.toggle('has-source', Boolean(input.value.trim()));
-        renderMediaPreview(preview, block.type, input.value.trim(), el?.dataset.fileName || '', el?.dataset.mediaKind || '');
+        const next = input.value.trim();
+        if (next === lastUrl && el?.dataset.url === next) return;
+        if (lastUrl && next !== lastUrl) {
+            writeVersions([{ url: lastUrl, fileName: el?.dataset.fileName || '', at: new Date().toISOString() }, ...readVersions()]);
+            if (el) delete el.dataset.fileName;
+        }
+        lastUrl = next;
+        el.dataset.url = next;
+        wrapper.classList.toggle('has-source', Boolean(next));
+        renderMediaPreview(preview, block.type, next, el?.dataset.fileName || '', el?.dataset.mediaKind || '');
+        renderVersions();
         notifyChanged(state);
     };
     input.addEventListener('keydown', event => {
@@ -2230,7 +2410,8 @@ function createMediaBody(block, state) {
     });
     input.addEventListener('blur', commit);
 
-    wrapper.append(input, preview);
+    wrapper.append(input, preview, versions);
+    queueMicrotask(renderVersions);
     return wrapper;
 }
 
@@ -2248,6 +2429,8 @@ const EMBED_PROVIDERS = [
         embedUrl: (match, url) => `https://www.figma.com/embed?embed_host=sentinel&url=${encodeURIComponent(url)}` },
     { name: 'CodePen', pattern: /^https?:\/\/codepen\.io\/([\w-]+)\/pen\/([\w-]+)/i,
         embedUrl: match => `https://codepen.io/${match[1]}/embed/${match[2]}?default-tab=result` },
+    { name: 'Trello', pattern: /^https?:\/\/trello\.com\/b\/([A-Za-z0-9]+)/i,
+        embedUrl: match => `https://trello.com/b/${match[1]}.html` },
     { name: 'Loom', pattern: /^https?:\/\/(?:www\.)?loom\.com\/share\/([\w]+)/i,
         embedUrl: match => `https://www.loom.com/embed/${match[1]}` }
 ];
@@ -4986,6 +5169,7 @@ function openBlockMenu(state, blockEl, anchorEl) {
         { label: 'Move up', icon: '↑', action: () => moveBlock(state, blockEl, -1), disabled: !previousPeerRoot(blockEl) },
         { label: 'Move down', icon: '↓', action: () => moveBlock(state, blockEl, 1), disabled: !nextPeerRoot(blockEl) },
         { label: 'Copy link to block', icon: '🔗', action: () => copyBlockLink(state, blockEl) },
+        { label: 'Copy block ID', icon: '#', action: () => navigator.clipboard?.writeText(blockEl.dataset.blockId || '').catch(() => { }) },
         { label: 'Turn into database', icon: '🗄', action: () => convertBlocksToDatabase(state, blockEl), disabled: blocksForDatabase(state, blockEl).length === 0 },
         { label: 'Delete', icon: '🗑', action: () => deleteBlockAction(state, blockEl) }
     ];

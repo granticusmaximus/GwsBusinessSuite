@@ -129,6 +129,8 @@ public sealed class SentinelWorkspaceService(
 
         foreach (var database in databases)
         {
+            // F-297: restricted properties never feed this person's search results.
+            WikiDatabaseColumnAccess.Redact(database, username, database.CreatedBy);
             var contentParts = new List<string>();
             contentParts.AddRange(database.Properties.OrderBy(property => property.SortOrder).Select(property => property.Name));
             foreach (var row in database.Rows.OrderBy(row => row.SortOrder))

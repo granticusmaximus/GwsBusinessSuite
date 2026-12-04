@@ -139,7 +139,7 @@
                     <div class="sentinel-db-timeline-track" style="@TimelineBarStyle(item, schedule)"
                          data-row-id="@item.Row.Id" data-date="@item.Date?.ToString("yyyy-MM-dd")" data-end="@item.EndDate?.ToString("yyyy-MM-dd")">
                         @{ var itemFloat = timelineFloat.GetValueOrDefault(item.Row.Id); }
-                        <button type="button" class="sentinel-db-timeline-bar @(itemFloat?.IsCritical == true ? "is-critical" : string.Empty)"
+                        <button type="button" class="sentinel-db-timeline-bar @(itemFloat?.IsCritical == true ? "is-critical" : string.Empty) @(WikiDatabaseViewLogic.IsMilestone(item.Row, Database.Properties) ? "is-milestone" : string.Empty)"
                                 @onclick="() => OnOpenRow.InvokeAsync(item.Row.Id)"
                                 title="@($"{BarTitle(item, endProperty is not null)}{(itemFloat is null ? string.Empty : itemFloat.IsCritical ? " · on the critical path" : $" · {itemFloat.SlackDays} {(itemFloat.SlackDays == 1 ? "day" : "days")} of slack")}")">
                             @if (CanEdit && endProperty is not null)
@@ -197,9 +197,13 @@ else if (View.Type == WikiDatabaseViewTypes.Chart)
     else
     {
         var buckets = WikiDatabaseViewLogic.BuildChart(VisibleRows, chartProperty);
+        if (Config.ChartSort == "label") buckets = buckets.OrderBy(bucket => bucket.Label, StringComparer.OrdinalIgnoreCase).ToList();
         var maximum = Math.Max(1, buckets.Select(bucket => bucket.Count).DefaultIfEmpty().Max());
+        var palette = WikiDatabaseChartPalettes.Get(Config.ChartPaletteName);
+        var seriesProperty = Database.Properties.FirstOrDefault(property => property.Id.ToString() == Config.SecondaryGroupByPropertyId && property.Id != chartProperty.Id);
+        var valueProperty = Database.Properties.FirstOrDefault(property => property.Id.ToString() == Config.ChartValuePropertyId && property.Type == WikiDatabasePropertyTypes.Number);
         <div class="sentinel-db-chart-toolbar" role="group" aria-label="Chart type">
-            @foreach (var type in new[] { WikiDatabaseChartTypes.Bar, WikiDatabaseChartTypes.Line, WikiDatabaseChartTypes.Donut })
+            @foreach (var type in new[] { WikiDatabaseChartTypes.Bar, WikiDatabaseChartTypes.Stacked, WikiDatabaseChartTypes.Grouped, WikiDatabaseChartTypes.Line, WikiDatabaseChartTypes.Donut, WikiDatabaseChartTypes.Number })
             {
                 <button type="button" class="btn btn-sm @(ChartType == type ? "btn-secondary" : "btn-outline-secondary")"
                         @onclick="() => SetChartTypeAsync(type)" disabled="@(!CanEdit || _savingChartType)">
@@ -207,11 +211,90 @@ else if (View.Type == WikiDatabaseViewTypes.Chart)
                 </button>
             }
         </div>
+        @if (CanEdit)
+        {
+            @* F-074 / F-278 / F-279 / F-280 (03-12-26). *@
+            <div class="sentinel-db-chart-options">
+                @if (ChartType is WikiDatabaseChartTypes.Stacked or WikiDatabaseChartTypes.Grouped)
+                {
+                    <select class="form-select form-select-sm" aria-label="Split bars by" @onchange="e => SaveChartConfigAsync(c => c with { SecondaryGroupByPropertyId = e.Value?.ToString() })">
+                        <option value="">Split by…</option>
+                        @foreach (var property in Database.Properties.Where(p => p.Id != chartProperty.Id && p.Type is WikiDatabasePropertyTypes.Select or WikiDatabasePropertyTypes.Status or WikiDatabasePropertyTypes.MultiSelect or WikiDatabasePropertyTypes.Checkbox or WikiDatabasePropertyTypes.Person))
+                        {
+                            <option value="@property.Id" selected="@(seriesProperty?.Id == property.Id)">Split by @property.Name</option>
+                        }
+                    </select>
+                }
+                @if (ChartType == WikiDatabaseChartTypes.Number)
+                {
+                    <select class="form-select form-select-sm" aria-label="What the number counts" @onchange="e => SaveChartConfigAsync(c => c with { ChartValuePropertyId = e.Value?.ToString() })">
+                        <option value="" selected="@(valueProperty is null)">Count rows</option>
+                        @foreach (var number in Database.Properties.Where(p => p.Type == WikiDatabasePropertyTypes.Number))
+                        {
+                            <option value="@number.Id" selected="@(valueProperty?.Id == number.Id)">Total of @number.Name</option>
+                        }
+                    </select>
+                }
+                <select class="form-select form-select-sm" aria-label="Colours" @onchange="e => SaveChartConfigAsync(c => c with { ChartPaletteName = e.Value?.ToString() })">
+                    @foreach (var name in WikiDatabaseChartPalettes.All.Keys)
+                    {
+                        <option value="@name" selected="@((Config.ChartPaletteName ?? "default") == name)">@(char.ToUpperInvariant(name[0]) + name[1..]) colours</option>
+                    }
+                </select>
+                <select class="form-select form-select-sm" aria-label="Order" @onchange="e => SaveChartConfigAsync(c => c with { ChartSort = e.Value?.ToString() })">
+                    <option value="" selected="@(Config.ChartSort != "label")">Largest first</option>
+                    <option value="label" selected="@(Config.ChartSort == "label")">A to Z</option>
+                </select>
+            </div>
+        }
+
+        @if (ChartType == WikiDatabaseChartTypes.Number)
+        {
+            var total = WikiDatabaseViewLogic.ChartTotal(VisibleRows, valueProperty);
+            <div class="sentinel-db-chart-kpi" role="img" aria-label="@($"{total:0.##} {(valueProperty is null ? "rows" : valueProperty.Name)}")">
+                <strong style="@($"color:{palette[0]}")">@(valueProperty is null ? total.ToString("0", System.Globalization.CultureInfo.InvariantCulture) : WikiNumberFormats.Format(total, WikiDatabasePropertyConfig.Parse(valueProperty).NumberFormat))</strong>
+                <span>@(valueProperty is null ? (VisibleRows.Count == 1 ? "row" : "rows") : $"total {valueProperty.Name}")</span>
+            </div>
+        }
+        else if (ChartType is WikiDatabaseChartTypes.Stacked or WikiDatabaseChartTypes.Grouped && seriesProperty is not null)
+        {
+            var matrix = WikiDatabaseViewLogic.BuildChartMatrix(VisibleRows, chartProperty, seriesProperty, Config.ChartSort == "label");
+            var stacked = ChartType == WikiDatabaseChartTypes.Stacked;
+            var top = matrix.Maximum(stacked);
+            <div class="sentinel-db-chart @(stacked ? "is-stacked" : "is-grouped")" role="img" aria-label="@($"Chart of {chartProperty.Name} split by {seriesProperty.Name}")">
+                @for (var row = 0; row < matrix.Categories.Count; row++)
+                {
+                    var counts = matrix.Counts[row];
+                    <div class="sentinel-db-chart-row">
+                        <span title="@matrix.Categories[row]">@matrix.Categories[row]</span>
+                        <div class="sentinel-db-chart-segments">
+                            @for (var series = 0; series < matrix.Series.Count; series++)
+                            {
+                                if (counts[series] == 0) continue;
+                                <i title="@($"{matrix.Series[series]}: {counts[series]}")"
+                                   style="@($"width:{(counts[series] * 100d / top).ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)}%;background:{palette[series % palette.Count]}")"></i>
+                            }
+                        </div>
+                        <strong>@counts.Sum()</strong>
+                    </div>
+                }
+            </div>
+            <div class="sentinel-db-chart-legend">
+                @for (var series = 0; series < matrix.Series.Count; series++)
+                {
+                    <span><i style="background:@palette[series % palette.Count]"></i>@matrix.Series[series]</span>
+                }
+            </div>
+        }
+        else if (ChartType is WikiDatabaseChartTypes.Stacked or WikiDatabaseChartTypes.Grouped)
+        {
+            <p class="small text-secondary">Choose what to split the bars by.</p>
+        }
 
         @if (ChartType == WikiDatabaseChartTypes.Line)
         {
             <svg class="sentinel-db-chart-line" viewBox="0 0 100 100" preserveAspectRatio="none" role="img" aria-label="Line chart grouped by @chartProperty.Name">
-                <polyline points="@LinePoints(buckets, maximum)" fill="none" stroke="#f59e0b" stroke-width="2.5" vector-effect="non-scaling-stroke" />
+                 <polyline points="@LinePoints(buckets, maximum)" fill="none" stroke="@palette[0]" stroke-width="2.5" vector-effect="non-scaling-stroke" />
             </svg>
             <div class="sentinel-db-chart-legend">
                 @foreach (var bucket in buckets)
@@ -228,7 +311,7 @@ else if (View.Type == WikiDatabaseViewTypes.Chart)
                     @for (var index = 0; index < segments.Count; index++)
                     {
                         var segment = segments[index];
-                        <circle cx="50" cy="50" r="40" fill="none" stroke="@segment.Color" stroke-width="16"
+                        <circle cx="50" cy="50" r="40" fill="none" stroke="@palette[index % palette.Count]" stroke-width="16"
                                 stroke-dasharray="@(FormattableString.Invariant($"{segment.DashArrayValue:0.##} 999"))"
                                 stroke-dashoffset="@(FormattableString.Invariant($"{segment.DashOffset:0.##}"))" />
                     }
@@ -238,7 +321,7 @@ else if (View.Type == WikiDatabaseViewTypes.Chart)
                 @for (var index = 0; index < buckets.Count; index++)
                 {
                     var bucket = buckets[index];
-                    <span title="@bucket.Label"><i style="background:@ChartPalette[index % ChartPalette.Count]"></i>@bucket.Label <strong>@bucket.Count</strong></span>
+                    <span title="@bucket.Label"><i style="background:@palette[index % palette.Count]"></i>@bucket.Label <strong>@bucket.Count</strong></span>
                 }
             </div>
         }
@@ -249,7 +332,7 @@ else if (View.Type == WikiDatabaseViewTypes.Chart)
                 {
                     <div class="sentinel-db-chart-row">
                         <span title="@bucket.Label">@bucket.Label</span>
-                        <div><i style="width:@((bucket.Count * 100d / maximum).ToString("0.##", System.Globalization.CultureInfo.InvariantCulture))%"></i></div>
+                        <div><i style="@($"width:{(bucket.Count * 100d / maximum).ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)}%;background:{palette[0]}")"></i></div>
                         <strong>@bucket.Count</strong>
                     </div>
                 }
@@ -464,6 +547,51 @@ else if (View.Type == WikiDatabaseViewTypes.Dashboard)
     var checkedCount = Database.Properties.FirstOrDefault(property => property.Type == WikiDatabasePropertyTypes.Checkbox) is { } checkbox
         ? VisibleRows.Count(row => WikiPropertyValues.GetCheckbox(WikiPropertyValues.ParseObject(row.PropertyValuesJson), checkbox.Id))
         : 0;
+    @if (Config.DashboardWidgets is { Count: > 0 } widgets)
+    {
+        @* F-275 / F-276 (03-12-26): the widgets chosen for this dashboard. *@
+        <div class="sentinel-db-dashboard">
+            @foreach (var widget in widgets)
+            {
+                var widgetRows = WikiDashboardWidgets.Rows(widget, VisibleRows);
+                var widgetProperty = Database.Properties.FirstOrDefault(p => p.Id.ToString() == widget.PropertyId);
+                <article class="sentinel-db-widget">
+                    <div class="sentinel-db-widget-head">
+                        <span>@widget.Title</span>
+                        @if (CanEdit)
+                        {
+                            <span class="sentinel-db-widget-actions">
+                                <button type="button" class="btn btn-sm btn-link p-0" title="Duplicate widget" aria-label="@($"Duplicate {widget.Title}")" @onclick="() => DuplicateWidgetAsync(widget)"><i class="bi bi-copy" aria-hidden="true"></i></button>
+                                <button type="button" class="btn btn-sm btn-link p-0" title="Rename widget" aria-label="@($"Rename {widget.Title}")" @onclick="() => RenameWidgetAsync(widget)"><i class="bi bi-pencil" aria-hidden="true"></i></button>
+                                <button type="button" class="btn btn-sm btn-link p-0 text-danger" title="Remove widget" aria-label="@($"Remove {widget.Title}")" @onclick="() => RemoveWidgetAsync(widget)"><i class="bi bi-x-lg" aria-hidden="true"></i></button>
+                            </span>
+                        }
+                    </div>
+                    @if (widget.Kind == WikiDashboardWidgets.Breakdown && widgetProperty is not null)
+                    {
+                        var parts = WikiDatabaseViewLogic.BuildChart(widgetRows, widgetProperty);
+                        var most = Math.Max(1, parts.Select(part => part.Count).DefaultIfEmpty().Max());
+                        <div class="sentinel-db-widget-breakdown">
+                            @foreach (var part in parts.Take(6))
+                            {
+                                <div><span>@part.Label</span><i style="@($"width:{(part.Count * 100d / most).ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)}%")"></i><b>@part.Count</b></div>
+                            }
+                        </div>
+                    }
+                    else if (widget.Kind == WikiDashboardWidgets.Sum && widgetProperty is not null)
+                    {
+                        <strong>@WikiNumberFormats.Format(WikiDatabaseViewLogic.ChartTotal(widgetRows, widgetProperty), WikiDatabasePropertyConfig.Parse(widgetProperty).NumberFormat)</strong>
+                    }
+                    else
+                    {
+                        <strong>@widgetRows.Count</strong>
+                    }
+                </article>
+            }
+        </div>
+    }
+    else
+    {
     <div class="sentinel-db-dashboard">
         <article><span>Total entries</span><strong>@VisibleRows.Count</strong></article>
         <article><span>Updated this week</span><strong>@VisibleRows.Count(row => (row.UpdatedAt ?? row.CreatedAt) >= DateTimeOffset.UtcNow.AddDays(-7))</strong></article>
@@ -476,6 +604,30 @@ else if (View.Type == WikiDatabaseViewTypes.Dashboard)
             <article><span>@property.Name total</span><strong>@total</strong></article>
         }
     </div>
+    }
+    @if (CanEdit)
+    {
+        <div class="sentinel-db-widget-add">
+            <select class="form-select form-select-sm" aria-label="New widget" @bind="_newWidgetKind">
+                <option value="@WikiDashboardWidgets.Count">Count rows</option>
+                <option value="@WikiDashboardWidgets.Sum">Total of a number</option>
+                <option value="@WikiDashboardWidgets.Breakdown">Breakdown by a property</option>
+            </select>
+            @if (_newWidgetKind != WikiDashboardWidgets.Count)
+            {
+                <select class="form-select form-select-sm" aria-label="Widget property" @bind="_newWidgetProperty">
+                    <option value="">Property…</option>
+                    @foreach (var property in Database.Properties.Where(p => _newWidgetKind == WikiDashboardWidgets.Sum ? p.Type == WikiDatabasePropertyTypes.Number
+                        : p.Type is WikiDatabasePropertyTypes.Select or WikiDatabasePropertyTypes.Status or WikiDatabasePropertyTypes.MultiSelect or WikiDatabasePropertyTypes.Checkbox or WikiDatabasePropertyTypes.Person))
+                    {
+                        <option value="@property.Id">@property.Name</option>
+                    }
+                </select>
+            }
+            <button type="button" class="btn btn-sm btn-outline-primary" @onclick="AddWidgetAsync"
+                    disabled="@(_newWidgetKind != WikiDashboardWidgets.Count && string.IsNullOrEmpty(_newWidgetProperty))">Add widget</button>
+        </div>
+    }
 }
 
 @code {
@@ -485,6 +637,58 @@ else if (View.Type == WikiDatabaseViewTypes.Dashboard)
     [Parameter] public bool CanEdit { get; set; } = true;
     [Parameter] public EventCallback<Guid> OnOpenRow { get; set; }
     [Parameter] public EventCallback OnChanged { get; set; }
+
+    private async Task SaveChartConfigAsync(Func<WikiDatabaseViewConfig, WikiDatabaseViewConfig> change)
+    {
+        if (!CanEdit) return;
+        var next = change(Config);
+        next = next with
+        {
+            SecondaryGroupByPropertyId = string.IsNullOrWhiteSpace(next.SecondaryGroupByPropertyId) ? null : next.SecondaryGroupByPropertyId,
+            ChartValuePropertyId = string.IsNullOrWhiteSpace(next.ChartValuePropertyId) ? null : next.ChartValuePropertyId,
+            ChartSort = string.IsNullOrWhiteSpace(next.ChartSort) ? null : next.ChartSort
+        };
+        await WikiDatabaseService.SaveViewAsync(Database.Id, View.Id, View.Name, View.Type, next, await CurrentUserAccessor.GetCurrentUsernameAsync());
+        await OnChanged.InvokeAsync();
+    }
+
+    // ---- F-275 / F-276 dashboard widgets (03-12-26) ----
+    private string _newWidgetKind = WikiDashboardWidgets.Count;
+    private string _newWidgetProperty = string.Empty;
+
+    private Task SaveWidgetsAsync(IReadOnlyList<WikiDashboardWidget> widgets) =>
+        SaveChartConfigAsync(config => config with { DashboardWidgets = widgets.Take(WikiDashboardWidgets.MaxWidgets).ToList() });
+
+    private async Task AddWidgetAsync()
+    {
+        var property = Database.Properties.FirstOrDefault(p => p.Id.ToString() == _newWidgetProperty);
+        var title = _newWidgetKind switch
+        {
+            WikiDashboardWidgets.Sum => $"Total {property?.Name}",
+            WikiDashboardWidgets.Breakdown => $"By {property?.Name}",
+            _ => "Rows"
+        };
+        await SaveWidgetsAsync([.. Config.DashboardWidgets ?? [], new WikiDashboardWidget(Guid.NewGuid().ToString("N"), _newWidgetKind, title,
+            _newWidgetKind == WikiDashboardWidgets.Count ? null : _newWidgetProperty)]);
+        _newWidgetProperty = string.Empty;
+    }
+
+    private Task DuplicateWidgetAsync(WikiDashboardWidget widget)
+    {
+        var list = (Config.DashboardWidgets ?? []).ToList();
+        list.Insert(list.FindIndex(item => item.Id == widget.Id) + 1, WikiDashboardWidgets.Duplicate(widget));
+        return SaveWidgetsAsync(list);
+    }
+
+    private async Task RenameWidgetAsync(WikiDashboardWidget widget)
+    {
+        var name = await JS.InvokeAsync<string?>("gwsPrompt.ask", "Widget title:", widget.Title);
+        if (string.IsNullOrWhiteSpace(name)) return;
+        await SaveWidgetsAsync((Config.DashboardWidgets ?? []).Select(item => item.Id == widget.Id ? item with { Title = name.Trim()[..Math.Min(name.Trim().Length, 80)] } : item).ToList());
+    }
+
+    private Task RemoveWidgetAsync(WikiDashboardWidget widget) =>
+        SaveWidgetsAsync((Config.DashboardWidgets ?? []).Where(item => item.Id != widget.Id).ToList());
 
     private string? _embedDraft;
 
@@ -691,6 +895,7 @@ else if (View.Type == WikiDatabaseViewTypes.Dashboard)
     private WikiDatabaseViewConfig SharedConfig => WikiDatabaseViewConfigJson.Parse(View.ConfigJson);
 
     private string ChartType => Config.ChartType is WikiDatabaseChartTypes.Line or WikiDatabaseChartTypes.Donut
+        or WikiDatabaseChartTypes.Number or WikiDatabaseChartTypes.Stacked or WikiDatabaseChartTypes.Grouped
         ? Config.ChartType
         : WikiDatabaseChartTypes.Bar;
 

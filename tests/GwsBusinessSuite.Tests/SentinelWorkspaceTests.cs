@@ -168,4 +168,46 @@ public sealed class SentinelWorkspaceTests : IAsyncLifetime
         await _workspaces.AddMemberAsync(team.Id, "ann", "grant");
         (await boards.GetAccessAsync(board, "ann")).CanEdit.Should().BeTrue();
     }
+
+    // F-291 / F-126 guests (03-12-26): view or comment only, and becoming a guest lowers Edit.
+    [Fact]
+    public async Task AGuest_ShouldBeLimitedToViewOrComment()
+    {
+        await _workspaces.EnsureAllPersonalWorkspacesAsync();
+        var team = await _workspaces.CreateAsync("Clients", null, "grant");
+        _scope.CreateIn = team.Id;
+        var page = await PageAsync("Proposal", "grant");
+        await _workspaces.AddMemberAsync(team.Id, "ann", "grant", asGuest: true);
+
+        await _access.Invoking(a => a.SetPermissionAsync(page.Id, false, "ann", SentinelAccessLevels.Edit, "grant"))
+            .Should().ThrowAsync<InvalidOperationException>().WithMessage("*guest*");
+        await _access.SetPermissionAsync(page.Id, false, "ann", SentinelAccessLevels.Comment, "grant");
+        (await _access.CanAccessAsync(page.Id, false, "ann", SentinelAccessLevels.Comment)).Should().BeTrue();
+        (await _workspaces.ListMembersAsync(team.Id, "grant")).Should().Contain(member => member.Username == "ann" && member.Role == SentinelWorkspaceRoles.Guest);
+
+        await _workspaces.SetMemberRoleAsync(team.Id, "ann", SentinelWorkspaceRoles.Member, "grant");
+        await _access.SetPermissionAsync(page.Id, false, "ann", SentinelAccessLevels.Edit, "grant");
+        await _workspaces.SetMemberRoleAsync(team.Id, "ann", SentinelWorkspaceRoles.Guest, "grant");
+        (await _access.CanAccessAsync(page.Id, false, "ann", SentinelAccessLevels.Edit)).Should().BeFalse("becoming a guest lowers Edit to Comment");
+        (await _access.CanAccessAsync(page.Id, false, "ann", SentinelAccessLevels.Comment)).Should().BeTrue();
+        await _workspaces.Invoking(w => w.SetMemberRoleAsync(team.Id, "ann", SentinelWorkspaceRoles.Member, "ann")).Should().ThrowAsync<InvalidOperationException>();
+    }
+
+    // D-09 (03-12-26): the Share panel explains owner, workspace and shares from pages above.
+    [Fact]
+    public async Task ExplainAccess_ShouldNameTheOwnerWorkspaceAndInheritedShares()
+    {
+        await _workspaces.EnsureAllPersonalWorkspacesAsync();
+        var parent = await PageAsync("Projects", "grant");
+        var child = await PageAsync("Launch", "grant", parent.Id);
+        await _access.SetPermissionAsync(parent.Id, false, "ann", SentinelAccessLevels.Edit, "grant");
+
+        var explained = await _access.ExplainAccessAsync(child.Id, false);
+
+        explained.Owner.Should().Be("grant");
+        explained.WorkspaceName.Should().Be("Personal");
+        explained.WorkspaceIsPersonal.Should().BeTrue();
+        explained.Inherited.Should().ContainSingle().Which.PageTitle.Should().Be("Projects");
+        explained.Inherited[0].Permissions.Should().ContainSingle(permission => permission.Username == "ann" && permission.AccessLevel == SentinelAccessLevels.Edit);
+    }
 }

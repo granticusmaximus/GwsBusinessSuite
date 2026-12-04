@@ -48,7 +48,9 @@ public static class UserPreferenceRules
     public const string SentinelSidebar = "sentinel:sidebar";
     public const string SentinelTabs = "sentinel:tabs";
     public const string SentinelLayouts = "sentinel:layouts";
-    private static readonly HashSet<string> SentinelJsonKeys = [SentinelSidebar, SentinelTabs, SentinelLayouts];
+    // F-410 (03-12-26): the notification kinds a person turned off, {"muted":[...]}.
+    public const string Notifications = "notifications";
+    private static readonly HashSet<string> SentinelJsonKeys = [SentinelSidebar, SentinelTabs, SentinelLayouts, Notifications];
     private const int MaxSentinelJsonLength = 16000;
 
     private static bool IsJsonKey(string key) => key.StartsWith(BoardFiltersPrefix, StringComparison.Ordinal) || SentinelJsonKeys.Contains(key);
@@ -67,4 +69,24 @@ public static class UserPreferenceRules
 
     private static string[] ValuesFor(string key) =>
         Values.TryGetValue(key, out var values) ? values : throw new ArgumentException($"Unknown preference '{key}'.");
+}
+
+// F-410 notification settings (03-12-26): kinds (InboxItem.Kind) a person doesn't want in the
+// bell or as phone/desktop pushes.
+public static class NotificationMutes
+{
+    public static IReadOnlySet<string> Parse(string? json)
+    {
+        try
+        {
+            if (System.Text.Json.Nodes.JsonNode.Parse(string.IsNullOrWhiteSpace(json) ? "{}" : json) is System.Text.Json.Nodes.JsonObject root
+                && root["muted"] is System.Text.Json.Nodes.JsonArray muted)
+                return muted.Where(item => item?.GetValueKind() == System.Text.Json.JsonValueKind.String).Select(item => item!.GetValue<string>()).ToHashSet(StringComparer.Ordinal);
+        }
+        catch (System.Text.Json.JsonException) { }
+        return new HashSet<string>(StringComparer.Ordinal);
+    }
+
+    public static string Serialize(IEnumerable<string> muted) =>
+        new System.Text.Json.Nodes.JsonObject { ["muted"] = new System.Text.Json.Nodes.JsonArray(muted.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).Select(kind => (System.Text.Json.Nodes.JsonNode?)kind).ToArray()) }.ToJsonString();
 }

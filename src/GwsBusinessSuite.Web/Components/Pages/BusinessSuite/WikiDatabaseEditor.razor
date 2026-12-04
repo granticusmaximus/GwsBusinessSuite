@@ -342,6 +342,15 @@ else
                                 var propertyConfig = WikiDatabasePropertyConfig.Parse(property);
                                 <div class="col-12">
                                     <div class="row g-2 align-items-center">
+                                        @if (property.Type != WikiDatabasePropertyTypes.Title)
+                                        {
+                                            @* F-297 (03-12-26): only these people (and the database's owner) see this property. *@
+                                            <div class="col-md-4">
+                                                <input class="form-control form-control-sm" placeholder="Only visible to (usernames, comma-separated)"
+                                                       value="@string.Join(", ", propertyConfig.VisibleTo ?? [])" aria-label="@($"Who can see {property.Name}")"
+                                                       @onchange="e => SetPropertyVisibleToAsync(property, e.Value?.ToString())" disabled="@(IsBusy || !CanEdit)" />
+                                            </div>
+                                        }
                                         <div class="col-md-auto form-check">
                                             <input class="form-check-input" type="checkbox" id="@($"required-{property.Id}")"
                                                    checked="@propertyConfig.IsRequired"
@@ -778,6 +787,8 @@ else
 
                         @* F-268 quick filters and F-434 Me mode (03-12-26): this person's narrowing, never saved. *@
                         <div class="sentinel-quick-filters" role="group" aria-label="Quick filters">
+                            <input type="search" class="form-control form-control-sm sentinel-db-search" placeholder="Search this database" aria-label="Search this database"
+                                   value="@_rowSearch" @oninput="e => _rowSearch = e.Value?.ToString()" />
                             <button type="button" class="btn btn-sm @(_meMode ? "btn-secondary" : "btn-outline-secondary")" aria-pressed="@(_meMode ? "true" : "false")"
                                     title="Only rows that name you (or that you made)" @onclick="() => _meMode = !_meMode">
                                 <i class="bi bi-person me-1" aria-hidden="true"></i>Only mine
@@ -794,7 +805,7 @@ else
                                     }
                                 </select>
                             }
-                            @if (_quickPicks.Count > 0 || _meMode)
+                            @if (_quickPicks.Count > 0 || _meMode || !string.IsNullOrWhiteSpace(_rowSearch))
                             {
                                 <button type="button" class="btn btn-sm btn-link" @onclick="ClearQuickFilters">Clear</button>
                             }
@@ -829,6 +840,11 @@ else
                                     <input class="form-check-input" type="checkbox" id="@($"freeze-{ActiveView.Id}")" checked="@(ActiveViewConfig?.FreezeFirstColumn == true)"
                                            @onchange="e => UpdateActiveViewConfigAsync(config => config with { FreezeFirstColumn = (bool)e.Value! })" disabled="@(IsBusy || !CanEdit)" />
                                     <label class="form-check-label small" for="@($"freeze-{ActiveView.Id}")">Freeze the first column</label>
+                                </div>
+                                <div class="form-check mb-2">
+                                    <input class="form-check-input" type="checkbox" id="@($"lock-{ActiveView.Id}")" checked="@(ActiveViewConfig?.IsLocked == true)"
+                                           @onchange="e => UpdateActiveViewConfigAsync(config => config with { IsLocked = (bool)e.Value! })" disabled="@(IsBusy || !CanEdit)" />
+                                    <label class="form-check-label small" for="@($"lock-{ActiveView.Id}")">Lock this view (only the owner changes its set-up)</label>
                                 </div>
                                 <button type="button" class="btn btn-sm btn-outline-secondary mb-2" @onclick="DuplicateActiveViewAsync" disabled="@(IsBusy || !CanEdit)">
                                     <i class="bi bi-copy me-1" aria-hidden="true"></i>Duplicate this view
@@ -1195,20 +1211,50 @@ else
                 }
                 else
                 {
-                    var calendarRows = WikiDatabaseViewLogic.ApplyFilters(
-                        Database.Rows.ToList(), Database.Properties.ToList(), ActiveViewConfig?.Filters ?? [], ActiveViewConfig?.FilterGroup);
-                    calendarRows = WikiDatabaseViewLogic.ApplySort(
-                        calendarRows, Database.Properties.ToList(), ActiveViewConfig?.Sorts ?? []);
+                    // Quick filters and Only mine apply here too (VisibleRows).
+                    var calendarRows = VisibleRows;
                     var calendar = WikiDatabaseViewLogic.BuildCalendarMonth(calendarRows, dateProperty, _calendarMonth);
                     <div class="sentinel-db-calendar-toolbar">
                         <div class="d-flex align-items-center gap-1">
-                            <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="PreviousCalendarMonth" title="Previous month"><i class="bi bi-chevron-left"></i></button>
+                            <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="PreviousCalendarMonth" title="Previous" aria-label="Previous"><i class="bi bi-chevron-left"></i></button>
                             <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="ShowCurrentCalendarMonth">Today</button>
-                            <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="NextCalendarMonth" title="Next month"><i class="bi bi-chevron-right"></i></button>
+                            <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="NextCalendarMonth" title="Next" aria-label="Next"><i class="bi bi-chevron-right"></i></button>
                         </div>
-                        <strong>@calendar.Month.ToString("MMMM yyyy")</strong>
+                        <strong>@CalendarHeading(calendar.Month)</strong>
+                        @* F-574..F-577 (03-12-26): month, week, three days or a day. *@
+                        <div class="btn-group btn-group-sm" role="group" aria-label="Calendar span">
+                            @foreach (var (mode, label) in new[] { (WikiDatabaseCalendarModes.Month, "Month"), (WikiDatabaseCalendarModes.Week, "Week"), (WikiDatabaseCalendarModes.ThreeDays, "3 days"), (WikiDatabaseCalendarModes.Day, "Day") })
+                            {
+                                <button type="button" class="btn @(_calendarMode == mode ? "btn-secondary" : "btn-outline-secondary")" aria-pressed="@(_calendarMode == mode ? "true" : "false")"
+                                        @onclick="() => _calendarMode = mode">@label</button>
+                            }
+                        </div>
                         <span class="small text-secondary">@dateProperty.Name</span>
                     </div>
+                    @if (_calendarMode != WikiDatabaseCalendarModes.Month)
+                    {
+                        var rangeDays = WikiDatabaseViewLogic.BuildCalendarRange(calendarRows, dateProperty,
+                            WikiDatabaseViewLogic.CalendarRangeStart(_calendarAnchor, _calendarMode), WikiDatabaseCalendarModes.Days(_calendarMode));
+                        <div class="sentinel-db-calendar-range" style="@($"--calendar-days:{rangeDays.Count}")">
+                            @foreach (var day in rangeDays)
+                            {
+                                <section class="sentinel-db-calendar-day @(day.Date == DateOnly.FromDateTime(DateTime.Today) ? "is-today" : "")" aria-label="@day.Date.ToString("dd-MM-yy")">
+                                    <div class="sentinel-db-calendar-day-header">
+                                        <span>@day.Date.DayOfWeek.ToString()[..3] @day.Date.ToString("dd-MM")</span>
+                                        <button type="button" @onclick="() => AddRowOnDateAsync(dateProperty, day.Date)" disabled="@IsBusy" title="@($"Add row on {day.Date:dd-MM-yy}")">+</button>
+                                    </div>
+                                    <div class="sentinel-db-calendar-items">
+                                        @foreach (var row in day.Rows)
+                                        {
+                                            <button type="button" class="sentinel-db-calendar-item" @onclick="() => OpenRow(row)">@(GetText(row, titleProperty) ?? "Untitled")</button>
+                                        }
+                                    </div>
+                                </section>
+                            }
+                        </div>
+                    }
+                    else
+                    {
                     <div class="sentinel-db-calendar-scroll">
                         <div class="sentinel-db-calendar-weekdays" aria-hidden="true">
                             @foreach (var weekday in CalendarWeekdays)
@@ -1236,6 +1282,7 @@ else
                             }
                         </div>
                     </div>
+                    }
                     @if (calendar.UndatedRows.Count > 0)
                     {
                         <div class="sentinel-db-calendar-undated">
@@ -1893,6 +1940,8 @@ else
                 Database.Rows.ToList(), Database.Properties.ToList(), config.Filters, config.FilterGroup);
             if (_quickPicks.Count > 0 || _meMode)
                 filtered = WikiDatabaseViewLogic.ApplyQuickFilters(filtered, Database.Properties.ToList(), _quickPicks, _meMode ? _me : null);
+            if (!string.IsNullOrWhiteSpace(_rowSearch))
+                filtered = WikiDatabaseViewLogic.ApplySearch(filtered, Database.Properties.ToList(), _rowSearch);
             return WikiDatabaseViewLogic.ApplySort(filtered, Database.Properties.ToList(), config.Sorts);
         }
     }
@@ -2018,7 +2067,7 @@ else
     {
         try
         {
-            Database = await WikiDatabaseService.GetDatabaseAsync(WikiDatabaseId);
+            Database = await WikiDatabaseService.GetDatabaseForAsync(WikiDatabaseId, await CurrentUserNameAsync());
             // Only databases this person can see (private Sentinel, 12-11-26): the relation picker
             // listed every database's title.
             var allDatabases = await WikiDatabaseService.ListDatabasesAsync();
@@ -2245,6 +2294,18 @@ else
         var user = await CurrentUserNameAsync();
         var editor = CreatePropertyEditor(property);
         editor.IsRequired = isRequired;
+        await WikiDatabaseService.SavePropertyAsync(WikiDatabaseId, editor, user);
+        await ReloadAsync();
+    });
+
+    private async Task SetPropertyVisibleToAsync(WikiDatabaseProperty property, string? raw) => await Work(async () =>
+    {
+        var user = await CurrentUserNameAsync();
+        var editor = CreatePropertyEditor(property);
+        var names = (raw ?? string.Empty).Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).ToList();
+        // Whoever restricts a property keeps seeing it.
+        if (names.Count > 0 && !names.Contains(user, StringComparer.OrdinalIgnoreCase)) names.Add(user);
+        editor.VisibleTo = names;
         await WikiDatabaseService.SavePropertyAsync(WikiDatabaseId, editor, user);
         await ReloadAsync();
     });
@@ -2813,9 +2874,34 @@ else
         await ReloadAsync();
     });
 
-    private void PreviousCalendarMonth() => _calendarMonth = _calendarMonth.AddMonths(-1);
-    private void NextCalendarMonth() => _calendarMonth = _calendarMonth.AddMonths(1);
-    private void ShowCurrentCalendarMonth() => _calendarMonth = new DateOnly(DateTime.Today.Year, DateTime.Today.Month, 1);
+    private string _calendarMode = WikiDatabaseCalendarModes.Month;
+    private DateOnly _calendarAnchor = DateOnly.FromDateTime(DateTime.Today);
+
+    private void PreviousCalendarMonth()
+    {
+        if (_calendarMode == WikiDatabaseCalendarModes.Month) _calendarMonth = _calendarMonth.AddMonths(-1);
+        else _calendarAnchor = _calendarAnchor.AddDays(-WikiDatabaseCalendarModes.Days(_calendarMode));
+    }
+
+    private void NextCalendarMonth()
+    {
+        if (_calendarMode == WikiDatabaseCalendarModes.Month) _calendarMonth = _calendarMonth.AddMonths(1);
+        else _calendarAnchor = _calendarAnchor.AddDays(WikiDatabaseCalendarModes.Days(_calendarMode));
+    }
+
+    private void ShowCurrentCalendarMonth()
+    {
+        _calendarMonth = new DateOnly(DateTime.Today.Year, DateTime.Today.Month, 1);
+        _calendarAnchor = DateOnly.FromDateTime(DateTime.Today);
+    }
+
+    private string CalendarHeading(DateOnly month)
+    {
+        if (_calendarMode == WikiDatabaseCalendarModes.Month) return month.ToString("MMMM yyyy", System.Globalization.CultureInfo.InvariantCulture);
+        var start = WikiDatabaseViewLogic.CalendarRangeStart(_calendarAnchor, _calendarMode);
+        var end = start.AddDays(WikiDatabaseCalendarModes.Days(_calendarMode) - 1);
+        return start == end ? start.ToString("dd-MM-yy") : $"{start:dd-MM-yy} – {end:dd-MM-yy}";
+    }
 
     // secondaryProperty/secondaryOptionId are null/empty for a plain single-axis board -
     // BoardColumn always passes them, so this is the one path both board shapes create rows
@@ -3014,10 +3100,13 @@ else
         _tableRowWindowSize = TableRowWindowStep;
     }
 
+    private string? _rowSearch;
+
     private void ClearQuickFilters()
     {
         _quickPicks.Clear();
         _meMode = false;
+        _rowSearch = null;
     }
 
     private IEnumerable<(string Value, string Label)> QuickChoices(WikiDatabaseProperty property) => property.Type switch
@@ -3573,7 +3662,7 @@ else
             .Distinct();
         foreach (var targetId in targetIds)
         {
-            if (await WikiDatabaseService.GetDatabaseAsync(targetId) is { } relatedDatabase)
+            if (await WikiDatabaseService.GetDatabaseForAsync(targetId, await CurrentUserNameAsync()) is { } relatedDatabase)
             {
                 _relatedDatabases[targetId] = relatedDatabase;
             }
@@ -3615,7 +3704,8 @@ else
             MinValue = config.MinValue,
             MaxValue = config.MaxValue,
             ValidationPattern = config.ValidationPattern,
-            NumberFormat = config.NumberFormat
+            NumberFormat = config.NumberFormat,
+            VisibleTo = config.VisibleTo
         };
     }
 

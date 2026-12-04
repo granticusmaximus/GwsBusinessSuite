@@ -52,6 +52,30 @@ public static class DeveloperApiSentinelEndpointExtensions
             Results.Ok(await service.GetSummaryAsync(Owner(user), ct)))
             .RequireAuthorization(DeveloperApiPolicies.ForScope(DeveloperApiScopes.SentinelRead));
 
+        // F-337 (03-12-26): the same reads as an MCP server for AI clients (SentinelMcpProtocol).
+        app.MapPost("/api/v1/mcp", async (HttpContext httpContext, ClaimsPrincipal user, IDeveloperApiSentinelReadService service,
+                GwsBusinessSuite.Application.Boards.IKanbanBoardService boards, CancellationToken ct) =>
+            {
+                System.Text.Json.Nodes.JsonObject? request;
+                try { request = await System.Text.Json.JsonSerializer.DeserializeAsync<System.Text.Json.Nodes.JsonObject>(httpContext.Request.Body, cancellationToken: ct); }
+                catch (System.Text.Json.JsonException) { request = null; }
+                if (request is null) return Results.BadRequest(new { error = "Send one JSON-RPC 2.0 request." });
+                var owner = Owner(user);
+                var response = await SentinelMcpProtocol.HandleAsync(request, async (tool, arguments, token) => tool switch
+                {
+                    "sentinel_search" => await service.SearchWikiAsync(SentinelMcpProtocol.RequiredText(arguments, "query"), owner, token),
+                    "sentinel_read_page" => Guid.TryParse(SentinelMcpProtocol.RequiredText(arguments, "id"), out var pageId)
+                        ? await service.GetPageAsync(pageId, owner, token) ?? throw new ArgumentException("There's no page with that id that you can see.")
+                        : throw new ArgumentException("id must be a page id (a GUID)."),
+                    "boards_list" => (await boards.ListBoardsForAsync(owner, token)).Select(board => new { id = board.DatabaseId, board.Title, board.OpenCount }),
+                    _ => null
+                }, ct);
+                return response is null ? Results.Accepted() : Results.Json(response);
+            })
+            .WithTags("Developer API")
+            .RequireRateLimiting("developer-api")
+            .RequireAuthorization(DeveloperApiPolicies.ForScope(DeveloperApiScopes.SentinelRead));
+
         return app;
     }
 

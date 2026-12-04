@@ -39,7 +39,10 @@ public sealed record WikiDatabasePropertyConfiguration(
     // WikiDatabasePropertyValidation), so a typo in the pattern can't lock the whole property.
     string? ValidationPattern = null,
     // F-260 (03-12-26): Number properties only - how values show (WikiNumberFormats).
-    string? NumberFormat = null)
+    string? NumberFormat = null,
+    // F-297 column permissions (03-12-26): when set, only these people (and the database's owner)
+    // see or change this property's values. Empty means everyone who can open the database.
+    IReadOnlyList<string>? VisibleTo = null)
 {
     public static WikiDatabasePropertyConfiguration Empty { get; } = new([], null, null, null, null, null, null);
 }
@@ -81,6 +84,14 @@ public sealed record WikiDatabaseSort(string PropertyId, string Direction);
 
 // F-261 conditional colouring: a filter-shaped condition and one of WikiRichTextColors.
 public sealed record WikiDatabaseColorRule(WikiDatabaseFilter Condition, string Color);
+
+// F-403 (03-12-26): rename-and-move aside, a locked view's set-up is changed only by the database's
+// owner (or the app's own actors). Pure, so SaveViewAsync and tests share it.
+public static class WikiDatabaseViewLock
+{
+    public static bool MayChange(WikiDatabaseViewConfig? before, WikiDatabaseViewConfig after, bool isOwner) =>
+        isOwner || before is not { IsLocked: true } || (after.IsLocked && WikiDatabaseViewConfigJson.Serialize(before) == WikiDatabaseViewConfigJson.Serialize(after));
+}
 
 // A nested AND/OR filter tree, mirroring Notion's filter-group builder. Kept as a separate,
 // optional field alongside the legacy flat WikiDatabaseFilter list (rather than replacing it)
@@ -158,7 +169,17 @@ public sealed record WikiDatabaseViewConfig(
     string? EstimatePropertyId = null,
     decimal? WorkloadCapacity = null,
     // Embed view: the address it shows.
-    string? EmbedUrl = null)
+    string? EmbedUrl = null,
+    // Chart view (F-074 / F-280): the Number property a KPI adds up, the colour set, and "label"
+    // to order categories by name instead of size.
+    string? ChartValuePropertyId = null,
+    string? ChartPaletteName = null,
+    string? ChartSort = null,
+    // Dashboard view (F-275 / F-276): the person's own widgets; none shows the automatic cards.
+    IReadOnlyList<WikiDashboardWidget>? DashboardWidgets = null,
+    // F-403 (03-12-26): a locked view's set-up (filters, sorts, grouping, style) changes only by
+    // the database's owner; everyone can still narrow it for themselves.
+    bool IsLocked = false)
 {
     public static WikiDatabaseViewConfig Empty { get; } = new([], [], null, null, [], [], new Dictionary<string, string>(), null, null, null, null);
 }
@@ -168,6 +189,59 @@ public static class WikiDatabaseChartTypes
     public const string Bar = "bar";
     public const string Line = "line";
     public const string Donut = "donut";
+    // F-074 / F-278 / F-279 (03-12-26): one big number, bars split by a second property, or
+    // bars side by side per value of it.
+    public const string Number = "number";
+    public const string Stacked = "stacked";
+    public const string Grouped = "grouped";
+}
+
+// F-280 (03-12-26): chart colour sets (all readable on light and dark surfaces).
+public static class WikiDatabaseChartPalettes
+{
+    public static readonly IReadOnlyDictionary<string, IReadOnlyList<string>> All = new Dictionary<string, IReadOnlyList<string>>
+    {
+        ["default"] = ["#f59e0b", "#38bdf8", "#34d399", "#a78bfa", "#fb7185", "#facc15", "#2dd4bf", "#f472b6"],
+        ["cool"] = ["#2563eb", "#0891b2", "#059669", "#7c3aed", "#4f46e5", "#0d9488", "#64748b", "#0284c7"],
+        ["warm"] = ["#dc2626", "#ea580c", "#d97706", "#ca8a04", "#db2777", "#b45309", "#e11d48", "#f97316"],
+        // Okabe-Ito, safe for the common kinds of colour blindness.
+        ["accessible"] = ["#e69f00", "#56b4e9", "#009e73", "#f0e442", "#0072b2", "#d55e00", "#cc79a7", "#999999"],
+        ["mono"] = ["#1f2937", "#374151", "#4b5563", "#6b7280", "#9ca3af", "#d1d5db", "#111827", "#e5e7eb"]
+    };
+
+    public static IReadOnlyList<string> Get(string? name) => name is not null && All.TryGetValue(name, out var palette) ? palette : All["default"];
+}
+
+// F-275 / F-276 dashboard widgets (03-12-26): Count (rows, or those where WhereProperty is
+// WhereValue), Sum (a Number property) or Breakdown (rows per value of a property).
+public sealed record WikiDashboardWidget(string Id, string Kind, string Title, string? PropertyId = null, string? WherePropertyId = null, string? WhereValue = null);
+
+public static class WikiDashboardWidgets
+{
+    public const string Count = "count";
+    public const string Sum = "sum";
+    public const string Breakdown = "breakdown";
+    public const int MaxWidgets = 24;
+
+    public static WikiDashboardWidget Duplicate(WikiDashboardWidget widget) =>
+        widget with { Id = Guid.NewGuid().ToString("N"), Title = $"{widget.Title} (copy)" };
+
+    // Rows the widget counts: all of them, or those whose value for WhereProperty is WhereValue.
+    public static IReadOnlyList<WikiDatabaseRow> Rows(WikiDashboardWidget widget, IReadOnlyList<WikiDatabaseRow> rows) =>
+        Guid.TryParse(widget.WherePropertyId, out var whereId) && !string.IsNullOrEmpty(widget.WhereValue)
+            ? rows.Where(row =>
+            {
+                var values = WikiPropertyValues.ParseObject(row.PropertyValuesJson);
+                return string.Equals(WikiPropertyValues.GetText(values, whereId), widget.WhereValue, StringComparison.OrdinalIgnoreCase)
+                    || WikiPropertyValues.GetMultiSelect(values, whereId).Contains(widget.WhereValue, StringComparer.OrdinalIgnoreCase)
+                    || (widget.WhereValue == "true" && WikiPropertyValues.GetCheckbox(values, whereId));
+            }).ToList()
+            : rows;
+}
+
+public sealed record WikiDatabaseChartMatrix(IReadOnlyList<string> Categories, IReadOnlyList<string> Series, IReadOnlyList<IReadOnlyList<int>> Counts)
+{
+    public int Maximum(bool stacked) => Math.Max(1, Counts.Select(row => stacked ? row.Sum() : row.DefaultIfEmpty().Max()).DefaultIfEmpty().Max());
 }
 
 public static class WikiDatabasePagePresentation
@@ -265,7 +339,12 @@ public static class WikiDatabaseViewConfigJson
                     parsed.FreezeFirstColumn,
                     parsed.EstimatePropertyId,
                     parsed.WorkloadCapacity,
-                    parsed.EmbedUrl);
+                    parsed.EmbedUrl,
+                    parsed.ChartValuePropertyId,
+                    parsed.ChartPaletteName,
+                    parsed.ChartSort,
+                    parsed.DashboardWidgets,
+                    parsed.IsLocked);
         }
         catch (JsonException) { return WikiDatabaseViewConfig.Empty; }
     }
@@ -299,6 +378,7 @@ public sealed class WikiDatabasePropertyEditor
     public decimal? MaxValue { get; set; }
     public string? ValidationPattern { get; set; }
     public string? NumberFormat { get; set; }
+    public IReadOnlyList<string>? VisibleTo { get; set; }
 }
 
 public sealed class WikiDatabaseRowEditor
@@ -504,7 +584,7 @@ public static class WikiDatabasePropertyConfig
                     parsed.RollupPropertyId, parsed.RollupAggregation,
                     parsed.AutomationWorkflowId, parsed.ButtonLabel, parsed.UniqueIdPrefix,
                     parsed.AiPromptTemplate, parsed.AiModel,
-                    parsed.IsRequired, parsed.MinValue, parsed.MaxValue, parsed.ValidationPattern, parsed.NumberFormat);
+                    parsed.IsRequired, parsed.MinValue, parsed.MaxValue, parsed.ValidationPattern, parsed.NumberFormat, parsed.VisibleTo);
         }
         catch (JsonException) { return WikiDatabasePropertyConfiguration.Empty; }
     }
@@ -533,7 +613,8 @@ public static class WikiDatabasePropertyConfig
             configuration.MinValue,
             configuration.MaxValue,
             configuration.ValidationPattern,
-            configuration.NumberFormat), WikiPropertyValues.Options);
+            configuration.NumberFormat,
+            configuration.VisibleTo is { Count: > 0 } visibleTo ? visibleTo : null), WikiPropertyValues.Options);
 
     private sealed record PropertyConfigDto(
         IReadOnlyList<WikiDatabasePropertyOption>? Options,
@@ -552,7 +633,58 @@ public static class WikiDatabasePropertyConfig
         decimal? MinValue = null,
         decimal? MaxValue = null,
         string? ValidationPattern = null,
-        string? NumberFormat = null);
+        string? NumberFormat = null,
+        IReadOnlyList<string>? VisibleTo = null);
+}
+
+// F-297 column permissions (03-12-26): what a person may see of a database. Restricted properties
+// (WikiDatabasePropertyConfiguration.VisibleTo) and their values are taken out of what reaches
+// anyone not listed, and changes they send to those properties are dropped. The database owner
+// always sees everything; a null person (a public link) sees no restricted property.
+public static class WikiDatabaseColumnAccess
+{
+    public static IReadOnlyList<string> VisibleTo(WikiDatabaseProperty property) =>
+        WikiDatabasePropertyConfig.Parse(property).VisibleTo ?? [];
+
+    public static bool CanSee(WikiDatabaseProperty property, string? username, string? owner)
+    {
+        var allowed = VisibleTo(property);
+        if (allowed.Count == 0) return true;
+        if (string.IsNullOrWhiteSpace(username)) return false;
+        return string.Equals(username, owner, StringComparison.OrdinalIgnoreCase) || allowed.Contains(username, StringComparer.OrdinalIgnoreCase);
+    }
+
+    // The ids of the properties this person can't see.
+    public static HashSet<string> Hidden(IEnumerable<WikiDatabaseProperty> properties, string? username, string? owner) =>
+        properties.Where(property => !CanSee(property, username, owner)).Select(property => property.Id.ToString()).ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+    // Redacts a database loaded without tracking (it is changed in place and returned).
+    public static WikiDatabase Redact(WikiDatabase database, string? username, string? owner)
+    {
+        var hidden = Hidden(database.Properties, username, owner);
+        if (hidden.Count == 0) return database;
+        database.Properties = database.Properties.Where(property => !hidden.Contains(property.Id.ToString())).ToList();
+        foreach (var row in database.Rows) row.PropertyValuesJson = Strip(row.PropertyValuesJson, hidden);
+        return database;
+    }
+
+    public static WikiInlineDatabaseSnapshot Redact(WikiInlineDatabaseSnapshot snapshot, IReadOnlySet<string> hidden)
+    {
+        if (hidden.Count == 0) return snapshot;
+        return snapshot with
+        {
+            Properties = snapshot.Properties.Where(property => !hidden.Contains(property.Id.ToString())).ToList(),
+            Rows = snapshot.Rows.Select(row => row with { Cells = row.Cells.Where(cell => !hidden.Contains(cell.PropertyId.ToString())).ToList() }).ToList()
+        };
+    }
+
+    public static string Strip(string propertyValuesJson, IReadOnlySet<string> hidden)
+    {
+        if (hidden.Count == 0) return propertyValuesJson;
+        var values = WikiPropertyValues.ParseObject(propertyValuesJson);
+        foreach (var key in values.Select(pair => pair.Key).Where(hidden.Contains).ToList()) values.Remove(key);
+        return values.ToJsonString();
+    }
 }
 
 // F-260 number formats (03-12-26). Written out by hand, never through a culture's currency
@@ -766,6 +898,22 @@ public static class WikiDatabaseViewLogic
             return people.Count > 0
                 ? people.Any(id => WikiPropertyValues.GetMultiSelect(values, id).Contains(me, StringComparer.OrdinalIgnoreCase))
                 : string.Equals(row.CreatedBy, me, StringComparison.OrdinalIgnoreCase);
+        }).ToList();
+    }
+
+    // F-146 database search (03-12-26): rows whose shown values (any property) contain every word.
+    public static IReadOnlyList<WikiDatabaseRow> ApplySearch(IReadOnlyList<WikiDatabaseRow> rows, IReadOnlyList<WikiDatabaseProperty> properties, string? query)
+    {
+        var words = (query ?? string.Empty).Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (words.Length == 0) return rows;
+        return rows.Where(row =>
+        {
+            var values = WikiPropertyValues.ParseObject(row.PropertyValuesJson);
+            var text = string.Join(' ', properties.Select(property => property.Type == WikiDatabasePropertyTypes.Select || property.Type == WikiDatabasePropertyTypes.Status || property.Type == WikiDatabasePropertyTypes.MultiSelect
+                ? string.Join(' ', WikiDatabasePropertyConfig.GetOptions(property)
+                    .Where(option => WikiPropertyValues.GetText(values, property.Id) == option.Id || WikiPropertyValues.GetMultiSelect(values, property.Id).Contains(option.Id)).Select(option => option.Label))
+                : WikiPropertyValues.GetDisplayText(property, values, row.CreatedAt, row.UpdatedAt, row.CreatedBy, row.UpdatedBy)));
+            return words.All(word => text.Contains(word, StringComparison.OrdinalIgnoreCase));
         }).ToList();
     }
 
@@ -1041,6 +1189,22 @@ public static class WikiDatabaseViewLogic
         return new WikiDatabaseCalendarMonth(firstOfMonth, days, undated);
     }
 
+    // F-574..F-577 (03-12-26): a calendar that isn't a month - a week (Sunday first, like the month
+    // grid), three days or one day, from `start`.
+    public static IReadOnlyList<WikiDatabaseCalendarDay> BuildCalendarRange(IReadOnlyList<WikiDatabaseRow> rows, WikiDatabaseProperty dateProperty, DateOnly start, int days)
+    {
+        var rowsByDate = rows
+            .Select(row => (Row: row, Date: WikiPropertyValues.GetDate(WikiPropertyValues.ParseObject(row.PropertyValuesJson), dateProperty.Id)))
+            .Where(item => item.Date.HasValue)
+            .ToLookup(item => DateOnly.FromDateTime(item.Date!.Value.ToLocalTime().DateTime), item => item.Row);
+        return Enumerable.Range(0, Math.Clamp(days, 1, 7)).Select(offset => start.AddDays(offset))
+            .Select(date => new WikiDatabaseCalendarDay(date, true, rowsByDate[date].ToList()))
+            .ToList();
+    }
+
+    public static DateOnly CalendarRangeStart(DateOnly anchor, string mode) =>
+        mode == WikiDatabaseCalendarModes.Week ? anchor.AddDays(-(int)anchor.DayOfWeek) : anchor;
+
     public static IReadOnlyList<WikiDatabaseTimelineGroup> BuildTimeline(
         IReadOnlyList<WikiDatabaseRow> rows,
         WikiDatabaseProperty dateProperty)
@@ -1215,6 +1379,12 @@ public static class WikiDatabaseViewLogic
         return result.OrderBy(item => !item.AllDay).ThenBy(item => item.StartMinute).ThenBy(item => item.Row.SortOrder).ToList();
     }
 
+    // F-104 milestones (03-12-26): a row with a ticked Checkbox property called "Milestone".
+    public static bool IsMilestone(WikiDatabaseRow row, IEnumerable<WikiDatabaseProperty> properties) =>
+        properties.FirstOrDefault(property => property.Type == WikiDatabasePropertyTypes.Checkbox
+            && string.Equals(property.Name.Trim(), "Milestone", StringComparison.OrdinalIgnoreCase)) is { } milestone
+        && WikiPropertyValues.GetCheckbox(WikiPropertyValues.ParseObject(row.PropertyValuesJson), milestone.Id);
+
     // F-420 critical path and F-421 slack (03-12-26), from the schedule's own dates. Slack is how
     // many days an item can finish later without pushing back anything that waits on it, or the
     // end of the whole plan; items with none are on the critical path. Only meaningful when the
@@ -1308,6 +1478,36 @@ public static class WikiDatabaseViewLogic
         return buckets;
     }
 
+    // The labels a row counts under for a property (several for a multi-select), "Empty" for none.
+    public static IReadOnlyList<string> ChartLabels(WikiDatabaseRow row, WikiDatabaseProperty property)
+    {
+        var labels = WikiDatabasePropertyConfig.GetOptions(property).ToDictionary(option => option.Id, option => option.Label);
+        var values = WikiPropertyValues.ParseObject(row.PropertyValuesJson);
+        IEnumerable<string> raw = property.Type == WikiDatabasePropertyTypes.MultiSelect
+            ? WikiPropertyValues.GetMultiSelect(values, property.Id)
+            : [WikiPropertyValues.GetDisplayText(property, values, row.CreatedAt)];
+        var result = raw.Select(value => labels.GetValueOrDefault(value, value)).Select(value => string.IsNullOrWhiteSpace(value) ? "Empty" : value).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        return result.Count == 0 ? ["Empty"] : result;
+    }
+
+    // F-278 / F-279: counts by category (the group property) and series (the second property).
+    public static WikiDatabaseChartMatrix BuildChartMatrix(IReadOnlyList<WikiDatabaseRow> rows, WikiDatabaseProperty groupProperty, WikiDatabaseProperty seriesProperty, bool sortByLabel = false)
+    {
+        var pairs = rows.SelectMany(row => ChartLabels(row, groupProperty).SelectMany(category => ChartLabels(row, seriesProperty).Select(series => (category, series)))).ToList();
+        var categories = pairs.GroupBy(pair => pair.category, StringComparer.OrdinalIgnoreCase)
+            .OrderBy(group => sortByLabel ? 0 : -group.Count()).ThenBy(group => group.Key, StringComparer.OrdinalIgnoreCase).Select(group => group.Key).ToList();
+        var series = pairs.GroupBy(pair => pair.series, StringComparer.OrdinalIgnoreCase)
+            .OrderByDescending(group => group.Count()).ThenBy(group => group.Key, StringComparer.OrdinalIgnoreCase).Select(group => group.Key).ToList();
+        var counts = categories.Select(category => (IReadOnlyList<int>)series
+            .Select(name => pairs.Count(pair => string.Equals(pair.category, category, StringComparison.OrdinalIgnoreCase) && string.Equals(pair.series, name, StringComparison.OrdinalIgnoreCase)))
+            .ToList()).ToList();
+        return new WikiDatabaseChartMatrix(categories, series, counts);
+    }
+
+    // F-074: the KPI number - how many rows, or the total of a Number property.
+    public static decimal ChartTotal(IReadOnlyList<WikiDatabaseRow> rows, WikiDatabaseProperty? valueProperty) =>
+        valueProperty is null ? rows.Count : rows.Sum(row => WikiPropertyValues.GetNumber(WikiPropertyValues.ParseObject(row.PropertyValuesJson), valueProperty.Id) ?? 0m);
+
     public static readonly IReadOnlyList<string> ChartPalette =
         ["#f59e0b", "#38bdf8", "#34d399", "#a78bfa", "#fb7185", "#facc15", "#2dd4bf", "#f472b6"];
 
@@ -1375,6 +1575,16 @@ public sealed record WikiDatabaseBoardMatrixRow(
     string SecondaryOptionId,
     string SecondaryLabel,
     IReadOnlyList<WikiDatabaseBoardGroup> Columns);
+
+public static class WikiDatabaseCalendarModes
+{
+    public const string Month = "month";
+    public const string Week = "week";
+    public const string ThreeDays = "3day";
+    public const string Day = "day";
+
+    public static int Days(string mode) => mode switch { Week => 7, ThreeDays => 3, Day => 1, _ => 0 };
+}
 
 public sealed record WikiDatabaseCalendarDay(DateOnly Date, bool IsCurrentMonth, IReadOnlyList<WikiDatabaseRow> Rows);
 

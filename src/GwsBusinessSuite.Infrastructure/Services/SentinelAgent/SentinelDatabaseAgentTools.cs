@@ -53,7 +53,8 @@ public sealed class SentinelDatabaseAgentTools(IWikiDatabaseService databases, I
     private async Task<SentinelAgentToolResult> ReadAsync(JsonObject args, SentinelAgentToolContext context, CancellationToken ct)
     {
         var database = await DatabaseAsync(args.Id("databaseId"), context, SentinelAccessLevels.View, ct);
-        var snapshot = await databases.GetInlineDatabaseAsync(database.Id, ct) ?? throw new SentinelAgentToolException("That database is unavailable.");
+        var snapshot = await databases.RedactSnapshotAsync(await databases.GetInlineDatabaseAsync(database.Id, ct), context.User.Username, ct)
+            ?? throw new SentinelAgentToolException("That database is unavailable.");
         return SentinelAgentToolResult.Of(new
         {
             database = new { database.Id, database.Title, database.Icon, database.IsLocked },
@@ -152,7 +153,7 @@ public sealed class SentinelDatabaseAgentTools(IWikiDatabaseService databases, I
     private async Task<WikiDatabase> DatabaseAsync(Guid id, SentinelAgentToolContext context, string level, CancellationToken ct)
     {
         await RequireAsync(id, context, level, ct);
-        return await databases.GetDatabaseAsync(id, ct) ?? throw new SentinelAgentToolException($"There's no Sentinel database with id {id}.");
+        return await databases.GetDatabaseForAsync(id, context.User.Username, ct) ?? throw new SentinelAgentToolException($"There's no Sentinel database with id {id}.");
     }
 
     private async Task<WikiDatabaseRow> RowAsync(Guid databaseId, Guid rowId, SentinelAgentToolContext context, string level, CancellationToken ct)

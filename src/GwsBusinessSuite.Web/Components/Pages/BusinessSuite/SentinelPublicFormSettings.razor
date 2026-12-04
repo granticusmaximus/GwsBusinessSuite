@@ -25,6 +25,14 @@
                 <label class="form-label small mb-1" for="@($"form-description-{View.Id}")">Description</label>
                 <textarea id="@($"form-description-{View.Id}")" class="form-control form-control-sm" rows="2" @bind="_description" @bind:event="oninput" maxlength="1000"></textarea>
             </div>
+            <div class="col-3 col-md-2">
+                <label class="form-label small mb-1" for="@($"form-icon-{View.Id}")">Icon</label>
+                <input id="@($"form-icon-{View.Id}")" class="form-control form-control-sm" @bind="_icon" @bind:event="oninput" maxlength="16" placeholder="📝" />
+            </div>
+            <div class="col-9 col-md-10">
+                <label class="form-label small mb-1" for="@($"form-cover-{View.Id}")">Cover picture (https address)</label>
+                <input id="@($"form-cover-{View.Id}")" class="form-control form-control-sm" type="url" @bind="_cover" @bind:event="oninput" maxlength="500" placeholder="https://…" />
+            </div>
         </div>
 
         <table class="table table-sm sentinel-form-questions mt-2">
@@ -93,7 +101,7 @@
         </table>
         @if (_skippedTypes.Count > 0)
         {
-            <p class="small text-secondary mb-2">Not asked on a public form: @string.Join(", ", _skippedTypes) (people, relations, files and calculated properties).</p>
+            <p class="small text-secondary mb-2">Not asked on a public form: @string.Join(", ", _skippedTypes) (people, relations and calculated properties).</p>
         }
         <div class="d-flex flex-wrap align-items-center gap-2">
             <button type="button" class="btn btn-sm btn-primary" disabled="@_busy" @onclick="SaveAsync">Save form settings</button>
@@ -138,6 +146,8 @@
     private string? _message;
     private string _title = string.Empty;
     private string _description = string.Empty;
+    private string _icon = string.Empty;
+    private string _cover = string.Empty;
     private string _thankYou = string.Empty;
     private HashSet<string> _hidden = [];
     private HashSet<string> _required = [];
@@ -156,6 +166,8 @@
         var settings = WikiDatabaseViewConfigJson.Parse(View.ConfigJson).FormSettings ?? new WikiDatabaseFormSettings();
         _title = settings.Title ?? string.Empty;
         _description = settings.Description ?? string.Empty;
+        _icon = settings.Icon ?? string.Empty;
+        _cover = settings.CoverImageUrl ?? string.Empty;
         _thankYou = settings.ThankYouMessage ?? string.Empty;
         _hidden = (settings.HiddenPropertyIds ?? []).ToHashSet(StringComparer.OrdinalIgnoreCase);
         _required = (settings.RequiredPropertyIds ?? []).ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -195,7 +207,9 @@
             var settings = new WikiDatabaseFormSettings(
                 NullIfBlank(_title), NullIfBlank(_description), NullIfBlank(_thankYou),
                 _hidden.ToList(), _required.ToList(),
-                _conditions.Values.Where(condition => !WikiDatabaseFormOperators.NeedsValue(condition.Operator) || !string.IsNullOrWhiteSpace(condition.Value)).ToList());
+                _conditions.Values.Where(condition => !WikiDatabaseFormOperators.NeedsValue(condition.Operator) || !string.IsNullOrWhiteSpace(condition.Value)).ToList(),
+                Uri.TryCreate(_cover.Trim(), UriKind.Absolute, out var coverUri) && coverUri.Scheme == Uri.UriSchemeHttps ? coverUri.ToString() : null,
+                NullIfBlank(_icon));
             var config = WikiDatabaseViewConfigJson.Parse(View.ConfigJson) with { FormSettings = settings };
             var saved = await WikiDatabaseService.SaveViewAsync(Database.Id, View.Id, View.Name, View.Type, config,
                 await CurrentUserAccessor.GetCurrentUsernameAsync());

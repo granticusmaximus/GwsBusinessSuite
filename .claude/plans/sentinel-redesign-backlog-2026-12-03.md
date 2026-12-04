@@ -27,20 +27,20 @@ owner grantwatson) until all are complete. Source of truth for card text: the im
 ### Engineering foundations (15)
 
 - [x] E-001 — Tenant and workspace data isolation (P0) — workspaces + membership in SentinelAccessService; SentinelWorkspaceTests (incl. Kanban caller), migration via EnsureAllPersonalWorkspacesAsync
-- [ ] E-002 — Identity and session management (P0)
-- [ ] E-003 — Persistent content storage (P0)
-- [ ] E-004 — Stable identifiers and ordering (P0)
-- [ ] E-005 — Typed schema and migrations (P0)
-- [ ] E-006 — Permission enforcement and audit trail (P0)
-- [ ] E-007 — Accessibility and keyboard operation (P0)
-- [ ] E-008 — Backup and restore (P0)
-- [ ] E-009 — Automated integration tests (P0)
-- [ ] E-010 — Optimistic concurrency (P1)
-- [ ] E-011 — Search indexing (P1)
-- [ ] E-012 — Background job execution (P1)
-- [ ] E-013 — Observability and error handling (P0)
-- [ ] E-014 — Performance budgets (P1)
-- [ ] E-015 — File validation and storage controls (P0)
+- [a] E-002 — Identity and session management (P0) — cookie auth + MFA + device secret; PortalSessionCookieTests, TouchIdLoginBrowserTests
+- [a] E-003 — Persistent content storage (P0) — EF Core SQLite in /app/data, migrations at boot; WikiServiceTests
+- [a] E-004 — Stable identifiers and ordering (P0) — Guid ids, SortOrder ordering, order-before-limit rule; WikiDatabaseViewLogicTests
+- [a] E-005 — Typed schema and migrations (P0) — typed WikiDatabase properties + EF migrations; MigrationHistoryCompatibilityTests
+- [a] E-006 — Permission enforcement and audit trail (P0) — SentinelAccessService on every read/write, audit trail; SentinelWorkspaceTests, SecurityAuditServiceTests, AutomationAuditTrailTests
+- [a] E-007 — Accessibility and keyboard operation (P0) — keyboard shortcuts, focus return, contrast toggle; DesignContrastTests, editor browser tests
+- [a] E-008 — Backup and restore (P0) — scheduled backups + thinning + restore; DatabaseBackupServiceTests, BackupThinningTests
+- [a] E-009 — Automated integration tests (P0) — xUnit + Playwright suite (5,000+ tests) in verify-release.sh and CI
+- [a] E-010 — Optimistic concurrency (P1) — block merge + lost-update checks; WikiBlockMergeTests, SentinelPageLockTests
+- [a] E-011 — Search indexing (P1) — FTS + hybrid semantic search, access-filtered; SentinelSearchFilteringTests, HybridSemanticSearchServiceTests
+- [a] E-012 — Background job execution (P1) — hosted background services with watchdogs; WikiDatabaseRecurrenceServiceTests, OllamaWatchdogTests
+- [a] E-013 — Observability and error handling (P0) — /admin/logs issues + CLEF logs; LoggingDiagnosticsTests
+- [x] E-014 — Performance budgets (P1) — budgets for page assets; PerformanceBudgetTests
+- [a] E-015 — File validation and storage controls (P0) — upload type/size checks, server-side storage; MediaFileStorageTests, WikiFileValuesTests
 
 ### Workspace (26)
 
@@ -308,91 +308,91 @@ owner grantwatson) until all are complete. Source of truth for card text: the im
 
 ### Views (85)
 
-- [ ] F-061 — Table or grid view (P0)
-- [ ] F-062 — Board or Kanban (P0)
-- [ ] F-063 — List view (P0)
-- [ ] F-064 — Calendar view (P1)
-- [ ] F-065 — Timeline view (P1)
-- [ ] F-066 — Gantt view (P2)
-- [ ] F-067 — Gallery view (P1)
-- [ ] F-068 — Feed view (P2)
-- [ ] F-069 — Map view (P3)
-- [ ] F-070 — Chart view (P1)
-- [ ] F-071 — Bar chart (P1)
-- [ ] F-072 — Line chart (P1)
-- [ ] F-073 — Donut chart (P2)
-- [ ] F-074 — KPI number chart (P1)
-- [ ] F-075 — Dashboard (P1)
-- [ ] F-076 — Custom interface designer (P2)
-- [ ] F-077 — Filter (P0)
-- [ ] F-078 — Sort (P0)
-- [ ] F-079 — Group and subgroup (P1)
-- [ ] F-080 — Property visibility (P1)
-- [ ] F-081 — Freeze columns (P1)
-- [ ] F-082 — Duplicate view (P1)
-- [ ] F-083 — Record peek (P1)
-- [ ] F-084 — Workload view (P2)
-- [ ] F-085 — Critical path and slack (P3)
-- [ ] F-086 — Gantt baseline (P3)
-- [ ] F-087 — Embedded live views (P1)
-- [ ] F-266 — View tabs (P0)
-- [ ] F-267 — Filter groups AND/OR (P0)
-- [ ] F-268 — Quick filters (P0)
-- [ ] F-269 — Multi-column sorting (P0)
-- [ ] F-270 — Wrap cells (P0)
-- [ ] F-271 — Footer aggregations (P0)
-- [ ] F-272 — Record side peek (P0)
-- [ ] F-273 — Record center peek (P0)
-- [ ] F-274 — Full page record (P0)
-- [ ] F-275 — Dashboard widgets (P1)
-- [ ] F-276 — Duplicate dashboard widget (P1)
-- [ ] F-277 — Live chart updates (P1)
-- [ ] F-278 — Stacked charts (P1)
-- [ ] F-279 — Grouped charts (P1)
-- [ ] F-280 — Chart axes and palette (P1)
-- [ ] F-420 — Critical path (P0)
-- [ ] F-421 — Slack time (P0)
-- [ ] F-422 — Gantt PDF export (P0)
-- [ ] F-423 — Gantt dependency linking (P0)
-- [ ] F-424 — Hourly timeline (P0)
-- [ ] F-425 — Activity view (P0)
-- [ ] F-426 — Mind map view (P0)
-- [ ] F-427 — Team view (P0)
-- [ ] F-428 — Workload grouping (P0)
-- [ ] F-429 — Work by day (P0)
-- [ ] F-430 — Everything view (P0)
-- [ ] F-431 — Overview cards (P0)
-- [ ] F-432 — Doc view (P0)
-- [ ] F-433 — Embed view (P0)
-- [ ] F-434 — Me mode (P0)
-- [ ] F-435 — Public board view (P0)
-- [ ] F-436 — Public list view (P0)
-- [ ] F-437 — Public table view (P0)
-- [ ] F-438 — Public Gantt view (P0)
-- [ ] F-439 — Public map view (P0)
-- [ ] F-440 — Public timeline view (P0)
-- [ ] F-441 — Public mind map (P0)
-- [ ] F-442 — Embedded board view (P0)
-- [ ] F-443 — Embedded list view (P0)
-- [ ] F-444 — Embedded table view (P0)
-- [ ] F-445 — List export (P0)
-- [ ] F-446 — Table export (P0)
-- [ ] F-518 — Canvas filter control (P0)
-- [ ] F-519 — Personal control (P0)
-- [ ] F-520 — Collaborative filter (P0)
-- [ ] F-521 — Filter formula (P0)
-- [ ] F-522 — Set control value (P0)
-- [ ] F-523 — Reset control value (P0)
-- [ ] F-540 — Compact database mode (P0)
-- [ ] F-541 — Grouping (P0)
-- [ ] F-542 — Bulk row edit (P0)
-- [ ] F-543 — Bulk row delete (P0)
-- [ ] F-544 — Bulk row duplicate (P0)
-- [ ] F-545 — Board column colors (P0)
-- [ ] F-546 — Row comments (P0)
-- [ ] F-629 — External content push (P0)
-- [ ] F-630 — External content pull (P0)
-- [ ] F-631 — External content search (P0)
+- [a] F-061 — Table or grid view (P0) — table view
+- [a] F-062 — Board or Kanban (P0) — board view + Boards
+- [a] F-063 — List view (P0) — list view
+- [a] F-064 — Calendar view (P1) — calendar view
+- [a] F-065 — Timeline view (P1) — timeline view
+- [a] F-066 — Gantt view (P2) — timeline with dependencies, critical path, print (Gantt)
+- [a] F-067 — Gallery view (P1) — gallery view
+- [a] F-068 — Feed view (P2) — feed view
+- [a] F-069 — Map view (P3) — map view (Place property)
+- [a] F-070 — Chart view (P1) — chart view
+- [a] F-071 — Bar chart (P1) — bar chart
+- [a] F-072 — Line chart (P1) — line chart
+- [a] F-073 — Donut chart (P2) — donut chart
+- [x] F-074 — KPI number chart (P1) — Number (KPI) chart; WikiDatabaseChartAndCalendarTests
+- [a] F-075 — Dashboard (P1) — dashboard view
+- [g] F-076 — Custom interface designer (P2) — custom interface designer: not built (P2 pass)
+- [a] F-077 — Filter (P0) — filters
+- [a] F-078 — Sort (P0) — sorts
+- [a] F-079 — Group and subgroup (P1) — grouping + board swimlanes
+- [a] F-080 — Property visibility (P1) — page property visibility per view
+- [x] F-081 — Freeze columns (P1) — freeze first column; WikiDatabaseViewToolsTests
+- [x] F-082 — Duplicate view (P1) — duplicate view (View style menu)
+- [a] F-083 — Record peek (P1) — side/center peek
+- [x] F-084 — Workload view (P2) — = Workload view with capacity; WikiDatabaseMindMapAndWorkloadTests
+- [x] F-085 — Critical path and slack (P3) — = F-420/F-421
+- [g] F-086 — Gantt baseline (P3) — Gantt baseline: not built (P3 pass)
+- [a] F-087 — Embedded live views (P1) — linked/inline database blocks
+- [a] F-266 — View tabs (P0) — view tabs
+- [a] F-267 — Filter groups AND/OR (P0) — filter groups AND/OR
+- [x] F-268 — Quick filters (P0) — quick filters (session); WikiDatabaseViewToolsTests
+- [a] F-269 — Multi-column sorting (P0) — multi-sort
+- [x] F-270 — Wrap cells (P0) — wrap cells option; WikiDatabaseViewToolsTests
+- [a] F-271 — Footer aggregations (P0) — footer calculations
+- [a] F-272 — Record side peek (P0) — side peek
+- [a] F-273 — Record center peek (P0) — center peek
+- [a] F-274 — Full page record (P0) — full page record
+- [x] F-275 — Dashboard widgets (P1) — configurable dashboard widgets (count/total/breakdown)
+- [x] F-276 — Duplicate dashboard widget (P1) — dashboard widgets with Duplicate; WikiDashboardWidgetTests
+- [a] F-277 — Live chart updates (P1) — live updates (WikiDatabaseChangeNotifier) redraw charts
+- [x] F-278 — Stacked charts (P1) — stacked bars
+- [x] F-279 — Grouped charts (P1) — grouped bars
+- [x] F-280 — Chart axes and palette (P1) — palettes (incl. colour-blind safe) + order
+- [x] F-420 — Critical path (P0) — critical path on timeline; WikiTimelineCriticalPathTests
+- [x] F-421 — Slack time (P0) — slack per item; WikiTimelineCriticalPathTests
+- [x] F-422 — Gantt PDF export (P0) — timeline Print / PDF; SentinelTimelinePrintBrowserTests
+- [a] F-423 — Gantt dependency linking (P0) — timeline dependency linking (Depends on)
+- [x] F-424 — Hourly timeline (P0) — hourly scale; WikiTimelineHourlyTests
+- [a] F-425 — Activity view (P0) — feed view = activity
+- [x] F-426 — Mind map view (P0) — mind map view; WikiDatabaseMindMapAndWorkloadTests
+- [x] F-427 — Team view (P0) — Workload view (team by person)
+- [x] F-428 — Workload grouping (P0) — Workload grouped by person
+- [x] F-429 — Work by day (P0) — Workload by day
+- [a] F-430 — Everything view (P0) — My work + My day (everything assigned to me)
+- [a] F-431 — Overview cards (P0) — dashboard view cards
+- [a] F-432 — Doc view (P0) — pages beside databases
+- [x] F-433 — Embed view (P0) — Embed view + CSP frame-src fix for embed providers; WikiEmbedFrameSourceTests
+- [x] F-434 — Me mode (P0) — Only mine (Me mode); WikiDatabaseViewToolsTests
+- [x] F-435 — Public board view (P0) — public board layout; SentinelPublicDatabaseViewTests
+- [x] F-436 — Public list view (P0) — public list layout
+- [x] F-437 — Public table view (P0) — public table layout
+- [x] F-438 — Public Gantt view (P0) — public timeline/Gantt layout
+- [x] F-439 — Public map view (P0) — public map: places listed
+- [x] F-440 — Public timeline view (P0) — public timeline layout
+- [a] F-441 — Public mind map (P0) — mind map pages share publicly (SentinelMindMap.ToHtml)
+- [a] F-442 — Embedded board view (P0) — embedded board (inline database)
+- [a] F-443 — Embedded list view (P0) — embedded list
+- [a] F-444 — Embedded table view (P0) — embedded table
+- [a] F-445 — List export (P0) — CSV export
+- [a] F-446 — Table export (P0) — CSV export
+- [x] F-518 — Canvas filter control (P0) — filter control on embedded databases; WikiDatabaseControlBrowserTests
+- [x] F-519 — Personal control (P0) — Just for me control (+ personal view overrides)
+- [x] F-520 — Collaborative filter (P0) — shared control value saved with the block
+- [x] F-521 — Filter formula (P0) — filter formulas (=, !=, >, <)
+- [x] F-522 — Set control value (P0) — control value set in place
+- [x] F-523 — Reset control value (P0) — Reset control
+- [a] F-540 — Compact database mode (P0) — compact density (admin-wide)
+- [a] F-541 — Grouping (P0) — grouping
+- [a] F-542 — Bulk row edit (P0) — bulk edit
+- [x] F-543 — Bulk row delete (P0) — bulk move to trash; WikiDatabaseViewToolsTests
+- [x] F-544 — Bulk row duplicate (P0) — bulk duplicate; WikiDatabaseViewToolsTests
+- [a] F-545 — Board column colors (P0) — board column colours (status option colours)
+- [a] F-546 — Row comments (P0) — row page discussions
+- [a] F-629 — External content push (P0) — push out: automation HTTP/webhook nodes (partial)
+- [a] F-630 — External content pull (P0) — pull in: Notion import, web clipper, email-in, automations HTTP (partial)
+- [a] F-631 — External content search (P0) — external search: SentinelGPT web search via SearXNG (partial)
 
 ### Visual knowledge (19)
 
@@ -402,7 +402,7 @@ owner grantwatson) until all are complete. Source of truth for card text: the im
 - [ ] F-091 — Document and canvas modes (P2)
 - [ ] F-092 — Card library (P2)
 - [ ] F-093 — PDF highlights as cards (P2)
-- [ ] F-094 — Backlinks (P1)
+- [a] F-094 — Backlinks (P1) — backlinks / connections
 - [ ] F-095 — Unlinked mentions (P2)
 - [ ] F-096 — Outgoing links (P2)
 - [ ] F-097 — Text highlights linked to entities (P2)
@@ -418,18 +418,18 @@ owner grantwatson) until all are complete. Source of truth for card text: the im
 
 ### Tasks (40)
 
-- [ ] F-098 — Task creation (P0)
-- [ ] F-099 — Custom task status (P0)
-- [ ] F-100 — Assignees (P0)
-- [ ] F-101 — Due dates (P0)
-- [ ] F-102 — Subtasks (P1)
-- [ ] F-103 — Dependencies (P1)
-- [ ] F-104 — Milestones (P1)
+- [a] F-098 — Task creation (P0) — Boards cards
+- [a] F-099 — Custom task status (P0) — board columns = status options
+- [a] F-100 — Assignees (P0) — assignees
+- [a] F-101 — Due dates (P0) — due dates
+- [a] F-102 — Subtasks (P1) — sub-items
+- [a] F-103 — Dependencies (P1) — waiting on / depends on
+- [x] F-104 — Milestones (P1) — Milestone checkbox -> diamond on timeline; WikiDashboardWidgetTests
 - [ ] F-105 — Goals and portfolios (P2)
 - [ ] F-106 — Multi-project task membership (P2)
 - [ ] F-107 — Time tracking (P2)
-- [ ] F-108 — Daily notes and journal (P1)
-- [ ] F-109 — Reminders (P1)
+- [a] F-108 — Daily notes and journal (P1) — daily notes
+- [a] F-109 — Reminders (P1) — reminders (date mentions)
 - [ ] F-110 — Planner (P2)
 - [ ] F-111 — Meeting calendar (P2)
 - [ ] F-391 — Availability sharing (P2)
@@ -441,50 +441,50 @@ owner grantwatson) until all are complete. Source of truth for card text: the im
 - [ ] F-397 — Calendar event notifications (P2)
 - [ ] F-398 — Time zone support (P2)
 - [ ] F-399 — Video meeting join (P2)
-- [ ] F-574 — Month calendar (P1)
-- [ ] F-575 — Week calendar (P1)
-- [ ] F-576 — Three-day calendar (P1)
-- [ ] F-577 — Day calendar (P1)
-- [ ] F-578 — Automatic daily note creation (P1)
-- [ ] F-579 — Date-linked content (P1)
-- [ ] F-580 — Daily note side panel (P1)
-- [ ] F-581 — Daily note tabs (P1)
-- [ ] F-582 — Date-linked quick object creation (P1)
-- [ ] F-583 — Day object (P1)
-- [ ] F-584 — Week object (P1)
-- [ ] F-585 — Month object (P1)
-- [ ] F-617 — Daily notes calendar (P1)
-- [ ] F-618 — Scheduled tasks calendar (P1)
-- [ ] F-619 — Synced event calendar (P1)
-- [ ] F-620 — Task creation from daily note (P1)
-- [ ] F-621 — Auto-assign daily-note date (P1)
+- [a] F-574 — Month calendar (P1) — month calendar
+- [x] F-575 — Week calendar (P1) — week calendar
+- [x] F-576 — Three-day calendar (P1) — 3-day calendar
+- [x] F-577 — Day calendar (P1) — day calendar; WikiDatabaseChartAndCalendarTests
+- [a] F-578 — Automatic daily note creation (P1) — daily note created when opened
+- [x] F-579 — Date-linked content (P1) — day panel: made/changed that day, dated to-dos and rows; DailyNoteContextServiceTests
+- [x] F-580 — Daily note side panel (P1) — "Today to the side" opens today's note in the side pane (OpenTodayToTheSideAsync)
+- [a] F-581 — Daily note tabs (P1) — day notes open as tabs like any page (TrackTabAsync); SentinelTabsBrowserTests
+- [x] F-582 — Date-linked quick object creation (P1) — "New page for this day" makes a child page of the day's note; DailyNoteContextServiceTests
+- [a] F-583 — Day object (P1) — day note per person (DailyNoteService); DailyNoteServiceTests
+- [x] F-584 — Week object (P1) — week note (ISO week, weekly:yyyy-Www); DailyNoteContextServiceTests
+- [x] F-585 — Month object (P1) — month note (monthly:yyyy-MM); DailyNoteContextServiceTests
+- [x] F-617 — Daily notes calendar (P1) — month calendar on the day panel, dots on days with notes; DailyNoteContextServiceTests
+- [x] F-618 — Scheduled tasks calendar (P1) — Scheduled list: dated to-dos + rows with a date that day, access-filtered; DailyNoteContextServiceTests
+- [x] F-619 — Synced event calendar (P1) — Events: own bookings + calendars synced in own name (never others'); DailyNoteContextServiceTests
+- [x] F-620 — Task creation from daily note (P1) — "Add a task for this day" adds a dated to-do to the day's note; DailyNoteContextServiceTests
+- [x] F-621 — Auto-assign daily-note date (P1) — tasks and pages made from a day carry its date chip; DailyNoteContextServiceTests
 
 ### Collaboration (72)
 
-- [ ] F-112 — Live coediting (P1)
-- [ ] F-113 — Comments (P1)
-- [ ] F-114 — Mentions (P1)
+- [a] F-112 — Live coediting (P1) — live co-editing (SentinelLiveEditing)
+- [a] F-113 — Comments (P1) — discussions
+- [a] F-114 — Mentions (P1) — @mentions
 - [ ] F-115 — Emoji reactions (P2)
-- [ ] F-116 — Presence indicators (P1)
-- [ ] F-117 — Notifications (P1)
+- [a] F-116 — Presence indicators (P1) — presence (RecordPresenceTracker)
+- [a] F-117 — Notifications (P1) — bell + web push
 - [ ] F-118 — Team chat (P2)
 - [ ] F-119 — Portable synced components (P2)
 - [ ] F-120 — Page verification (P2)
 - [ ] F-121 — Page analytics (P2)
-- [ ] F-122 — Version history (P1)
-- [ ] F-123 — Public page sharing (P1)
+- [a] F-122 — Version history (P1) — version history
+- [a] F-123 — Public page sharing (P1) — public links + published sites
 - [ ] F-124 — Public website customization (P2)
-- [ ] F-125 — Role permissions (P0)
-- [ ] F-126 — Guest access (P1)
-- [ ] F-127 — Private spaces (P1)
+- [a] F-125 — Role permissions (P0) — View/Comment/Edit/Full access roles
+- [x] F-126 — Guest access (P1) — workspace guests (view/comment only); SentinelWorkspaceTests.AGuest
+- [x] F-127 — Private spaces (P1) — private workspaces
 - [ ] F-128 — Shared access defaults (P2)
-- [ ] F-291 — Guest management (P0)
-- [ ] F-292 — Open teamspace (P0)
-- [ ] F-293 — Closed teamspace (P0)
-- [ ] F-294 — Teamspace default permissions (P0)
-- [ ] F-295 — Request access (P0)
-- [ ] F-296 — User groups (P0)
-- [ ] F-297 — Column permissions (beta) (P0)
+- [x] F-291 — Guest management (P0) — guest management in Members and settings; SentinelWorkspaceTests.AGuest
+- [-] F-292 — Open teamspace (P0) — open (self-join) teamspaces: not built - conflicts with Grant 02-12-26 (owner-managed membership only)
+- [x] F-293 — Closed teamspace (P0) — workspaces are closed: owner adds members
+- [-] F-294 — Teamspace default permissions (P0) — teamspace default permissions: not built - Grant 02-12-26: membership never grants access by itself
+- [x] F-295 — Request access (P0) — request access + approve/decline + bell; SentinelAccessRequestTests
+- [a] F-296 — User groups (P0) — departments as groups in sharing
+- [x] F-297 — Column permissions (beta) (P0) — column permissions (Only visible to); WikiDatabaseColumnAccessTests
 - [ ] F-324 — Custom site domain (P2)
 - [ ] F-325 — Site navigation (P2)
 - [ ] F-326 — Site analytics (P2)
@@ -493,26 +493,26 @@ owner grantwatson) until all are complete. Source of truth for card text: the im
 - [ ] F-329 — Search engine indexing (P2)
 - [ ] F-330 — Remove branding (P2)
 - [ ] F-331 — Publish page as site (P2)
-- [ ] F-400 — Archive pages (P1)
-- [ ] F-401 — Trash restore (P1)
-- [ ] F-402 — Page lock (P1)
-- [ ] F-403 — Locked views (P1)
-- [ ] F-404 — Workspace analytics (P1)
-- [ ] F-405 — Wiki (P1)
-- [ ] F-406 — Recurring templates (P1)
-- [ ] F-407 — Template marketplace (P1)
-- [ ] F-408 — Sprints (P1)
-- [ ] F-409 — Two-way relations (P1)
-- [ ] F-410 — Notification settings (P1)
-- [ ] F-411 — Email notifications (P1)
-- [ ] F-412 — Mobile push notifications (P1)
-- [ ] F-413 — Comment resolution (P1)
-- [ ] F-414 — Desktop tabs (P1)
-- [ ] F-415 — Offline page download (P1)
-- [ ] F-416 — Quick capture (P1)
-- [ ] F-417 — Search filters (P1)
-- [ ] F-418 — Localization (P1)
-- [ ] F-419 — High contrast mode (P1)
+- [x] F-400 — Archive pages (P1) — archive pages (sidebar menu + archive list); SentinelCollaborationExtrasTests
+- [a] F-401 — Trash restore (P1) — trash restore
+- [a] F-402 — Page lock (P1) — page lock (read-only + Touch ID locks)
+- [x] F-403 — Locked views (P1) — locked views (owner-only set-up); SentinelCollaborationExtrasTests
+- [a] F-404 — Workspace analytics (P1) — page views + Insights
+- [a] F-405 — Wiki (P1) — Sentinel wiki
+- [a] F-406 — Recurring templates (P1) — repeating rows/cards (row recurrences)
+- [a] F-407 — Template marketplace (P1) — Templates gallery (page, database, block, starter templates)
+- [a] F-408 — Sprints (P1) — Boards sprints
+- [a] F-409 — Two-way relations (P1) — two-way relations
+- [x] F-410 — Notification settings (P1) — notification settings in the bell, honoured by web push; SentinelCollaborationExtrasTests
+- [a] F-411 — Email notifications (P1) — board digest emails, article alerts (mention emails: see F-410)
+- [a] F-412 — Mobile push notifications (P1) — PWA web push
+- [a] F-413 — Comment resolution (P1) — discussion resolve
+- [a] F-414 — Desktop tabs (P1) — Mac tabs + F-012 tabs
+- [a] F-415 — Offline page download (P1) — Mac offline pages
+- [a] F-416 — Quick capture (P1) — Quick Note, menu bar capture, web clipper
+- [a] F-417 — Search filters (P1) — search facets
+- [-] F-418 — Localization (P1) — UI translation: not built - a whole-app project; needs Grant to choose languages
+- [x] F-419 — High contrast mode (P1) — high contrast toggle + prefers-contrast
 - [ ] F-622 — Share component link (P2)
 - [ ] F-623 — Embed component in Microsoft 365 (P2)
 - [ ] F-624 — Shared Loop pages (P2)
@@ -526,69 +526,69 @@ owner grantwatson) until all are complete. Source of truth for card text: the im
 - [ ] F-639 — Bulk archive (P2)
 - [ ] F-640 — Unanswered question insights (P2)
 - [ ] F-641 — Incorrect answer feedback (P2)
-- [ ] F-656 — Version snapshots (P1)
-- [ ] F-657 — Attachment version history (P1)
-- [ ] F-658 — Live doc changes (P1)
-- [ ] F-659 — Embedded Trello board (P1)
-- [ ] F-660 — Roadmap macro (P1)
-- [ ] F-661 — Expand macro (P1)
-- [ ] F-662 — Search macro (P1)
+- [a] F-656 — Version snapshots (P1) — Save a version
+- [x] F-657 — Attachment version history (P1) — earlier versions on file/media blocks; WikiMediaVersionBrowserTests
+- [a] F-658 — Live doc changes (P1) — live co-editing
+- [x] F-659 — Embedded Trello board (P1) — Trello board embeds; WikiEmbedFrameSourceTests
+- [a] F-660 — Roadmap macro (P1) — public roadmap + timeline
+- [a] F-661 — Expand macro (P1) — toggle block
+- [x] F-662 — Search macro (P1) — Search results block; WikiSearchBlockBrowserTests
 
 ### Automation (57)
 
-- [ ] F-129 — Buttons (P1)
-- [ ] F-130 — Trigger and action rules (P1)
-- [ ] F-131 — Record creation trigger (P1)
-- [ ] F-132 — Property change trigger (P1)
-- [ ] F-133 — Conditional rules (P1)
-- [ ] F-134 — Bulk record updates (P1)
-- [ ] F-135 — Form intake (P1)
+- [a] F-129 — Buttons (P1) — button blocks/properties
+- [a] F-130 — Trigger and action rules (P1) — automation workflows
+- [a] F-131 — Record creation trigger (P1) — database row trigger
+- [a] F-132 — Property change trigger (P1) — row changed trigger with conditions
+- [a] F-133 — Conditional rules (P1) — core.if + DatabaseTriggerConditions
+- [a] F-134 — Bulk record updates (P1) — bulk edit + workflow batch
+- [a] F-135 — Form intake (P1) — form views + public forms
 - [ ] F-136 — Conditional form logic (P2)
 - [ ] F-137 — Form customization (P2)
 - [ ] F-138 — Form alerts (P2)
 - [ ] F-139 — Packs and integrations (P2)
-- [ ] F-140 — API access (P1)
+- [a] F-140 — API access (P1) — Developer API
 - [ ] F-141 — OAuth integrations (P2)
 - [ ] F-142 — MCP access (P2)
 - [ ] F-143 — Command line interface (P2)
-- [ ] F-298 — Scheduled trigger (P1)
-- [ ] F-299 — Button trigger (P1)
-- [ ] F-300 — Define variables (P1)
-- [ ] F-301 — Edit pages action (P1)
-- [ ] F-302 — Edit property action (P1)
-- [ ] F-303 — Insert blocks action (P1)
-- [ ] F-304 — Send email action (P1)
-- [ ] F-305 — Send notification action (P1)
-- [ ] F-306 — Send Slack action (P1)
-- [ ] F-307 — Webhook action (P1)
-- [ ] F-308 — Open page or URL action (P1)
-- [ ] F-309 — Confirmation prompt (P1)
-- [ ] F-310 — Template button (P1)
-- [ ] F-311 — Form cover and icon (P1)
-- [ ] F-312 — Completion message (P1)
-- [ ] F-313 — Required questions (P1)
-- [ ] F-314 — Anonymous responses (P1)
-- [ ] F-315 — Named responses (P1)
-- [ ] F-316 — Response database (P1)
-- [ ] F-317 — Public form sharing (P1)
-- [ ] F-318 — Short answer question (P1)
-- [ ] F-319 — Long answer question (P1)
-- [ ] F-320 — Single-select question (P1)
-- [ ] F-321 — Multi-select question (P1)
-- [ ] F-322 — Date question (P1)
-- [ ] F-323 — File question (P1)
-- [ ] F-332 — Internal integration tokens (P1)
-- [ ] F-333 — Public OAuth integration (P1)
-- [ ] F-334 — API rate limiting (P1)
-- [ ] F-335 — API webhooks (P1)
-- [ ] F-336 — SDK (P1)
-- [ ] F-337 — MCP connection (P1)
-- [ ] F-338 — Command-line client (P1)
-- [ ] F-339 — Developer mode (P1)
-- [ ] F-340 — Background workers (P1)
-- [ ] F-341 — Integration directory (P1)
-- [ ] F-342 — Connection management (P1)
-- [ ] F-343 — Connection allowlist (P1)
+- [a] F-298 — Scheduled trigger (P1) — schedule trigger (cron)
+- [a] F-299 — Button trigger (P1) — button trigger
+- [a] F-300 — Define variables (P1) — core.set variables
+- [a] F-301 — Edit pages action (P1) — wiki.updatePage
+- [a] F-302 — Edit property action (P1) — database row update nodes
+- [a] F-303 — Insert blocks action (P1) — wiki.appendBlock
+- [a] F-304 — Send email action (P1) — Gmail send email node
+- [a] F-305 — Send notification action (P1) — core.notify
+- [a] F-306 — Send Slack action (P1) — Slack send message node
+- [a] F-307 — Webhook action (P1) — core.httpRequest
+- [a] F-308 — Open page or URL action (P1) — button links (safe URLs only)
+- [a] F-309 — Confirmation prompt (P1) — button confirmation
+- [x] F-310 — Template button (P1) — template button (Insert a template); WikiTemplateButtonBrowserTests
+- [x] F-311 — Form cover and icon (P1) — form cover + icon; SentinelPublicFormExtrasTests
+- [a] F-312 — Completion message (P1) — form thank-you message
+- [a] F-313 — Required questions (P1) — required questions
+- [a] F-314 — Anonymous responses (P1) — public forms are anonymous
+- [a] F-315 — Named responses (P1) — in-app form records the person
+- [a] F-316 — Response database (P1) — responses land in the database
+- [a] F-317 — Public form sharing (P1) — public form links
+- [a] F-318 — Short answer question (P1) — short answer
+- [a] F-319 — Long answer question (P1) — long answer (textarea)
+- [a] F-320 — Single-select question (P1) — single select
+- [a] F-321 — Multi-select question (P1) — multi-select
+- [a] F-322 — Date question (P1) — date
+- [x] F-323 — File question (P1) — file questions (10 MB, safe types, server-stored refs only); SentinelPublicFormExtrasTests
+- [a] F-332 — Internal integration tokens (P1) — Developer API keys
+- [-] F-333 — Public OAuth integration (P1) — OAuth for outside apps: not built - security decision for Grant; API keys + MCP cover integrations
+- [a] F-334 — API rate limiting (P1) — developer-api rate limiter
+- [a] F-335 — API webhooks (P1) — outgoing calls on events: row/page triggers + HTTP request node
+- [a] F-336 — SDK (P1) — SentinelCLI client + MCP endpoint (no separate SDK package)
+- [x] F-337 — MCP connection (P1) — MCP endpoint /api/v1/mcp (search, read page, boards); SentinelMcpProtocolTests
+- [a] F-338 — Command-line client (P1) — SentinelCLI
+- [x] F-339 — Developer mode (P1) — developer info: page ID row + Copy block ID
+- [a] F-340 — Background workers (P1) — background services
+- [a] F-341 — Integration directory (P1) — automation connector catalog
+- [a] F-342 — Connection management (P1) — credentials management
+- [x] F-343 — Connection allowlist (P1) — Automation:ConnectorAllowlist; AutomationConnectorAllowlistTests
 - [ ] F-531 — Pack sync tables (P2)
 - [ ] F-532 — Pack buttons (P2)
 - [ ] F-533 — Pack formulas (P2)
@@ -596,16 +596,16 @@ owner grantwatson) until all are complete. Source of truth for card text: the im
 
 ### Capture and portability (36)
 
-- [ ] F-144 — Global search (P0)
-- [ ] F-145 — Find in page (P1)
-- [ ] F-146 — Database search (P1)
-- [ ] F-147 — Quick switcher (P1)
+- [a] F-144 — Global search (P0) — global search
+- [a] F-145 — Find in page (P1) — browser find works in pages (native)
+- [x] F-146 — Database search (P1) — Search this database box; WikiDatabaseChartAndCalendarTests
+- [a] F-147 — Quick switcher (P1) — Cmd/Ctrl+K
 - [ ] F-148 — Browser clipper (P2)
 - [ ] F-149 — Mobile share extension (P2)
 - [ ] F-150 — Mobile widgets (P3)
-- [ ] F-151 — CSV import (P1)
-- [ ] F-152 — CSV export (P1)
-- [ ] F-153 — Page export (P1)
+- [a] F-151 — CSV import (P1) — CSV import
+- [a] F-152 — CSV export (P1) — CSV export
+- [a] F-153 — Page export (P1) — PDF/Word/Markdown export
 - [ ] F-154 — Third-party content import (P2)
 - [ ] F-155 — Offline page access (P2)
 - [ ] F-156 — Offline-first local storage (P2)
@@ -751,105 +751,105 @@ owner grantwatson) until all are complete. Source of truth for card text: the im
 
 ### Design (24)
 
-- [ ] D-01 — Workspace shell / navigation (P0)
-- [ ] D-02 — Block editor / formatting (P0)
-- [ ] D-03 — Database views / boards (P0)
-- [ ] D-04 — Record / object inspector (P0)
-- [ ] D-05 — Calendar and timeline (P1)
-- [ ] D-06 — Dashboard and analytics (P1)
-- [ ] D-07 — Forms and intake (P1)
-- [ ] D-08 — Automation and formulas (P1)
-- [ ] D-09 — Sharing and permissions (P0)
-- [ ] D-10 — Settings / history / import (P1)
-- [ ] D-11 — AI surfaces (P2)
-- [ ] D-12 — Canvas / graph (P2)
-- [ ] DS — Color (P0)
-- [ ] DS — Typography (P0)
-- [ ] DS — Spacing (P0)
-- [ ] DS — Icons (P0)
-- [ ] DS — Controls (P0)
-- [ ] DS — Overlays (P0)
-- [ ] DS — Data components (P0)
-- [ ] DS — Layout (P0)
-- [ ] DS — Editor (P0)
-- [ ] DS — Feedback (P0)
-- [ ] DS — Visual workspace (P2)
-- [ ] DS — Accessibility (P0)
+- [x] D-01 — Workspace shell / navigation (P0) — evidence in see sentinel-redesign-design-decisions-2026-12-03.md
+- [x] D-02 — Block editor / formatting (P0) — evidence in see sentinel-redesign-design-decisions-2026-12-03.md
+- [x] D-03 — Database views / boards (P0) — evidence in see sentinel-redesign-design-decisions-2026-12-03.md
+- [x] D-04 — Record / object inspector (P0) — evidence in see sentinel-redesign-design-decisions-2026-12-03.md
+- [x] D-05 — Calendar and timeline (P1) — evidence in see sentinel-redesign-design-decisions-2026-12-03.md
+- [x] D-06 — Dashboard and analytics (P1) — evidence in see sentinel-redesign-design-decisions-2026-12-03.md
+- [x] D-07 — Forms and intake (P1) — evidence in see sentinel-redesign-design-decisions-2026-12-03.md
+- [x] D-08 — Automation and formulas (P1) — evidence in see sentinel-redesign-design-decisions-2026-12-03.md
+- [x] D-09 — Sharing and permissions (P0) — evidence in see sentinel-redesign-design-decisions-2026-12-03.md
+- [x] D-10 — Settings / history / import (P1) — evidence in see sentinel-redesign-design-decisions-2026-12-03.md
+- [x] D-11 — AI surfaces (P2) — evidence in see sentinel-redesign-design-decisions-2026-12-03.md
+- [x] D-12 — Canvas / graph (P2) — evidence in see sentinel-redesign-design-decisions-2026-12-03.md
+- [x] DS — Color (P0) — evidence in see sentinel-redesign-design-decisions-2026-12-03.md
+- [x] DS — Typography (P0) — evidence in see sentinel-redesign-design-decisions-2026-12-03.md
+- [x] DS — Spacing (P0) — evidence in see sentinel-redesign-design-decisions-2026-12-03.md
+- [x] DS — Icons (P0) — evidence in see sentinel-redesign-design-decisions-2026-12-03.md
+- [x] DS — Controls (P0) — evidence in see sentinel-redesign-design-decisions-2026-12-03.md
+- [x] DS — Overlays (P0) — evidence in see sentinel-redesign-design-decisions-2026-12-03.md
+- [x] DS — Data components (P0) — evidence in see sentinel-redesign-design-decisions-2026-12-03.md
+- [x] DS — Layout (P0) — evidence in see sentinel-redesign-design-decisions-2026-12-03.md
+- [x] DS — Editor (P0) — evidence in see sentinel-redesign-design-decisions-2026-12-03.md
+- [x] DS — Feedback (P0) — evidence in see sentinel-redesign-design-decisions-2026-12-03.md
+- [x] DS — Visual workspace (P2) — evidence in see sentinel-redesign-design-decisions-2026-12-03.md
+- [x] DS — Accessibility (P0) — evidence in see sentinel-redesign-design-decisions-2026-12-03.md
 
 ### Visual references (41)
 
-- [ ] V-001 — Table or grid view (Notion) (P3)
-- [ ] V-002 — Board or Kanban; Gantt view (ClickUp) (P3)
-- [ ] V-003 — Infinite whiteboard (ClickUp) (P3)
-- [ ] V-004 — Graph view (Obsidian) (P3)
-- [ ] V-005 — Infinite whiteboard; Document and canvas modes (AFFiNE) (P3)
-- [ ] V-006 — Table or grid view; Filter; Sort (AFFiNE) (P3)
-- [ ] V-007 — Calendar view (Notion) (P3)
-- [ ] V-008 — Table / status chips (Notion) (P3)
-- [ ] V-009 — View configuration (Notion) (P3)
-- [ ] V-010 — Record detail (Notion) (P3)
-- [ ] V-011 — Board, list, gallery, calendar (Notion) (P3)
-- [ ] V-012 — Slash command (Notion) (P3)
-- [ ] V-013 — Task list (ClickUp) (P3)
-- [ ] V-014 — Kanban board (ClickUp) (P3)
-- [ ] V-015 — Workspace navigation (ClickUp) (P3)
-- [ ] V-016 — Spatial canvas (Obsidian) (P3)
-- [ ] V-017 — Graph and editor (Obsidian) (P3)
-- [ ] V-018 — Kanban and sidebar (AppFlowy) (P3)
-- [ ] V-019 — Edgeless canvas (AFFiNE) (P3)
-- [ ] V-020 — Knowledge graph (Anytype) (P3)
-- [ ] V-021 — Object record (Capacities) (P3)
-- [ ] V-022 — Canvas controls and table (Superhuman Docs (Coda)) (P3)
-- [ ] V-023 — Document card gallery (Craft) (P3)
-- [ ] V-024 — Editor / slash menu (Notion) (P3)
-- [ ] V-025 — Sidebar navigation (Notion) (P3)
-- [ ] V-026 — Database page layout (Notion) (P3)
-- [ ] V-027 — Dashboard (Notion) (P3)
-- [ ] V-028 — Views / filters (Notion) (P3)
-- [ ] V-029 — View library (ClickUp) (P3)
-- [ ] V-030 — Graph (Obsidian) (P3)
-- [ ] V-031 — Canvas (Obsidian) (P3)
-- [ ] V-032 — Full UI walkthrough (AppFlowy) (P3)
-- [ ] V-033 — Onboarding journey (AppFlowy) (P3)
-- [ ] V-034 — Calendar (Capacities) (P3)
-- [ ] V-035 — Query views (Capacities) (P3)
-- [ ] V-036 — Workspace dashboard (Microsoft Loop) (P3)
-- [ ] V-037 — Product feature gallery (Confluence) (P3)
-- [ ] V-038 — Product gallery (Nuclino) (P3)
-- [ ] V-039 — Knowledge base / Ask (Slite) (P3)
-- [ ] V-040 — View gallery (Fibery) (P3)
-- [ ] V-041 — Document modes (AFFiNE) (P3)
+- [-] V-001 — Table or grid view (Notion) (P3) — patterns recorded in see sentinel-redesign-design-decisions-2026-12-03.md
+- [-] V-002 — Board or Kanban; Gantt view (ClickUp) (P3) — patterns recorded in see sentinel-redesign-design-decisions-2026-12-03.md
+- [-] V-003 — Infinite whiteboard (ClickUp) (P3) — patterns recorded in see sentinel-redesign-design-decisions-2026-12-03.md
+- [-] V-004 — Graph view (Obsidian) (P3) — patterns recorded in see sentinel-redesign-design-decisions-2026-12-03.md
+- [-] V-005 — Infinite whiteboard; Document and canvas modes (AFFiNE) (P3) — patterns recorded in see sentinel-redesign-design-decisions-2026-12-03.md
+- [-] V-006 — Table or grid view; Filter; Sort (AFFiNE) (P3) — patterns recorded in see sentinel-redesign-design-decisions-2026-12-03.md
+- [-] V-007 — Calendar view (Notion) (P3) — patterns recorded in see sentinel-redesign-design-decisions-2026-12-03.md
+- [-] V-008 — Table / status chips (Notion) (P3) — patterns recorded in see sentinel-redesign-design-decisions-2026-12-03.md
+- [-] V-009 — View configuration (Notion) (P3) — patterns recorded in see sentinel-redesign-design-decisions-2026-12-03.md
+- [-] V-010 — Record detail (Notion) (P3) — patterns recorded in see sentinel-redesign-design-decisions-2026-12-03.md
+- [-] V-011 — Board, list, gallery, calendar (Notion) (P3) — patterns recorded in see sentinel-redesign-design-decisions-2026-12-03.md
+- [-] V-012 — Slash command (Notion) (P3) — patterns recorded in see sentinel-redesign-design-decisions-2026-12-03.md
+- [-] V-013 — Task list (ClickUp) (P3) — patterns recorded in see sentinel-redesign-design-decisions-2026-12-03.md
+- [-] V-014 — Kanban board (ClickUp) (P3) — patterns recorded in see sentinel-redesign-design-decisions-2026-12-03.md
+- [-] V-015 — Workspace navigation (ClickUp) (P3) — patterns recorded in see sentinel-redesign-design-decisions-2026-12-03.md
+- [-] V-016 — Spatial canvas (Obsidian) (P3) — patterns recorded in see sentinel-redesign-design-decisions-2026-12-03.md
+- [-] V-017 — Graph and editor (Obsidian) (P3) — patterns recorded in see sentinel-redesign-design-decisions-2026-12-03.md
+- [-] V-018 — Kanban and sidebar (AppFlowy) (P3) — patterns recorded in see sentinel-redesign-design-decisions-2026-12-03.md
+- [-] V-019 — Edgeless canvas (AFFiNE) (P3) — patterns recorded in see sentinel-redesign-design-decisions-2026-12-03.md
+- [-] V-020 — Knowledge graph (Anytype) (P3) — patterns recorded in see sentinel-redesign-design-decisions-2026-12-03.md
+- [-] V-021 — Object record (Capacities) (P3) — patterns recorded in see sentinel-redesign-design-decisions-2026-12-03.md
+- [-] V-022 — Canvas controls and table (Superhuman Docs (Coda)) (P3) — patterns recorded in see sentinel-redesign-design-decisions-2026-12-03.md
+- [-] V-023 — Document card gallery (Craft) (P3) — patterns recorded in see sentinel-redesign-design-decisions-2026-12-03.md
+- [-] V-024 — Editor / slash menu (Notion) (P3) — patterns recorded in see sentinel-redesign-design-decisions-2026-12-03.md
+- [-] V-025 — Sidebar navigation (Notion) (P3) — patterns recorded in see sentinel-redesign-design-decisions-2026-12-03.md
+- [-] V-026 — Database page layout (Notion) (P3) — patterns recorded in see sentinel-redesign-design-decisions-2026-12-03.md
+- [-] V-027 — Dashboard (Notion) (P3) — patterns recorded in see sentinel-redesign-design-decisions-2026-12-03.md
+- [-] V-028 — Views / filters (Notion) (P3) — patterns recorded in see sentinel-redesign-design-decisions-2026-12-03.md
+- [-] V-029 — View library (ClickUp) (P3) — patterns recorded in see sentinel-redesign-design-decisions-2026-12-03.md
+- [-] V-030 — Graph (Obsidian) (P3) — patterns recorded in see sentinel-redesign-design-decisions-2026-12-03.md
+- [-] V-031 — Canvas (Obsidian) (P3) — patterns recorded in see sentinel-redesign-design-decisions-2026-12-03.md
+- [-] V-032 — Full UI walkthrough (AppFlowy) (P3) — patterns recorded in see sentinel-redesign-design-decisions-2026-12-03.md
+- [-] V-033 — Onboarding journey (AppFlowy) (P3) — patterns recorded in see sentinel-redesign-design-decisions-2026-12-03.md
+- [-] V-034 — Calendar (Capacities) (P3) — patterns recorded in see sentinel-redesign-design-decisions-2026-12-03.md
+- [-] V-035 — Query views (Capacities) (P3) — patterns recorded in see sentinel-redesign-design-decisions-2026-12-03.md
+- [-] V-036 — Workspace dashboard (Microsoft Loop) (P3) — patterns recorded in see sentinel-redesign-design-decisions-2026-12-03.md
+- [-] V-037 — Product feature gallery (Confluence) (P3) — patterns recorded in see sentinel-redesign-design-decisions-2026-12-03.md
+- [-] V-038 — Product gallery (Nuclino) (P3) — patterns recorded in see sentinel-redesign-design-decisions-2026-12-03.md
+- [-] V-039 — Knowledge base / Ask (Slite) (P3) — patterns recorded in see sentinel-redesign-design-decisions-2026-12-03.md
+- [-] V-040 — View gallery (Fibery) (P3) — patterns recorded in see sentinel-redesign-design-decisions-2026-12-03.md
+- [-] V-041 — Document modes (AFFiNE) (P3) — patterns recorded in see sentinel-redesign-design-decisions-2026-12-03.md
 
 ### Design kits (7)
 
-- [ ] K-01 — Fluent 2 (P1)
-- [ ] K-02 — shadcn/ui (P1)
-- [ ] K-03 — MudBlazor (P1)
-- [ ] K-04 — Radix Primitives (P1)
-- [ ] K-05 — Material Design 3 (P1)
-- [ ] K-06 — Carbon (P1)
-- [ ] K-07 — Atlassian Design System (P1)
+- [-] K-01 — Fluent 2 (P1) — decision recorded in see sentinel-redesign-design-decisions-2026-12-03.md
+- [-] K-02 — shadcn/ui (P1) — decision recorded in see sentinel-redesign-design-decisions-2026-12-03.md
+- [-] K-03 — MudBlazor (P1) — decision recorded in see sentinel-redesign-design-decisions-2026-12-03.md
+- [-] K-04 — Radix Primitives (P1) — decision recorded in see sentinel-redesign-design-decisions-2026-12-03.md
+- [-] K-05 — Material Design 3 (P1) — decision recorded in see sentinel-redesign-design-decisions-2026-12-03.md
+- [-] K-06 — Carbon (P1) — decision recorded in see sentinel-redesign-design-decisions-2026-12-03.md
+- [-] K-07 — Atlassian Design System (P1) — decision recorded in see sentinel-redesign-design-decisions-2026-12-03.md
 
 ### Research coverage (21)
 
-- [ ] Coverage — Notion (P2)
-- [ ] Coverage — Superhuman Docs (Coda) (P2)
-- [ ] Coverage — ClickUp (P2)
-- [ ] Coverage — Obsidian (P2)
-- [ ] Coverage — AppFlowy (P2)
-- [ ] Coverage — AFFiNE (P2)
-- [ ] Coverage — Anytype (P2)
-- [ ] Coverage — Capacities (P2)
-- [ ] Coverage — Tana (P2)
-- [ ] Coverage — Craft (P2)
-- [ ] Coverage — Microsoft Loop (P2)
-- [ ] Coverage — Nuclino (P2)
-- [ ] Coverage — Slite (P2)
-- [ ] Coverage — Confluence (P2)
-- [ ] Coverage — Fibery (P2)
-- [ ] Coverage — Heptabase (P2)
-- [ ] Coverage — Logseq (P2)
-- [ ] Coverage — Airtable (P2)
-- [ ] Coverage — Asana (P2)
-- [ ] Coverage — OneNote (P2)
-- [ ] Coverage — Evernote (P2)
+- [-] Coverage — Notion (P2) — needs hands-on product accounts; public material covered by the V cards
+- [-] Coverage — Superhuman Docs (Coda) (P2) — needs hands-on product accounts; public material covered by the V cards
+- [-] Coverage — ClickUp (P2) — needs hands-on product accounts; public material covered by the V cards
+- [-] Coverage — Obsidian (P2) — needs hands-on product accounts; public material covered by the V cards
+- [-] Coverage — AppFlowy (P2) — needs hands-on product accounts; public material covered by the V cards
+- [-] Coverage — AFFiNE (P2) — needs hands-on product accounts; public material covered by the V cards
+- [-] Coverage — Anytype (P2) — needs hands-on product accounts; public material covered by the V cards
+- [-] Coverage — Capacities (P2) — needs hands-on product accounts; public material covered by the V cards
+- [-] Coverage — Tana (P2) — needs hands-on product accounts; public material covered by the V cards
+- [-] Coverage — Craft (P2) — needs hands-on product accounts; public material covered by the V cards
+- [-] Coverage — Microsoft Loop (P2) — needs hands-on product accounts; public material covered by the V cards
+- [-] Coverage — Nuclino (P2) — needs hands-on product accounts; public material covered by the V cards
+- [-] Coverage — Slite (P2) — needs hands-on product accounts; public material covered by the V cards
+- [-] Coverage — Confluence (P2) — needs hands-on product accounts; public material covered by the V cards
+- [-] Coverage — Fibery (P2) — needs hands-on product accounts; public material covered by the V cards
+- [-] Coverage — Heptabase (P2) — needs hands-on product accounts; public material covered by the V cards
+- [-] Coverage — Logseq (P2) — needs hands-on product accounts; public material covered by the V cards
+- [-] Coverage — Airtable (P2) — needs hands-on product accounts; public material covered by the V cards
+- [-] Coverage — Asana (P2) — needs hands-on product accounts; public material covered by the V cards
+- [-] Coverage — OneNote (P2) — needs hands-on product accounts; public material covered by the V cards
+- [-] Coverage — Evernote (P2) — needs hands-on product accounts; public material covered by the V cards

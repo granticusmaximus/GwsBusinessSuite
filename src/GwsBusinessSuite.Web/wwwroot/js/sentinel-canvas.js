@@ -197,6 +197,26 @@ function build(state) {
     }
     host.appendChild(zoom);
 
+    // D-12 (03-12-26): a minimap of the whole board with the visible area outlined; clicking it
+    // centres the view there.
+    const minimap = svgEl('svg', { viewBox: `0 0 ${MINIMAP_W} ${MINIMAP_H}`, role: 'img', 'aria-label': 'Board overview - click to move there' }, 'sentinel-canvas-minimap');
+    minimap.addEventListener('pointerdown', event => {
+        event.preventDefault();
+        event.stopPropagation();
+        const map = state.minimapMap;
+        if (!map) return;
+        const rect = minimap.getBoundingClientRect();
+        const worldX = map.x + (event.clientX - rect.left) / rect.width * MINIMAP_W / map.scale;
+        const worldY = map.y + (event.clientY - rect.top) / rect.height * MINIMAP_H / map.scale;
+        const stage = state.svg.getBoundingClientRect();
+        state.view.x = stage.width / 2 - worldX * state.view.zoom;
+        state.view.y = stage.height / 2 - worldY * state.view.zoom;
+        persistView(state);
+        render(state);
+    });
+    host.appendChild(minimap);
+    state.minimap = minimap;
+
     if (!state.readOnly && !state.doc.items.length) {
         const hint = el('div', 'sentinel-canvas-hint');
         hint.textContent = 'Pick a tool and click to add it · double-click to write · drag with Space or the hand to pan · Ctrl/⌘ + scroll to zoom';
@@ -272,6 +292,31 @@ function render(state) {
     if (state.palette) state.palette.classList.toggle('is-visible', state.selection.size > 0 && !state.editing);
     state.host.classList.toggle('is-hand', state.tool === 'hand');
     if (state.hint && state.doc.items.length) { state.hint.remove(); state.hint = null; }
+    renderMinimap(state);
+}
+
+const MINIMAP_W = 160;
+const MINIMAP_H = 110;
+
+function renderMinimap(state) {
+    const minimap = state.minimap;
+    if (!minimap) return;
+    const items = state.doc.items.filter(item => item.type !== 'connector');
+    minimap.hidden = items.length === 0;
+    minimap.replaceChildren();
+    if (items.length === 0) return;
+    const stage = state.svg.getBoundingClientRect();
+    const viewport = { x: -state.view.x / state.view.zoom, y: -state.view.y / state.view.zoom, w: stage.width / state.view.zoom, h: stage.height / state.view.zoom };
+    const all = [...items.map(bounds), viewport];
+    const minX = Math.min(...all.map(r => r.x)), minY = Math.min(...all.map(r => r.y));
+    const maxX = Math.max(...all.map(r => r.x + r.w)), maxY = Math.max(...all.map(r => r.y + r.h));
+    const pad = 20;
+    const scale = Math.min(MINIMAP_W / (maxX - minX + pad * 2 || 1), MINIMAP_H / (maxY - minY + pad * 2 || 1));
+    const map = { x: minX - pad, y: minY - pad, scale };
+    state.minimapMap = map;
+    const place = r => ({ x: (r.x - map.x) * scale, y: (r.y - map.y) * scale, width: Math.max(1.5, r.w * scale), height: Math.max(1.5, r.h * scale) });
+    for (const item of items) minimap.appendChild(svgEl('rect', place(bounds(item)), 'sc-minimap-item'));
+    minimap.appendChild(svgEl('rect', place(viewport), 'sc-minimap-view'));
 }
 
 function layer(item) {

@@ -207,6 +207,13 @@ public sealed partial class AutomationNodeRegistry(
             return SingleOutput("main", historicalOutput);
         }
 
+        // F-343 connection allow-list (03-12-26): with Automation:ConnectorAllowlist set, only the
+        // connector nodes it names run here.
+        if (serviceProvider?.GetService(typeof(AutomationConnectorAllowlist)) is AutomationConnectorAllowlist allowlist
+            && Definitions.FirstOrDefault(definition => definition.TypeKey == node.TypeKey) is { Category: "Connectors" } connector
+            && !allowlist.Allows(node.TypeKey))
+            throw new InvalidOperationException($"\"{node.Name}\" uses the {connector.DisplayName} connector, which this server doesn't allow (Automation:ConnectorAllowlist).");
+
         // ai.* nodes run on whatever Ollama this server has, light mode included (Grant,
         // 2026-10-09) - on the production droplet that's the small llama3.2 set only.
 

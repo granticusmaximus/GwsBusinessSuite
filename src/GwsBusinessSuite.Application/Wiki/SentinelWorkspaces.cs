@@ -25,7 +25,10 @@ public interface ISentinelWorkspaceManager
     Task DeleteAsync(Guid workspaceId, string username, CancellationToken cancellationToken = default);
 
     Task<IReadOnlyList<SentinelWorkspaceMemberView>> ListMembersAsync(Guid workspaceId, string username, CancellationToken cancellationToken = default);
-    Task AddMemberAsync(Guid workspaceId, string memberUsername, string performedBy, CancellationToken cancellationToken = default);
+    Task AddMemberAsync(Guid workspaceId, string memberUsername, string performedBy, CancellationToken cancellationToken = default, bool asGuest = false);
+    // Member <-> guest (F-291). Turning a member into a guest lowers their Edit/Full shares in
+    // this workspace to Comment.
+    Task SetMemberRoleAsync(Guid workspaceId, string memberUsername, string role, string performedBy, CancellationToken cancellationToken = default);
     Task RemoveMemberAsync(Guid workspaceId, string memberUsername, string performedBy, CancellationToken cancellationToken = default);
 
     // The workspace a page or database is in (its root's); null when it doesn't exist.

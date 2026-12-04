@@ -787,6 +787,9 @@ public sealed class WikiPage : AuditableEntity
     public bool IsSmallText { get; set; }
     public bool HideDiscussions { get; set; }
     public bool ShowOutline { get; set; }
+    // F-400 (03-12-26): archived pages (and everything under them) leave the sidebar but stay
+    // searchable, linkable and openable, unlike Trash.
+    public DateTimeOffset? ArchivedAt { get; set; }
     // Page verification (SentinelPageVerificationService): who answers for the page, and who
     // last confirmed it's accurate until when. Times are Unix seconds because SQLite can't
     // compare DateTimeOffset in a query, and the lapse sweep filters on VerifiedUntilUnix.
@@ -1286,6 +1289,9 @@ public static class SentinelWorkspaceRoles
 {
     public const string Owner = "owner";
     public const string Member = "member";
+    // F-291 / F-126 (03-12-26): someone from outside the team - can be given View or Comment on
+    // the workspace's pages, never Edit or Full access.
+    public const string Guest = "guest";
 }
 
 public static class SentinelAccessLevels
@@ -1322,6 +1328,27 @@ public sealed class SentinelWorkspaceMembership : AuditableEntity
     public string Role { get; set; } = SentinelWorkspaceRoles.Member;
     // The workspace a person opened last is the one Sentinel opens next time.
     public DateTimeOffset? LastOpenedAt { get; set; }
+}
+
+// F-295 request access (03-12-26): someone who can't open a page or database asks for it; whoever
+// manages its sharing approves (choosing the level) or declines.
+public sealed class SentinelAccessRequest : AuditableEntity
+{
+    public const int MaxMessageLength = 500;
+    public Guid TargetId { get; set; }
+    public bool IsDatabase { get; set; }
+    public required string Requester { get; set; }
+    public string? Message { get; set; }
+    public string Status { get; set; } = SentinelAccessRequestStatuses.Pending;
+    public string? ResolvedBy { get; set; }
+    public DateTimeOffset? ResolvedAt { get; set; }
+}
+
+public static class SentinelAccessRequestStatuses
+{
+    public const string Pending = "pending";
+    public const string Approved = "approved";
+    public const string Declined = "declined";
 }
 
 public sealed class SentinelResourcePermission : AuditableEntity

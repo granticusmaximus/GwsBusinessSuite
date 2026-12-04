@@ -52,6 +52,29 @@ public sealed class SentinelAccessService(IAppDbContext dbContext, string? syste
             shares.OrderByDescending(share => orderById[share.Id]).ToList());
     }
 
+    public async Task<SentinelAccessExplanation> ExplainAccessAsync(Guid targetId, bool isDatabase, CancellationToken cancellationToken = default)
+    {
+        var owners = await OwnerResolverAsync(cancellationToken);
+        var map = await SentinelWorkspaceMap.LoadAsync(dbContext, owners, cancellationToken);
+        var workspace = map.WorkspaceOf(targetId, isDatabase);
+        var owner = await GetOwnerAsync(targetId, isDatabase, cancellationToken);
+        Guid? parent = isDatabase
+            ? await dbContext.WikiDatabases.AsNoTracking().Where(item => item.Id == targetId).Select(item => item.ParentWikiPageId).FirstOrDefaultAsync(cancellationToken)
+            : await dbContext.WikiPages.AsNoTracking().Where(item => item.Id == targetId).Select(item => item.ParentWikiPageId).FirstOrDefaultAsync(cancellationToken);
+        var inherited = new List<SentinelInheritedShare>();
+        var seen = new HashSet<Guid> { targetId };
+        while (parent is { } pageId && seen.Add(pageId) && inherited.Count < 32)
+        {
+            var page = await dbContext.WikiPages.AsNoTracking().Where(item => item.Id == pageId).Select(item => new { item.Title, item.ParentWikiPageId }).FirstOrDefaultAsync(cancellationToken);
+            if (page is null) break;
+            var snapshot = await GetAccessAsync(pageId, false, cancellationToken);
+            if (snapshot.Permissions.Count > 0)
+                inherited.Add(new SentinelInheritedShare(pageId, string.IsNullOrWhiteSpace(page.Title) ? "Untitled" : page.Title, snapshot.Permissions));
+            parent = page.ParentWikiPageId;
+        }
+        return new SentinelAccessExplanation(owner, workspace?.Name, workspace?.IsPersonal ?? true, inherited);
+    }
+
     public async Task SetPermissionAsync(Guid targetId, bool isDatabase, string username, string accessLevel, string performedBy, CancellationToken cancellationToken = default)
     {
         username = username.Trim();
@@ -63,7 +86,7 @@ public sealed class SentinelAccessService(IAppDbContext dbContext, string? syste
         {
             throw new ArgumentException("That department no longer exists.", nameof(username));
         }
-        if (!SentinelPrincipals.IsDepartment(username)) await RequireWorkspaceMemberAsync(targetId, isDatabase, username, performedBy, cancellationToken);
+        if (!SentinelPrincipals.IsDepartment(username)) await RequireWorkspaceMemberAsync(targetId, isDatabase, username, accessLevel, performedBy, cancellationToken);
         var permission = await dbContext.SentinelResourcePermissions
             .FirstOrDefaultAsync(item => item.TargetId == targetId && item.IsDatabase == isDatabase && item.Username == username, cancellationToken);
         if (permission is null)
@@ -84,7 +107,7 @@ public sealed class SentinelAccessService(IAppDbContext dbContext, string? syste
     // E-001 (Grant, 02-12-26): a share reaches only members of the item's workspace, and only the
     // workspace's owner adds members. So the owner sharing with someone new adds them as they
     // share; anyone else is told to ask the owner first.
-    private async Task RequireWorkspaceMemberAsync(Guid targetId, bool isDatabase, string username, string performedBy, CancellationToken cancellationToken)
+    private async Task RequireWorkspaceMemberAsync(Guid targetId, bool isDatabase, string username, string accessLevel, string performedBy, CancellationToken cancellationToken)
     {
         var owners = await OwnerResolverAsync(cancellationToken);
         var map = await SentinelWorkspaceMap.LoadAsync(dbContext, owners, cancellationToken);
@@ -95,7 +118,16 @@ public sealed class SentinelAccessService(IAppDbContext dbContext, string? syste
             if (rootOwner is null) return;
             workspace = await SentinelPersonalWorkspaces.EnsureAsync(dbContext, rootOwner, owners, DateTimeOffset.UtcNow, cancellationToken);
         }
-        if ((await SentinelWorkspaceMemberLookup.OfAsync(dbContext, username, cancellationToken)).Contains(workspace.Id)) return;
+        if ((await SentinelWorkspaceMemberLookup.OfAsync(dbContext, username, cancellationToken)).Contains(workspace.Id))
+        {
+            // F-291: a guest gets View or Comment, never more.
+            var normalized = username.Trim().ToLowerInvariant();
+            var isGuest = await dbContext.SentinelWorkspaceMemberships.AnyAsync(item => item.WorkspaceId == workspace.Id
+                && item.Username.ToLower() == normalized && item.Role == SentinelWorkspaceRoles.Guest, cancellationToken);
+            if (isGuest && AccessRanks.GetValueOrDefault(accessLevel, 0) > AccessRanks[SentinelAccessLevels.Comment])
+                throw new InvalidOperationException($"{username} is a guest in the \"{workspace.Name}\" workspace: guests can view or comment, not edit.");
+            return;
+        }
         if (!string.Equals(workspace.OwnerUsername, performedBy?.Trim(), StringComparison.OrdinalIgnoreCase))
             throw new InvalidOperationException($"{username} isn't a member of the \"{workspace.Name}\" workspace. Ask its owner, {workspace.OwnerUsername}, to add them first.");
         dbContext.SentinelWorkspaceMemberships.Add(new SentinelWorkspaceMembership

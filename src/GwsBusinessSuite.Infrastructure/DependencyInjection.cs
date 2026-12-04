@@ -129,6 +129,7 @@ public static class DependencyInjection
         services.AddSingleton<SemanticIndexQueue>();
         services.AddSingleton<SemanticIndexSaveChangesInterceptor>();
         services.AddSingleton<ActivityFeedSaveChangesInterceptor>();
+        services.AddSingleton(_ => GwsBusinessSuite.Application.Automation.AutomationConnectorAllowlist.Parse(configuration["Automation:ConnectorAllowlist"]));
         services.AddSingleton<WikiDatabaseChangeNotifier>();
         services.AddSingleton<SentinelTreeChangeNotifier>();
         services.AddSingleton<SupportTicketNotifier>();
@@ -1470,6 +1471,7 @@ public static class DependencyInjection
         services.AddSingleton<GwsBusinessSuite.Application.SentinelAgent.SentinelRecallIndex>();
         services.AddScoped<IQuickNoteService, QuickNoteService>();
         services.AddScoped<IDailyNoteService, DailyNoteService>();
+        services.AddScoped<IDailyNoteContextService, DailyNoteContextService>();
         services.AddScoped<ISentinelWebClipService, SentinelWebClipService>();
         services.AddScoped<IWikiDatabaseService, WikiDatabaseService>();
         // Boards (Kanban) over Sentinel databases - .claude/plans/kanban-boards-2026-10.md.
@@ -1494,6 +1496,9 @@ public static class DependencyInjection
         services.AddScoped<ISentinelCollaborationService, SentinelCollaborationService>();
         // Sentinel:SystemOwner owns what the app or a sync made (private Sentinel, 12-11-26).
         services.AddScoped<ISentinelAccessService>(sp => new SentinelAccessService(sp.GetRequiredService<IAppDbContext>(), configuration["Sentinel:SystemOwner"]));
+        services.AddSingleton<SentinelAccessRequestNotifier>();
+        services.AddScoped<ISentinelAccessRequestService>(sp => new SentinelAccessRequestService(
+            sp.GetRequiredService<IDbContextFactory<ApplicationDbContext>>(), sp.GetService<SentinelAccessRequestNotifier>(), configuration["Sentinel:SystemOwner"], sp.GetService<TimeProvider>()));
         services.AddScoped<ISentinelWorkspaceManager>(sp => new SentinelWorkspaceManager(sp.GetRequiredService<IAppDbContext>(), configuration["Sentinel:SystemOwner"], sp.GetService<TimeProvider>()));
         services.AddScoped<ISentinelPageVerificationService, SentinelPageVerificationService>();
         services.AddScoped<ISentinelDatabaseRuleService, SentinelDatabaseRuleService>();

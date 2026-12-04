@@ -1,0 +1,164 @@
+@using System.Globalization
+@using GwsBusinessSuite.Application.Wiki
+@inject IDailyNoteContextService ContextService
+@inject ILogger<SentinelDailyNotePanel> Logger
+
+@* F-579..F-585, F-617..F-621 (03-12-26): the panel under a day's note - a month calendar of
+   notes, week and month notes, the day's events, what is scheduled for it, and what was made or
+   changed that day. New tasks and pages made here carry the day's date. *@
+<aside class="sentinel-daily-panel" aria-label="This day">
+    <div class="sentinel-daily-panel-grid">
+        <section class="sentinel-daily-calendar" aria-label="Daily notes calendar">
+            <div class="d-flex align-items-center justify-content-between gap-2 mb-1">
+                <button type="button" class="btn btn-sm sentinel-tool-btn" aria-label="Previous month" @onclick="() => ShowMonth(-1)"><i class="bi bi-chevron-left" aria-hidden="true"></i></button>
+                <strong class="sentinel-daily-month">@_month.ToString("MMMM yyyy", CultureInfo.InvariantCulture)</strong>
+                <button type="button" class="btn btn-sm sentinel-tool-btn" aria-label="Next month" @onclick="() => ShowMonth(1)"><i class="bi bi-chevron-right" aria-hidden="true"></i></button>
+            </div>
+            <div class="sentinel-daily-days" role="grid">
+                @foreach (var label in DayLabels)
+                {
+                    <span class="sentinel-daily-dow" aria-hidden="true">@label</span>
+                }
+                @foreach (var day in CalendarDays())
+                {
+                    var current = day.Month == _month.Month;
+                    <button type="button" class="sentinel-daily-day @(day == Date ? "is-selected" : string.Empty) @(HasNote(day) ? "has-note" : string.Empty) @(current ? string.Empty : "is-outside")"
+                            aria-label="@DayLabel(day)" aria-current="@(day == Date ? "date" : null)" @onclick="() => OnOpenDay.InvokeAsync(day)">@day.Day</button>
+                }
+            </div>
+            <div class="d-flex flex-wrap gap-1 mt-2">
+                <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => OnOpenPeriod.InvokeAsync(DailyNotePeriods.Week)"><i class="bi bi-calendar-week" aria-hidden="true"></i> Week note</button>
+                <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => OnOpenPeriod.InvokeAsync(DailyNotePeriods.Month)"><i class="bi bi-calendar-month" aria-hidden="true"></i> Month note</button>
+            </div>
+        </section>
+
+        <section aria-label="Plan this day">
+            <form class="sentinel-daily-add" @onsubmit="AddTaskAsync" @onsubmit:preventDefault>
+                <label class="visually-hidden" for="sentinel-daily-task">New task for this day</label>
+                <input id="sentinel-daily-task" class="form-control form-control-sm" placeholder="Add a task for this day" @bind="_taskText" @bind:event="oninput" disabled="@Busy" />
+                <button type="submit" class="btn btn-sm btn-primary" disabled="@(Busy || string.IsNullOrWhiteSpace(_taskText))">Add</button>
+            </form>
+            <form class="sentinel-daily-add" @onsubmit="CreatePageAsync" @onsubmit:preventDefault>
+                <label class="visually-hidden" for="sentinel-daily-page">New page for this day</label>
+                <input id="sentinel-daily-page" class="form-control form-control-sm" placeholder="New page for this day" @bind="_pageTitle" @bind:event="oninput" disabled="@Busy" />
+                <button type="submit" class="btn btn-sm btn-outline-secondary" disabled="@(Busy || string.IsNullOrWhiteSpace(_pageTitle))">Create</button>
+            </form>
+
+            @if (_context is null)
+            {
+                <LoadingIndicator Message="Loading this day" CssClass="py-2" />
+            }
+            else
+            {
+                <h3 class="sentinel-daily-heading">Events</h3>
+                @if (_context.Events.Count == 0) { <p class="sentinel-daily-empty">No events.</p> }
+                <ul class="sentinel-daily-list">
+                    @foreach (var item in _context.Events)
+                    {
+                        <li><span class="sentinel-daily-time">@EventTime(item)</span> @item.Title <span class="sentinel-daily-context">@item.Source</span></li>
+                    }
+                </ul>
+
+                <h3 class="sentinel-daily-heading">Scheduled</h3>
+                @if (_context.Scheduled.Count == 0) { <p class="sentinel-daily-empty">Nothing dated for this day.</p> }
+                <ul class="sentinel-daily-list">
+                    @foreach (var item in _context.Scheduled)
+                    {
+                        <li>
+                            <button type="button" class="sentinel-daily-link @(item.Done ? "is-done" : string.Empty)" @onclick="() => OnOpen.InvokeAsync(item)">
+                                <i class="bi @(item.Done ? "bi-check-square" : item.RowId is null ? "bi-square" : "bi-table")" aria-hidden="true"></i>
+                                <span>@item.Title</span>
+                            </button>
+                            <span class="sentinel-daily-context">@item.Context</span>
+                        </li>
+                    }
+                </ul>
+
+                <h3 class="sentinel-daily-heading">Made and changed this day</h3>
+                @if (_context.Created.Count + _context.Edited.Count == 0) { <p class="sentinel-daily-empty">Nothing yet.</p> }
+                <ul class="sentinel-daily-list">
+                    @foreach (var item in _context.Created.Concat(_context.Edited))
+                    {
+                        <li>
+                            <button type="button" class="sentinel-daily-link" @onclick="() => OnOpen.InvokeAsync(item)"><i class="bi bi-file-earmark-text" aria-hidden="true"></i> <span>@item.Title</span></button>
+                            <span class="sentinel-daily-context">@item.Context</span>
+                        </li>
+                    }
+                </ul>
+            }
+        </section>
+    </div>
+</aside>
+
+@code {
+    private static readonly string[] DayLabels = ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"];
+
+    [Parameter, EditorRequired] public DateOnly Date { get; set; }
+    [Parameter, EditorRequired] public string Username { get; set; } = string.Empty;
+    // Bumped by the page after something changed, so the lists reload.
+    [Parameter] public int Version { get; set; }
+    [Parameter] public bool Busy { get; set; }
+    [Parameter] public EventCallback<DailyNoteItem> OnOpen { get; set; }
+    [Parameter] public EventCallback<DateOnly> OnOpenDay { get; set; }
+    [Parameter] public EventCallback<string> OnOpenPeriod { get; set; }
+    [Parameter] public EventCallback<string> OnAddTask { get; set; }
+    [Parameter] public EventCallback<string> OnCreatePage { get; set; }
+
+    private DailyNoteContext? _context;
+    private DateOnly _month;
+    private (DateOnly Date, int Version)? _loaded;
+    private string _taskText = string.Empty;
+    private string _pageTitle = string.Empty;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (_loaded == (Date, Version)) return;
+        if (_loaded?.Date != Date) _month = new DateOnly(Date.Year, Date.Month, 1);
+        _loaded = (Date, Version);
+        try
+        {
+            _context = await ContextService.GetContextAsync(Date, Username, TimeZoneInfo.Local);
+        }
+        catch (InvalidOperationException ex)
+        {
+            Logger.LogWarning(ex, "Loading the daily note panel for {Date} failed", Date);
+            _context = new DailyNoteContext(Date, [], [], [], [], []);
+        }
+    }
+
+    private void ShowMonth(int offset) => _month = _month.AddMonths(offset);
+
+    // Monday-first, six weeks.
+    private IEnumerable<DateOnly> CalendarDays()
+    {
+        var start = DailyNotes.WeekStart(_month);
+        return Enumerable.Range(0, 42).Select(start.AddDays);
+    }
+
+    // The notes list covers the selected day's month; other months show without markers.
+    private bool HasNote(DateOnly day) => _context?.DaysWithNotes.Contains(day) == true;
+
+    private string DayLabel(DateOnly day) =>
+        day.ToString("dd-MM-yy", CultureInfo.InvariantCulture) + (HasNote(day) ? ", has a note" : string.Empty);
+
+    private static string EventTime(DailyNoteEvent item) => item.AllDay || item.Start is null
+        ? "All day"
+        : TimeZoneInfo.ConvertTime(item.Start.Value, TimeZoneInfo.Local).ToString("HH:mm", CultureInfo.InvariantCulture)
+          + (item.End is { } end ? "–" + TimeZoneInfo.ConvertTime(end, TimeZoneInfo.Local).ToString("HH:mm", CultureInfo.InvariantCulture) : string.Empty);
+
+    private async Task AddTaskAsync()
+    {
+        var text = _taskText.Trim();
+        if (text.Length == 0) return;
+        _taskText = string.Empty;
+        await OnAddTask.InvokeAsync(text);
+    }
+
+    private async Task CreatePageAsync()
+    {
+        var title = _pageTitle.Trim();
+        if (title.Length == 0) return;
+        _pageTitle = string.Empty;
+        await OnCreatePage.InvokeAsync(title);
+    }
+}

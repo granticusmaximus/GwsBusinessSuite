@@ -249,3 +249,14 @@ public sealed record AutomationWorkflowExportEnvelope(
     int FormatVersion,
     DateTimeOffset ExportedAt,
     AutomationWorkflowGraphPackage Workflow);
+
+// F-343 (03-12-26): which connector nodes may run, from Automation:ConnectorAllowlist (node type
+// keys, comma-separated). Empty or unset allows every connector, as before.
+public sealed class AutomationConnectorAllowlist(IEnumerable<string>? typeKeys)
+{
+    private readonly HashSet<string> _allowed = (typeKeys ?? []).Select(key => key.Trim()).Where(key => key.Length > 0).ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+    public bool Allows(string typeKey) => _allowed.Count == 0 || _allowed.Contains(typeKey);
+
+    public static AutomationConnectorAllowlist Parse(string? setting) => new((setting ?? string.Empty).Split(','));
+}

@@ -103,6 +103,9 @@ public static class WikiMarkdownExporter
             case WikiBlockTypes.Equation:
                 markdown.Append("$$\n").Append(block.PlainText).Append("\n$$\n\n");
                 break;
+            case WikiBlockTypes.Search:
+                markdown.Append("_Search: ").Append(block.Props.GetValueOrDefault("query") ?? string.Empty).Append("_\n\n");
+                break;
             case WikiBlockTypes.Html:
                 markdown.Append("_Custom HTML - open the page in Sentinel to see it._\n\n");
                 break;

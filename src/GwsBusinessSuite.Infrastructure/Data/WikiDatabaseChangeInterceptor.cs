@@ -23,7 +23,7 @@ public sealed class WikiDatabaseChangeInterceptor(WikiDatabaseChangeNotifier not
     private static readonly HashSet<string> TreeProperties =
     [
         nameof(WikiPage.Title), nameof(WikiPage.Icon), nameof(WikiPage.ParentWikiPageId), nameof(WikiPage.SortOrder),
-        nameof(WikiPage.TrashedAt), nameof(WikiDatabase.IsLocked), nameof(WikiPage.CreatedBy)
+        nameof(WikiPage.TrashedAt), nameof(WikiDatabase.IsLocked), nameof(WikiPage.CreatedBy), nameof(WikiPage.ArchivedAt), nameof(WikiPage.WorkspaceId)
     ];
 
     private readonly ConditionalWeakTable<DbContext, List<Pending>> _pending = new();
