@@ -10,6 +10,8 @@ public sealed class StandaloneNativeNavigationTests
 
     [Theory]
     [InlineData("/admin/", (int)StandaloneNavigationDestination.Home)]
+    [InlineData("/", (int)StandaloneNavigationDestination.Home)]
+    [InlineData("/?returnUrl=%2F", (int)StandaloneNavigationDestination.Home)]
     [InlineData("/admin/wiki?page=" + PageId, (int)StandaloneNavigationDestination.SentinelEditor)]
     [InlineData("/admin/login", (int)StandaloneNavigationDestination.Allow)]
     [InlineData("/admin/login/mfa/setup", (int)StandaloneNavigationDestination.Block)]

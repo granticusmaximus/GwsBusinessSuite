@@ -75,17 +75,16 @@
     [CascadingParameter]
     private Task<AuthenticationState>? AuthenticationStateTask { get; set; }
 
-    private string ErrorMessage { get; set; } = string.Empty;
-    private string ReturnUrl { get; set; } = "/";
+    [CascadingParameter]
+    private HttpContext? HttpContext { get; set; }
 
-    private string ResolvedReturnUrl
-        => PortalNavigation.IsSafeLocalPath(ReturnUrl)
-            ? ReturnUrl!
-            : "/";
+    private string ErrorMessage { get; set; } = string.Empty;
+    private string ResolvedReturnUrl { get; set; } = PortalNavigation.DashboardPath;
 
     protected override async Task OnParametersSetAsync()
     {
-        ReturnUrl = ResolveReturnUrlFromQuery();
+        ResolvedReturnUrl = PortalNavigation.ResolvePostLoginPath(
+            ResolveReturnUrlFromQuery(), StandaloneWorkspaceRequest.GetWorkspace(HttpContext));
 
         if (AuthenticationStateTask is not null)
         {
@@ -125,7 +124,7 @@
         }
     }
 
-    private string ResolveReturnUrlFromQuery()
+    private string? ResolveReturnUrlFromQuery()
     {
         var query = QueryHelpers.ParseQuery(Navigation.ToAbsoluteUri(Navigation.Uri).Query);
 
@@ -139,7 +138,7 @@
             return upperValue.ToString();
         }
 
-        return "/";
+        return null;
     }
 }
 

@@ -995,6 +995,19 @@ public sealed class ResponsiveAuditTests(PlaywrightBrowserFixture fixture)
         await login.ClickAsync(".gws-login-submit");
         await login.WaitForURLAsync(url => !url.Contains("/admin/login", StringComparison.OrdinalIgnoreCase));
         Assert.False(login.Url.Contains("/admin/login", StringComparison.OrdinalIgnoreCase), "Responsive audit login failed.");
+        // A new account sees the one-time compact-layout toast (DensityOffer) for 15 seconds on
+        // every page with a mouse or trackpad, which covered controls in the audit (04-12-26).
+        // Answer it once, keeping the layout, as anyone who has used the app already has.
+        var keepLayout = login.Locator(".gws-density-offer .btn-outline-secondary");
+        try
+        {
+            await keepLayout.ClickAsync(new() { Timeout = 10_000 });
+            await keepLayout.WaitForAsync(new() { State = WaitForSelectorState.Detached, Timeout = 10_000 });
+        }
+        catch (TimeoutException)
+        {
+            // Already answered for this account.
+        }
         var storage = await loginContext.StorageStateAsync();
         await loginContext.DisposeAsync();
 
@@ -1043,8 +1056,15 @@ public sealed class ResponsiveAuditTests(PlaywrightBrowserFixture fixture)
                         throw new InvalidOperationException($"Page failed to load: HTTP {response?.Status}, authentication redirect: {page.Url.Contains("/admin/login")}");
                     await page.WaitForTimeoutAsync(area == "admin" ? 2500 : 1200);
                     // A boot screen is expected briefly; a persistent boot/error screen is a load failure.
+                    // The hidden class starts a 0.6 s fade; measuring mid-fade reported the boot text
+                    // over the coverage list (04-12-26), so also wait until the fade has finished.
                     if (route == "/admin/osint")
+                    {
                         await page.Locator(".tg-boot:not(.tg-boot-hidden)").WaitForAsync(new() { State = WaitForSelectorState.Hidden, Timeout = 20000 });
+                        await page.WaitForFunctionAsync(
+                            "() => [...document.querySelectorAll('.tg-boot')].every(b => getComputedStyle(b).visibility === 'hidden')",
+                            null, new() { Timeout = 20000 });
+                    }
                     if (textScale == 2)
                         await page.EvaluateAsync("() => document.documentElement.style.fontSize = '200%'");
                     // Scroll the whole page first, as a visitor would: the public site's scroll

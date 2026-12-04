@@ -29,3 +29,16 @@ its own account and session.
 - [x] Ran `./scripts/verify-release.sh` after the responsive audit fix. All local checks,
   both Release builds, and the full suite passed. The result was PARTIAL because deployed
   and responsive audit targets were absent.
+
+### Standalone return after sign-in
+
+The installed Sentinel app recorded a navigation to the public root after returning to the
+login page without a return destination. The Mac guard blocked the public root.
+
+- [x] Resolve sign-in returns inside the requesting workspace in the login page, password
+  endpoint, and configured-Mac handoff. Preserve workspace deep links.
+- [x] Add regression coverage that checks the resolved workspace home against the native guard.
+- [x] Mac guard: a same-origin site root (`/`) now opens the workspace home instead of being
+  blocked, so a stray root redirect (an older server, a future fallback) can't strand the app.
+- [x] Release gate rerun 04-12-26: PARTIAL (deployed checks only), full suite and Mac Release build passed.
+- [ ] Live check: sign in to each installed workspace app after this deploys.
