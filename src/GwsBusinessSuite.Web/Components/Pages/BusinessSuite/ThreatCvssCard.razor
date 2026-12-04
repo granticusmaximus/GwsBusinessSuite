@@ -1,0 +1,90 @@
+@using System.Globalization
+@using GwsBusinessSuite.Application.ThreatIntel
+
+@* Threat Intelligence Toolbox: CVSS 3.1 base score calculator (04-12-26). Paste a vector to read
+   it, or pick each metric; the score, severity and vector string update as you go. *@
+<div class="card">
+    <div class="card-header"><h2 class="threat-intel-card-title"><i class="bi bi-calculator" aria-hidden="true"></i> CVSS 3.1 calculator</h2></div>
+    <div class="card-body">
+        <label class="form-label small text-secondary" for="ti-cvss-vector">Vector (paste one to read it)</label>
+        <input id="ti-cvss-vector" class="form-control font-monospace mb-1" value="@_vectorText" @oninput="ReadVector" spellcheck="false" />
+        @if (_vectorError)
+        {
+            <p class="small text-warning-emphasis mb-2" role="status">Not a complete CVSS 3.x base vector yet.</p>
+        }
+        <div class="cvss-metrics my-2">
+            @foreach (var metric in Metrics)
+            {
+                <label class="form-label small text-secondary mb-0">@metric.Name
+                    <select class="form-select form-select-sm" value="@Get(metric.Key)" @onchange="e => Set(metric.Key, e.Value?.ToString())">
+                        @foreach (var option in metric.Options)
+                        {
+                            <option value="@option.Value">@option.Label</option>
+                        }
+                    </select>
+                </label>
+            }
+        </div>
+        <div class="d-flex flex-wrap align-items-center gap-2" role="status" aria-live="polite">
+            <span class="badge fs-6 @ThreatIntelligence.SeverityClass(_score.Severity)">@_score.Base.ToString("0.0", CultureInfo.InvariantCulture) @_score.Severity</span>
+            <span class="small text-secondary">Impact @_score.Impact.ToString("0.0", CultureInfo.InvariantCulture) · Exploitability @_score.Exploitability.ToString("0.0", CultureInfo.InvariantCulture)</span>
+        </div>
+    </div>
+</div>
+
+@code {
+    private sealed record Option(char Value, string Label);
+    private sealed record Metric(string Key, string Name, Option[] Options);
+
+    private static readonly Metric[] Metrics =
+    [
+        new("AV", "Attack vector", [new('N', "Network"), new('A', "Adjacent"), new('L', "Local"), new('P', "Physical")]),
+        new("AC", "Attack complexity", [new('L', "Low"), new('H', "High")]),
+        new("PR", "Privileges required", [new('N', "None"), new('L', "Low"), new('H', "High")]),
+        new("UI", "User interaction", [new('N', "None"), new('R', "Required")]),
+        new("S", "Scope", [new('U', "Unchanged"), new('C', "Changed")]),
+        new("C", "Confidentiality", [new('H', "High"), new('L', "Low"), new('N', "None")]),
+        new("I", "Integrity", [new('H', "High"), new('L', "Low"), new('N', "None")]),
+        new("A", "Availability", [new('H', "High"), new('L', "Low"), new('N', "None")]),
+    ];
+
+    private CvssVector _vector = CvssVector.Default;
+    private string _vectorText = CvssVector.Default.ToString();
+    private CvssScore _score = CvssCalculator.Score(CvssVector.Default);
+    private bool _vectorError;
+
+    private string Get(string key) => key switch
+    {
+        "AV" => _vector.AttackVector, "AC" => _vector.AttackComplexity, "PR" => _vector.PrivilegesRequired,
+        "UI" => _vector.UserInteraction, "S" => _vector.Scope, "C" => _vector.Confidentiality, "I" => _vector.Integrity,
+        _ => _vector.Availability,
+    } + string.Empty;
+
+    private void Set(string key, string? value)
+    {
+        if (string.IsNullOrEmpty(value)) return;
+        var v = value[0];
+        _vector = key switch
+        {
+            "AV" => _vector with { AttackVector = v }, "AC" => _vector with { AttackComplexity = v },
+            "PR" => _vector with { PrivilegesRequired = v }, "UI" => _vector with { UserInteraction = v },
+            "S" => _vector with { Scope = v }, "C" => _vector with { Confidentiality = v },
+            "I" => _vector with { Integrity = v }, _ => _vector with { Availability = v },
+        };
+        _vectorText = _vector.ToString();
+        _vectorError = false;
+        _score = CvssCalculator.Score(_vector);
+    }
+
+    private void ReadVector(ChangeEventArgs e)
+    {
+        _vectorText = e.Value?.ToString() ?? string.Empty;
+        if (CvssCalculator.Parse(_vectorText) is { } parsed)
+        {
+            _vector = parsed;
+            _score = CvssCalculator.Score(parsed);
+            _vectorError = false;
+        }
+        else _vectorError = _vectorText.Trim().Length > 0;
+    }
+}

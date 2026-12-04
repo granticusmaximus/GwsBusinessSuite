@@ -46,6 +46,32 @@ public sealed partial class SanctionsService(
             : [];
     }
 
+    private (Index Source, IReadOnlyDictionary<string, SanctionsMatch> Vessels)? _vessels;
+
+    public async Task<IReadOnlyDictionary<string, SanctionsMatch>> ListedVesselsAsync(CancellationToken cancellationToken = default)
+    {
+        var index = await LoadAsync(cancellationToken);
+        if (_vessels is { } known && ReferenceEquals(known.Source, index)) return known.Vessels;
+        var vessels = VesselIndex(index.Entries);
+        _vessels = (index, vessels);
+        return vessels;
+    }
+
+    // An AIS name and a listed name compare as their words: upper case, no punctuation or accents.
+    public static string VesselKey(string? name) => string.Join(' ', Tokens(name));
+
+    // Names of four characters or more, so a two-letter AIS name can't match a fragment.
+    internal static IReadOnlyDictionary<string, SanctionsMatch> VesselIndex(IEnumerable<Entry> entries)
+    {
+        var vessels = new Dictionary<string, SanctionsMatch>(StringComparer.Ordinal);
+        foreach (var entry in entries.Where(e => e.Type is { } type && (type.Equals("vessel", StringComparison.OrdinalIgnoreCase) || type.Equals("ship", StringComparison.OrdinalIgnoreCase))))
+        {
+            var key = VesselKey(entry.Name);
+            if (key.Length >= 4) vessels.TryAdd(key, ToMatch(entry, exact: true));
+        }
+        return vessels;
+    }
+
     // Every query word must appear in the listed name; an identical set of words ranks first.
     internal static IReadOnlyList<SanctionsMatch> Match(IEnumerable<Entry> entries, string[] query)
     {

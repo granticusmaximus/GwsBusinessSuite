@@ -2,6 +2,7 @@
 @using GwsBusinessSuite.Application.Overwatch
 @inject IJSRuntime JS
 @inject ILogger<OverwatchPhotoPanel> Logger
+@inject IServiceScopeFactory ScopeFactory
 
 @* Overwatch PHOTO tab (04-12-26): where a photo could have been taken from its shadows, after
    Bellingcat's ShadowFinder (MIT). Mark an object's base, top and shadow tip on the photo (or type
@@ -38,6 +39,19 @@
                 <span class="tg-shadow-dot is-@index" style="left:@Px(point.X);top:@Px(point.Y)" title="@PointNames[index]"></span>
             }
         </div>
+        <button type="button" class="tg-photo-button" disabled="@_locationBusy" @onclick="EstimateCountryAsync">ESTIMATE COUNTRY</button>
+        @if (_locationBusy)
+        {
+            <p role="status">Checking visible clues with the configured vision model…</p>
+        }
+        @if (_locationHint is { } hint)
+        {
+            <p class="tg-photo-hint" role="status">@hint</p>
+        }
+        @if (_locationCountry is { } country)
+        {
+            <button type="button" class="tg-photo-button" @onclick="() => ShowCountryAsync(country)">SHOW @country.Name.ToUpperInvariant()</button>
+        }
     }
 
     <div class="tg-photo-grid">
@@ -79,7 +93,7 @@
                 <li>@observation.TakenAtUtc.ToString("dd-MM-yy HH:mm", CultureInfo.InvariantCulture) UTC · sun @observation.SunElevationDegrees.ToString("0.0", CultureInfo.InvariantCulture)° ± @observation.ToleranceDegrees.ToString("0.0", CultureInfo.InvariantCulture)°</li>
             }
         </ol>
-        <p class="tg-photo-hint">@(_observations.Count == 1 ? "The amber band is every place the sun stood that high at that moment." : $"The amber area is where all {_observations.Count} bands overlap.") @_rowCount strips drawn.</p>
+        <p class="tg-photo-hint">@(_observations.Count == 1 ? "The highlighted band is every place the sun stood that high at that moment." : $"The highlighted area is where all {_observations.Count} bands overlap.") @_rowCount strips drawn.</p>
 
         <label class="tg-photo-label" for="tg-shadow-check">CHECK COORDINATES</label>
         <div class="tg-photo-actions">
@@ -99,6 +113,9 @@
     private const int MaxObservations = 3;
 
     private string? _photoUrl;
+    private bool _locationBusy;
+    private string? _locationHint;
+    private GwsBusinessSuite.Infrastructure.Services.WorldNewsCountry? _locationCountry;
     private readonly List<(double X, double Y)> _points = [];
     private double? _height;
     private double? _length;
@@ -126,6 +143,9 @@
 
     private async Task LoadPhotoAsync(InputFileChangeEventArgs e)
     {
+        _photoUrl = null;
+        _locationHint = null;
+        _locationCountry = null;
         _points.Clear();
         _message = null;
         try
@@ -155,6 +175,37 @@
             _message = "That photo couldn't be read. Type the measurements instead.";
         }
     }
+
+    private async Task EstimateCountryAsync()
+    {
+        if (_photoUrl is not { } photo || _locationBusy) return;
+        _locationBusy = true;
+        _locationCountry = null;
+        _locationHint = null;
+        try
+        {
+            await using var scope = ScopeFactory.CreateAsyncScope();
+            var service = scope.ServiceProvider.GetRequiredService<PhotoLocationService>();
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(90));
+            var hint = await service.EstimateAsync(Convert.FromBase64String(photo[(photo.IndexOf(',') + 1)..]), timeout.Token);
+            if (_photoUrl != photo) return;
+            _locationCountry = GwsBusinessSuite.Infrastructure.Services.WorldNewsPlaces.Instance.Country(hint.CountryCode);
+            _locationHint = _locationCountry is { } place
+                ? $"Model suggestion: {place.Name}. {hint.Evidence}"
+                : $"No mapped country suggestion. {hint.Evidence}";
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or ArgumentException or
+            GwsBusinessSuite.Application.Abstractions.ServerAiUnavailableException or HttpRequestException or OperationCanceledException)
+        {
+            if (_photoUrl == photo)
+                _locationHint = ex is ArgumentException or GwsBusinessSuite.Application.Abstractions.ServerAiUnavailableException
+                    ? ex.Message : "Photo location is unavailable. Check the configured vision model.";
+        }
+        finally { _locationBusy = false; }
+    }
+
+    private async Task ShowCountryAsync(GwsBusinessSuite.Infrastructure.Services.WorldNewsCountry country) =>
+        await JS.InvokeVoidAsync("tacticalGlobe.flyTo", "tg-viewport", country.Latitude, country.Longitude, 2_000_000);
 
     // Clicks land on the image (the dots ignore the pointer), so the offsets are image pixels as
     // shown. Three marks give the object's height and its shadow's length in those pixels.

@@ -184,7 +184,7 @@ public sealed class NativeShapesTests
             "setRoadTraffic", "setAircraft", "setAirQuality", "setPowerOutages", "setInternetOutages", "setConvergence", "setAirportStatus",
             "setChokepoints", "setWeatherWarnings", "setSatellites", "setTravelAdvice", "setFireHotspots", "setConflict", "setHumanitarian", "setHazards",
             "setShips", "setCoverageMarkers", "setRoute", "setRouteHighlights", "setRouteConditions", "setStreetViewMarker", "setPhoto",
-            "setSurveillance",
+            "setSurveillance", "setC2Servers", "setCaseCountries",
         };
         var sets = NativeOverwatchOperations.All.Where(op => op.StartsWith("set", StringComparison.Ordinal)).ToList();
 

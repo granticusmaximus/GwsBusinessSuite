@@ -68,6 +68,7 @@ public sealed class CameraHealthBackgroundService(
             await using var scope = scopeFactory.CreateAsyncScope();
             var health = scope.ServiceProvider.GetRequiredService<CameraHealthService>();
             var timelapse = scope.ServiceProvider.GetRequiredService<CameraTimelapseStore>();
+            scope.ServiceProvider.GetRequiredService<CameraWatchFrameStore>().MaintainKeyframes(DateTimeOffset.UtcNow);
             await using var db = await scope.ServiceProvider.GetRequiredService<IAppDbContextFactory>().CreateDbContextAsync(ct);
             var favorites = (await db.CameraFavorites.AsNoTracking().ToListAsync(ct))
                 .Where(f => f.StreamKind == nameof(CameraStreamKind.Snapshot))

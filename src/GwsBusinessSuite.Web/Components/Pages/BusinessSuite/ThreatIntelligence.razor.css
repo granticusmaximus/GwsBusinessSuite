@@ -289,6 +289,21 @@
     display: block;
 }
 
+.threat-intel-signal-indicators {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .25rem;
+    margin-top: .35rem;
+}
+
+.threat-intel-signal-indicators .btn {
+    font-size: var(--gws-type-xs);
+    padding: .1rem .4rem;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
 .threat-intel-signal-detail {
     display: -webkit-box;
     -webkit-line-clamp: 2;

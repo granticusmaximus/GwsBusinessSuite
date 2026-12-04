@@ -27,6 +27,15 @@ public sealed class ThreatIntelPhase2cTests
         indicator.Host.Should().Be(host);
     }
 
+    // IPAddress.TryParse reads "443" as 0.0.1.187; a port or shorthand isn't an address (04-12-26).
+    [Theory]
+    [InlineData("443", IndicatorKind.Unknown)]
+    [InlineData("10.1", IndicatorKind.Unknown)]
+    [InlineData("185.220.101.4", IndicatorKind.IpAddress)]
+    [InlineData("[2001:db8::1]", IndicatorKind.IpAddress)]
+    public void Classifier_NeedsAWholeAddress(string input, IndicatorKind kind) =>
+        ThreatIndicatorClassifier.Classify(input).Kind.Should().Be(kind);
+
     [Fact]
     public void Extractor_PullsDistinctIndicatorsOutOfAReport()
     {

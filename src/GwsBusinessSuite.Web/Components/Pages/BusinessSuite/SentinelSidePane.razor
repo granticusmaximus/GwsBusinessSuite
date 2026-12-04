@@ -302,7 +302,10 @@
             Logger.LogDebug(ex, "Side pane flush on dispose skipped.");
         }
         _autosaveCts?.Dispose();
-        _saveLock.Dispose();
+        // _saveLock is deliberately not disposed (04-12-26): a save or live change still running when
+        // the page closes releases it in its finally, and Release on a disposed SemaphoreSlim threw
+        // ObjectDisposedException from a fire-and-forget task, which ended the server process. A
+        // SemaphoreSlim whose AvailableWaitHandle is never read holds nothing that needs disposing.
         if (_initialized && _module is not null)
         {
             try { await _module.InvokeVoidAsync("dispose", _editorContainer); }

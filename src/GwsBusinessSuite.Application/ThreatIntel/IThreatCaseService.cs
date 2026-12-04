@@ -1,3 +1,5 @@
+using GwsBusinessSuite.Application.Hazards;
+
 namespace GwsBusinessSuite.Application.ThreatIntel;
 
 // Investigation cases (04-12-26, OSINT expansion phase 3). Every call takes the person acting and
@@ -6,6 +8,8 @@ namespace GwsBusinessSuite.Application.ThreatIntel;
 public interface IThreatCaseService
 {
     Task<IReadOnlyList<ThreatCaseSummary>> ListAsync(string username, CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<HazardFeature>> ListCountryPinsAsync(
+        string username, CancellationToken cancellationToken = default);
     Task<ThreatCaseSummary> CreateAsync(string title, string? description, string username, CancellationToken cancellationToken = default);
     Task<ThreatCaseDetail?> GetAsync(Guid caseId, string username, CancellationToken cancellationToken = default);
     Task<bool> SetStatusAsync(Guid caseId, string status, string username, CancellationToken cancellationToken = default);

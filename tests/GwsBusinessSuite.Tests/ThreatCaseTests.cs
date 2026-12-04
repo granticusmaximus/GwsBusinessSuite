@@ -63,6 +63,39 @@ public sealed class ThreatCaseTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task CaseCountryPins_CountEachOwnedCaseOnceAndExposeOnlyCountryHints()
+    {
+        var mine = await _service.CreateAsync("Private case title", null, "grant");
+        var second = await _service.CreateAsync("Second private case", null, "grant");
+        var other = await _service.CreateAsync("Someone else's case", null, "someone-else");
+        var firstIp = await SaveIpWithCountryAsync("192.0.2.1", "US");
+        var secondIp = await SaveIpWithCountryAsync("192.0.2.2", "us");
+        var unknown = await SaveIpWithCountryAsync("192.0.2.3", "ZZ");
+        var otherCountry = await SaveIpWithCountryAsync("192.0.2.4", "CA");
+
+        await _service.AddInvestigationAsync(mine.Id, firstIp, "grant");
+        await _service.AddInvestigationAsync(mine.Id, secondIp, "grant");
+        await _service.AddInvestigationAsync(mine.Id, unknown, "grant");
+        await _service.AddInvestigationAsync(second.Id, firstIp, "grant");
+        await _service.AddInvestigationAsync(other.Id, otherCountry, "someone-else");
+
+        var pin = (await _service.ListCountryPinsAsync("grant")).Should().ContainSingle().Subject;
+        var country = WorldNewsPlaces.Instance.Country("US")!;
+        pin.Id.Should().Be("case-country-US");
+        pin.Title.Should().Be(country.Name);
+        (pin.Latitude, pin.Longitude).Should().Be((country.Latitude, country.Longitude));
+        pin.Detail.Should().StartWith("2 of your cases").And.NotContain("192.0.2.1").And.NotContain(mine.Title);
+        pin.Url.Should().BeEmpty();
+        (await _service.ListCountryPinsAsync("someone-else")).Should().ContainSingle(p => p.Id == "case-country-CA");
+        (await _service.ListCountryPinsAsync("admin")).Should().BeEmpty();
+        (await _service.ListCountryPinsAsync("")).Should().BeEmpty();
+    }
+
+    private Task<Guid> SaveIpWithCountryAsync(string address, string country) =>
+        SaveInvestigationAsync(address, IndicatorKind.IpAddress, new ThreatInvestigationSnapshot(null, null, null, [],
+            new NetworkIntelResult(address, null, null, null, null, country, null, [], null, null, [])));
+
+    [Fact]
     public async Task Indicators_BuildAGraphAndTimelineFromTheirSavedLookups()
     {
         var c = await _service.CreateAsync("Infra", null, "grant");

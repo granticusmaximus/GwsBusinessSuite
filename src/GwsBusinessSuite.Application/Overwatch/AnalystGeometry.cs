@@ -52,6 +52,17 @@ public static class AnalystGeometry
             .Where(km => km > 0 && km <= MaxRingKm)
             .Distinct().Order().Take(MaxRings).ToList();
 
+    public static (double Lat, double Lon)? TryCoordinates(string? text)
+    {
+        var parts = text?.Split(',', 3);
+        var culture = System.Globalization.CultureInfo.InvariantCulture;
+        var format = System.Globalization.NumberStyles.Float;
+        return parts is { Length: 2 }
+            && double.TryParse(parts[0], format, culture, out var lat) && lat is >= -90 and <= 90
+            && double.TryParse(parts[1], format, culture, out var lon) && lon is >= -180 and <= 180
+            ? (lat, lon) : null;
+    }
+
     public static string Describe(Leg leg) =>
         $"{leg.Kilometres:0.##} km ({leg.Kilometres * 0.621371:0.##} mi) at {leg.BearingDegrees:0}° {SunPosition.Compass(leg.BearingDegrees)}";
 

@@ -21,6 +21,10 @@
 @inject IEmailSecurityService EmailSecurityService
 @inject IThreatCaseService CaseService
 @inject IThreatActorService ActorService
+@inject IRansomwareLeakService RansomwareLeaks
+@inject ISecurityNewsService SecurityNews
+@inject IMispFeedService MispFeed
+@inject IEmailAnalyzer EmailAnalyzer
 @inject IThreatIntelWorkspaceService WorkspaceService
 @inject ICurrentUserAccessor CurrentUserAccessor
 @inject NavigationManager Navigation
@@ -333,6 +337,37 @@
                                 {
                                     <div class="small text-secondary threat-intel-signal-detail">@signal.Detail</div>
                                 }
+                                @if (signal.MispEventId is { } mispId)
+                                {
+                                    var loaded = _mispIndicators.TryGetValue(mispId, out var mispFound);
+                                    @if (_mispLoading.Contains(mispId))
+                                    {
+                                        <div class="small text-secondary mt-1" role="status">Loading the event's indicators…</div>
+                                    }
+                                    else if (!loaded)
+                                    {
+                                        <button type="button" class="btn btn-link btn-sm p-0 mt-1" @onclick="() => LoadMispIndicatorsAsync(mispId)">Load indicators</button>
+                                    }
+                                    else if (mispFound is null)
+                                    {
+                                        <div class="small text-secondary mt-1" role="status">The event couldn't be read just now. <button type="button" class="btn btn-link btn-sm p-0 align-baseline" @onclick="() => { _mispIndicators.Remove(mispId); return LoadMispIndicatorsAsync(mispId); }">Try again</button></div>
+                                    }
+                                    else if (mispFound.Count == 0)
+                                    {
+                                        <div class="small text-secondary mt-1">No indicators flagged for detection in this event.</div>
+                                    }
+                                }
+                                @if ((signal.Indicators ?? (signal.MispEventId is { } shownId && _mispIndicators.TryGetValue(shownId, out var shown) ? shown : null)) is { Count: > 0 } named)
+                                {
+                                    <div class="threat-intel-signal-indicators" aria-label="Indicators named in this article">
+                                        @foreach (var indicator in named.Take(8))
+                                        {
+                                            <button type="button" class="btn btn-sm btn-outline-secondary font-monospace" title="Investigate @KindLabel(indicator.Kind.ToString())"
+                                                    @onclick="() => InvestigateFromToolboxAsync(indicator.Value)">@ThreatInvestigationMarkdown.Defang(indicator.Value)</button>
+                                        }
+                                        <button type="button" class="btn btn-link btn-sm p-0" @onclick="() => CheckSignalIndicators(named)">Check all @named.Count</button>
+                                    </div>
+                                }
                             </li>
                         }
                     </ul>
@@ -375,6 +410,7 @@
                     }
                 </div>
             </div>
+            <ThreatCvssCard />
             <div class="card">
                 <div class="card-header"><h2 class="threat-intel-card-title"><i class="bi bi-shield-slash" aria-hidden="true"></i> Defang or refang</h2></div>
                 <div class="card-body">
@@ -445,6 +481,77 @@
                 </div>
             </div>
             <div class="card">
+                <div class="card-header"><h2 class="threat-intel-card-title"><i class="bi bi-envelope-exclamation" aria-hidden="true"></i> Email analyzer</h2></div>
+                <div class="card-body">
+                    <p class="small text-secondary">Drop in a suspicious email saved as .eml (in most mail apps: Save as, or drag the message out). Nothing in it is opened or fetched.</p>
+                    <InputFile class="form-control mb-2" accept=".eml,message/rfc822" OnChange="AnalyzeEmailAsync" aria-label="Email file to analyze" />
+                    @if (_emailError is not null)
+                    {
+                        <div class="alert alert-warning py-2 small mb-0">@_emailError</div>
+                    }
+                    else if (_email is { } mail)
+                    {
+                        @foreach (var warning in mail.Warnings)
+                        {
+                            <div class="alert alert-warning py-1 px-2 small mb-1">@warning</div>
+                        }
+                        <dl class="row small mb-2">
+                            <dt class="col-4">From</dt><dd class="col-8 text-break">@(mail.From ?? "-")</dd>
+                            @if (mail.ReplyTo is not null) { <dt class="col-4">Reply-To</dt><dd class="col-8 text-break">@mail.ReplyTo</dd> }
+                            @if (mail.ReturnPath is not null) { <dt class="col-4">Return path</dt><dd class="col-8 text-break">@mail.ReturnPath</dd> }
+                            <dt class="col-4">Subject</dt><dd class="col-8 text-break">@(mail.Subject ?? "-")</dd>
+                            @if (mail.Date is { } sent) { <dt class="col-4">Sent</dt><dd class="col-8">@sent.ToLocalGwsDateTime()</dd> }
+                            <dt class="col-4">Checks</dt>
+                            <dd class="col-8">
+                                @foreach (var (check, verdict) in new[] { ("SPF", mail.Spf), ("DKIM", mail.Dkim), ("DMARC", mail.Dmarc) })
+                                {
+                                    <span class="badge me-1 @(verdict == "pass" ? "bg-success-subtle text-success-emphasis" : verdict is null ? "bg-secondary-subtle text-secondary-emphasis" : "bg-danger-subtle text-danger-emphasis")">@check @(verdict ?? "not recorded")</span>
+                                }
+                            </dd>
+                        </dl>
+                        @if (mail.Hops.Count > 0)
+                        {
+                            <details class="small mb-2"><summary>Path: @mail.Hops.Count server@(mail.Hops.Count == 1 ? "" : "s"), sender first</summary>
+                                <ol class="mb-0">
+                                    @foreach (var hop in mail.Hops)
+                                    {
+                                        <li class="text-break">@(hop.From ?? "?") → @(hop.By ?? "?")@(hop.Address is null ? "" : $" [{hop.Address}]")@(hop.At is { } at ? $" · {at.ToLocalGwsDateTime()}" : "")
+                                            @if (hop.Address is { } hopIp) { <button type="button" class="btn btn-link btn-sm p-0 ms-1" @onclick="() => InvestigateFromToolboxAsync(hopIp)">investigate</button> }</li>
+                                    }
+                                </ol>
+                            </details>
+                        }
+                        @if (mail.Links.Count > 0)
+                        {
+                            <details class="small mb-2"><summary>@mail.Links.Count link@(mail.Links.Count == 1 ? "" : "s")</summary>
+                                <ul class="mb-0">
+                                    @foreach (var link in mail.Links.Take(50))
+                                    {
+                                        <li class="text-break"><code>@ThreatInvestigationMarkdown.Defang(link)</code> <button type="button" class="btn btn-link btn-sm p-0" @onclick="() => InvestigateFromToolboxAsync(link)">investigate</button></li>
+                                    }
+                                </ul>
+                            </details>
+                        }
+                        @if (mail.Attachments.Count > 0)
+                        {
+                            <div class="small mb-2"><strong>Attachments</strong>
+                                <ul class="mb-0">
+                                    @foreach (var attachment in mail.Attachments)
+                                    {
+                                        <li class="text-break">@attachment.FileName · @attachment.ContentType · @attachment.Size.ToString("N0", System.Globalization.CultureInfo.InvariantCulture) bytes
+                                            <div><code>@attachment.Sha256</code> <button type="button" class="btn btn-link btn-sm p-0" @onclick="() => InvestigateFromToolboxAsync(attachment.Sha256)">investigate</button></div></li>
+                                    }
+                                </ul>
+                            </div>
+                        }
+                        @if (mail.Indicators.Count > 0)
+                        {
+                            <button type="button" class="btn btn-sm btn-outline-primary" @onclick="CheckEmailIndicators">Check all @mail.Indicators.Count indicators in it</button>
+                        }
+                    }
+                </div>
+            </div>
+            <div class="card">
                 <div class="card-header"><h2 class="threat-intel-card-title"><i class="bi bi-people" aria-hidden="true"></i> Threat actor lookup</h2></div>
                 <div class="card-body">
                     <form class="d-flex flex-wrap gap-2 mb-2" @onsubmit="SearchActorsAsync">
@@ -500,6 +607,7 @@
                     }
                 </div>
             </div>
+            <ThreatFileMetadataCard />
             <div class="card">
                 <div class="card-header"><h2 class="threat-intel-card-title"><i class="bi bi-tools" aria-hidden="true"></i> More tools</h2></div>
                 <div class="card-body">
@@ -516,12 +624,10 @@
     case "terminal":
         <div class="threat-intel-terminal">
             <p class="small text-secondary mb-0">
-                An SSH session on the web droplet for passive checks such as <code>dig</code>, <code>whois</code>,
-                <code>curl -I</code> and <code>openssl s_client</code>. Scanning other people's hosts breaks DigitalOcean's
-                acceptable use policy, so keep scans to your own servers.
+                Open a shell on the web droplet or use it to reach gws-ai. Copy a read-only command to review and run in the terminal.
                 <a href="admin/ssh-terminal-window" target="_blank" rel="noopener">Open in its own window</a>
             </p>
-            <SshTerminalPanel />
+            <SshTerminalPanel ShowThreatTools="true" />
         </div>
         break;
 
@@ -1308,7 +1414,7 @@
             _tab = "investigate";
             await ReopenAsync(saved);
         }
-        Task[] feeds = [LoadPulsesAsync(), LoadBriefingsAsync(), LoadKevAsync(), LoadBreachesAsync(), LoadFreshFeedsAsync()];
+        Task[] feeds = [LoadPulsesAsync(), LoadBriefingsAsync(), LoadKevAsync(), LoadBreachesAsync(), LoadFreshFeedsAsync(), LoadRansomwareAsync(), LoadNewsAsync(), LoadMispAsync()];
         _feedsPending = feeds.Length;
         await Task.WhenAll(feeds.Select(f => Refresh(FeedLoaded(f))).Append(Refresh(LoadMalwareAsync())).Append(Refresh(LoadHistoryAsync())));
     }
@@ -1373,7 +1479,47 @@
 
     private void RebuildSignals() =>
         _signals = ThreatSignalStream.Build(new ThreatSignalInputs(
-            _kev, _newCves, _otxPulses, _briefings, _breaches, _packages, _disclosures?.Filings ?? []));
+            _kev, _newCves, _otxPulses, _briefings, _breaches, _packages, _disclosures?.Filings ?? [], _ransomware, _news, _misp));
+
+    private IReadOnlyList<RansomwareVictim> _ransomware = [];
+    private IReadOnlyList<SecurityNewsItem> _news = [];
+    private IReadOnlyList<MispEvent> _misp = [];
+    private readonly Dictionary<Guid, IReadOnlyList<ClassifiedIndicator>?> _mispIndicators = [];
+    private readonly HashSet<Guid> _mispLoading = [];
+
+    private async Task LoadMispAsync()
+    {
+        try { _misp = await MispFeed.RecentAsync(); }
+        catch (Exception ex) { Logger.LogWarning(ex, "Failed to load the MISP OSINT feed"); }
+    }
+
+    private async Task LoadMispIndicatorsAsync(Guid eventId)
+    {
+        if (!_mispLoading.Add(eventId)) return;
+        try { _mispIndicators[eventId] = await MispFeed.IndicatorsAsync(eventId); }
+        finally { _mispLoading.Remove(eventId); }
+    }
+
+    // A signal's indicators (a news article's, or a MISP event's once loaded) go to the list check.
+    private void CheckSignalIndicators(IReadOnlyList<ClassifiedIndicator> indicators)
+    {
+        _batchText = string.Join("\n", indicators.Select(i => i.Value));
+        _batchOpen = true;
+        ExtractBatch();
+        SelectTab("investigate");
+    }
+
+    private async Task LoadNewsAsync()
+    {
+        try { _news = await SecurityNews.RecentAsync(); }
+        catch (Exception ex) { Logger.LogWarning(ex, "Failed to load security news"); }
+    }
+
+    private async Task LoadRansomwareAsync()
+    {
+        try { _ransomware = await RansomwareLeaks.RecentAsync(); }
+        catch (Exception ex) { Logger.LogWarning(ex, "Failed to load ransomware leak posts"); }
+    }
 
     private async Task LoadFreshFeedsAsync()
     {
@@ -1537,7 +1683,7 @@
         }
     }
 
-    private static string SeverityClass(string? severity) => severity?.ToUpperInvariant() switch
+    internal static string SeverityClass(string? severity) => severity?.ToUpperInvariant() switch
     {
         "CRITICAL" => "bg-danger",
         "HIGH" => "bg-danger-subtle text-danger-emphasis",
@@ -1856,6 +2002,41 @@
         {
             _batchRunning = false;
         }
+    }
+
+    private EmailAnalysis? _email;
+    private string? _emailError;
+
+    private async Task AnalyzeEmailAsync(InputFileChangeEventArgs e)
+    {
+        _email = null;
+        _emailError = null;
+        if (e.File.Size > GwsBusinessSuite.Infrastructure.Services.EmailAnalyzer.MaxBytes) { _emailError = "That file is over 25 MB."; return; }
+        try
+        {
+            await using var stream = e.File.OpenReadStream(GwsBusinessSuite.Infrastructure.Services.EmailAnalyzer.MaxBytes);
+            using var buffer = new MemoryStream();
+            await stream.CopyToAsync(buffer);
+            buffer.Position = 0;
+            _email = EmailAnalyzer.Analyze(buffer);
+        }
+        catch (Exception ex) when (ex is FormatException or IOException or ArgumentException)
+        {
+            Logger.LogInformation(ex, "Couldn't parse an uploaded email");
+            _emailError = "That doesn't read as an email message (.eml).";
+        }
+    }
+
+    private async Task InvestigateFromToolboxAsync(string value)
+    {
+        SelectTab("investigate");
+        await PivotAsync(value);
+    }
+
+    // The email's indicators go to the list check under Investigate.
+    private void CheckEmailIndicators()
+    {
+        if (_email is not null) CheckSignalIndicators(_email.Indicators);
     }
 
     private async Task SearchActorsAsync()

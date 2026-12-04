@@ -24,6 +24,25 @@ public sealed class RouteWatchServiceTests
         index.Locate(31.0, -84.0).MilesAlong.Should().Be(0, "a point before the start projects onto the start");
     }
 
+    // OSRM trip answer for DC, Baltimore, Richmond, Philadelphia, Norfolk (live, 04-12-26).
+    [Fact]
+    public void ParseOsrmTripOrder_ReadsEachStopsPlace()
+    {
+        const string json = """
+            {"code":"Ok","trips":[{"distance":761234.5}],"waypoints":[{"waypoint_index":0},{"waypoint_index":2},{"waypoint_index":3},{"waypoint_index":1},{"waypoint_index":4}]}
+            """;
+        var trip = RouteWatchService.ParseOsrmTripOrder(json, 5)!.Value;
+        trip.Order.Should().Equal(0, 3, 1, 2, 4);
+        trip.Meters.Should().Be(761234.5);
+    }
+
+    [Theory]
+    [InlineData("""{"code":"NoTrips"}""")]
+    [InlineData("""{"code":"Ok","trips":[{"distance":1}],"waypoints":[{"waypoint_index":0},{"waypoint_index":0},{"waypoint_index":2}]}""")]
+    [InlineData("""{"code":"Ok","trips":[{"distance":1}],"waypoints":[{"waypoint_index":1},{"waypoint_index":0},{"waypoint_index":2}]}""")]
+    public void ParseOsrmTripOrder_RefusesPartialOrMovedEnds(string json) =>
+        RouteWatchService.ParseOsrmTripOrder(json, 3).Should().BeNull();
+
     [Fact]
     public void ParseOsrmRoute_ShouldReadGeometryDistanceAndDuration()
     {

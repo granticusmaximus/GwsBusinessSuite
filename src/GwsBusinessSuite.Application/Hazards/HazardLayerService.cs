@@ -30,6 +30,9 @@ public static class HazardKinds
     public const string Conflict = "conflict";
     public const string ConflictConfirmed = "conflict-confirmed";
     public const string Humanitarian = "humanitarian";
+    // Botnet command-and-control servers by country (04-12-26), drawn by their own layer.
+    public const string C2 = "c2";
+    public const string CaseCountry = "case-country";
 }
 
 public sealed record HazardFeature(

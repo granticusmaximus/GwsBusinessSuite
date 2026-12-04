@@ -2020,6 +2020,17 @@ app.MapPost("/admin/api/native/overwatch/watch-reading", async (
     .RequireAuthorization("AdminOnly")
     .RequireRateLimiting("admin-mutation");
 
+app.MapGet("/admin/api/overwatch/camera-keyframes", (
+    string camera, long captured, HttpContext context,
+    GwsBusinessSuite.Infrastructure.Services.CameraWatchFrameStore frames, TimeProvider time) =>
+{
+    context.Response.Headers.CacheControl = "no-store";
+    var username = context.User.Identity?.Name;
+    var image = username is null ? null : frames.ReadKeyframe(username, camera, captured, time.GetUtcNow());
+    return image is not null && GwsBusinessSuite.Infrastructure.Services.CameraWatchFrameStore.KeyframeContentType(image) is { } contentType
+        ? Results.Bytes(image, contentType) : Results.NotFound();
+}).RequireAuthorization("AdminOnly");
+
 // Country outlines for Overwatch's World News shading (Natural Earth 1:110m, embedded). Static, so
 // the browser keeps it for a day.
 app.MapGet("/admin/api/world-news/countries.geojson", (HttpContext httpContext) =>

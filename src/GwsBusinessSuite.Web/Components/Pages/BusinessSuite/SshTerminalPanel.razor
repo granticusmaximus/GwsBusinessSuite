@@ -7,6 +7,25 @@
 @inject IJSRuntime JS
 @inject ILogger<SshTerminalPanel> Logger
 
+@if (ShowThreatTools)
+{
+    <div class="d-flex flex-wrap gap-2 align-items-center mb-2">
+        <label for="threat-terminal-host">Terminal host</label>
+        <select id="threat-terminal-host" class="form-select w-auto" @bind="_targetHost" disabled="@(_session is not null || _isConnecting)">
+            <option value="web">Web droplet</option>
+            <option value="ai">gws-ai via the web droplet</option>
+        </select>
+        <span class="small text-secondary">The AI host uses the web droplet’s configured SSH alias and known host key.</span>
+    </div>
+    <div class="d-flex flex-wrap gap-2 mb-2">
+        @foreach (var command in PassiveCommands)
+        {
+            <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => CopyPassiveCommandAsync(command.Value)">Copy @command.Label</button>
+        }
+        <span role="status" class="small">@_commandStatus</span>
+    </div>
+}
+
 @if (FullScreen)
 {
     <div class="d-flex flex-column bg-dark text-light" style="height:100vh;">
@@ -164,6 +183,27 @@ else
     [Parameter]
     public bool FullScreen { get; set; }
 
+    [Parameter]
+    public bool ShowThreatTools { get; set; }
+
+    private static readonly (string Label, string Value)[] PassiveCommands =
+        [("uptime", "uptime"), ("disk usage", "df -h"), ("failed services", "systemctl --no-pager --failed")];
+    private string _targetHost = "web";
+    private string? _commandStatus;
+
+    private async Task CopyPassiveCommandAsync(string value)
+    {
+        try
+        {
+            await JS.InvokeVoidAsync("navigator.clipboard.writeText", value);
+            _commandStatus = "Command copied.";
+        }
+        catch (JSException)
+        {
+            _commandStatus = value;
+        }
+    }
+
     private bool _settingsLoaded;
     private string _username = "root";
     private int _port = 22;
@@ -287,7 +327,10 @@ else
 
         // The remote shell's first prompt can arrive before the JS terminal instance exists
         // to render it. Send a newline now that the terminal is ready to force a fresh prompt.
-        await _session.WriteAsync(new byte[] { (byte)'\n' });
+        var startup = ShowThreatTools && _targetHost == "ai"
+            ? "ssh -tt -o BatchMode=yes -o StrictHostKeyChecking=yes -- gws-ai\n"
+            : "\n";
+        await _session.WriteAsync(System.Text.Encoding.UTF8.GetBytes(startup));
     }
 
     private async Task TrustNewHostKeyAsync()

@@ -11,6 +11,10 @@ public interface ISanctionsService
 
     // Digital currency addresses listed against a designation (OFAC records them).
     Task<IReadOnlyList<SanctionsMatch>> FindAddressAsync(string address, CancellationToken cancellationToken = default);
+
+    // Vessels on the lists (OFAC type "vessel", UK designation type "Ship"), keyed by VesselKey of
+    // each name and alias, for Overwatch's ships layer (04-12-26). The first call loads the lists.
+    Task<IReadOnlyDictionary<string, SanctionsMatch>> ListedVesselsAsync(CancellationToken cancellationToken = default);
 }
 
 public sealed record SanctionsMatch(string List, string Name, string? Type, string? Programme, string? Reference, string Url, bool ExactName);

@@ -212,6 +212,60 @@ public sealed class ThreatExposureTests
     }
 
     [Fact]
+    public async Task StackCheck_RaisesARansomwareFindingForAWatchedDomainOrVendor_Once()
+    {
+        await using var fixture = await MonitorFixture.CreateAsync();
+        await fixture.Service.AddAssetAsync("example.com", null, "grant");
+        fixture.Ransomware =
+        [
+            new RansomwareVictim("example.com", "akira", fixture.Now, "A company", "https://www.ransomlook.io/x"),
+            new RansomwareVictim("notexample.community", "akira", fixture.Now, null, "https://www.ransomlook.io/y"),
+        ];
+
+        await fixture.Service.RunChecksAsync(ThreatCheckScope.Stack);
+        var second = await fixture.Service.RunChecksAsync(ThreatCheckScope.Stack);
+
+        (await fixture.Service.ListFindingsAsync()).Should().ContainSingle(f => f.Title == "akira claims example.com");
+        second.NewFindings.Should().Be(0, "the same post isn't raised twice");
+    }
+
+    [Fact]
+    public async Task PasteWatch_RaisesOneFindingPerPasteForAWatchedDomain_ClosedByAcknowledging()
+    {
+        await using var fixture = await MonitorFixture.CreateAsync();
+        await fixture.Service.RunChecksAsync(ThreatCheckScope.Pastes);
+        fixture.PasteScans.Should().BeEmpty("nothing is fetched until a domain is watched");
+
+        await fixture.Service.AddAssetAsync("example.com", null, "grant");
+        fixture.PasteHits = [new PasteHit("GitHub Gist", "abc123", "https://gist.github.com/x/abc123", fixture.Now, "example.com", ["j***@example.com", "vpn.example.com"])];
+        var first = await fixture.Service.RunChecksAsync(ThreatCheckScope.Pastes);
+        var second = await fixture.Service.RunChecksAsync(ThreatCheckScope.Pastes);
+
+        first.NewFindings.Should().Be(1);
+        second.NewFindings.Should().Be(0, "the same paste isn't raised twice");
+        var finding = (await fixture.Service.ListFindingsAsync()).Single(f => f.Title == "example.com named in a public paste (GitHub Gist)");
+        finding.Detail.Should().Contain("j***@example.com, vpn.example.com");
+        await fixture.Service.AcknowledgeFindingAsync(finding.Id, "grant");
+        (await fixture.Service.ListFindingsAsync()).Should().NotContain(f => f.Id == finding.Id);
+    }
+
+    [Fact]
+    public async Task RansomwareFinding_IsAnEvent_ClosedByAcknowledging()
+    {
+        await using var fixture = await MonitorFixture.CreateAsync();
+        await fixture.Service.AddAssetAsync("example.com", null, "grant");
+        fixture.Ransomware = [new RansomwareVictim("example.com", "akira", fixture.Now, null, "https://www.ransomlook.io/x")];
+        await fixture.Service.RunChecksAsync(ThreatCheckScope.Stack);
+        var finding = (await fixture.Service.ListFindingsAsync()).Single(f => f.Title == "akira claims example.com");
+
+        await fixture.Service.AcknowledgeFindingAsync(finding.Id, "grant");
+        await fixture.Service.RunChecksAsync(ThreatCheckScope.Stack);
+
+        (await fixture.Service.ListFindingsAsync()).Should().NotContain(f => f.Title == "akira claims example.com",
+            "an acknowledged claim is done with, and the same post isn't raised again");
+    }
+
+    [Fact]
     public async Task AssetCheck_RaisesAFindingWhenAWatchedDomainIsOnAPhishingFeed()
     {
         await using var fixture = await MonitorFixture.CreateAsync();
@@ -323,8 +377,8 @@ public sealed class ThreatExposureTests
     {
         var now = DateTimeOffset.UtcNow;
         ThreatMonitorBackgroundService.DueChecks(null, null, null, now).Should().Be(ThreatCheckScope.All);
-        ThreatMonitorBackgroundService.DueChecks(now.AddHours(-13), now.AddHours(-1), now.AddHours(-1), now).Should().Be(ThreatCheckScope.Assets);
-        ThreatMonitorBackgroundService.DueChecks(now.AddHours(-1), now.AddHours(-25), now.AddHours(-1), now).Should().Be(ThreatCheckScope.Stack);
+        ThreatMonitorBackgroundService.DueChecks(now.AddHours(-13), now.AddHours(-1), now.AddHours(-1), now).Should().Be(ThreatCheckScope.Assets | ThreatCheckScope.Pastes);
+        ThreatMonitorBackgroundService.DueChecks(now.AddHours(-1), now.AddHours(-25), now.AddHours(-1), now).Should().Be(ThreatCheckScope.Stack | ThreatCheckScope.Pastes, "the paste watch is due every tick");
     }
 
     // ---- Investigation history -------------------------------------------------------------
@@ -381,6 +435,9 @@ public sealed class ThreatExposureTests
         public DateTimeOffset? CertificateExpires { get; set; }
         public IReadOnlyList<IndicatorMatch> FeedMatches { get; set; } = [];
         public IReadOnlyList<IndicatorMatch> BlocklistMatches { get; set; } = [];
+        public IReadOnlyList<RansomwareVictim> Ransomware { get; set; } = [];
+        public IReadOnlyList<PasteHit> PasteHits { get; set; } = [];
+        public List<IReadOnlyCollection<string>> PasteScans { get; } = [];
         public IReadOnlyList<string> Hostnames { get; set; } = [];
         public IReadOnlyList<KnownExploitedVulnerability> Kev { get; set; } = [];
 
@@ -395,6 +452,8 @@ public sealed class ThreatExposureTests
                 new StubExposure(fixture),
                 new StubFeeds(fixture),
                 new StubBlocklists(fixture),
+                new StubRansomware(fixture),
+                new StubPastes(fixture),
                 new StubVulnerabilities(fixture),
                 new StubEmailSecurity(),
                 new StubInventory(),
@@ -434,6 +493,20 @@ public sealed class ThreatExposureTests
         public Task<IReadOnlyList<ThreatIndicator>> GetRecentIndicatorsAsync(int limit = 25, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<ThreatIndicator>>([]);
         public Task<IReadOnlyList<MalwareSample>> GetRecentSamplesAsync(int limit = 25, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<MalwareSample>>([]);
         public Task<IReadOnlyList<IndicatorMatch>> FindMatchesAsync(ClassifiedIndicator indicator, CancellationToken cancellationToken = default) => Task.FromResult(fixture.FeedMatches);
+    }
+
+    private sealed class StubRansomware(MonitorFixture fixture) : IRansomwareLeakService
+    {
+        public Task<IReadOnlyList<RansomwareVictim>> RecentAsync(CancellationToken cancellationToken = default) => Task.FromResult(fixture.Ransomware);
+    }
+
+    private sealed class StubPastes(MonitorFixture fixture) : IPasteWatchService
+    {
+        public Task<IReadOnlyList<PasteHit>> ScanAsync(IReadOnlyCollection<string> domains, CancellationToken cancellationToken = default)
+        {
+            fixture.PasteScans.Add(domains);
+            return Task.FromResult<IReadOnlyList<PasteHit>>(fixture.PasteHits.Where(h => domains.Contains(h.Domain)).ToList());
+        }
     }
 
     private sealed class StubBlocklists(MonitorFixture fixture) : IBlocklistService
