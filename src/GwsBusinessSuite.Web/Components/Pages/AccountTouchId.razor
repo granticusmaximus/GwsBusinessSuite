@@ -7,8 +7,12 @@
 
 <PageTitle>Sentinel page lock</PageTitle>
 
-<h1>Sentinel page lock</h1>
-<SentinelLockSettingsPanel SessionId="@_sessionId" TouchIdSettings="TouchIdSettings" ShowClose="false" />
+@* The wrapper lays the panel out in the page (app.css); without it the panel is the floating
+   Sentinel dialog and covered the heading (04-12-26). *@
+<div class="gws-account-touchid">
+    <h1>Sentinel page lock</h1>
+    <SentinelLockSettingsPanel SessionId="@_sessionId" TouchIdSettings="TouchIdSettings" ShowClose="false" />
+</div>
 
 @code {
     [CascadingParameter] private Task<AuthenticationState>? AuthState { get; set; }

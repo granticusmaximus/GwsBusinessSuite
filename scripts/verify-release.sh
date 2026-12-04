@@ -388,16 +388,20 @@ if [[ "$skip_tests" == true ]]; then
   printf '| Full automated suite | NOT RUN | 0s |\n' >>"$rows_file"
 else
   # Supplying a running audit target opts into real responsive gates, not report-only checks.
-  if [[ -n "${GWS_AUDIT_ADMIN_BASE:-}" ]]; then
-    export GWS_AUDIT_ENFORCE=1
-  fi
   # --blame-hang-timeout: a single stuck test (seen 2026-10-18: a run sat 70+ minutes on one
   # test) fails within 5 minutes, naming the test, instead of holding the deploy until the job
   # timeout. The whole suite takes about 3.5 minutes. No memory dump - just the name.
+  hang_timeout=5m
+  if [[ -n "${GWS_AUDIT_ADMIN_BASE:-}" ]]; then
+    export GWS_AUDIT_ENFORCE=1
+    # The audit is one test that loads about 100 pages on each of 12 device sizes (about
+    # 20 minutes at the default parallelism), so 5 minutes killed it every time (04-12-26).
+    hang_timeout=45m
+  fi
   run_check "Full automated suite" \
     dotnet test tests/GwsBusinessSuite.Tests/GwsBusinessSuite.Tests.csproj \
       -c Release --no-build --disable-build-servers -m:1 \
-      --blame-hang --blame-hang-timeout 5m --blame-hang-dump-type none
+      --blame-hang --blame-hang-timeout "$hang_timeout" --blame-hang-dump-type none
 fi
 
 if [[ -n "${GWS_AUDIT_ADMIN_BASE:-}" && "$skip_tests" != true ]]; then

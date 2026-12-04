@@ -2127,7 +2127,8 @@ app.MapPost("/auth/login", async (
     var username  = form["username"].ToString().Trim();
     var password  = form["password"].ToString();
     var returnUrl = form["returnUrl"].ToString();
-    var safeReturn = PortalNavigation.ResolvePostLoginPath(returnUrl);
+    var safeReturn = PortalNavigation.ResolvePostLoginPath(
+        returnUrl, StandaloneWorkspaceRequest.GetWorkspace(httpContext));
 
     // Per-account lockout (LoginLockoutPolicy) lives behind AttemptLoginAsync, on top of
     // the "login" rate-limit policy's per-IP window - the global limiter alone doesn't
@@ -2258,7 +2259,8 @@ app.MapGet("/auth/device-login/web", async (string? code, HttpContext httpContex
         SecurityAuditSeverities.High, "AppUser", user.Id.ToString(),
         new Dictionary<string, string?> { ["step"] = "handoff-redeemed" },
         httpContext.Connection.RemoteIpAddress?.ToString(), user.Username));
-    return Results.LocalRedirect("/admin");
+    return Results.LocalRedirect(PortalNavigation.ResolvePostLoginPath(
+        null, StandaloneWorkspaceRequest.GetWorkspace(httpContext)));
 }).AllowAnonymous().RequireRateLimiting("login-key");
 
 app.MapGet("/auth/logout", async (HttpContext httpContext, ISecurityAuditService securityAudit) =>

@@ -23,7 +23,7 @@
     <div class="brief-grid">
         <section class="brief-panel brief-world" aria-labelledby="brief-world">
             <div class="brief-heading"><div><p class="brief-eyebrow">Your daily briefing</p><h2 id="brief-world">Around the world</h2></div>
-                <a href="admin/world-news">Explore World News <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
+                <a class="gws-touch-link" href="admin/world-news">Explore World News <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
             </div>
             <p class="brief-meta">World News · @(News.LastRefreshed is { } updated ? $"updated {updated.ToLocalGwsDateTime()}" : News.Status)</p>
             @if (_worldLoading) { <LoadingIndicator Message="Loading world stories…" /> }
@@ -80,7 +80,7 @@
                 </ul>
                 @if (_topics.Count > 3) { <button type="button" class="btn btn-sm btn-link p-0 me-2" @onclick="() => _showAllTopics = !_showAllTopics">@(_showAllTopics ? "Show fewer" : $"Show all {_topics.Count}")</button> }
             }
-            <a href="admin/news-intelligence">Manage watched topics</a>
+            <a class="gws-touch-link" href="admin/news-intelligence">Manage watched topics</a>
         </section>
         <section class="brief-panel" aria-labelledby="brief-civic">
             <p class="brief-eyebrow">Your community</p>
@@ -103,7 +103,7 @@
                 </ul>
                 @if (_changes.Count > 3) { <button type="button" class="btn btn-sm btn-link p-0 me-2" @onclick="() => _showAllCivic = !_showAllCivic">@(_showAllCivic ? "Show fewer" : $"Show all {_changes.Count}")</button> }
             }
-            <a href="admin/government-intelligence">Explore Civic Watch</a>
+            <a class="gws-touch-link" href="admin/government-intelligence">Explore Civic Watch</a>
         </section>
         <section class="brief-panel" aria-labelledby="brief-library">
             <p class="brief-eyebrow">Keep exploring</p>

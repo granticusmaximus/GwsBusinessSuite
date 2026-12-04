@@ -87,7 +87,9 @@ internal static class MacWorkspaceNavigation
 
         var path = uri.AbsolutePath.TrimEnd('/');
         var key = Key(kind);
-        if (path.Equals("/admin", StringComparison.OrdinalIgnoreCase))
+        // The site root is the public home page, which no workspace shows. A redirect there
+        // (an older server's sign-in fallback, for one) opens this workspace's home instead.
+        if (path.Length == 0 || path.Equals("/admin", StringComparison.OrdinalIgnoreCase))
             return StandaloneNavigationDestination.Home;
         if (StandaloneWorkspaceRoutes.IsSentinelAlias(key, path))
             return StandaloneNavigationDestination.SentinelEditor;
