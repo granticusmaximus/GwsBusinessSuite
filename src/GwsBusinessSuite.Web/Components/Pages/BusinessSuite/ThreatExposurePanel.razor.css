@@ -2,12 +2,12 @@
     min-width: 0;
 }
 
-.threat-exposure-input {
+.threat-exposure ::deep .threat-exposure-input {
     flex: 1 1 14rem;
     min-width: 0;
 }
 
-.threat-exposure-label {
+.threat-exposure ::deep .threat-exposure-label {
     flex: 1 1 8rem;
     min-width: 0;
 }

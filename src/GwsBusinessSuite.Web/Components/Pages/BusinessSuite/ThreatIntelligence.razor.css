@@ -139,7 +139,8 @@
     text-align: center;
 }
 
-.threat-intel-card-title {
+/* ::deep so the Cases and identity panels' headings get it too. */
+.threat-intel ::deep .threat-intel-card-title {
     margin: 0;
     font-size: var(--gws-type-base);
     font-weight: 650;
