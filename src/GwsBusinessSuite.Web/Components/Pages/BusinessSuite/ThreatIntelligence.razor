@@ -10,6 +10,17 @@
 @inject IExposureIntelService ExposureService
 @inject IDataBreachFeedService BreachFeedService
 @inject IThreatFeedService ThreatFeeds
+@inject INetworkIntelService NetworkService
+@inject IExploitIntelService ExploitService
+@inject IKnownFileService KnownFileService
+@inject IBlocklistService BlocklistService
+@inject IIpActivityService ActivityService
+@inject IWebsiteReportService WebsiteService
+@inject ICryptoAddressService CryptoService
+@inject IOrganisationIntelService OrganisationService
+@inject IEmailSecurityService EmailSecurityService
+@inject IThreatCaseService CaseService
+@inject IThreatActorService ActorService
 @inject IThreatIntelWorkspaceService WorkspaceService
 @inject ICurrentUserAccessor CurrentUserAccessor
 @inject NavigationManager Navigation
@@ -47,6 +58,10 @@
         <ThreatExposurePanel />
         break;
 
+    case "cases":
+        <ThreatCasesPanel InitialCaseId="@_openCaseId" CasesChanged="LoadCasesAsync" />
+        break;
+
     case "signals":
         <div class="threat-intel-signals">
             <div class="threat-intel-chips" role="group" aria-label="Signal sources">
@@ -75,7 +90,7 @@
             }
             else if (_cveDetail is { } signalCve)
             {
-                @RenderCve(signalCve, closable: true)
+                @RenderCve(signalCve, closable: true, _cveExploits)
             }
 
             @if (_signalSource == InfrastructureSource)
@@ -352,7 +367,7 @@
                     }
                     else if (_cveDetail is { } toolCve)
                     {
-                        @RenderCve(toolCve, closable: true)
+                        @RenderCve(toolCve, closable: true, _cveExploits)
                     }
                     else
                     {
@@ -370,6 +385,119 @@
                     <textarea id="ti-fang-defanged" class="form-control font-monospace mb-2" rows="3" readonly value="@ThreatInvestigationMarkdown.Defang(_fangInput)"></textarea>
                     <label class="form-label small text-secondary" for="ti-fang-refanged">Refanged, ready for a tool</label>
                     <textarea id="ti-fang-refanged" class="form-control font-monospace" rows="3" readonly value="@ThreatIndicatorClassifier.Refang(_fangInput)"></textarea>
+                </div>
+            </div>
+            <div class="card">
+                <div class="card-header"><h2 class="threat-intel-card-title"><i class="bi bi-building" aria-hidden="true"></i> Organisation and sanctions check</h2></div>
+                <div class="card-body">
+                    <form class="d-flex flex-wrap gap-2 mb-2" @onsubmit="SearchOrganisationAsync">
+                        <input class="form-control threat-intel-cve-input" placeholder="Company, person or vessel name" aria-label="Organisation or name to check"
+                               value="@_organisationQuery" @oninput="e => _organisationQuery = e.Value?.ToString() ?? string.Empty" />
+                        <button type="submit" class="btn btn-primary" disabled="@(_organisationLoading || string.IsNullOrWhiteSpace(_organisationQuery))">Check</button>
+                    </form>
+                    @if (_organisationLoading)
+                    {
+                        <LoadingIndicator Message="Searching GLEIF and the sanctions lists… (the first search loads the lists, about 30 seconds)" />
+                    }
+                    else if (_organisation is { } org)
+                    {
+                        <h3 class="h6 mt-2">Sanctions lists</h3>
+                        @if (org.Sanctions.Count == 0)
+                        {
+                            <p class="small"><span class="badge bg-success-subtle text-success-emphasis">No match</span> on the OFAC, UK or EU lists.</p>
+                        }
+                        else
+                        {
+                            <p class="small text-secondary mb-1">Names repeat: check the listing's identifiers before concluding anything.</p>
+                            <ul class="small threat-intel-links mb-2">
+                                @foreach (var match in org.Sanctions)
+                                {
+                                    <li><span class="badge @(match.ExactName ? "bg-danger" : "bg-warning-subtle text-warning-emphasis") me-1">@match.List</span>
+                                        <a href="@match.Url" target="_blank" rel="noopener noreferrer">@match.Name</a>
+                                        <span class="text-secondary">@string.Join(" · ", new[] { match.Type, match.Programme, match.Reference }.Where(v => !string.IsNullOrWhiteSpace(v)))</span></li>
+                                }
+                            </ul>
+                        }
+                        <h3 class="h6 mt-2">Legal entities (GLEIF)</h3>
+                        @if (org.Entities.Count == 0)
+                        {
+                            <p class="small text-secondary">No LEI records match.</p>
+                        }
+                        else
+                        {
+                            <ul class="small threat-intel-links mb-0">
+                                @foreach (var entity in org.Entities)
+                                {
+                                    <li><a href="@entity.Url" target="_blank" rel="noopener noreferrer">@entity.LegalName</a>
+                                        <span class="text-secondary">@string.Join(" · ", new[] { entity.Jurisdiction, entity.City, entity.Status?.ToLowerInvariant(), entity.ParentName is null ? null : $"parent: {entity.ParentName}" }.Where(v => !string.IsNullOrWhiteSpace(v)))</span></li>
+                                }
+                            </ul>
+                        }
+                        @if (org.Errors.Count > 0)
+                        {
+                            <p class="small text-secondary mt-2 mb-0">@string.Join(" ", org.Errors)</p>
+                        }
+                    }
+                    else
+                    {
+                        <p class="small text-secondary mb-0">Screens a name against the official US (OFAC), UK and EU sanctions lists and finds its legal entity record and parent company.</p>
+                    }
+                </div>
+            </div>
+            <div class="card">
+                <div class="card-header"><h2 class="threat-intel-card-title"><i class="bi bi-people" aria-hidden="true"></i> Threat actor lookup</h2></div>
+                <div class="card-body">
+                    <form class="d-flex flex-wrap gap-2 mb-2" @onsubmit="SearchActorsAsync">
+                        <input class="form-control threat-intel-cve-input" placeholder="APT28, Lazarus, Scattered Spider…" aria-label="Threat actor name or alias"
+                               value="@_actorQuery" @oninput="e => _actorQuery = e.Value?.ToString() ?? string.Empty" />
+                        <button type="submit" class="btn btn-primary" disabled="@(_actorsLoading || string.IsNullOrWhiteSpace(_actorQuery))">Look up</button>
+                    </form>
+                    @if (_actorsLoading)
+                    {
+                        <LoadingIndicator Message="Searching the MISP galaxy…" />
+                    }
+                    else if (_actorError is not null)
+                    {
+                        <p class="small text-secondary mb-0">@_actorError</p>
+                    }
+                    else if (_actors is { Count: 0 })
+                    {
+                        <p class="small text-secondary mb-0">No actor by that name or alias.</p>
+                    }
+                    else if (_actors is { } actors)
+                    {
+                        @foreach (var actor in actors)
+                        {
+                            <details class="threat-intel-actor" open="@(actors.Count == 1)">
+                                <summary><span class="fw-semibold">@actor.Name</span>
+                                    <span class="small text-secondary">@string.Join(" · ", new[] { actor.Country, actor.SuspectedSponsor is null ? null : $"suspected sponsor: {actor.SuspectedSponsor}" }.Where(v => v is not null))</span></summary>
+                                @if (actor.Aliases.Count > 0)
+                                {
+                                    <p class="small mb-1"><span class="text-secondary">Also known as</span> @string.Join(", ", actor.Aliases.Take(12))</p>
+                                }
+                                @if (!string.IsNullOrWhiteSpace(actor.Description))
+                                {
+                                    <p class="small mb-1">@actor.Description</p>
+                                }
+                                @if (actor.TargetCategories.Count > 0)
+                                {
+                                    <p class="small mb-1"><span class="text-secondary">Targets</span> @string.Join(", ", actor.TargetCategories)</p>
+                                }
+                                @if (actor.Victims.Count > 0)
+                                {
+                                    <p class="small mb-1"><span class="text-secondary">Suspected victims</span> @string.Join(", ", actor.Victims.Take(12))@(actor.Victims.Count > 12 ? $" and {actor.Victims.Count - 12} more" : "")</p>
+                                }
+                                @foreach (var reference in actor.References.Take(4))
+                                {
+                                    <a class="small d-block text-break" href="@reference" target="_blank" rel="noopener noreferrer">@reference</a>
+                                }
+                            </details>
+                        }
+                    }
+                    else
+                    {
+                        <p class="small text-secondary mb-0">Aliases, suspected sponsor, targets and references for about 1,100 groups, from the MISP galaxy.</p>
+                    }
                 </div>
             </div>
             <div class="card">
@@ -402,7 +530,7 @@
             <div class="card threat-intel-main">
                 <div class="card-body">
                     <form class="threat-intel-search" @onsubmit="InvestigateAsync">
-                        <input class="form-control threat-intel-omnibox" placeholder="IP, domain, URL, file hash (MD5/SHA-1/SHA-256) or CVE id"
+                        <input class="form-control threat-intel-omnibox" placeholder="IP, domain, URL, email, hash, CVE, ASN, IP range or crypto address"
                                aria-label="Indicator to investigate" aria-describedby="ti-detected"
                                value="@_investigateTarget" @oninput="e => _investigateTarget = e.Value?.ToString() ?? string.Empty" />
                         <span id="ti-detected" class="threat-intel-kind @(DetectedKind is null ? "is-unknown" : "")" aria-live="polite">
@@ -412,6 +540,65 @@
                             @(_investigating ? "Looking up…" : "Investigate")
                         </button>
                     </form>
+                    <button type="button" class="btn btn-link btn-sm p-0 mb-2 gws-touch-link" aria-expanded="@_batchOpen" @onclick="() => _batchOpen = !_batchOpen">
+                        <i class="bi bi-list-check" aria-hidden="true"></i> @(_batchOpen ? "Hide the list check" : "Check a list, or pull indicators out of pasted text")
+                    </button>
+                    @if (_batchOpen)
+                    {
+                        <div class="threat-intel-batch">
+                            <label class="form-label small text-secondary" for="ti-batch-text">Paste indicators, a report, an email or a log. Defanged values are fine.</label>
+                            <textarea id="ti-batch-text" class="form-control font-monospace mb-2" rows="5" value="@_batchText" @oninput="e => _batchText = e.Value?.ToString() ?? string.Empty"></textarea>
+                            <div class="d-flex flex-wrap gap-2 mb-2">
+                                <button type="button" class="btn btn-outline-primary btn-sm" disabled="@string.IsNullOrWhiteSpace(_batchText)" @onclick="ExtractBatch">Find indicators</button>
+                                @if (_batchRows.Count > 0)
+                                {
+                                    <button type="button" class="btn btn-primary btn-sm" disabled="@_batchRunning" @onclick="QuickCheckBatchAsync">
+                                        @(_batchRunning ? $"Checking {_batchRows.Count(r => r.Result is not null)} of {_batchRows.Count}…" : $"Quick check all {_batchRows.Count}")
+                                    </button>
+                                }
+                            </div>
+                            @if (_batchRows.Count > 0)
+                            {
+                                <p class="small text-secondary mb-1">
+                                    Found @string.Join(", ", _batchRows.GroupBy(r => r.Indicator.Kind).Select(g => $"{g.Count()} {KindLabel(g.Key.ToString())}")).
+                                    The quick check asks the threat feeds and blocklists; Investigate runs every source for one.
+                                </p>
+                                <div class="table-responsive">
+                                    <table class="table table-sm align-middle mb-0 threat-intel-batch-table">
+                                        <thead><tr><th>Indicator</th><th>Type</th><th>Quick check</th><th></th></tr></thead>
+                                        <tbody>
+                                            @foreach (var row in _batchRows)
+                                            {
+                                                <tr>
+                                                    <td class="text-break"><code>@ThreatInvestigationMarkdown.Defang(row.Indicator.Value)</code></td>
+                                                    <td class="text-nowrap small">@KindLabel(row.Indicator.Kind.ToString())</td>
+                                                    <td class="small">
+                                                        @if (row.Result is null)
+                                                        {
+                                                            <span class="text-secondary">@(row.Checkable ? "Not checked" : "Investigate for detail")</span>
+                                                        }
+                                                        else if (row.Result.Count == 0)
+                                                        {
+                                                            <span class="badge bg-success-subtle text-success-emphasis">Not listed</span>
+                                                        }
+                                                        else
+                                                        {
+                                                            <span class="badge bg-danger">Listed</span> @string.Join(", ", row.Result.Select(m => m.Feed).Distinct())
+                                                        }
+                                                    </td>
+                                                    <td><button type="button" class="btn btn-link btn-sm p-0" @onclick="() => PivotAsync(row.Indicator.Value)">Investigate</button></td>
+                                                </tr>
+                                            }
+                                        </tbody>
+                                    </table>
+                                </div>
+                            }
+                            else if (_batchExtracted)
+                            {
+                                <p class="small text-secondary mb-0">No indicators found in that text.</p>
+                            }
+                        </div>
+                    }
                 @if (_investigationError is not null)
                 {
                     <div class="alert alert-warning py-2 small">@_investigationError</div>
@@ -425,7 +612,29 @@
                             <span class="fw-semibold text-break">@current.Query</span>
                             <div class="small text-secondary">@current.Summary</div>
                         </div>
-                        <div class="d-flex gap-2">
+                        <div class="d-flex flex-wrap gap-2">
+                            @if (_openCases.Count > 0)
+                            {
+                                <select class="form-select form-select-sm w-auto" aria-label="Case to add this lookup to" value="@_caseChoice" @onchange="e => _caseChoice = e.Value?.ToString() ?? string.Empty">
+                                    @foreach (var openCase in _openCases)
+                                    {
+                                        <option value="@openCase.Id">@openCase.Title</option>
+                                    }
+                                </select>
+                                <button type="button" class="btn btn-sm btn-outline-secondary" disabled="@_addingToCase" @onclick="() => AddToCaseAsync(current.Id)">
+                                    <i class="bi bi-folder-plus" aria-hidden="true"></i> Add to case
+                                </button>
+                            }
+                            else
+                            {
+                                <button type="button" class="btn btn-sm btn-outline-secondary" @onclick='() => SelectTab("cases")'><i class="bi bi-folder-plus" aria-hidden="true"></i> Open a case</button>
+                            }
+                            @if (_currentHost is not null && _website is null)
+                            {
+                                <button type="button" class="btn btn-sm btn-outline-secondary" disabled="@_websiteLoading" @onclick="LoadWebsiteReportAsync">
+                                    <i class="bi bi-window" aria-hidden="true"></i> @(_websiteLoading ? "Checking the site…" : "Website report")
+                                </button>
+                            }
                             @if (current.ExportedWikiPageId is { } exportedId)
                             {
                                 <a class="btn btn-sm btn-outline-secondary" href="/admin/sentinel?page=@exportedId"><i class="bi bi-journal-text"></i> Open in Sentinel</a>
@@ -438,6 +647,30 @@
                             }
                         </div>
                     </div>
+                    <nav class="threat-intel-pivots" aria-label="Open in another service">
+                        <span class="small text-secondary">Open in</span>
+                        @foreach (var link in ThreatPivotLinks.For(ThreatIndicatorClassifier.Classify(current.Query)))
+                        {
+                            <a class="threat-intel-pivot-link gws-touch-link" href="@link.Url" target="_blank" rel="noopener noreferrer">@link.Name</a>
+                        }
+                    </nav>
+                    @if (_knownFile is { } known)
+                    {
+                        <p class="small mb-3"><span class="badge bg-success-subtle text-success-emphasis">Known file</span>
+                            <span>@(known.FileName ?? "Unnamed file")@(known.ProductName is null ? "" : $" from {known.ProductName}")</span>
+                            <span class="text-secondary">· @known.Source, through CIRCL hashlookup. A shipped file, not a verdict on how it's used.</span></p>
+                    }
+                    else if (_knownFileChecked)
+                    {
+                        <p class="small mb-3"><span class="badge bg-secondary-subtle text-secondary-emphasis">Not a known file</span>
+                            <span class="text-secondary">CIRCL hashlookup (NSRL and Windows builds) doesn't list this hash.</span></p>
+                    }
+                }
+
+                @if (_caseMessage is not null && _currentInvestigation is not null)
+                {
+                    <p class="small mb-2"><i class="bi bi-folder-check" aria-hidden="true"></i> @_caseMessage
+                        <button type="button" class="btn btn-link btn-sm p-0" @onclick='() => SelectTab("cases")'>Open the case</button></p>
                 }
 
                 @if (_matches.Count > 0)
@@ -459,13 +692,13 @@
                 }
                 else if (_currentInvestigation is not null && _matchesChecked)
                 {
-                    <p class="small mb-3"><span class="badge bg-success-subtle text-success-emphasis">Not in abuse.ch feeds</span>
-                        <span class="text-secondary">No recent botnet C2, URLhaus, ThreatFox or MalwareBazaar entry names it.</span></p>
+                    <p class="small mb-3"><span class="badge bg-success-subtle text-success-emphasis">Not in threat feeds</span>
+                        <span class="text-secondary">No recent abuse.ch entry (botnet C2, URLhaus, ThreatFox, MalwareBazaar) and no public blocklist or phishing feed names it.</span></p>
                 }
 
                 @if (_investigatedCve is { } investigatedCve)
                 {
-                    @RenderCve(investigatedCve, closable: false)
+                    @RenderCve(investigatedCve, closable: false, _investigatedExploits)
                 }
 
                 @if (_investigateResult is { } result)
@@ -510,7 +743,7 @@
                         <ul class="small mb-2">
                             @foreach (var record in result.DnsRecords)
                             {
-                                <li><span class="badge bg-secondary-subtle text-secondary-emphasis">@record.RecordType</span> @record.Value</li>
+                                <li><span class="badge bg-secondary-subtle text-secondary-emphasis">@record.RecordType</span> @Pivot(record.Value, ThreatPivotLinks.PivotTarget(record.RecordType, record.Value))</li>
                             }
                         </ul>
                     }
@@ -524,7 +757,7 @@
                             <dt class="col-4">Valid</dt><dd class="col-8">@tls.NotBefore.ToString("dd-MM-yy") &ndash; @tls.NotAfter.ToString("dd-MM-yy")</dd>
                             @if (tls.SubjectAlternativeNames.Count > 0)
                             {
-                                <dt class="col-4">SANs</dt><dd class="col-8">@string.Join(", ", tls.SubjectAlternativeNames)</dd>
+                                <dt class="col-4">SANs</dt><dd class="col-8">@PivotList(tls.SubjectAlternativeNames)</dd>
                             }
                         </dl>
                     }
@@ -591,7 +824,7 @@
                                 <dd class="col-8">@(internetDb.Ports.Count == 0 ? "None seen by Shodan" : string.Join(", ", internetDb.Ports))</dd>
                                 @if (internetDb.Hostnames.Count > 0)
                                 {
-                                    <dt class="col-4">Hostnames</dt><dd class="col-8 text-break">@string.Join(", ", internetDb.Hostnames.Take(8))</dd>
+                                    <dt class="col-4">Hostnames</dt><dd class="col-8 text-break">@PivotList(internetDb.Hostnames.Take(8))</dd>
                                 }
                                 @if (internetDb.Tags.Count > 0)
                                 {
@@ -619,7 +852,7 @@
                         @if (exposure.CertificateHostnames.Count > 0)
                         {
                             <h6 class="mt-2">Hostnames in certificate logs (@exposure.CertificateHostnames.Count)</h6>
-                            <p class="small text-break mb-2">@string.Join(", ", exposure.CertificateHostnames.Take(60))@(exposure.CertificateHostnames.Count > 60 ? ", …" : "")</p>
+                            <p class="small text-break mb-2">@PivotList(exposure.CertificateHostnames.Take(60))@(exposure.CertificateHostnames.Count > 60 ? ", …" : "")</p>
                         }
                         @if (exposure.Archive is { } archive && (archive.FirstSnapshot is not null || archive.LastSnapshot is not null))
                         {
@@ -645,6 +878,250 @@
                         }
                     }
                 }
+                    @if (_network is { } network && !_investigating)
+                    {
+                        <h6 class="mt-3">Network@(network.IpAddress == _currentInvestigation?.Query ? "" : $" hosting {network.IpAddress}")</h6>
+                        <dl class="row small mb-2">
+                            @if (network.Asn is { } asn)
+                            {
+                                <dt class="col-4">Origin AS</dt><dd class="col-8">AS@(asn)@(network.AsHolder is null ? "" : $" · {network.AsHolder}")</dd>
+                            }
+                            @if (network.Prefix is not null)
+                            {
+                                <dt class="col-4">Prefix</dt><dd class="col-8">@network.Prefix</dd>
+                            }
+                            @if (network.Operator is { } op)
+                            {
+                                <dt class="col-4">Operator</dt>
+                                <dd class="col-8">@op.Name@(op.NetworkType is null ? "" : $" · {op.NetworkType}")@(op.Scope is null ? "" : $" · {op.Scope}")
+                                    @if (op.Website is { } site && Uri.TryCreate(site, UriKind.Absolute, out var siteUri) && siteUri.Scheme is "https" or "http")
+                                    {
+                                        <span> · <a href="@siteUri" target="_blank" rel="noopener noreferrer">website</a></span>
+                                    }
+                                </dd>
+                            }
+                            @if (network.Registry is not null || network.Country is not null)
+                            {
+                                <dt class="col-4">Registry</dt>
+                                <dd class="col-8">@string.Join(" · ", new[] { network.Registry?.ToUpperInvariant(), network.Country, network.Allocated?.ToGwsDate() is { } allocated ? $"allocated {allocated}" : null }.Where(v => v is not null))</dd>
+                            }
+                            @if (network.Routing is { } routing)
+                            {
+                                <dt class="col-4">Routing</dt>
+                                <dd class="col-8">
+                                    @(routing.FirstSeen is { } firstSeen ? $"first routed {firstSeen.ToGwsDate()}{(routing.FirstOriginAsn is { } origin && origin != network.Asn ? $" by AS{origin}" : "")}" : "")
+                                    @(routing.TotalRisPeers > 0 ? $" · seen by {routing.RisPeersSeeing} of {routing.TotalRisPeers} RIPE RIS peers" : "")
+                                </dd>
+                            }
+                            @if (network.AbuseContacts.Count > 0)
+                            {
+                                <dt class="col-4">Report abuse</dt>
+                                <dd class="col-8 text-break">
+                                    @foreach (var contact in network.AbuseContacts)
+                                    {
+                                        <a class="me-2" href="mailto:@contact?subject=@Uri.EscapeDataString($"Abuse report: {network.IpAddress}")">@contact</a>
+                                    }
+                                </dd>
+                            }
+                        </dl>
+                        @if (network.Errors.Count > 0)
+                        {
+                            <p class="small text-secondary mb-0">@string.Join(" ", network.Errors)</p>
+                        }
+                    }
+
+                    @if (_asn is { } asInfo && !_investigating)
+                    {
+                        <h6 class="mt-3">AS@(asInfo.Asn)</h6>
+                        <dl class="row small mb-2">
+                            <dt class="col-4">Holder</dt><dd class="col-8">@(asInfo.Holder ?? "Unknown")@(asInfo.Announced == false ? " · not announced now" : "")</dd>
+                            @if (asInfo.Registry is not null || asInfo.Country is not null)
+                            {
+                                <dt class="col-4">Registry</dt>
+                                <dd class="col-8">@string.Join(" · ", new[] { asInfo.Registry?.ToUpperInvariant(), asInfo.Country, asInfo.Allocated?.ToGwsDate() is { } allocated ? $"allocated {allocated}" : null }.Where(v => v is not null))</dd>
+                            }
+                            @if (asInfo.PrefixesV4 is not null || asInfo.PrefixesV6 is not null)
+                            {
+                                <dt class="col-4">Announces</dt><dd class="col-8">@(asInfo.PrefixesV4 ?? 0) IPv4 and @(asInfo.PrefixesV6 ?? 0) IPv6 prefixes</dd>
+                            }
+                            @if (asInfo.Operator is { } asnOp)
+                            {
+                                <dt class="col-4">Operator</dt><dd class="col-8">@asnOp.Name@(asnOp.NetworkType is null ? "" : $" · {asnOp.NetworkType}")@(asnOp.PeeringPolicy is null ? "" : $" · {asnOp.PeeringPolicy} peering")</dd>
+                            }
+                        </dl>
+                        <nav class="threat-intel-pivots" aria-label="Open the AS elsewhere">
+                            <span class="small text-secondary">Open in</span>
+                            <a class="threat-intel-pivot-link gws-touch-link" href="https://bgp.he.net/AS@(asInfo.Asn)" target="_blank" rel="noopener noreferrer">Hurricane Electric BGP</a>
+                            <a class="threat-intel-pivot-link gws-touch-link" href="https://stat.ripe.net/AS@(asInfo.Asn)" target="_blank" rel="noopener noreferrer">RIPEstat</a>
+                            <a class="threat-intel-pivot-link gws-touch-link" href="https://www.peeringdb.com/asn/@(asInfo.Asn)" target="_blank" rel="noopener noreferrer">PeeringDB</a>
+                            <a class="threat-intel-pivot-link gws-touch-link" href="https://www.shodan.io/search?query=asn%3AAS@(asInfo.Asn)" target="_blank" rel="noopener noreferrer">Shodan</a>
+                        </nav>
+                    }
+
+                    @if (_crypto is { } crypto && !_investigating)
+                    {
+                        <h6 class="mt-3">@crypto.Chain address</h6>
+                        @foreach (var match in crypto.Sanctions)
+                        {
+                            <div class="alert alert-danger py-2 small">
+                                <strong>On the @match.List sanctions list:</strong> @match.Name@(match.Programme is null ? "" : $" ({match.Programme})").
+                                Sending to or receiving from this address may be prohibited. <a href="@match.Url" target="_blank" rel="noopener noreferrer">The listing</a>
+                            </div>
+                        }
+                        <dl class="row small mb-2">
+                            <dt class="col-4">Balance</dt><dd class="col-8">@(crypto.Balance is { } balance ? $"{balance:0.########} {crypto.Unit}" : "Unknown")</dd>
+                            @if (crypto.TotalReceived is { } received)
+                            {
+                                <dt class="col-4">Received in all</dt><dd class="col-8">@($"{received:0.########} {crypto.Unit}")</dd>
+                            }
+                            @if (crypto.TransactionCount is { } txCount)
+                            {
+                                <dt class="col-4">Transactions</dt><dd class="col-8">@txCount.ToString("N0", System.Globalization.CultureInfo.InvariantCulture)</dd>
+                            }
+                            @if (crypto.Label is not null)
+                            {
+                                <dt class="col-4">Label</dt><dd class="col-8">@crypto.Label</dd>
+                            }
+                        </dl>
+                        <nav class="threat-intel-pivots" aria-label="Open the address elsewhere">
+                            <span class="small text-secondary">Open in</span>
+                            <a class="threat-intel-pivot-link gws-touch-link" href="@crypto.ExplorerUrl" target="_blank" rel="noopener noreferrer">Explorer</a>
+                            <a class="threat-intel-pivot-link gws-touch-link" href="https://www.chainabuse.com/address/@crypto.Address" target="_blank" rel="noopener noreferrer">Chainabuse reports</a>
+                        </nav>
+                    }
+
+                    @if (_emailSecurity is { } mailCheck && !_investigating)
+                    {
+                        <h6 class="mt-3">Mail domain</h6>
+                        <p class="small mb-2">
+                            <span class="badge @(mailCheck.Grade is "A" or "B" ? "bg-success-subtle text-success-emphasis" : "bg-warning-subtle text-warning-emphasis")">Grade @mailCheck.Grade</span>
+                            @mailCheck.Domain · @(mailCheck.DmarcPolicy is null ? "no DMARC policy, so mail can be spoofed in its name" : $"DMARC {mailCheck.DmarcPolicy}")
+                            · @(mailCheck.MxHosts.Count == 0 ? "no mail servers" : $"{mailCheck.MxHosts.Count} mail server{(mailCheck.MxHosts.Count == 1 ? "" : "s")}")
+                        </p>
+                        <p class="small text-secondary">Breach checks for your own addresses are under My exposure.</p>
+                    }
+
+                    @if (_website is { } siteReport && !_investigating)
+                    {
+                        <h6 class="mt-3">Website</h6>
+                        <dl class="row small mb-2">
+                            @if (siteReport.Observatory is { } grade)
+                            {
+                                <dt class="col-4">Security grade</dt>
+                                <dd class="col-8"><span class="badge @(grade.Grade.StartsWith('A') ? "bg-success-subtle text-success-emphasis" : grade.Grade.StartsWith('B') ? "bg-info-subtle text-info-emphasis" : "bg-warning-subtle text-warning-emphasis")">@grade.Grade</span>
+                                    @grade.Score/100, @grade.TestsPassed of @(grade.TestsPassed + grade.TestsFailed) tests passed · <a href="@grade.DetailsUrl" target="_blank" rel="noopener noreferrer">MDN Observatory</a></dd>
+                            }
+                            @if (siteReport.Redirects.Count > 0)
+                            {
+                                <dt class="col-4">Redirects</dt>
+                                <dd class="col-8 text-break">
+                                    @foreach (var (hop, index) in siteReport.Redirects.Select((h, i) => (h, i)))
+                                    {
+                                        <div><span class="text-secondary">@(index + 1).</span> @hop.StatusCode <code>@ThreatInvestigationMarkdown.Defang(hop.Url)</code></div>
+                                    }
+                                </dd>
+                            }
+                            @if (siteReport.SecurityHeaders.Count > 0)
+                            {
+                                <dt class="col-4">Security headers</dt>
+                                <dd class="col-8">
+                                    @foreach (var header in siteReport.SecurityHeaders)
+                                    {
+                                        <span class="badge me-1 mb-1 @(header.Present ? "bg-success-subtle text-success-emphasis" : "bg-secondary-subtle text-secondary-emphasis")" title="@(header.Value ?? "Not sent")">@(header.Present ? "✓" : "✗") @header.Header</span>
+                                    }
+                                </dd>
+                            }
+                            @if (siteReport.Technologies.Count > 0)
+                            {
+                                <dt class="col-4">Technologies</dt>
+                                <dd class="col-8">@string.Join(", ", siteReport.Technologies.Select(t => t.Version is null ? t.Name : $"{t.Name} {t.Version}"))</dd>
+                            }
+                            @if (siteReport.FaviconHash is { } faviconHash)
+                            {
+                                <dt class="col-4">Favicon hash</dt>
+                                <dd class="col-8"><code>@faviconHash</code> · <a href="https://www.shodan.io/search?query=http.favicon.hash%3A@faviconHash" target="_blank" rel="noopener noreferrer">other servers with this icon</a></dd>
+                            }
+                            <dt class="col-4">security.txt</dt>
+                            <dd class="col-8">
+                                @if (siteReport.SecurityTxtUrl is { } securityTxt)
+                                {
+                                    <a href="@securityTxt" target="_blank" rel="noopener noreferrer">Published</a>
+                                }
+                                else
+                                {
+                                    <span class="text-secondary">Not published</span>
+                                }
+                            </dd>
+                        </dl>
+                        @if (siteReport.Errors.Count > 0)
+                        {
+                            <p class="small text-secondary">@string.Join(" ", siteReport.Errors)</p>
+                        }
+                    }
+
+                    @if (_activity is { } activity && !_investigating)
+                    {
+                        <h6 class="mt-3">Activity</h6>
+                        <dl class="row small mb-2">
+                            <dt class="col-4">SANS ISC</dt>
+                            <dd class="col-8">
+                                @if (activity.Isc is { Seen: true } isc)
+                                {
+                                    <span>@(isc.Reports ?? 0) report@(isc.Reports == 1 ? "" : "s")@(isc.Targets is { } targets ? $" against {targets} target{(targets == 1 ? "" : "s")}" : "")@(isc.FirstSeen is { } first ? $", {first.ToGwsDate()}" : "")@(isc.LastSeen is { } last ? $" to {last.ToGwsDate()}" : "")</span>
+                                    @if (isc.ThreatFeeds.Count > 0)
+                                    {
+                                        <div class="text-secondary">On @string.Join(", ", isc.ThreatFeeds.Take(8))@(isc.ThreatFeeds.Count > 8 ? $" and {isc.ThreatFeeds.Count - 8} more" : "")</div>
+                                    }
+                                }
+                                else if (activity.Isc is not null)
+                                {
+                                    <span class="text-secondary">No attack reports</span>
+                                }
+                                else
+                                {
+                                    <span class="text-secondary">Didn't answer</span>
+                                }
+                            </dd>
+                            <dt class="col-4">GreyNoise</dt>
+                            <dd class="col-8">
+                                @if (activity.GreyNoise is { } gn)
+                                {
+                                    @if (gn.Riot)
+                                    {
+                                        <span class="badge bg-success-subtle text-success-emphasis">Known benign service</span> @gn.Name
+                                    }
+                                    else if (gn.Noise)
+                                    {
+                                        <span class="badge @(gn.Classification == "malicious" ? "bg-danger" : "bg-warning-subtle text-warning-emphasis")">Scanning the internet</span>
+                                        <span>@(gn.Classification ?? "unclassified")@(gn.LastSeen is { } seen ? $", last seen {seen.ToGwsDate()}" : "")</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="text-secondary">Not seen scanning the internet</span>
+                                    }
+                                    <a class="ms-1" href="@gn.Link" target="_blank" rel="noopener noreferrer">details</a>
+                                }
+                                else
+                                {
+                                    <span class="text-secondary">No answer (about ten free lookups a day)</span>
+                                }
+                            </dd>
+                            @if (activity.TorRelays.Count > 0)
+                            {
+                                <dt class="col-4">Tor relays</dt>
+                                <dd class="col-8">
+                                    @foreach (var relay in activity.TorRelays.Take(5))
+                                    {
+                                        <div>
+                                            <a href="https://metrics.torproject.org/rs.html#details/@relay.Fingerprint" target="_blank" rel="noopener noreferrer">@relay.Nickname</a>
+                                            <span class="text-secondary">@(relay.IsExit ? "exit" : "relay") · @(relay.Running ? "running" : "offline")@(relay.FirstSeen is { } since ? $" · since {since.ToGwsDate()}" : "")</span>
+                                        </div>
+                                    }
+                                </dd>
+                            }
+                        </dl>
+                    }
+
                     @if (_investigating)
                     {
                         <LoadingIndicator Message="Asking every source…" />
@@ -699,6 +1176,7 @@
     private static readonly (string Key, string Label, string Icon)[] Tabs =
     [
         ("investigate", "Investigate", "bi-search"),
+        ("cases", "Cases", "bi-folder2-open"),
         ("signals", "Signals", "bi-broadcast"),
         ("exposure", "My exposure", "bi-shield-check"),
         ("toolbox", "Toolbox", "bi-tools"),
@@ -708,6 +1186,16 @@
     // ?view= opens a tab directly, so a link or bookmark can land on Signals or Terminal.
     [SupplyParameterFromQuery(Name = "view")]
     public string? View { get; set; }
+
+    // ?investigation=<id> reopens a saved lookup (a case links back to its lookups this way).
+    [SupplyParameterFromQuery(Name = "investigation")]
+    public Guid? InvestigationId { get; set; }
+
+    private IReadOnlyList<ThreatCaseSummary> _openCases = [];
+    private string _caseChoice = string.Empty;
+    private bool _addingToCase;
+    private Guid? _openCaseId;
+    private string? _caseMessage;
 
     private string _tab = "investigate";
 
@@ -735,6 +1223,42 @@
     private IReadOnlyList<IndicatorMatch> _matches = [];
     private bool _matchesChecked;
     private CveDetail? _investigatedCve;
+    private ExploitIntel? _investigatedExploits;
+    private NetworkIntelResult? _network;
+    private IpActivityResult? _activity;
+    private AsnIntelResult? _asn;
+    private CryptoAddressInfo? _crypto;
+    private EmailSecurityReport? _emailSecurity;
+    private WebsiteReport? _website;
+    private bool _websiteLoading;
+    // The domain a website report can be run for (a domain, URL or email's host).
+    private string? _currentHost;
+
+    private sealed class BatchRow(ClassifiedIndicator indicator)
+    {
+        public ClassifiedIndicator Indicator { get; } = indicator;
+        public bool Checkable => Indicator.Kind is IndicatorKind.IpAddress or IndicatorKind.Domain or IndicatorKind.Url or IndicatorKind.Email
+            or IndicatorKind.Md5 or IndicatorKind.Sha1 or IndicatorKind.Sha256;
+        public IReadOnlyList<IndicatorMatch>? Result { get; set; }
+    }
+
+    private bool _batchOpen;
+    private string _batchText = string.Empty;
+    private bool _batchExtracted;
+    private bool _batchRunning;
+    private List<BatchRow> _batchRows = [];
+
+    private string _actorQuery = string.Empty;
+    private bool _actorsLoading;
+    private string? _actorError;
+    private IReadOnlyList<ThreatActor>? _actors;
+
+    private string _organisationQuery = string.Empty;
+    private bool _organisationLoading;
+    private OrganisationSearchResult? _organisation;
+    private KnownFile? _knownFile;
+    private bool _knownFileChecked;
+    private ExploitIntel? _cveExploits;
     private bool _exporting;
     private IReadOnlyList<ThreatInvestigationView> _history = [];
 
@@ -777,9 +1301,40 @@
         // Each section renders as soon as its own source answers; the abuse.ch exports (~7MB
         // each on a cold cache) must not hold up the rest of the page.
         if (Tabs.Any(t => t.Key == View)) _tab = View!;
+        await LoadCasesAsync();
+        if (InvestigationId is { } reopenId
+            && (await WorkspaceService.ListInvestigationsAsync(200)).FirstOrDefault(i => i.Id == reopenId) is { } saved)
+        {
+            _tab = "investigate";
+            await ReopenAsync(saved);
+        }
         Task[] feeds = [LoadPulsesAsync(), LoadBriefingsAsync(), LoadKevAsync(), LoadBreachesAsync(), LoadFreshFeedsAsync()];
         _feedsPending = feeds.Length;
         await Task.WhenAll(feeds.Select(f => Refresh(FeedLoaded(f))).Append(Refresh(LoadMalwareAsync())).Append(Refresh(LoadHistoryAsync())));
+    }
+
+    private async Task LoadCasesAsync()
+    {
+        try
+        {
+            _openCases = (await CaseService.ListAsync(await CurrentUserAccessor.GetCurrentUsernameAsync())).Where(c => c.Status == "open").ToList();
+            if (!_openCases.Any(c => c.Id.ToString() == _caseChoice)) _caseChoice = _openCases.FirstOrDefault()?.Id.ToString() ?? string.Empty;
+        }
+        catch (Exception ex) { Logger.LogError(ex, "Failed to load cases"); }
+    }
+
+    private async Task AddToCaseAsync(Guid investigationId)
+    {
+        if (!Guid.TryParse(_caseChoice, out var caseId)) return;
+        _addingToCase = true;
+        try
+        {
+            var added = await CaseService.AddInvestigationAsync(caseId, investigationId, await CurrentUserAccessor.GetCurrentUsernameAsync());
+            var caseTitle = _openCases.FirstOrDefault(c => c.Id == caseId)?.Title;
+            _caseMessage = added is null ? "That lookup couldn't be added." : $"Added to {caseTitle}.";
+            _openCaseId = caseId;
+        }
+        finally { _addingToCase = false; }
     }
 
     private void SelectTab(string key)
@@ -965,7 +1520,10 @@
         StateHasChanged();
         try
         {
+            _cveExploits = null;
+            var exploitsTask = ExploitService.GetAsync(_cveQuery);
             _cveDetail = await VulnerabilityService.GetCveDetailAsync(_cveQuery);
+            _cveExploits = _cveDetail is null ? null : await exploitsTask;
             if (_cveDetail is null) _cveError = $"'{_cveQuery}' isn't a CVE id - they look like CVE-2024-3400.";
         }
         catch (Exception ex)
@@ -1047,6 +1605,9 @@
             var matchesTask = indicator.Kind == IndicatorKind.Cve
                 ? Task.FromResult<IReadOnlyList<IndicatorMatch>>([])
                 : MalwareFeedService.FindMatchesAsync(indicator);
+            var blocklistTask = indicator.Kind == IndicatorKind.Cve
+                ? Task.FromResult<IReadOnlyList<IndicatorMatch>>([])
+                : BlocklistService.FindAsync(indicator);
             Task<DomainIntelResult>? domainTask = null;
             Task<ExposureIntelResult>? exposureTask = null;
             Task<CveDetail?>? cveTask = null;
@@ -1056,15 +1617,38 @@
                 exposureTask = ExposureService.InvestigateAsync(host);
             }
             if (indicator.Kind == IndicatorKind.Cve) cveTask = VulnerabilityService.GetCveDetailAsync(indicator.Value);
+            var exploitsTask = indicator.Kind == IndicatorKind.Cve ? ExploitService.GetAsync(indicator.Value) : null;
+            var knownFileTask = indicator.Kind is IndicatorKind.Md5 or IndicatorKind.Sha1 or IndicatorKind.Sha256
+                ? KnownFileService.LookupAsync(indicator.Kind, indicator.Value)
+                : null;
+            var networkTask = indicator.Kind == IndicatorKind.IpAddress ? NetworkService.InvestigateAsync(indicator.Value) : null;
+            var activityTask = indicator.Kind == IndicatorKind.IpAddress ? ActivityService.InvestigateAsync(indicator.Value) : null;
+            if (indicator.Kind == IndicatorKind.Cidr) networkTask = NetworkService.InvestigateAsync(System.Net.IPNetwork.Parse(indicator.Value).BaseAddress.ToString());
+            var asnTask = indicator.Kind == IndicatorKind.Asn && int.TryParse(indicator.Value[2..], out var asnNumber) ? NetworkService.InvestigateAsnAsync(asnNumber) : null;
+            var cryptoTask = indicator.Kind is IndicatorKind.BitcoinAddress or IndicatorKind.EthereumAddress ? CryptoService.LookupAsync(indicator) : null;
+            var emailSecurityTask = indicator.Kind == IndicatorKind.Email && indicator.Host is { } mailDomain ? EmailSecurityService.CheckAsync(mailDomain) : null;
 
             await Task.WhenAll(new Task?[] { matchesTask, domainTask, exposureTask, cveTask }.OfType<Task>());
-            _matches = await matchesTask;
+            _matches = [.. await matchesTask, .. await blocklistTask];
             _matchesChecked = indicator.Kind != IndicatorKind.Cve;
             _investigateResult = domainTask is null ? null : await domainTask;
             _exposureResult = exposureTask is null ? null : await exposureTask;
             _investigatedCve = cveTask is null ? null : await cveTask;
+            _investigatedExploits = exploitsTask is null ? null : await exploitsTask;
+            _knownFile = knownFileTask is null ? null : await knownFileTask;
+            _knownFileChecked = knownFileTask is not null;
+            // A domain's network is the one hosting its first address.
+            networkTask ??= _investigateResult?.DnsRecords.FirstOrDefault(r => r.RecordType == "A") is { } address
+                ? NetworkService.InvestigateAsync(address.Value)
+                : null;
+            _network = networkTask is null ? null : await networkTask;
+            _activity = activityTask is null ? null : await activityTask;
+            _asn = asnTask is null ? null : await asnTask;
+            _crypto = cryptoTask is null ? null : await cryptoTask;
+            _emailSecurity = emailSecurityTask is null ? null : await emailSecurityTask;
+            _currentHost = indicator.Kind is IndicatorKind.Domain or IndicatorKind.Url or IndicatorKind.Email ? indicator.Host : null;
 
-            var snapshot = new ThreatInvestigationSnapshot(_investigateResult, _exposureResult, _investigatedCve, _matches);
+            var snapshot = new ThreatInvestigationSnapshot(_investigateResult, _exposureResult, _investigatedCve, _matches, _network, _investigatedExploits, _knownFile, _activity, _asn, _crypto, null, _emailSecurity);
             var user = await CurrentUserAccessor.GetCurrentUsernameAsync();
             _currentInvestigation = await WorkspaceService.SaveInvestigationAsync(
                 indicator.Value, indicator.Kind, Summarize(indicator, snapshot), snapshot, user);
@@ -1083,12 +1667,23 @@
 
     private void ClearInvestigation()
     {
+        _caseMessage = null;
         _currentInvestigation = null;
         _investigateResult = null;
         _exposureResult = null;
         _investigatedCve = null;
         _matches = [];
         _matchesChecked = false;
+        _investigatedExploits = null;
+        _network = null;
+        _activity = null;
+        _asn = null;
+        _crypto = null;
+        _emailSecurity = null;
+        _website = null;
+        _currentHost = null;
+        _knownFile = null;
+        _knownFileChecked = false;
     }
 
     private static string Summarize(ClassifiedIndicator indicator, ThreatInvestigationSnapshot snapshot)
@@ -1097,17 +1692,27 @@
         if (snapshot.Matches.Count > 0)
             parts.Add($"in threat feeds: {string.Join(", ", snapshot.Matches.Select(m => m.Feed).Distinct())}");
         else if (indicator.Kind != IndicatorKind.Cve)
-            parts.Add("not in abuse.ch feeds");
+            parts.Add("not in threat feeds or blocklists");
         if (snapshot.Exposure?.SpamhausDrop is not null) parts.Add("on Spamhaus DROP");
         if (snapshot.Exposure?.IsTorExitNode == true) parts.Add("Tor exit node");
         if (snapshot.Exposure?.IpExposure is { } ip)
             parts.Add($"{ip.Ports.Count} open port{(ip.Ports.Count == 1 ? "" : "s")}{(ip.Vulnerabilities.Count > 0 ? $", {ip.Vulnerabilities.Count} known CVEs" : "")}");
         if (snapshot.Domain?.Registration?.Registrar is { } registrar) parts.Add(registrar);
+        if (snapshot.Network is { Asn: { } asn } network) parts.Add($"AS{asn}{(network.AsHolder is null ? "" : $" {network.AsHolder}")}");
+        if (snapshot.KnownFile is not null) parts.Add("a known file (NSRL)");
+        if (snapshot.Activity?.GreyNoise is { Noise: true } noise) parts.Add($"GreyNoise: scanning, {noise.Classification ?? "unclassified"}");
+        if (snapshot.Activity?.Isc is { Seen: true } isc) parts.Add($"SANS ISC: {isc.Reports ?? 0} reports");
+        if (snapshot.Asn is { } asnInfo) parts.Add($"AS{asnInfo.Asn}{(asnInfo.Holder is null ? "" : $" {asnInfo.Holder}")}");
+        if (snapshot.Crypto is { } cryptoInfo)
+            parts.Add(cryptoInfo.Sanctions.Count > 0 ? $"on the {cryptoInfo.Sanctions[0].List} sanctions list" : $"{cryptoInfo.TransactionCount ?? 0} transactions");
+        if (snapshot.EmailSecurity is { } mailInfo) parts.Add($"mail domain grade {mailInfo.Grade}");
+        if (snapshot.Website?.Observatory is { } siteGrade) parts.Add($"site security grade {siteGrade.Grade}");
         if (snapshot.Cve is { } cve)
         {
             if (cve.CvssScore is { } score) parts.Add($"CVSS {score:0.0}");
             parts.Add(cve.KnownExploited is null ? "not on KEV" : "exploited in the wild");
         }
+        if (snapshot.Exploits?.HasPublicExploit == true) parts.Add("public exploit available");
         return parts.Count == 0 ? "No findings." : char.ToUpperInvariant(parts[0][0]) + string.Join("; ", parts)[1..] + ".";
     }
 
@@ -1126,6 +1731,17 @@
         _investigateResult = snapshot.Domain;
         _exposureResult = snapshot.Exposure;
         _investigatedCve = snapshot.Cve;
+        _investigatedExploits = snapshot.Exploits;
+        _network = snapshot.Network;
+        _activity = snapshot.Activity;
+        _asn = snapshot.Asn;
+        _crypto = snapshot.Crypto;
+        _emailSecurity = snapshot.EmailSecurity;
+        _website = snapshot.Website;
+        var reopened = ThreatIndicatorClassifier.Classify(item.Query);
+        _currentHost = reopened.Kind is IndicatorKind.Domain or IndicatorKind.Url or IndicatorKind.Email ? reopened.Host : null;
+        _knownFile = snapshot.KnownFile;
+        _knownFileChecked = item.Kind is nameof(IndicatorKind.Md5) or nameof(IndicatorKind.Sha1) or nameof(IndicatorKind.Sha256);
         _matches = snapshot.Matches;
         _matchesChecked = item.Kind != nameof(IndicatorKind.Cve);
     }
@@ -1166,10 +1782,113 @@
         nameof(IndicatorKind.Md5) => "MD5 hash",
         nameof(IndicatorKind.Sha1) => "SHA-1 hash",
         nameof(IndicatorKind.Sha256) => "SHA-256 hash",
+        nameof(IndicatorKind.Email) => "Email address",
+        nameof(IndicatorKind.Asn) => "ASN",
+        nameof(IndicatorKind.Cidr) => "IP range",
+        nameof(IndicatorKind.BitcoinAddress) => "Bitcoin address",
+        nameof(IndicatorKind.EthereumAddress) => "Ethereum address",
         _ => kind
     };
 
-    private RenderFragment RenderCve(CveDetail cveDetail, bool closable) =>
+    // A value from a result that can be investigated in turn becomes a chip; anything else stays text.
+    private RenderFragment Pivot(string text, string? target) => target is null
+        ? @<text>@text</text>
+        : @<button type="button" class="threat-intel-chip-link" title="Investigate @target" @onclick="() => PivotAsync(target)">@text</button>;
+
+    private RenderFragment PivotList(IEnumerable<string> values) => @<text>@foreach (var (value, index) in values.Select((v, i) => (v, i)))
+        {
+            @(index > 0 ? ", " : "")@Pivot(value, ThreatPivotLinks.PivotTarget("A", value))
+        }</text>;
+
+    private async Task LoadWebsiteReportAsync()
+    {
+        if (_currentHost is null || _currentInvestigation is null) return;
+        _websiteLoading = true;
+        StateHasChanged();
+        try
+        {
+            _website = await WebsiteService.GetAsync(_currentHost);
+            var snapshot = new ThreatInvestigationSnapshot(_investigateResult, _exposureResult, _investigatedCve, _matches, _network,
+                _investigatedExploits, _knownFile, _activity, _asn, _crypto, _website, _emailSecurity);
+            var indicator = ThreatIndicatorClassifier.Classify(_currentInvestigation.Query);
+            if (await WorkspaceService.UpdateInvestigationAsync(_currentInvestigation.Id, Summarize(indicator, snapshot), snapshot) is { } updated)
+                _currentInvestigation = updated;
+            await LoadHistoryAsync();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Website report failed for {Host}", _currentHost);
+            _investigationError = "The website report failed.";
+        }
+        finally
+        {
+            _websiteLoading = false;
+        }
+    }
+
+    private void ExtractBatch()
+    {
+        _batchRows = ThreatIndicatorExtractor.Extract(_batchText).Select(i => new BatchRow(i)).ToList();
+        _batchExtracted = true;
+    }
+
+    // Threat feeds and blocklists only, one at a time, so a long list doesn't flood the sources.
+    private async Task QuickCheckBatchAsync()
+    {
+        _batchRunning = true;
+        try
+        {
+            foreach (var row in _batchRows.Where(r => r.Checkable && r.Result is null))
+            {
+                var feeds = MalwareFeedService.FindMatchesAsync(row.Indicator);
+                var lists = BlocklistService.FindAsync(row.Indicator);
+                await Task.WhenAll(feeds, lists);
+                row.Result = [.. await feeds, .. await lists];
+                StateHasChanged();
+            }
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Batch check failed");
+            _investigationError = "The list check stopped partway; the rows checked so far are shown.";
+        }
+        finally
+        {
+            _batchRunning = false;
+        }
+    }
+
+    private async Task SearchActorsAsync()
+    {
+        _actorsLoading = true;
+        _actorError = null;
+        StateHasChanged();
+        try { _actors = await ActorService.SearchAsync(_actorQuery); }
+        catch (HttpRequestException ex) { _actorError = ex.Message; }
+        finally { _actorsLoading = false; }
+    }
+
+    private async Task SearchOrganisationAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_organisationQuery)) return;
+        _organisationLoading = true;
+        StateHasChanged();
+        try { _organisation = await OrganisationService.SearchAsync(_organisationQuery); }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Organisation search failed");
+            _organisation = new OrganisationSearchResult(_organisationQuery, [], [], ["The search failed."]);
+        }
+        finally { _organisationLoading = false; }
+    }
+
+    private async Task PivotAsync(string target)
+    {
+        _investigateTarget = target;
+        await InvestigateAsync();
+    }
+
+    private RenderFragment RenderCve(CveDetail cveDetail, bool closable, ExploitIntel? exploits) =>
 @<div class="border rounded p-3 mb-3 threat-intel-cve">
         <div class="d-flex justify-content-between align-items-start gap-2 flex-wrap">
             <a class="fw-semibold" href="https://nvd.nist.gov/vuln/detail/@cveDetail.CveId" target="_blank" rel="noopener">@cveDetail.CveId</a>
@@ -1209,6 +1928,55 @@
         @if (cveDetail.KnownExploited is { } kev && !string.IsNullOrWhiteSpace(kev.RequiredAction))
         {
             <p class="small mb-2"><strong>CISA required action:</strong> @kev.RequiredAction @(kev.DueDate is { } due ? $"(due {due:dd-MM-yy} for US federal agencies)" : "")</p>
+        }
+        @if (exploits is { CveId: var exploitsFor } && exploitsFor.Equals(cveDetail.CveId, StringComparison.OrdinalIgnoreCase))
+        {
+            <div class="threat-intel-exploits">
+                <div class="d-flex flex-wrap gap-2 mb-2">
+                    @if (exploits.HasPublicExploit)
+                    {
+                        <span class="badge bg-danger">Public exploit available</span>
+                    }
+                    else
+                    {
+                        <span class="badge bg-secondary-subtle text-secondary-emphasis">No public exploit found</span>
+                    }
+                    @if (exploits.Ssvc is { } ssvc)
+                    {
+                        <span class="badge bg-light text-dark border" title="CISA's SSVC decision points, from Vulnrichment">
+                            CISA SSVC: exploitation @(ssvc.Exploitation ?? "-") · automatable @(ssvc.Automatable ?? "-") · impact @(ssvc.TechnicalImpact ?? "-")
+                        </span>
+                    }
+                </div>
+                @if (exploits.HasPublicExploit)
+                {
+                    <ul class="small mb-2 threat-intel-exploit-list">
+                        @foreach (var exploit in exploits.ExploitDb.Take(5))
+                        {
+                            <li>Exploit-DB <a href="@exploit.Url" target="_blank" rel="noopener noreferrer">@exploit.Title</a>
+                                <span class="text-secondary">@string.Join(" · ", new[] { exploit.Type, exploit.Platform, exploit.Published?.ToGwsDate(), exploit.Verified ? "verified" : null }.Where(v => v is not null))</span></li>
+                        }
+                        @if (exploits.Template is { } template)
+                        {
+                            <li>Nuclei template <a href="@template.Url" target="_blank" rel="noopener noreferrer">@template.Name</a>
+                                <span class="text-secondary">@template.Severity · scanners can test for it automatically</span></li>
+                        }
+                        @foreach (var poc in exploits.GitHubPocs.Take(5))
+                        {
+                            <li>GitHub <a href="@poc.Url" target="_blank" rel="noopener noreferrer">@poc.FullName</a>
+                                <span class="text-secondary">@poc.Stars star@(poc.Stars == 1 ? "" : "s")@(poc.Created is { } created ? $" · {created.ToGwsDate()}" : "")</span></li>
+                        }
+                    </ul>
+                    @if (exploits.GitHubPocs.Count > 5 || exploits.ExploitDb.Count > 5)
+                    {
+                        <p class="small text-secondary mb-2">@exploits.ExploitDb.Count Exploit-DB entr@(exploits.ExploitDb.Count == 1 ? "y" : "ies") and @exploits.GitHubPocs.Count GitHub proof-of-concept repositor@(exploits.GitHubPocs.Count == 1 ? "y" : "ies") in all. Proof-of-concept code can itself be malicious; don't run it.</p>
+                    }
+                }
+                @if (exploits.Errors.Count > 0)
+                {
+                    <p class="small text-secondary mb-0">@string.Join(" ", exploits.Errors)</p>
+                }
+            </div>
         }
         @if (cveDetail.Errors.Count > 0)
         {

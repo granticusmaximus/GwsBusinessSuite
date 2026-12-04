@@ -27,6 +27,7 @@ artifacts/
 dp-keys/
 overwatch-timelapse/
 media-files/
+threat-evidence/
 *.sqlite3
 *.mmdb
 src/GwsBusinessSuite.Web/logs/

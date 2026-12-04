@@ -47,6 +47,16 @@ public sealed class ThreatIntelWorkspaceService(IAppDbContext dbContext, IWikiSe
         return json is null ? null : Deserialize(json);
     }
 
+    public async Task<ThreatInvestigationView?> UpdateInvestigationAsync(Guid id, string summary, ThreatInvestigationSnapshot snapshot, CancellationToken cancellationToken = default)
+    {
+        var entity = await dbContext.ThreatInvestigations.FirstOrDefaultAsync(x => x.Id == id, cancellationToken);
+        if (entity is null) return null;
+        entity.Summary = Truncate(summary, 1000);
+        entity.ResultJson = JsonSerializer.Serialize(snapshot, JsonOptions);
+        await dbContext.SaveChangesAsync(cancellationToken);
+        return ToView(entity);
+    }
+
     public async Task DeleteInvestigationAsync(Guid id, CancellationToken cancellationToken = default)
     {
         var entity = await dbContext.ThreatInvestigations.FirstOrDefaultAsync(x => x.Id == id, cancellationToken);

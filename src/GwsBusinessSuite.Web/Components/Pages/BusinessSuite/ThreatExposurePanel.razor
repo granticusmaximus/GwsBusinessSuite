@@ -269,6 +269,9 @@
             </div>
         </div>
     </div>
+
+    @* Self-checks (04-12-26, phase 4): identities, password, lookalikes, mail blocklists. *@
+    <ThreatIdentityPanel Domains="@_assets.Where(a => a.Kind != "ip").Select(a => a.Value).ToList()" />
 </div>
 
 @code {

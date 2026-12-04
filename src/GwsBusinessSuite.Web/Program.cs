@@ -694,7 +694,7 @@ app.Use(async (context, next) =>
             // tilecache.rainviewer.com (12-11-26): the radar for the whole planet under the US layer.
             // gibs.earthdata.nasa.gov (07-11-26): a satellite's imagery laid over the Overwatch globe,
             // which Cesium fetches as tiles.
-            "connect-src 'self' wss: ws: http://localhost:11434 http://127.0.0.1:11434 https://nominatim.openstreetmap.org https://*.azurewebsites.net https://cdn.jsdelivr.net https://server.arcgisonline.com https://tile.openstreetmap.org https://*.tile.openstreetmap.org https://mesonet.agron.iastate.edu https://tilecache.rainviewer.com https://gibs.earthdata.nasa.gov https://api.cesium.com https://assets.ion.cesium.com https://assets.cesium.com"
+            "connect-src 'self' wss: ws: http://localhost:11434 http://127.0.0.1:11434 https://nominatim.openstreetmap.org https://*.azurewebsites.net https://cdn.jsdelivr.net https://server.arcgisonline.com https://tile.openstreetmap.org https://*.tile.openstreetmap.org https://mesonet.agron.iastate.edu https://tilecache.rainviewer.com https://gibs.earthdata.nasa.gov https://api.cesium.com https://assets.ion.cesium.com https://assets.cesium.com https://api.pwnedpasswords.com"
                 + (allowTurnstile ? " https://www.qksrv.net;" : ";"),
             "media-src 'self' blob: https:;",
             // A real incident: script-src trusting cdn.jsdelivr.net does NOT cover Worker
@@ -876,6 +876,21 @@ app.MapPost("/webhooks/stripe", async (
 
 // Private Sentinel (12-11-26): the uploader, or anyone who can view a page or database linking the
 // file. AdminOnly with no check before, which let any Admin open every file.
+// Threat Intelligence case evidence (04-12-26): only the case's owner gets the file, always as a
+// download (evidence can be malicious, so it is never rendered in the admin origin).
+app.MapGet("/admin/threat-intel/cases/{caseId:guid}/evidence/{entryId:guid}", async (
+    Guid caseId,
+    Guid entryId,
+    GwsBusinessSuite.Application.ThreatIntel.IThreatCaseService cases,
+    HttpContext httpContext,
+    CancellationToken cancellationToken) =>
+{
+    var file = await cases.OpenEvidenceAsync(caseId, entryId, httpContext.User.Identity?.Name ?? string.Empty, cancellationToken);
+    return file is null ? Results.NotFound() : Results.File(file.Content, file.ContentType, fileDownloadName: file.FileName);
+})
+    .RequireAuthorization("AdminOnly")
+    .RequireRateLimiting("public-read");
+
 app.MapGet("/admin/sentinel/files/{id:guid}", async (
     Guid id,
     IAppDbContext dbContext,

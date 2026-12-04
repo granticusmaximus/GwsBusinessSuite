@@ -1,0 +1,308 @@
+using System.Security.Cryptography;
+using System.Text.Json;
+using GwsBusinessSuite.Application.Abstractions;
+using GwsBusinessSuite.Application.ThreatIntel;
+using GwsBusinessSuite.Application.Wiki;
+using GwsBusinessSuite.Domain.Entities;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+
+namespace GwsBusinessSuite.Infrastructure.Services;
+
+// Investigation cases (04-12-26, OSINT expansion phase 3). Every query filters on CreatedBy, so a
+// case is only ever read or changed by the person who opened it.
+public sealed class ThreatCaseService(
+    IAppDbContext dbContext,
+    IWikiService wikiService,
+    HttpClient httpClient,
+    IOptions<ThreatIntelOptions> options,
+    TimeProvider timeProvider,
+    ILogger<ThreatCaseService> logger) : IThreatCaseService
+{
+    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
+    private const long MaxEvidenceBytes = ThreatCaseLimits.MaxEvidenceBytes;
+
+    public async Task<IReadOnlyList<ThreatCaseSummary>> ListAsync(string username, CancellationToken cancellationToken = default)
+    {
+        var cases = await dbContext.ThreatCases.AsNoTracking().Where(c => c.CreatedBy == username).ToListAsync(cancellationToken);
+        var ids = cases.Select(c => c.Id).ToList();
+        var counts = await dbContext.ThreatCaseEntries.AsNoTracking().Where(e => ids.Contains(e.CaseId))
+            .GroupBy(e => e.CaseId).Select(g => new { g.Key, Count = g.Count() }).ToDictionaryAsync(g => g.Key, g => g.Count, cancellationToken);
+        // SQLite can't order by DateTimeOffset; sort after materializing.
+        return cases.Select(c => ToSummary(c, counts.GetValueOrDefault(c.Id)))
+            .OrderBy(c => c.Status == ThreatCaseStatuses.Closed).ThenByDescending(c => c.UpdatedAt ?? c.CreatedAt).ToList();
+    }
+
+    public async Task<ThreatCaseSummary> CreateAsync(string title, string? description, string username, CancellationToken cancellationToken = default)
+    {
+        var entity = new ThreatCase
+        {
+            Title = Truncate(string.IsNullOrWhiteSpace(title) ? "Untitled case" : title.Trim(), 200),
+            Description = string.IsNullOrWhiteSpace(description) ? null : description.Trim(),
+            CreatedBy = username,
+            CreatedAt = timeProvider.GetUtcNow(),
+        };
+        dbContext.ThreatCases.Add(entity);
+        await dbContext.SaveChangesAsync(cancellationToken);
+        return ToSummary(entity, 0);
+    }
+
+    public async Task<ThreatCaseDetail?> GetAsync(Guid caseId, string username, CancellationToken cancellationToken = default)
+    {
+        var entity = await FindAsync(caseId, username, cancellationToken);
+        if (entity is null) return null;
+        var entries = (await dbContext.ThreatCaseEntries.AsNoTracking().Where(e => e.CaseId == caseId).ToListAsync(cancellationToken))
+            .OrderBy(e => e.CreatedAt).Select(ToView).ToList();
+        var links = await dbContext.ThreatCaseLinks.AsNoTracking().Where(l => l.CaseId == caseId)
+            .Select(l => new ThreatCaseLinkView(l.HypothesisId, l.EntryId, l.Supports)).ToListAsync(cancellationToken);
+
+        var investigationIds = entries.Where(e => e.InvestigationId is not null).Select(e => e.InvestigationId!.Value).ToList();
+        var snapshots = (await dbContext.ThreatInvestigations.AsNoTracking().Where(i => investigationIds.Contains(i.Id))
+                .Select(i => new { i.Id, i.ResultJson }).ToListAsync(cancellationToken))
+            .ToDictionary(i => i.Id, i => Deserialize(i.ResultJson));
+        var indicators = entries.Where(e => e.Kind == ThreatCaseEntryKinds.Indicator)
+            .Select(e => new ThreatCaseIndicator(e, e.InvestigationId is { } id ? snapshots.GetValueOrDefault(id) : null)).ToList();
+
+        return new ThreatCaseDetail(ToSummary(entity, entries.Count), entries, links,
+            ThreatCaseAnalysis.BuildGraph(indicators), ThreatCaseAnalysis.BuildTimeline(entries, indicators));
+    }
+
+    public async Task<bool> SetStatusAsync(Guid caseId, string status, string username, CancellationToken cancellationToken = default)
+    {
+        if (status is not (ThreatCaseStatuses.Open or ThreatCaseStatuses.Closed)) return false;
+        var entity = await FindTrackedAsync(caseId, username, cancellationToken);
+        if (entity is null) return false;
+        entity.Status = status;
+        await TouchAsync(entity, username, cancellationToken);
+        return true;
+    }
+
+    public async Task<bool> DeleteAsync(Guid caseId, string username, CancellationToken cancellationToken = default)
+    {
+        var entity = await FindTrackedAsync(caseId, username, cancellationToken);
+        if (entity is null) return false;
+        var entries = await dbContext.ThreatCaseEntries.Where(e => e.CaseId == caseId).ToListAsync(cancellationToken);
+        foreach (var file in entries.Where(e => e.StoragePath is not null)) TryDeleteFile(file.StoragePath!);
+        dbContext.ThreatCaseLinks.RemoveRange(await dbContext.ThreatCaseLinks.Where(l => l.CaseId == caseId).ToListAsync(cancellationToken));
+        dbContext.ThreatCaseEntries.RemoveRange(entries);
+        dbContext.ThreatCases.Remove(entity);
+        await dbContext.SaveChangesAsync(cancellationToken);
+        return true;
+    }
+
+    public async Task<ThreatCaseEntryView?> AddInvestigationAsync(Guid caseId, Guid investigationId, string username, CancellationToken cancellationToken = default)
+    {
+        var entity = await FindTrackedAsync(caseId, username, cancellationToken);
+        if (entity is null) return null;
+        var existing = await dbContext.ThreatCaseEntries.AsNoTracking()
+            .FirstOrDefaultAsync(e => e.CaseId == caseId && e.InvestigationId == investigationId, cancellationToken);
+        if (existing is not null) return ToView(existing);
+        var investigation = await dbContext.ThreatInvestigations.AsNoTracking().FirstOrDefaultAsync(i => i.Id == investigationId, cancellationToken);
+        if (investigation is null) return null;
+        return await AddEntryAsync(entity, new ThreatCaseEntry
+        {
+            CaseId = caseId, Kind = ThreatCaseEntryKinds.Indicator, Title = Truncate(investigation.Query, 500), Body = investigation.Summary,
+            IndicatorKind = investigation.Kind, InvestigationId = investigation.Id, CreatedBy = username,
+        }, username, cancellationToken);
+    }
+
+    public async Task<ThreatCaseEntryView?> AddNoteAsync(Guid caseId, string title, string? body, string username, CancellationToken cancellationToken = default)
+    {
+        var entity = await FindTrackedAsync(caseId, username, cancellationToken);
+        if (entity is null || string.IsNullOrWhiteSpace(title)) return null;
+        return await AddEntryAsync(entity, new ThreatCaseEntry
+        {
+            CaseId = caseId, Kind = ThreatCaseEntryKinds.Note, Title = Truncate(title.Trim(), 500), Body = body?.Trim(), CreatedBy = username,
+        }, username, cancellationToken);
+    }
+
+    public async Task<ThreatCaseEntryView?> AddHypothesisAsync(Guid caseId, string statement, string username, CancellationToken cancellationToken = default)
+    {
+        var entity = await FindTrackedAsync(caseId, username, cancellationToken);
+        if (entity is null || string.IsNullOrWhiteSpace(statement)) return null;
+        return await AddEntryAsync(entity, new ThreatCaseEntry
+        {
+            CaseId = caseId, Kind = ThreatCaseEntryKinds.Hypothesis, Title = Truncate(statement.Trim(), 500), Verdict = ThreatCaseVerdicts.Open, CreatedBy = username,
+        }, username, cancellationToken);
+    }
+
+    public async Task<ThreatCaseEntryView?> AddEvidenceAsync(Guid caseId, string fileName, Stream content, string username, CancellationToken cancellationToken = default)
+    {
+        var entity = await FindTrackedAsync(caseId, username, cancellationToken);
+        if (entity is null) return null;
+        var safeName = Path.GetFileName(string.IsNullOrWhiteSpace(fileName) ? "evidence" : fileName);
+        var directory = Path.Combine(options.Value.EvidencePath, caseId.ToString("N"));
+        Directory.CreateDirectory(directory);
+        var entryId = Guid.NewGuid();
+        var path = Path.Combine(directory, entryId.ToString("N"));
+
+        // Hash while writing, so the recorded SHA-256 is of exactly the bytes kept.
+        using var sha = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        long size = 0;
+        await using (var file = File.Create(path))
+        {
+            var buffer = new byte[81920];
+            int read;
+            while ((read = await content.ReadAsync(buffer, cancellationToken)) > 0)
+            {
+                size += read;
+                if (size > MaxEvidenceBytes)
+                {
+                    await file.DisposeAsync();
+                    TryDeleteFile(path);
+                    throw new InvalidOperationException($"Evidence files are limited to {MaxEvidenceBytes / 1024 / 1024} MB.");
+                }
+                sha.AppendData(buffer, 0, read);
+                await file.WriteAsync(buffer.AsMemory(0, read), cancellationToken);
+            }
+        }
+        return await AddEntryAsync(entity, new ThreatCaseEntry
+        {
+            Id = entryId, CaseId = caseId, Kind = ThreatCaseEntryKinds.Evidence, Title = Truncate(safeName, 500), StoragePath = path,
+            Sha256 = Convert.ToHexString(sha.GetHashAndReset()).ToLowerInvariant(), SizeBytes = size, CreatedBy = username,
+        }, username, cancellationToken);
+    }
+
+    public async Task<ThreatCaseEntryView?> ArchiveUrlAsync(Guid caseId, string url, string username, CancellationToken cancellationToken = default)
+    {
+        var entity = await FindTrackedAsync(caseId, username, cancellationToken);
+        var indicator = ThreatIndicatorClassifier.Classify(url);
+        if (entity is null || indicator.Kind is not (IndicatorKind.Url or IndicatorKind.Domain)) return null;
+        var target = indicator.Kind == IndicatorKind.Domain ? $"https://{indicator.Value}/" : indicator.Value;
+
+        // Save Page Now without an account: the response lands on (or points to) /web/<timestamp>/<url>.
+        using var response = await httpClient.GetAsync("https://web.archive.org/save/" + target, cancellationToken);
+        var final = response.RequestMessage?.RequestUri?.ToString();
+        var snapshot = final is not null && final.Contains("/web/", StringComparison.Ordinal) ? final
+            : response.Content.Headers.ContentLocation is { } location ? new Uri(new Uri("https://web.archive.org"), location).ToString()
+            : null;
+        if (snapshot is null)
+        {
+            logger.LogInformation("Wayback didn't return a snapshot for {Url}: {Status}", target, response.StatusCode);
+            throw new HttpRequestException("The Wayback Machine didn't archive the page just now. Try again in a minute.");
+        }
+        return await AddEntryAsync(entity, new ThreatCaseEntry
+        {
+            CaseId = caseId, Kind = ThreatCaseEntryKinds.Snapshot, Title = Truncate(target, 500), Url = snapshot, CreatedBy = username,
+        }, username, cancellationToken);
+    }
+
+    public async Task<bool> SetVerdictAsync(Guid caseId, Guid hypothesisId, string verdict, string username, CancellationToken cancellationToken = default)
+    {
+        if (!ThreatCaseVerdicts.All.Contains(verdict)) return false;
+        var entity = await FindTrackedAsync(caseId, username, cancellationToken);
+        if (entity is null) return false;
+        var hypothesis = await dbContext.ThreatCaseEntries.FirstOrDefaultAsync(e => e.Id == hypothesisId && e.CaseId == caseId && e.Kind == ThreatCaseEntryKinds.Hypothesis, cancellationToken);
+        if (hypothesis is null) return false;
+        hypothesis.Verdict = verdict;
+        await TouchAsync(entity, username, cancellationToken);
+        return true;
+    }
+
+    public async Task<bool> LinkAsync(Guid caseId, Guid hypothesisId, Guid entryId, bool supports, string username, CancellationToken cancellationToken = default)
+    {
+        var entity = await FindTrackedAsync(caseId, username, cancellationToken);
+        if (entity is null || hypothesisId == entryId) return false;
+        var ids = await dbContext.ThreatCaseEntries.AsNoTracking().Where(e => e.CaseId == caseId && (e.Id == hypothesisId || e.Id == entryId))
+            .Select(e => new { e.Id, e.Kind }).ToListAsync(cancellationToken);
+        if (ids.Count != 2 || ids.First(i => i.Id == hypothesisId).Kind != ThreatCaseEntryKinds.Hypothesis) return false;
+        var link = await dbContext.ThreatCaseLinks.FirstOrDefaultAsync(l => l.HypothesisId == hypothesisId && l.EntryId == entryId, cancellationToken);
+        if (link is null) dbContext.ThreatCaseLinks.Add(new ThreatCaseLink { CaseId = caseId, HypothesisId = hypothesisId, EntryId = entryId, Supports = supports, CreatedBy = username });
+        else link.Supports = supports;
+        await TouchAsync(entity, username, cancellationToken);
+        return true;
+    }
+
+    public async Task<bool> UnlinkAsync(Guid caseId, Guid hypothesisId, Guid entryId, string username, CancellationToken cancellationToken = default)
+    {
+        var entity = await FindTrackedAsync(caseId, username, cancellationToken);
+        if (entity is null) return false;
+        var link = await dbContext.ThreatCaseLinks.FirstOrDefaultAsync(l => l.CaseId == caseId && l.HypothesisId == hypothesisId && l.EntryId == entryId, cancellationToken);
+        if (link is null) return false;
+        dbContext.ThreatCaseLinks.Remove(link);
+        await TouchAsync(entity, username, cancellationToken);
+        return true;
+    }
+
+    public async Task<bool> DeleteEntryAsync(Guid caseId, Guid entryId, string username, CancellationToken cancellationToken = default)
+    {
+        var entity = await FindTrackedAsync(caseId, username, cancellationToken);
+        if (entity is null) return false;
+        var entry = await dbContext.ThreatCaseEntries.FirstOrDefaultAsync(e => e.Id == entryId && e.CaseId == caseId, cancellationToken);
+        if (entry is null) return false;
+        if (entry.StoragePath is not null) TryDeleteFile(entry.StoragePath);
+        dbContext.ThreatCaseLinks.RemoveRange(await dbContext.ThreatCaseLinks.Where(l => l.HypothesisId == entryId || l.EntryId == entryId).ToListAsync(cancellationToken));
+        dbContext.ThreatCaseEntries.Remove(entry);
+        await TouchAsync(entity, username, cancellationToken);
+        return true;
+    }
+
+    public async Task<EvidenceFile?> OpenEvidenceAsync(Guid caseId, Guid entryId, string username, CancellationToken cancellationToken = default)
+    {
+        if (await FindAsync(caseId, username, cancellationToken) is null) return null;
+        var entry = await dbContext.ThreatCaseEntries.AsNoTracking()
+            .FirstOrDefaultAsync(e => e.Id == entryId && e.CaseId == caseId && e.Kind == ThreatCaseEntryKinds.Evidence, cancellationToken);
+        if (entry?.StoragePath is not { } path || !File.Exists(path)) return null;
+        // Served as a download, never rendered: evidence can be a malicious file.
+        return new EvidenceFile(entry.Title, "application/octet-stream", File.OpenRead(path));
+    }
+
+    public async Task<Guid?> ExportToSentinelAsync(Guid caseId, bool maskIndicators, string username, CancellationToken cancellationToken = default)
+    {
+        var detail = await GetAsync(caseId, username, cancellationToken);
+        var entity = await FindTrackedAsync(caseId, username, cancellationToken);
+        if (detail is null || entity is null) return null;
+        var markdown = ThreatCaseAnalysis.BuildMarkdown(detail.Case, detail.Entries, detail.Links, detail.Graph, detail.Timeline, maskIndicators);
+        var page = await wikiService.SavePageAsync(new WikiPageEditorModel
+        {
+            Title = Truncate($"Case: {entity.Title}{(maskIndicators ? " (masked)" : "")}", 200),
+            Icon = "🗂️",
+            BlocksJson = WikiBlockJson.Serialize(WikiBlockJson.FromMarkdown(markdown))
+        }, username, cancellationToken: cancellationToken);
+        entity.ExportedWikiPageId = page.Id;
+        await TouchAsync(entity, username, cancellationToken);
+        return page.Id;
+    }
+
+    private Task<ThreatCase?> FindAsync(Guid caseId, string username, CancellationToken cancellationToken) =>
+        dbContext.ThreatCases.AsNoTracking().FirstOrDefaultAsync(c => c.Id == caseId && c.CreatedBy == username, cancellationToken);
+
+    private Task<ThreatCase?> FindTrackedAsync(Guid caseId, string username, CancellationToken cancellationToken) =>
+        dbContext.ThreatCases.FirstOrDefaultAsync(c => c.Id == caseId && c.CreatedBy == username, cancellationToken);
+
+    private async Task<ThreatCaseEntryView> AddEntryAsync(ThreatCase entity, ThreatCaseEntry entry, string username, CancellationToken cancellationToken)
+    {
+        entry.CreatedAt = timeProvider.GetUtcNow();
+        dbContext.ThreatCaseEntries.Add(entry);
+        await TouchAsync(entity, username, cancellationToken);
+        return ToView(entry);
+    }
+
+    private async Task TouchAsync(ThreatCase entity, string username, CancellationToken cancellationToken)
+    {
+        entity.UpdatedAt = timeProvider.GetUtcNow();
+        entity.UpdatedBy = username;
+        await dbContext.SaveChangesAsync(cancellationToken);
+    }
+
+    private void TryDeleteFile(string path)
+    {
+        try { if (File.Exists(path)) File.Delete(path); }
+        catch (IOException ex) { logger.LogWarning(ex, "Couldn't delete evidence file {Path}", path); }
+    }
+
+    private static ThreatInvestigationSnapshot? Deserialize(string json)
+    {
+        try { return JsonSerializer.Deserialize<ThreatInvestigationSnapshot>(json, JsonOptions); }
+        catch (JsonException) { return null; }
+    }
+
+    private static ThreatCaseSummary ToSummary(ThreatCase c, int count) =>
+        new(c.Id, c.Title, c.Description, c.Status, count, c.CreatedAt, c.UpdatedAt, c.ExportedWikiPageId);
+
+    private static ThreatCaseEntryView ToView(ThreatCaseEntry e) =>
+        new(e.Id, e.Kind, e.Title, e.Body, e.IndicatorKind, e.InvestigationId, e.Verdict, e.Sha256, e.SizeBytes, e.Url, e.CreatedAt);
+
+    private static string Truncate(string value, int max) => value.Length <= max ? value : value[..max];
+}

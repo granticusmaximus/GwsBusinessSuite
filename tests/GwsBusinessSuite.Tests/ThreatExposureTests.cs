@@ -212,6 +212,19 @@ public sealed class ThreatExposureTests
     }
 
     [Fact]
+    public async Task AssetCheck_RaisesAFindingWhenAWatchedDomainIsOnAPhishingFeed()
+    {
+        await using var fixture = await MonitorFixture.CreateAsync();
+        await fixture.Service.AddAssetAsync("example.com", null, "grant");
+        fixture.CertificateExpires = fixture.Now.AddDays(90);
+        fixture.BlocklistMatches = [new IndicatorMatch("OpenPhish", "example.com", "Listed as hosting a live phishing page", null, "https://openphish.com/")];
+
+        await fixture.Service.RunChecksAsync(ThreatCheckScope.Assets);
+
+        (await fixture.Service.ListFindingsAsync()).Should().Contain(f => f.Title == "example.com is listed on OpenPhish");
+    }
+
+    [Fact]
     public async Task AssetCheck_ShouldRaiseStateFindings_ResolveThemWhenFixed_AndNotRepeatEvents()
     {
         await using var fixture = await MonitorFixture.CreateAsync();
@@ -367,6 +380,7 @@ public sealed class ThreatExposureTests
         public DateTimeOffset Now { get; } = DateTimeOffset.UtcNow;
         public DateTimeOffset? CertificateExpires { get; set; }
         public IReadOnlyList<IndicatorMatch> FeedMatches { get; set; } = [];
+        public IReadOnlyList<IndicatorMatch> BlocklistMatches { get; set; } = [];
         public IReadOnlyList<string> Hostnames { get; set; } = [];
         public IReadOnlyList<KnownExploitedVulnerability> Kev { get; set; } = [];
 
@@ -380,6 +394,7 @@ public sealed class ThreatExposureTests
                 new StubDomainIntel(fixture),
                 new StubExposure(fixture),
                 new StubFeeds(fixture),
+                new StubBlocklists(fixture),
                 new StubVulnerabilities(fixture),
                 new StubEmailSecurity(),
                 new StubInventory(),
@@ -419,6 +434,11 @@ public sealed class ThreatExposureTests
         public Task<IReadOnlyList<ThreatIndicator>> GetRecentIndicatorsAsync(int limit = 25, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<ThreatIndicator>>([]);
         public Task<IReadOnlyList<MalwareSample>> GetRecentSamplesAsync(int limit = 25, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<MalwareSample>>([]);
         public Task<IReadOnlyList<IndicatorMatch>> FindMatchesAsync(ClassifiedIndicator indicator, CancellationToken cancellationToken = default) => Task.FromResult(fixture.FeedMatches);
+    }
+
+    private sealed class StubBlocklists(MonitorFixture fixture) : IBlocklistService
+    {
+        public Task<IReadOnlyList<IndicatorMatch>> FindAsync(ClassifiedIndicator indicator, CancellationToken cancellationToken = default) => Task.FromResult(fixture.BlocklistMatches);
     }
 
     private sealed class StubVulnerabilities(MonitorFixture fixture) : IVulnerabilityIntelService

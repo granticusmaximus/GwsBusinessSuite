@@ -11,6 +11,9 @@ public interface IThreatIntelWorkspaceService
 
     Task<ThreatInvestigationSnapshot?> GetInvestigationSnapshotAsync(Guid id, CancellationToken cancellationToken = default);
 
+    // Adds an on-demand result (a website report, 04-12-26) to a saved investigation.
+    Task<ThreatInvestigationView?> UpdateInvestigationAsync(Guid id, string summary, ThreatInvestigationSnapshot snapshot, CancellationToken cancellationToken = default);
+
     Task DeleteInvestigationAsync(Guid id, CancellationToken cancellationToken = default);
 
     // Creates (or re-creates, if the earlier page was deleted) a Sentinel page with the
@@ -25,8 +28,18 @@ public sealed record ThreatInvestigationView(
     Guid Id, string Query, string Kind, string Summary, string CreatedBy, DateTimeOffset CreatedAt, Guid? ExportedWikiPageId);
 
 // Everything a lookup produced, stored as JSON so it can be reopened exactly as it was.
+// Network, Exploits and KnownFile were added 04-12-26 (phase 2a), Activity in phase 2b, Asn/Crypto/Website/EmailSecurity in 2c; they're optional so snapshots
+// saved before then still load.
 public sealed record ThreatInvestigationSnapshot(
     DomainIntelResult? Domain,
     ExposureIntelResult? Exposure,
     CveDetail? Cve,
-    IReadOnlyList<IndicatorMatch> Matches);
+    IReadOnlyList<IndicatorMatch> Matches,
+    NetworkIntelResult? Network = null,
+    ExploitIntel? Exploits = null,
+    KnownFile? KnownFile = null,
+    IpActivityResult? Activity = null,
+    AsnIntelResult? Asn = null,
+    CryptoAddressInfo? Crypto = null,
+    WebsiteReport? Website = null,
+    EmailSecurityReport? EmailSecurity = null);

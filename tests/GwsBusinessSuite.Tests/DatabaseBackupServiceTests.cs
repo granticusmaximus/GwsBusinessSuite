@@ -34,6 +34,7 @@ public sealed class DatabaseBackupServiceTests : IDisposable
         verification.ProtectedSecretsChecked.Should().Be(1);
         verification.RecordingFileCount.Should().Be(1);
         verification.MediaFileCount.Should().Be(1, "the media library's file-only image");
+        verification.EvidenceFileCount.Should().Be(1, "Threat Intelligence case evidence lives only on disk");
         verification.FileCount.Should().BeGreaterThanOrEqualTo(3);
         fixture.Service.GetLatestBackupTime().Should().NotBeNull();
     }
@@ -139,6 +140,9 @@ public sealed class DatabaseBackupServiceTests : IDisposable
         Directory.CreateDirectory(keysPath);
         Directory.CreateDirectory(recordingsPath);
         await File.WriteAllTextAsync(Path.Combine(recordingsPath, "session.webm"), "recording-evidence");
+        var evidencePath = Path.Combine(_root, "threat-evidence", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(evidencePath);
+        await File.WriteAllTextAsync(Path.Combine(evidencePath, Guid.NewGuid().ToString("N")), "case evidence");
         // A media library image whose database copy has already been cleared: it exists only as a file.
         var mediaPath = Path.Combine(_root, "media");
         Directory.CreateDirectory(Path.Combine(mediaPath, "originals", "ab"));
@@ -160,7 +164,10 @@ public sealed class DatabaseBackupServiceTests : IDisposable
         }
 
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
-        { ["ConnectionStrings:DefaultConnection"] = $"Data Source={databasePath}" }).Build();
+        {
+            ["ConnectionStrings:DefaultConnection"] = $"Data Source={databasePath}",
+            ["ThreatIntel:EvidencePath"] = Path.Combine(_root, "threat-evidence"),
+        }).Build();
         var options = Options.Create(new DatabaseBackupOptions
         {
             Enabled = true, Path = backupPath, DataProtectionKeysPath = keysPath,

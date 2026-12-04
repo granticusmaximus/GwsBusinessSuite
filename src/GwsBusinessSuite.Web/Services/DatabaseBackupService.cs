@@ -97,6 +97,10 @@ public sealed class DatabaseBackupService(
 
             if (Directory.Exists(_options.LiveShowRecordingsPath))
                 CopyDirectory(_options.LiveShowRecordingsPath, System.IO.Path.Combine(workingDirectory, "live-show-recordings"));
+            // Threat Intelligence case evidence (04-12-26): kept only on disk, so it must be archived.
+            var evidencePath = configuration["ThreatIntel:EvidencePath"] ?? "/app/data/threat-evidence";
+            if (Directory.Exists(evidencePath))
+                CopyDirectory(evidencePath, System.IO.Path.Combine(workingDirectory, "threat-evidence"));
             foreach (var mediaFolder in new[] { "originals", "thumbs" })
             {
                 var source = System.IO.Path.Combine(_options.MediaPath, mediaFolder);
@@ -296,7 +300,8 @@ public sealed class DatabaseBackupService(
                 manifest.Files.Count(x => x.Path.StartsWith("live-show-recordings/", StringComparison.Ordinal)),
                 activeAdmins, pages, auditIntegrity.EventsChecked, protectedSecretsChecked, true,
                 migrationRehearsalFrom, migrationRehearsalTo,
-                archivedMedia.Count(path => path.StartsWith("media/originals/", StringComparison.Ordinal)));
+                archivedMedia.Count(path => path.StartsWith("media/originals/", StringComparison.Ordinal)),
+                manifest.Files.Count(x => x.Path.StartsWith("threat-evidence/", StringComparison.Ordinal)));
         }
         finally
         {
@@ -463,7 +468,7 @@ public static class RestoreDrill
 public sealed record BackupVerificationResult(string ArchivePath, DateTimeOffset CreatedAtUtc,
     int FileCount, int RecordingFileCount, int ActiveAdministratorCount, int SentinelPageCount, int AuditEventCount,
     int ProtectedSecretsChecked, bool IsValid, string? MigrationRehearsalFrom = null,
-    string? MigrationRehearsalTo = null, int MediaFileCount = 0);
+    string? MigrationRehearsalTo = null, int MediaFileCount = 0, int EvidenceFileCount = 0);
 
 public sealed class DatabaseBackupBackgroundService(
     IServiceScopeFactory scopeFactory,

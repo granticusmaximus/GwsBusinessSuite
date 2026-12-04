@@ -12,7 +12,13 @@ public enum IndicatorKind
     Cve,
     Md5,
     Sha1,
-    Sha256
+    Sha256,
+    // Added 04-12-26 (OSINT expansion phase 2c). Appended so stored names keep their meaning.
+    Email,
+    Asn,
+    Cidr,
+    BitcoinAddress,
+    EthereumAddress
 }
 
 public sealed record ClassifiedIndicator(IndicatorKind Kind, string Value, string? Host)
@@ -40,6 +46,19 @@ public static partial class ThreatIndicatorClassifier
 
         if (IPAddress.TryParse(value.Trim('[', ']'), out var ip)) return new(IndicatorKind.IpAddress, ip.ToString(), ip.ToString());
 
+        // An address range: its network is investigated through its base address.
+        if (value.Contains('/') && !value.Contains("://", StringComparison.Ordinal) && IPNetwork.TryParse(value, out var network))
+            return new(IndicatorKind.Cidr, network.ToString(), null);
+
+        if (AsnPattern().Match(value) is { Success: true } asn) return new(IndicatorKind.Asn, "AS" + asn.Groups[1].Value, null);
+
+        if (EthereumPattern().IsMatch(value)) return new(IndicatorKind.EthereumAddress, value.ToLowerInvariant(), null);
+        if (BitcoinPattern().IsMatch(value)) return new(IndicatorKind.BitcoinAddress, value, null);
+
+        // An email address: its domain gets the domain lookups.
+        if (EmailPattern().Match(value) is { Success: true } email && DomainPattern().IsMatch(email.Groups[1].Value.ToLowerInvariant()))
+            return new(IndicatorKind.Email, value.ToLowerInvariant(), email.Groups[1].Value.ToLowerInvariant());
+
         if (value.Contains("://", StringComparison.Ordinal)
             && Uri.TryCreate(value, UriKind.Absolute, out var uri)
             && uri.Scheme is "http" or "https" && !string.IsNullOrWhiteSpace(uri.Host))
@@ -59,6 +78,19 @@ public static partial class ThreatIndicatorClassifier
         .Replace("[.]", ".", StringComparison.Ordinal)
         .Replace("(.)", ".", StringComparison.Ordinal)
         .Replace("[:]", ":", StringComparison.Ordinal);
+
+    [GeneratedRegex(@"^ASN?\s?(\d{1,10})$", RegexOptions.IgnoreCase)]
+    private static partial Regex AsnPattern();
+
+    [GeneratedRegex(@"^0x[0-9a-fA-F]{40}$")]
+    private static partial Regex EthereumPattern();
+
+    // Legacy and script addresses (base58, starting 1 or 3) and SegWit/Taproot (bech32, bc1...).
+    [GeneratedRegex(@"^([13][a-km-zA-HJ-NP-Z1-9]{25,34}|bc1[ac-hj-np-z02-9]{11,71})$")]
+    private static partial Regex BitcoinPattern();
+
+    [GeneratedRegex(@"^[A-Za-z0-9._%+-]{1,64}@([A-Za-z0-9.-]{1,253})$")]
+    private static partial Regex EmailPattern();
 
     [GeneratedRegex(@"^CVE-\d{4}-\d{4,}$", RegexOptions.IgnoreCase)]
     private static partial Regex CvePattern();

@@ -1,0 +1,276 @@
+@using GwsBusinessSuite.Application.ThreatIntel
+@inject IIdentityExposureService Identities
+@inject ICurrentUserAccessor CurrentUserAccessor
+@inject IJSRuntime JS
+@inject ILogger<ThreatIdentityPanel> Logger
+@implements IAsyncDisposable
+
+@* Self-checks under My exposure (04-12-26, OSINT expansion phase 4): identities registered as
+   your own or a staff member's, a browser-only password check, lookalike domains and mail
+   blocklists for the domains you watch. *@
+<div class="col-lg-6">
+    <div class="card h-100">
+        <div class="card-header"><h2 class="threat-intel-card-title"><i class="bi bi-person-badge" aria-hidden="true"></i> Your identities</h2></div>
+        <div class="card-body">
+            <p class="small text-secondary">
+                Email addresses and usernames that are yours or your staff's: which breaches an address is in (XposedOrNot), a public PGP key or
+                Gravatar profile, and which of about 600 sites have an account under the username (WhatsMyName, CC BY-SA). Only identities added
+                here are checked, and only you see them.
+            </p>
+            <form class="mb-3" @onsubmit="AddAsync">
+                <div class="d-flex flex-wrap gap-2 mb-2">
+                    <input class="form-control form-control-sm threat-exposure-input" placeholder="you@yourdomain.com or a username" aria-label="Email address or username"
+                           value="@_newValue" @oninput="e => _newValue = e.Value?.ToString() ?? string.Empty" />
+                    <input class="form-control form-control-sm threat-exposure-label" placeholder="Label (optional)" aria-label="Label"
+                           value="@_newLabel" @oninput="e => _newLabel = e.Value?.ToString() ?? string.Empty" />
+                </div>
+                <div class="form-check mb-2">
+                    <input class="form-check-input" type="checkbox" id="ti-identity-mine" checked="@_confirmed" @onchange="e => _confirmed = e.Value is true" />
+                    <label class="form-check-label small" for="ti-identity-mine">This is mine, or a staff member's who agreed to the check</label>
+                </div>
+                <button type="submit" class="btn btn-sm btn-outline-primary" disabled="@(!_confirmed || string.IsNullOrWhiteSpace(_newValue))">Add</button>
+                @if (_addError is not null) { <span class="small text-danger ms-2">@_addError</span> }
+            </form>
+            @if (_identities.Count == 0)
+            {
+                <p class="small text-secondary mb-0">None added yet.</p>
+            }
+            <ul class="list-group list-group-flush">
+                @foreach (var identity in _identities)
+                {
+                    <li class="list-group-item px-0">
+                        <div class="d-flex flex-wrap justify-content-between gap-2 align-items-start">
+                            <div class="min-w-0">
+                                <span class="fw-semibold text-break">@identity.Value</span>
+                                @if (identity.Label is { } label) { <span class="small text-secondary"> · @label</span> }
+                                <div class="small text-secondary">@(identity.Kind == "email" ? "Email address" : "Username")
+                                    @(identity.LastScore is { } score ? $" · score {score}/100, checked {identity.LastCheckedAt?.ToLocalGwsDateTime()}" : " · not checked yet")</div>
+                            </div>
+                            <div class="d-flex gap-1">
+                                <button type="button" class="btn btn-sm btn-outline-primary" disabled="@(_checking == identity.Id)" @onclick="() => CheckAsync(identity.Id)">
+                                    @(_checking == identity.Id ? "Checking… (up to a minute)" : "Check")
+                                </button>
+                                <button type="button" class="btn btn-sm btn-outline-danger" aria-label="Remove @identity.Value" @onclick="() => RemoveAsync(identity.Id)"><i class="bi bi-trash" aria-hidden="true"></i></button>
+                            </div>
+                        </div>
+                        @if (_reports.TryGetValue(identity.Id, out var report))
+                        {
+                            <div class="threat-identity-report">
+                                <div class="mb-1"><span class="badge @(report.Score >= 80 ? "bg-success-subtle text-success-emphasis" : report.Score >= 50 ? "bg-warning-subtle text-warning-emphasis" : "bg-danger")">Exposure score @report.Score/100</span>
+                                    <span class="small text-secondary">100 means nothing found; sources that didn't answer don't count as clear.</span></div>
+                                @if (identity.Kind == "email")
+                                {
+                                    <div class="small"><strong>@report.Breaches.Count breach@(report.Breaches.Count == 1 ? "" : "es")</strong>@(report.Breaches.Count > 0 ? ": " + string.Join(", ", report.Breaches.Take(25)) + (report.Breaches.Count > 25 ? $" and {report.Breaches.Count - 25} more" : "") : "")</div>
+                                    @if (report.Breaches.Count > 0)
+                                    {
+                                        <div class="small text-secondary">Change the password anywhere it was reused, and turn on two-step sign-in. <a href="https://xposedornot.com/" target="_blank" rel="noopener noreferrer">XposedOrNot</a> has the details.</div>
+                                    }
+                                    <div class="small">PGP key published: @(report.PgpKeyPublished switch { true => "yes", false => "no", null => "unknown" })
+                                        · Gravatar profile: @if (report.GravatarProfileUrl is { } g) { <a href="@g" target="_blank" rel="noopener noreferrer">public</a> } else { <span>none</span> }</div>
+                                }
+                                @if (report.SitesChecked > 0)
+                                {
+                                    <div class="small"><strong>@report.Accounts.Count account@(report.Accounts.Count == 1 ? "" : "s")</strong> found under the username on @report.SitesChecked sites (@report.SitesUnknown couldn't be told)</div>
+                                    @if (report.Accounts.Count > 0)
+                                    {
+                                        <div class="small text-break">@foreach (var (account, index) in report.Accounts.Select((a, i) => (a, i))) { @(index > 0 ? ", " : "")<a href="@account.Url" target="_blank" rel="noopener noreferrer">@account.Site</a> }</div>
+                                    }
+                                }
+                                @if (report.Errors.Count > 0)
+                                {
+                                    <div class="small text-secondary">@string.Join(" ", report.Errors)</div>
+                                }
+                            </div>
+                        }
+                    </li>
+                }
+            </ul>
+        </div>
+    </div>
+</div>
+
+<div class="col-lg-6">
+    <div class="card mb-4">
+        <div class="card-header"><h2 class="threat-intel-card-title"><i class="bi bi-key" aria-hidden="true"></i> Password check</h2></div>
+        <div class="card-body">
+            <p class="small text-secondary">Checked in your browser against Pwned Passwords. Only the first five characters of the password's SHA-1 hash leave this page; the password itself never reaches the server, and nothing is stored.</p>
+            <form class="d-flex flex-wrap gap-2" @onsubmit="CheckPasswordAsync">
+                <input @ref="_passwordInput" type="password" class="form-control form-control-sm threat-exposure-input" autocomplete="off" aria-label="Password to check" placeholder="Password" />
+                <button type="submit" class="btn btn-sm btn-outline-primary" disabled="@_passwordChecking">@(_passwordChecking ? "Checking…" : "Check")</button>
+            </form>
+            @if (_passwordResult is not null)
+            {
+                <p class="small mt-2 mb-0">@_passwordResult</p>
+            }
+        </div>
+    </div>
+    <div class="card">
+        <div class="card-header"><h2 class="threat-intel-card-title"><i class="bi bi-files" aria-hidden="true"></i> Lookalike domains and mail blocklists</h2></div>
+        <div class="card-body">
+            @if (Domains.Count == 0)
+            {
+                <p class="small text-secondary mb-0">Watch one of your domains above, then check it for lookalikes here.</p>
+            }
+            else
+            {
+                <div class="d-flex flex-wrap gap-2 mb-2">
+                    <select class="form-select form-select-sm w-auto" aria-label="Your domain" value="@SelectedDomain" @onchange="e => _domain = e.Value?.ToString()">
+                        @foreach (var domain in Domains) { <option value="@domain">@domain</option> }
+                    </select>
+                    <button type="button" class="btn btn-sm btn-outline-primary" disabled="@_lookalikesLoading" @onclick="FindLookalikesAsync">@(_lookalikesLoading ? "Checking names…" : "Find lookalikes")</button>
+                    <button type="button" class="btn btn-sm btn-outline-secondary" disabled="@_blocklistsLoading" @onclick="CheckMailBlocklistsAsync">@(_blocklistsLoading ? "Checking…" : "Mail blocklists")</button>
+                </div>
+                @if (_lookalikes is { } lookalikes)
+                {
+                    <p class="small mb-1">@lookalikes.Registered.Count of @lookalikes.Checked lookalike names of @lookalikes.Domain are registered.</p>
+                    <ul class="small threat-identity-lookalikes">
+                        @foreach (var item in lookalikes.Registered)
+                        {
+                            <li>
+                                <code>@ThreatInvestigationMarkdown.Defang(item.Domain)</code> <span class="text-secondary">@item.Technique</span>
+                                @if (item.PhishingFeeds.Count > 0) { <span class="badge bg-danger ms-1">on @string.Join(", ", item.PhishingFeeds)</span> }
+                                @if (item.HasMail) { <span class="badge bg-warning-subtle text-warning-emphasis ms-1">receives mail</span> }
+                                <span class="text-secondary">@string.Join(", ", item.Addresses.Take(2))</span>
+                            </li>
+                        }
+                    </ul>
+                    <p class="small text-secondary mb-2">Many lookalikes are parked or defensive registrations. One that receives mail or sits on a phishing feed deserves a closer look in Investigate.</p>
+                }
+                @if (_mailBlocklists is { } mail)
+                {
+                    @if (mail.Count == 0)
+                    {
+                        <p class="small text-secondary mb-0">That domain has no mail servers to check.</p>
+                    }
+                    else
+                    {
+                        <ul class="small mb-0">
+                            @foreach (var group in mail.GroupBy(m => (m.MailServer, m.Address)))
+                            {
+                                <li>@group.Key.MailServer (@group.Key.Address):
+                                    @foreach (var result in group)
+                                    {
+                                        <span class="badge ms-1 @(result.Listed switch { true => "bg-danger", false => "bg-success-subtle text-success-emphasis", null => "bg-secondary-subtle text-secondary-emphasis" })">@result.List @(result.Listed switch { true => "listed", false => "clear", null => "unknown" })</span>
+                                    }
+                                </li>
+                            }
+                        </ul>
+                    }
+                }
+            }
+        </div>
+    </div>
+</div>
+
+@code {
+    [Parameter] public IReadOnlyList<string> Domains { get; set; } = [];
+
+    private IReadOnlyList<WatchedIdentityView> _identities = [];
+    private readonly Dictionary<Guid, IdentityExposureReport> _reports = [];
+    private string _newValue = string.Empty;
+    private string _newLabel = string.Empty;
+    private bool _confirmed;
+    private string? _addError;
+    private Guid? _checking;
+    private string _username = string.Empty;
+
+    private ElementReference _passwordInput;
+    private IJSObjectReference? _pwned;
+    private bool _passwordChecking;
+    private string? _passwordResult;
+
+    private string? _domain;
+    private string? SelectedDomain => _domain is not null && Domains.Contains(_domain) ? _domain : Domains.FirstOrDefault();
+    private bool _lookalikesLoading;
+    private LookalikeReport? _lookalikes;
+    private bool _blocklistsLoading;
+    private IReadOnlyList<MailBlocklistResult>? _mailBlocklists;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _username = await CurrentUserAccessor.GetCurrentUsernameAsync();
+        _identities = await Identities.ListIdentitiesAsync(_username);
+    }
+
+    private async Task AddAsync()
+    {
+        _addError = null;
+        var added = await Identities.AddIdentityAsync(_newValue, _newLabel, _username);
+        if (added is null)
+        {
+            _addError = "Enter an email address or a username (letters, digits, dots, dashes, underscores).";
+            return;
+        }
+        _newValue = _newLabel = string.Empty;
+        _confirmed = false;
+        _identities = await Identities.ListIdentitiesAsync(_username);
+    }
+
+    private async Task RemoveAsync(Guid id)
+    {
+        await Identities.RemoveIdentityAsync(id, _username);
+        _reports.Remove(id);
+        _identities = await Identities.ListIdentitiesAsync(_username);
+    }
+
+    private async Task CheckAsync(Guid id)
+    {
+        _checking = id;
+        StateHasChanged();
+        try
+        {
+            if (await Identities.CheckIdentityAsync(id, _username) is { } report) _reports[id] = report;
+            _identities = await Identities.ListIdentitiesAsync(_username);
+        }
+        catch (Exception ex) { Logger.LogError(ex, "Identity check failed"); }
+        finally { _checking = null; }
+    }
+
+    private async Task CheckPasswordAsync()
+    {
+        _passwordChecking = true;
+        _passwordResult = null;
+        try
+        {
+            _pwned ??= await JS.InvokeAsync<IJSObjectReference>("import", "./js/pwned-password.js");
+            var count = await _pwned.InvokeAsync<int>("check", _passwordInput);
+            _passwordResult = count == -1 ? "Type a password first."
+                : count == 0 ? "Not found in any known breach. That doesn't make it strong; length matters most."
+                : $"Found {count.ToString("N0", System.Globalization.CultureInfo.InvariantCulture)} times in breaches. Don't use it anywhere; attackers try these first.";
+        }
+        catch (JSException ex)
+        {
+            Logger.LogInformation(ex, "Pwned Passwords check failed");
+            _passwordResult = "Pwned Passwords didn't answer just now.";
+        }
+        finally { _passwordChecking = false; }
+    }
+
+    private async Task FindLookalikesAsync()
+    {
+        if (SelectedDomain is not { } domain) return;
+        _lookalikesLoading = true;
+        StateHasChanged();
+        try { _lookalikes = await Identities.FindLookalikesAsync(domain); }
+        finally { _lookalikesLoading = false; }
+    }
+
+    private async Task CheckMailBlocklistsAsync()
+    {
+        if (SelectedDomain is not { } domain) return;
+        _blocklistsLoading = true;
+        StateHasChanged();
+        try { _mailBlocklists = await Identities.CheckMailBlocklistsAsync(domain); }
+        catch (HttpRequestException ex) { Logger.LogInformation(ex, "Mail blocklist check failed"); _mailBlocklists = []; }
+        finally { _blocklistsLoading = false; }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_pwned is not null)
+        {
+            try { await _pwned.DisposeAsync(); }
+            catch (JSDisconnectedException) { }
+        }
+    }
+}
