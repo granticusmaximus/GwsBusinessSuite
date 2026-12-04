@@ -1,20 +1,13 @@
 using System.Globalization;
 using System.Net.Http.Headers;
 using System.Text.Json;
+using GwsBusinessSuite.Application.ThreatIntel;
 using GwsBusinessSuite.Infrastructure.Services.Reach;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
 namespace GwsBusinessSuite.Infrastructure.Services;
-
-public sealed record NewCve(string Id, DateTimeOffset Published, string? Vendor, string? Product, string Summary, double? Score, string? Severity);
-
-public sealed record MaliciousPackage(string Id, string Ecosystem, string Name, string Summary, DateTimeOffset? Published, string Url);
-
-public sealed record CyberDisclosure(string Company, DateOnly Filed, string Url);
-
-public sealed record CyberDisclosures(bool Configured, IReadOnlyList<CyberDisclosure> Filings, string? Note);
 
 public sealed class SecEdgarOptions
 {
@@ -35,13 +28,13 @@ public sealed class ThreatFeedService(
     TimeProvider time,
     IOptions<SecEdgarOptions> sec,
     IOptions<ReachOptions> reach,
-    ILogger<ThreatFeedService> logger)
+    ILogger<ThreatFeedService> logger) : IThreatFeedService
 {
     private const string CirclUrl = "https://vulnerability.circl.lu/api/vulnerability/last/cvelistv5/100";
     private const string GitHubUrl = "https://api.github.com/advisories?type=malware&per_page=25";
     private const string EdgarUrl = "https://efts.sec.gov/LATEST/search-index";
     public static readonly TimeSpan NewWindow = TimeSpan.FromHours(72);
-    public const int DisclosureDays = 45;
+    private const int DisclosureDays = IThreatFeedService.DisclosureDays;
 
     public Task<IReadOnlyList<NewCve>> NewCvesAsync(CancellationToken ct = default) =>
         CachedAsync("threat:new-cves", TimeSpan.FromMinutes(10), async () =>

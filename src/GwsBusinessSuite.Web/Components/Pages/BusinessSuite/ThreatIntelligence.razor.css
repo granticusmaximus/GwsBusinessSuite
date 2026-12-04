@@ -92,3 +92,253 @@
     border-radius: var(--gws-radius-md);
     background: var(--civic-soft);
 }
+
+/* Design A, "Investigation console" (04-12-26): five tabs, the search beside Recent, the feeds as
+   one Signals stream. Built on the neumorphic surface tokens like the rest of the admin. */
+.threat-intel-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .35rem;
+    padding: .3rem;
+    border-radius: var(--gws-radius-md);
+    background: var(--gws-neu-well);
+    box-shadow: var(--gws-neu-inset-shadow);
+}
+
+.threat-intel-tab {
+    display: inline-flex;
+    align-items: center;
+    gap: .4rem;
+    min-height: 2.5rem;
+    padding: .35rem .85rem;
+    border: 0;
+    border-radius: var(--gws-radius-sm);
+    background: transparent;
+    color: var(--civic-muted);
+    font-weight: 600;
+}
+
+.threat-intel-tab:hover {
+    color: var(--civic-ink);
+}
+
+.threat-intel-tab.is-active {
+    background: var(--gws-neu-raised);
+    color: var(--civic-ink);
+    box-shadow: var(--gws-neu-raised-shadow-sm), inset 0 -2px 0 var(--civic-accent);
+}
+
+.threat-intel-tab-count {
+    min-width: 1.4rem;
+    padding: 0 .4rem;
+    border-radius: 999px;
+    background: var(--civic-accent);
+    color: #1c1917;
+    font-size: var(--gws-type-xs);
+    font-weight: 700;
+    text-align: center;
+}
+
+.threat-intel-card-title {
+    margin: 0;
+    font-size: var(--gws-type-base);
+    font-weight: 650;
+}
+
+.threat-intel-investigate {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(16rem, 22rem);
+    gap: 1.25rem;
+    align-items: start;
+}
+
+.threat-intel-search {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: .5rem;
+    margin-bottom: .5rem;
+}
+
+.threat-intel-search .threat-intel-omnibox {
+    min-height: 2.75rem;
+    font-size: var(--gws-type-md);
+}
+
+.threat-intel-kind {
+    padding: .2rem .6rem;
+    border-radius: 999px;
+    background: var(--civic-accent-soft);
+    color: var(--civic-ink);
+    font-size: var(--gws-type-sm);
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.threat-intel-kind.is-unknown {
+    background: var(--gws-neu-well);
+    color: var(--civic-muted);
+}
+
+.threat-intel-empty {
+    max-width: 62ch;
+}
+
+.threat-intel-recent .card-body {
+    max-height: 70vh;
+    overflow-y: auto;
+}
+
+.threat-intel-signals,
+.threat-intel-terminal {
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+}
+
+.threat-intel-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .4rem;
+}
+
+.threat-intel-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: .4rem;
+    min-height: 2.5rem;
+    padding: .3rem .8rem;
+    border: 1px solid var(--civic-line);
+    border-radius: 999px;
+    background: var(--gws-neu-raised);
+    color: var(--civic-ink);
+    box-shadow: var(--gws-neu-raised-shadow-sm);
+    font-size: var(--gws-type-sm);
+}
+
+.threat-intel-chip[aria-pressed="true"] {
+    border-color: var(--civic-accent);
+    background: var(--civic-accent);
+    color: #1c1917;
+    font-weight: 700;
+}
+
+.threat-intel-chip-count {
+    color: inherit;
+    opacity: .75;
+    font-variant-numeric: tabular-nums;
+}
+
+.threat-intel-stream-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: .75rem 1.25rem;
+}
+
+.threat-intel-stream {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    border-radius: var(--gws-radius-md);
+    background: var(--gws-neu-raised);
+    box-shadow: var(--gws-neu-raised-shadow);
+}
+
+.threat-intel-signal {
+    padding: .8rem 1rem .8rem 1.1rem;
+    border-top: 1px solid var(--civic-line);
+    box-shadow: inset 3px 0 0 transparent;
+    overflow-wrap: anywhere;
+}
+
+.threat-intel-signal:first-child {
+    border-top: 0;
+}
+
+.threat-intel-signal.is-high {
+    box-shadow: inset 3px 0 0 var(--gws-status-danger-text);
+}
+
+.threat-intel-signal.is-medium {
+    box-shadow: inset 3px 0 0 var(--gws-status-warning-text);
+}
+
+.threat-intel-signal-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: .5rem;
+    margin-bottom: .2rem;
+    font-size: var(--gws-type-xs);
+}
+
+.threat-intel-source {
+    color: var(--civic-accent-strong);
+    font-weight: 700;
+}
+
+.threat-intel-signal-time {
+    margin-left: auto;
+    color: var(--civic-muted);
+    white-space: nowrap;
+}
+
+.threat-intel-signal-title {
+    display: block;
+}
+
+.threat-intel-signal-detail {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+}
+
+.threat-intel-toolbox {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
+    gap: 1.25rem;
+    align-items: start;
+}
+
+.threat-intel-cve-input {
+    flex: 1 1 12rem;
+    max-width: 18rem;
+}
+
+.threat-intel-links {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.threat-intel-links li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: .25rem;
+    min-height: 2.75rem;
+    border-top: 1px solid var(--civic-line);
+}
+
+.threat-intel-links li:first-child {
+    border-top: 0;
+}
+
+@container gws-main (max-width: 767.98px) {
+    .threat-intel-investigate {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .threat-intel-recent .card-body {
+        max-height: none;
+    }
+}
+
+@container gws-main (max-width: 575.98px) {
+    .threat-intel-tab {
+        flex: 1 1 auto;
+        justify-content: center;
+    }
+}
