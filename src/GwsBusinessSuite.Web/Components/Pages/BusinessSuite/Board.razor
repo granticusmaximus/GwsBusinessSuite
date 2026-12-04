@@ -627,7 +627,7 @@ else
         }
         if (!_openIds.Contains(id))
         {
-            _database = await Databases.GetDatabaseAsync(DatabaseId);
+            _database = await Databases.GetDatabaseForAsync(DatabaseId, _me);
             if (RowFor(id) is null)
             {
                 SetAssistantContext();
@@ -744,7 +744,7 @@ else
         await LoadAsync();
         if (_openIds.Count > 0)
         {
-            _database = await Databases.GetDatabaseAsync(DatabaseId);
+            _database = await Databases.GetDatabaseForAsync(DatabaseId, _me);
             foreach (var gone in _openIds.Where(id => RowFor(id) is null).ToList()) RemoveWindow(gone);
             FollowFrontCard();
         }
@@ -756,7 +756,7 @@ else
         {
             _access = await BoardService.GetAccessAsync(DatabaseId, await CurrentUserAccessor.GetCurrentUsernameAsync());
             _notShared = !_access.CanView;
-            _board = _notShared ? null : await BoardService.GetBoardAsync(DatabaseId);
+            _board = _notShared ? null : await BoardService.GetBoardForAsync(DatabaseId, await CurrentUserAccessor.GetCurrentUsernameAsync());
             _columns = _board?.Columns.Select(column => new ColumnState(column)).ToList() ?? [];
             _sprints = _board?.Fields.SprintPropertyId is not null ? await BoardService.ListSprintsAsync(DatabaseId) : [];
             _rules = _board is not null && _access.IsAdmin ? await RuleService.ListAsync(DatabaseId) : [];

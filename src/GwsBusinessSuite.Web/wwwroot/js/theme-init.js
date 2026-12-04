@@ -17,6 +17,11 @@
     try {
         var stored = localStorage.getItem('gwsTheme');
         if (stored === 'light' || stored === 'dark') document.documentElement.setAttribute('data-theme', stored);
+        // F-419 (03-12-26): high contrast, chosen in the header or asked for by the system.
+        if (localStorage.getItem('gwsContrast') === 'high') document.documentElement.setAttribute('data-contrast', 'high');
+        // DS Layout (03-12-26): the Sentinel sidebar width the person dragged to.
+        var sidebarWidth = parseInt(localStorage.getItem('gwsSentinelSidebarWidth') || '', 10);
+        if (sidebarWidth >= 200 && sidebarWidth <= 480) document.documentElement.style.setProperty('--sentinel-sidebar-width', sidebarWidth + 'px');
     } catch (e) { /* storage unavailable (private mode, etc.) - fall back to default dark */ }
     // The Mac app's marker (18-11-26): its injected script set these flags at document start, so
     // the page's own brand, sidebar toggle and search are hidden from the first paint. app.js

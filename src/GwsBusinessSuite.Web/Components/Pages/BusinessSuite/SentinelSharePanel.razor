@@ -2,6 +2,7 @@
 @using GwsBusinessSuite.Application.Wiki
 @using GwsBusinessSuite.Domain.Entities
 @inject ISentinelAccessService AccessService
+@inject ISentinelAccessRequestService AccessRequests
 @inject ICurrentUserAccessor CurrentUserAccessor
 @inject IJSRuntime JS
 @inject NavigationManager Navigation
@@ -23,6 +24,25 @@
                 <strong>Share @TargetName</strong>
                 <button type="button" class="btn-close btn-close-white" aria-label="Close sharing" @onclick="() => _open = false"></button>
             </div>
+            @* F-295 (03-12-26): people who asked for access. *@
+            @if (_requests.Count > 0)
+            {
+                <div class="sentinel-share-requests mb-3">
+                    <div class="small fw-semibold mb-1">Asked for access</div>
+                    @foreach (var request in _requests)
+                    {
+                        <div class="sentinel-share-request">
+                            <div class="small"><strong>@request.Requester</strong> · @request.CreatedAt.ToLocalTime().ToString("dd-MM-yy HH:mm")
+                                @if (!string.IsNullOrWhiteSpace(request.Message)) { <div class="text-secondary">“@request.Message”</div> }</div>
+                            <div class="d-flex flex-wrap gap-1 mt-1">
+                                <button type="button" class="btn btn-sm btn-outline-light" @onclick="() => ApproveAsync(request.Id, SentinelAccessLevels.View)">Allow view</button>
+                                <button type="button" class="btn btn-sm btn-outline-light" @onclick="() => ApproveAsync(request.Id, SentinelAccessLevels.Edit)">Allow edit</button>
+                                <button type="button" class="btn btn-sm btn-link text-danger" @onclick="() => DeclineAsync(request.Id)">Decline</button>
+                            </div>
+                        </div>
+                    }
+                </div>
+            }
             <label class="form-label small">Invite a user</label>
             <div class="input-group input-group-sm mb-3">
                 <input class="form-control" @bind="_username" @bind:event="oninput" placeholder="username" />
@@ -57,6 +77,23 @@
             @if (!string.IsNullOrEmpty(_error))
             {
                 <div class="small text-danger mb-2">@_error</div>
+            }
+            @* D-09 (03-12-26): where else access comes from. *@
+            @if (_explanation is { } explanation)
+            {
+                <div class="sentinel-share-explain small mb-2">
+                    @if (!string.IsNullOrWhiteSpace(explanation.Owner)) { <div><i class="bi bi-star me-1" aria-hidden="true"></i>Owned by <strong>@explanation.Owner</strong>, who always has full access.</div> }
+                    @if (!string.IsNullOrWhiteSpace(explanation.WorkspaceName))
+                    {
+                        <div><i class="bi bi-collection me-1" aria-hidden="true"></i>In the <strong>@explanation.WorkspaceName</strong> workspace@(explanation.WorkspaceIsPersonal ? " (personal)" : string.Empty): only its members can open what's shared with them.</div>
+                    }
+                    @foreach (var inherited in explanation.Inherited)
+                    {
+                        <div><i class="bi bi-arrow-90deg-down me-1" aria-hidden="true"></i>From <strong>@inherited.PageTitle</strong> above:
+                            @string.Join(", ", inherited.Permissions.Select(permission => $"{permission.DisplayLabel ?? permission.Username} ({permission.AccessLevel})"))</div>
+                    }
+                    @if (explanation.Inherited.Count > 0) { <div class="text-secondary">A share set here replaces the one from above for this page.</div> }
+                </div>
             }
             @foreach (var permission in _snapshot.Permissions)
             {
@@ -183,6 +220,28 @@
     private async Task<bool> CanManageAsync() =>
         await AccessService.CanAccessAsync(TargetId, IsDatabase, await CurrentUserAccessor.GetCurrentUsernameAsync(), SentinelAccessLevels.FullAccess);
 
+    private IReadOnlyList<SentinelAccessRequestView> _requests = [];
+
+    private async Task LoadRequestsAsync() =>
+        _requests = await AccessRequests.ListForTargetAsync(TargetId, IsDatabase, await CurrentUserAccessor.GetCurrentUsernameAsync());
+
+    private async Task ApproveAsync(Guid requestId, string level)
+    {
+        _error = string.Empty;
+        try { await AccessRequests.ApproveAsync(requestId, level, await CurrentUserAccessor.GetCurrentUsernameAsync()); }
+        catch (Exception ex) when (ex is InvalidOperationException or ArgumentException) { _error = ex.Message; }
+        await LoadRequestsAsync();
+        await LoadAsync();
+    }
+
+    private async Task DeclineAsync(Guid requestId)
+    {
+        _error = string.Empty;
+        try { await AccessRequests.DeclineAsync(requestId, await CurrentUserAccessor.GetCurrentUsernameAsync()); }
+        catch (InvalidOperationException ex) { _error = ex.Message; }
+        await LoadRequestsAsync();
+    }
+
     private async Task ToggleAsync()
     {
         if (!await CanManageAsync()) { _canManage = false; _open = false; return; }
@@ -190,6 +249,7 @@
         if (_open)
         {
             await LoadAsync();
+            await LoadRequestsAsync();
             _departments = await CommunityDirectory.ListDepartmentsAsync();
         }
     }
@@ -214,7 +274,13 @@
     }
 
     private Task LoadAsync() => LoadCoreAsync();
-    private async Task LoadCoreAsync() => _snapshot = await AccessService.GetAccessAsync(TargetId, IsDatabase);
+    private SentinelAccessExplanation? _explanation;
+
+    private async Task LoadCoreAsync()
+    {
+        _snapshot = await AccessService.GetAccessAsync(TargetId, IsDatabase);
+        _explanation = await AccessService.ExplainAccessAsync(TargetId, IsDatabase);
+    }
 
     private async Task SavePermissionAsync()
     {

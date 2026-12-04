@@ -921,7 +921,19 @@ public sealed class WikiDatabaseService(
             editor.Type == WikiDatabasePropertyTypes.Number ? editor.MinValue : null,
             editor.Type == WikiDatabasePropertyTypes.Number ? editor.MaxValue : null,
             WikiDatabasePropertyValidation.PatternEligibleTypes.Contains(editor.Type) && !string.IsNullOrWhiteSpace(editor.ValidationPattern) ? editor.ValidationPattern.Trim() : null,
-            editor.Type == WikiDatabasePropertyTypes.Number && WikiNumberFormats.IsKnown(editor.NumberFormat) && editor.NumberFormat != WikiNumberFormats.Plain ? editor.NumberFormat : null);
+            editor.Type == WikiDatabasePropertyTypes.Number && WikiNumberFormats.IsKnown(editor.NumberFormat) && editor.NumberFormat != WikiNumberFormats.Plain ? editor.NumberFormat : null,
+            editor.Type == WikiDatabasePropertyTypes.Title ? null
+                : (editor.VisibleTo ?? []).Select(name => name.Trim()).Where(name => name.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).Take(50).ToList());
+        // F-297: a restricted property is changed only by someone who can see it, and who sees it is
+        // changed only by the database's owner or someone already allowed.
+        var previousVisibleTo = isNew ? [] : previousConfiguration.VisibleTo ?? [];
+        var nextVisibleTo = configuration.VisibleTo ?? [];
+        var hiddenFromPerformer = isNew ? new HashSet<string>() : await HiddenPropertyKeysAsync(wikiDatabaseId, performedBy, cancellationToken);
+        if (hiddenFromPerformer.Contains(property.Id.ToString())) throw new InvalidOperationException("That property is restricted to particular people.");
+        if (!previousVisibleTo.ToHashSet(StringComparer.OrdinalIgnoreCase).SetEquals(nextVisibleTo) && previousVisibleTo.Count > 0
+            && !previousVisibleTo.Contains(performedBy, StringComparer.OrdinalIgnoreCase)
+            && !string.Equals(await dbContext.WikiDatabases.Where(item => item.Id == wikiDatabaseId).Select(item => item.CreatedBy).FirstOrDefaultAsync(cancellationToken), performedBy, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("Only the database's owner or someone allowed can change who sees this property.");
         await ValidatePropertyConfigurationAsync(wikiDatabaseId, property.Id, editor.Type, configuration, cancellationToken);
         if (!isNew && editor.Type == WikiDatabasePropertyTypes.Relation
             && previousConfiguration.RelatedDatabaseId != configuration.RelatedDatabaseId)
@@ -1194,6 +1206,35 @@ public sealed class WikiDatabaseService(
         return WikiFileValues.Format(file.Id, name);
     }
 
+    // F-297: the (lower-case) ids of properties restricted away from this person. The app's own
+    // actors (automations, imports - not people) aren't restricted.
+    public async Task<IReadOnlySet<string>> HiddenPropertyKeysAsync(Guid wikiDatabaseId, string? username, CancellationToken cancellationToken = default)
+    {
+        var properties = await dbContext.WikiDatabaseProperties.AsNoTracking().Where(property => property.WikiDatabaseId == wikiDatabaseId).ToListAsync(cancellationToken);
+        if (!properties.Any(property => WikiDatabaseColumnAccess.VisibleTo(property).Count > 0)) return new HashSet<string>();
+        if (!string.IsNullOrWhiteSpace(username))
+        {
+            var normalized = username.Trim().ToLowerInvariant();
+            if (!await dbContext.AppUsers.AnyAsync(user => user.Username.ToLower() == normalized, cancellationToken)) return new HashSet<string>();
+        }
+        var owner = await dbContext.WikiDatabases.AsNoTracking().Where(item => item.Id == wikiDatabaseId).Select(item => item.CreatedBy).FirstOrDefaultAsync(cancellationToken);
+        return WikiDatabaseColumnAccess.Hidden(properties, username, owner).Select(key => key.ToLowerInvariant()).ToHashSet(StringComparer.OrdinalIgnoreCase);
+    }
+
+    public async Task<WikiDatabase?> GetDatabaseForAsync(Guid wikiDatabaseId, string? username, CancellationToken cancellationToken = default)
+    {
+        var database = await GetDatabaseAsync(wikiDatabaseId, cancellationToken);
+        if (database is null) return null;
+        var hidden = await HiddenPropertyKeysAsync(wikiDatabaseId, username, cancellationToken);
+        if (hidden.Count == 0) return database;
+        database.Properties = database.Properties.Where(property => !hidden.Contains(property.Id.ToString())).ToList();
+        foreach (var row in database.Rows) row.PropertyValuesJson = WikiDatabaseColumnAccess.Strip(row.PropertyValuesJson, hidden);
+        return database;
+    }
+
+    public async Task<WikiInlineDatabaseSnapshot?> RedactSnapshotAsync(WikiInlineDatabaseSnapshot? snapshot, string? username, CancellationToken cancellationToken = default) =>
+        snapshot is null ? null : WikiDatabaseColumnAccess.Redact(snapshot, await HiddenPropertyKeysAsync(snapshot.Id, username, cancellationToken));
+
     private static readonly HashSet<string> NotCopiedOnDuplicate =
     [
         WikiDatabasePropertyTypes.Formula, WikiDatabasePropertyTypes.Rollup, WikiDatabasePropertyTypes.UniqueId,
@@ -1300,6 +1341,12 @@ public sealed class WikiDatabaseService(
             {
                 values[key] = value?.DeepClone();
             }
+        }
+        // F-297: a property hidden from this person keeps what it had; they can't set it.
+        foreach (var hiddenKey in await HiddenPropertyKeysAsync(wikiDatabaseId, performedBy, cancellationToken))
+        {
+            values.Remove(hiddenKey);
+            if (previousValues.TryGetPropertyValue(hiddenKey, out var kept)) values[hiddenKey] = kept?.DeepClone();
         }
         if (isNew)
         {
@@ -2592,6 +2639,8 @@ public sealed class WikiDatabaseService(
             ?? throw new KeyNotFoundException("The database property no longer exists.");
         var row = database.Rows.FirstOrDefault(item => item.Id == rowId)
             ?? throw new KeyNotFoundException("The database row no longer exists.");
+        if ((await HiddenPropertyKeysAsync(wikiDatabaseId, performedBy, cancellationToken)).Contains(property.Id.ToString()))
+            throw new InvalidOperationException("That property is restricted to particular people.");
         if (property.Type is WikiDatabasePropertyTypes.CreatedTime or WikiDatabasePropertyTypes.Formula or WikiDatabasePropertyTypes.Rollup
             or WikiDatabasePropertyTypes.LastEditedTime or WikiDatabasePropertyTypes.LastEditedBy or WikiDatabasePropertyTypes.CreatedBy
             or WikiDatabasePropertyTypes.Button or WikiDatabasePropertyTypes.UniqueId or WikiDatabasePropertyTypes.AiField)
@@ -2888,6 +2937,21 @@ public sealed class WikiDatabaseService(
         CancellationToken cancellationToken = default)
     {
         await EnsureDatabaseUnlockedAsync(wikiDatabaseId, cancellationToken);
+        // F-403: a locked view's set-up is the database owner's to change.
+        if (viewId is { } existingViewId)
+        {
+            var existingJson = await dbContext.WikiDatabaseViews.AsNoTracking()
+                .Where(view => view.Id == existingViewId && view.WikiDatabaseId == wikiDatabaseId).Select(view => view.ConfigJson).FirstOrDefaultAsync(cancellationToken);
+            if (existingJson is not null)
+            {
+                var normalized = performedBy.Trim().ToLowerInvariant();
+                var isPerson = await dbContext.AppUsers.AnyAsync(user => user.Username.ToLower() == normalized, cancellationToken);
+                var owner = await dbContext.WikiDatabases.AsNoTracking().Where(item => item.Id == wikiDatabaseId).Select(item => item.CreatedBy).FirstOrDefaultAsync(cancellationToken);
+                var isOwner = !isPerson || string.Equals(owner, performedBy.Trim(), StringComparison.OrdinalIgnoreCase);
+                if (!WikiDatabaseViewLock.MayChange(WikiDatabaseViewConfigJson.Parse(existingJson), config, isOwner))
+                    throw new InvalidOperationException("This view is locked. Only the database's owner can change how it's set up.");
+            }
+        }
         if (type == WikiDatabaseViewTypes.Timeline)
         {
             if (!Guid.TryParse(config.GroupByPropertyId, out var datePropertyId)

@@ -35,7 +35,11 @@
     {
         var questions = _form.Questions;
         <article class="sentinel-public-form">
-            <h1>@_form.Title</h1>
+            @if (Uri.TryCreate(_form.Settings.CoverImageUrl, UriKind.Absolute, out var cover) && cover.Scheme == Uri.UriSchemeHttps)
+            {
+                <img class="sentinel-public-form-cover" src="@cover" alt="" />
+            }
+            <h1>@if (!string.IsNullOrWhiteSpace(_form.Settings.Icon)) { <span class="me-2" aria-hidden="true">@_form.Settings.Icon</span> }@_form.Title</h1>
             @if (!string.IsNullOrWhiteSpace(_form.Settings.Description))
             {
                 <p class="sentinel-public-form-description">@_form.Settings.Description</p>
@@ -44,7 +48,7 @@
             {
                 <div class="alert alert-danger" role="alert">@ErrorText</div>
             }
-            <form method="post" action="@($"sentinel/form/{Token}/submit")" class="sentinel-public-form-fields" data-form-token="@Token">
+            <form method="post" action="@($"sentinel/form/{Token}/submit")" class="sentinel-public-form-fields" data-form-token="@Token" enctype="multipart/form-data">
                 <AntiforgeryToken />
                 @foreach (var question in questions)
                 {
@@ -85,6 +89,12 @@
                                         <option value="@option.Id">@option.Label</option>
                                     }
                                 </select>
+                            }
+                            else if (question.Type == WikiDatabasePropertyTypes.Files)
+                            {
+                                <input id="@($"q-{id}")" name="@id" class="form-control" type="file" multiple required="@required"
+                                       accept="@string.Join(",", GwsBusinessSuite.Application.Wiki.SentinelPublicForm.UploadExtensions)" />
+                                <div class="form-text">Up to @GwsBusinessSuite.Application.Wiki.SentinelPublicForm.MaxUploadsPerQuestion files, 10 MB each.</div>
                             }
                             else if (question.Type == WikiDatabasePropertyTypes.Text)
                             {

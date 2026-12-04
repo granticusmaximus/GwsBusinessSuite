@@ -112,12 +112,16 @@
                         @foreach (var member in _members)
                         {
                             <li class="list-group-item d-flex align-items-center justify-content-between gap-2">
-                                <span><i class="bi @(member.Role == "owner" ? "bi-star-fill" : "bi-person") me-1" aria-hidden="true"></i>@member.Username
-                                    <small class="text-body-secondary">@(member.Role == "owner" ? "Owner" : "Member")</small></span>
+                                <span><i class="bi @(member.Role == "owner" ? "bi-star-fill" : member.Role == "guest" ? "bi-person-badge" : "bi-person") me-1" aria-hidden="true"></i>@member.Username
+                                    <small class="text-body-secondary">@RoleLabel(member.Role)</small></span>
                                 @if (Current.IsOwner && member.Role != "owner")
                                 {
-                                    <button type="button" class="btn btn-sm btn-outline-danger" disabled="@_busy"
-                                            aria-label="@($"Remove {member.Username}")" @onclick="() => RemoveAsync(member.Username)">Remove</button>
+                                    <span class="d-flex gap-1">
+                                        <button type="button" class="btn btn-sm btn-outline-secondary" disabled="@_busy"
+                                                @onclick="() => ToggleRoleAsync(member)">@ToggleRoleLabel(member)</button>
+                                        <button type="button" class="btn btn-sm btn-outline-danger" disabled="@_busy"
+                                                aria-label="@($"Remove {member.Username}")" @onclick="() => RemoveAsync(member.Username)">Remove</button>
+                                    </span>
                                 }
                             </li>
                         }
@@ -127,8 +131,12 @@
                         <form class="input-group" @onsubmit="AddAsync" @onsubmit:preventDefault>
                             <label class="visually-hidden" for="sentinel-workspace-add-member">Username to add</label>
                             <input id="sentinel-workspace-add-member" class="form-control" placeholder="Username" @bind="_newMember" @bind:event="oninput" />
-                            <button type="submit" class="btn btn-primary" disabled="@(_busy || string.IsNullOrWhiteSpace(_newMember))">Add member</button>
+                            <button type="submit" class="btn btn-primary" disabled="@(_busy || string.IsNullOrWhiteSpace(_newMember))">Add</button>
                         </form>
+                        <div class="form-check mt-1">
+                            <input class="form-check-input" type="checkbox" id="sentinel-workspace-as-guest" @bind="_asGuest" />
+                            <label class="form-check-label small" for="sentinel-workspace-as-guest">As a guest (can be given view or comment only)</label>
+                        </div>
                     }
                     @if (_error is not null) { <div class="alert alert-danger mt-3 mb-0" role="alert">@_error</div> }
                 </div>
@@ -257,10 +265,24 @@
 
     private Task AddAsync() => RunAsync(async () =>
     {
-        await Workspaces.AddMemberAsync(Current!.Id, _newMember, Username);
+        await Workspaces.AddMemberAsync(Current!.Id, _newMember, Username, asGuest: _asGuest);
         _newMember = string.Empty;
         await LoadMembersAsync();
         await ReloadAsync();
+    });
+
+    private bool _asGuest;
+
+    private static string ToggleRoleLabel(SentinelWorkspaceMemberView member) => member.Role == "guest" ? "Make member" : "Make guest";
+
+    private Task ToggleRoleAsync(SentinelWorkspaceMemberView member) => SetRoleAsync(member.Username, member.Role == "guest" ? "member" : "guest");
+
+    private static string RoleLabel(string role) => role == "owner" ? "Owner" : role == "guest" ? "Guest (view or comment only)" : "Member";
+
+    private Task SetRoleAsync(string member, string role) => RunAsync(async () =>
+    {
+        await Workspaces.SetMemberRoleAsync(Current!.Id, member, role, Username);
+        await LoadMembersAsync();
     });
 
     private Task RemoveAsync(string member) => RunAsync(async () =>

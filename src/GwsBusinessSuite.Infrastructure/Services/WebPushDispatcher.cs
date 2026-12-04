@@ -129,6 +129,29 @@ public sealed class WebPushDispatcher(
                 foreach (var old in _sent.Where(entry => entry.Value < now - (long)Remember.TotalSeconds).Select(entry => entry.Key).ToList())
                     _sent.TryRemove(old, out _);
         }
+        // F-410: not to anyone who turned this kind off.
+        await using (var scope = scopes.CreateAsyncScope())
+        {
+            var preferences = scope.ServiceProvider.GetService<GwsBusinessSuite.Application.AdminPortal.IUserPreferenceService>();
+            if (preferences is not null)
+            {
+                var wanted = new List<string>();
+                foreach (var recipient in recipients)
+                {
+                    string settings;
+                    // Settings that can't be read mute nothing: a push isn't lost to a lookup.
+                    try { settings = await preferences.GetAsync(recipient, GwsBusinessSuite.Application.AdminPortal.UserPreferenceRules.Notifications, cancellationToken); }
+                    catch (Exception ex) when (ex is not OperationCanceledException)
+                    {
+                        logger.LogDebug(ex, "Web Push: notification settings for {Recipient} couldn't be read.", recipient);
+                        settings = "{}";
+                    }
+                    if (!GwsBusinessSuite.Application.AdminPortal.NotificationMutes.Parse(settings).Contains(item.Kind)) wanted.Add(recipient);
+                }
+                recipients = wanted;
+            }
+        }
+        if (recipients.Count == 0) return;
         await sender.SendAsync(recipients, Notice(item), cancellationToken);
     }
 }

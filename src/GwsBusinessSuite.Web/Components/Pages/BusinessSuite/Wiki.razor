@@ -34,6 +34,7 @@
 @inject SentinelCollaborationNotifier CollaborationNotifier
 @inject SentinelTreeChangeNotifier TreeChanges
 @inject ISentinelWorkspaceManager WorkspaceManager
+@inject ISentinelAccessRequestService AccessRequests
 @inject GwsBusinessSuite.Application.AdminPortal.IUserPreferenceService Preferences
 @inject SentinelWorkspaceScope WorkspaceScope
 @inject IAppDbContext CircuitDb
@@ -201,6 +202,10 @@
                 @onclick="() => OpenDailyNoteAsync(Today)" disabled="@IsBusy" title="Open today's daily note (Ctrl/⌘ + Shift + D)">
             <i class="bi bi-calendar-day me-1" aria-hidden="true"></i><span class="sentinel-action-label">Today</span>
         </button>
+        <button type="button" aria-label="Today to the side" class="btn btn-sm btn-outline-secondary sentinel-daily-side"
+                @onclick="OpenTodayToTheSideAsync" disabled="@IsBusy" title="Open today's note beside this page">
+            <i class="bi bi-layout-split" aria-hidden="true"></i>
+        </button>
         <button type="button" class="btn btn-sm btn-outline-secondary sentinel-mobile-nav-toggle"
                 @onclick="ToggleMobileWorkspaceNav" aria-controls="sentinel-workspace-browser"
                 aria-label="@(_mobileWorkspaceNavOpen ? "Close browser" : "Browse")"
@@ -292,8 +297,20 @@
 {
     <div class="alert alert-danger sentinel-notice d-flex align-items-start gap-2" role="alert">
         <i class="bi bi-exclamation-triangle-fill mt-1 flex-shrink-0"></i>
-        <div class="flex-grow-1">@ErrorMessage</div>
-        <button type="button" class="btn-close" aria-label="Dismiss" @onclick="() => ErrorMessage = string.Empty"></button>
+        <div class="flex-grow-1">
+            @ErrorMessage
+            @* F-295 (03-12-26): ask whoever manages it for access. *@
+            @if (_accessRequestTarget is { } requestTarget)
+            {
+                <form class="sentinel-access-request mt-2" @onsubmit="() => RequestAccessAsync(requestTarget)" @onsubmit:preventDefault>
+                    <label class="visually-hidden" for="sentinel-access-request-message">Note for the owner</label>
+                    <input id="sentinel-access-request-message" class="form-control form-control-sm" maxlength="500" placeholder="Add a note (optional)"
+                           @bind="_accessRequestMessage" @bind:event="oninput" />
+                    <button type="submit" class="btn btn-sm btn-light" disabled="@IsBusy">Request access</button>
+                </form>
+            }
+        </div>
+        <button type="button" class="btn-close" aria-label="Dismiss" @onclick="() => { ErrorMessage = string.Empty; _accessRequestTarget = null; }"></button>
     </div>
 }
 
@@ -328,6 +345,11 @@
 }
 
 <div class="sentinel-layout @(_workspaceBrowserCollapsed ? "is-browser-collapsed" : string.Empty) @(SelectedPageId.HasValue ? "has-context-sidebar" : string.Empty) @(!_contextSidebarOpen ? "is-context-collapsed" : string.Empty)">
+    @if (!_workspaceBrowserCollapsed)
+    {
+        <div class="sentinel-sidebar-resizer" role="separator" aria-orientation="vertical" aria-label="Resize the sidebar (arrow keys)" tabindex="0"
+             aria-valuemin="200" aria-valuemax="480" data-gws-resize-sidebar></div>
+    }
     <aside id="sentinel-workspace-browser" class="sentinel-local-sidebar @(_mobileWorkspaceNavOpen ? "is-mobile-open" : string.Empty)"
            aria-label="Sentinel workspace browser">
         <div class="sentinel-nav-panel">
@@ -359,6 +381,24 @@
                     <button class="btn btn-sm btn-outline-secondary" @onclick="OpenAiDatabaseDesigner" disabled="@IsBusy" title="Build a database with local AI">
                         <i class="bi bi-stars"></i>
                     </button>
+                    @if (ArchivedPages.Count > 0)
+                    {
+                        <div class="dropdown">
+                            <button class="btn btn-sm btn-outline-secondary dropdown-toggle" data-bs-toggle="dropdown" aria-expanded="false" title="Archived pages">
+                                <i class="bi bi-archive"></i><span class="visually-hidden">Archived pages</span>
+                            </button>
+                            <ul class="dropdown-menu dropdown-menu-end sentinel-archived-menu">
+                                <li><h6 class="dropdown-header">Archived</h6></li>
+                                @foreach (var archived in ArchivedPages)
+                                {
+                                    <li class="d-flex align-items-center">
+                                        <button type="button" class="dropdown-item flex-grow-1 text-truncate" @onclick="() => OpenPageAsync(archived.Id)">@(archived.Icon ?? "📄") @(string.IsNullOrWhiteSpace(archived.Title) ? "Untitled" : archived.Title)</button>
+                                        <button type="button" class="btn btn-sm btn-link" title="Bring back to the sidebar" aria-label="@($"Unarchive {archived.Title}")" @onclick="() => UnarchivePageAsync(archived.Id)"><i class="bi bi-arrow-counterclockwise"></i></button>
+                                    </li>
+                                }
+                            </ul>
+                        </div>
+                    }
                     <button class="btn btn-sm btn-outline-secondary position-relative" @onclick="OpenTrashModal" disabled="@IsBusy" title="Trash">
                         <i class="bi bi-trash3"></i>
                         @if (TrashedPages.Count + TrashedDatabases.Count > 0)
@@ -741,6 +781,12 @@
                                                             <i class="bi bi-box-arrow-right me-2"></i>Move to @(destination.Icon) @destination.Name
                                                         </button>
                                                     }
+                                                }
+                                                @if (!node.IsDatabase)
+                                                {
+                                                    <button type="button" class="dropdown-item" @onclick="() => ArchiveNodeAsync(node)">
+                                                        <i class="bi bi-archive me-2"></i>Archive
+                                                    </button>
                                                 }
                                                 <button type="button" class="dropdown-item text-danger" @onclick="() => DeleteNodeAsync(node)">
                                                     <i class="bi bi-trash me-2"></i>Move to Trash
@@ -1223,6 +1269,15 @@
                     <details class="sentinel-page-properties">
                         <summary><i class="bi bi-sliders2"></i><span>Page properties</span><i class="bi bi-chevron-right"></i></summary>
                         <div class="sentinel-properties">
+                            @if (SelectedPageId is { } developerPageId)
+                            {
+                                @* F-339 developer info (03-12-26): what an integration or the Developer API needs. *@
+                                <div class="sentinel-property-row">
+                                    <label for="sentinelPageId"><i class="bi bi-code-slash"></i>Page ID</label>
+                                    <input id="sentinelPageId" class="sentinel-property-control font-monospace" readonly value="@developerPageId"
+                                           title="@($"Developer API: GET /api/v1/sentinel/pages/{developerPageId}")" />
+                                </div>
+                            }
                             <div class="sentinel-property-row">
                                 <label for="sentinelSlug"><i class="bi bi-link-45deg"></i>Slug</label>
                                 <InputText id="sentinelSlug" class="sentinel-property-control" @bind-Value="Editor.Slug" placeholder="Generated from title" disabled="@EditLocked" />
@@ -1302,6 +1357,12 @@
                     @* Words, characters, reading time and selection - filled in live by
                        wiki-block-editor.js (attachReadingStats); Blazor never renders its text. *@
                     <div class="sentinel-reading-stats" data-wiki-reading-stats aria-label="Page statistics"></div>
+                    @if (SelectedPageId is { } panelPageId && panelPageId == _dailyNotePageId && _dailyNoteDate is { } panelDate && !IsLockScreen)
+                    {
+                        <SentinelDailyNotePanel Date="panelDate" Username="@CurrentUsername" Version="_dailyPanelVersion" Busy="IsBusy"
+                                                OnOpen="OpenDailyItemAsync" OnOpenDay="OpenDailyNoteAsync" OnOpenPeriod="period => OpenPeriodNoteAsync(period, panelDate)"
+                                                OnAddTask="text => AddDailyTaskAsync(panelDate, text)" OnCreatePage="title => CreateDailyPageAsync(panelDate, title)" />
+                    }
 
                 </div>
             </EditForm>
@@ -2024,6 +2085,25 @@
         }
     }
 
+    // F-662: a search block's live results - only what this person can open.
+    [JSInvokable]
+    public async Task<object[]> SearchForBlock(string query)
+    {
+        if (string.IsNullOrWhiteSpace(query)) return [];
+        var results = await SentinelWorkspaceService.SearchAsync(query.Trim(), CurrentUsername);
+        return results.Take(10).Select(result => (object)new
+        {
+            id = result.Id,
+            isDatabase = result.IsDatabase,
+            title = result.Title,
+            icon = result.IsDatabase ? WikiDatabases.FirstOrDefault(d => d.Id == result.Id)?.Icon : WikiPages.FirstOrDefault(p => p.Id == result.Id)?.Icon
+        }).ToArray();
+    }
+
+    [JSInvokable]
+    public Task OpenWikiPageFromSearchBlock(string pageId) =>
+        Guid.TryParse(pageId, out var id) ? InvokeAsync(() => OpenPageAsync(id)) : Task.CompletedTask;
+
     // F-205: the sandboxed frame for a custom HTML block on the open page.
     [JSInvokable]
     public string? HtmlBlockFrameUrl(string blockId, string html) =>
@@ -2518,7 +2598,7 @@
         {
             return null;
         }
-        var snapshot = await WikiDatabaseService.GetInlineDatabaseAsync(id);
+        var snapshot = await WikiDatabaseService.RedactSnapshotAsync(await WikiDatabaseService.GetInlineDatabaseAsync(id), CurrentUsername);
         return snapshot is null
             ? null
             : snapshot with
@@ -2536,7 +2616,7 @@
         {
             return null;
         }
-        var snapshot = await WikiDatabaseService.GetLinkedDatabaseAsync(id, viewId);
+        var snapshot = await WikiDatabaseService.RedactSnapshotAsync(await WikiDatabaseService.GetLinkedDatabaseAsync(id, viewId), CurrentUsername);
         return snapshot is null
             ? null
             : snapshot with
@@ -2602,7 +2682,7 @@
             groupOptionId,
             newSortOrder,
             await CurrentUserNameAsync());
-        return await WikiDatabaseService.GetInlineDatabaseAsync(parsedDatabaseId);
+        return await WikiDatabaseService.RedactSnapshotAsync(await WikiDatabaseService.GetInlineDatabaseAsync(parsedDatabaseId), CurrentUsername);
     }
 
     [JSInvokable]
@@ -2991,6 +3071,11 @@
         return templates.OrderByDescending(template => template.CreatedAt).Take(5).ToList();
     }
 
+    // F-310: the block templates a template button can insert.
+    [JSInvokable]
+    public async Task<object[]> ListButtonTemplates() =>
+        (await SentinelTemplateService.ListBlockTemplatesAsync()).Select(template => (object)new { id = template.Id, name = template.Name }).ToArray();
+
     [JSInvokable]
     public async Task InsertBlockTemplateById(string templateId)
     {
@@ -3366,6 +3451,53 @@
         catch (InvalidOperationException ex) { Logger.LogWarning(ex, "Listing Sentinel workspaces failed."); }
         ApplyWorkspaceScope();
         await LoadTreeAsync(selectFirstPage: false);
+    }
+
+    // ---- F-400 archive (03-12-26) ----
+    private List<WikiPage> ArchivedPages = [];
+
+    private async Task ArchiveNodeAsync(WikiTreeNode node)
+    {
+        _openRowMenuNodeId = null;
+        if (!await CanAccessPageOrDatabaseAsync(node.Id, isDatabase: false, SentinelAccessLevels.Edit))
+        {
+            ErrorMessage = "You need edit access to archive this page.";
+            return;
+        }
+        await WikiService.SetArchivedAsync(node.Id, true, CurrentUsername);
+        await LoadTreeAsync(selectFirstPage: false);
+        StatusMessage = $"Archived '{node.Title}'. Find it under the archive button; it still opens from links and search.";
+    }
+
+    private async Task UnarchivePageAsync(Guid pageId)
+    {
+        if (!await CanAccessPageOrDatabaseAsync(pageId, isDatabase: false, SentinelAccessLevels.Edit))
+        {
+            ErrorMessage = "You need edit access to bring this page back.";
+            return;
+        }
+        await WikiService.SetArchivedAsync(pageId, false, CurrentUsername);
+        await LoadTreeAsync(selectFirstPage: false);
+    }
+
+    // ---- F-295 request access (03-12-26) ----
+    private (Guid Id, bool IsDatabase)? _accessRequestTarget;
+    private string? _accessRequestMessage;
+
+    private async Task RequestAccessAsync((Guid Id, bool IsDatabase) target)
+    {
+        try
+        {
+            var sent = await AccessRequests.RequestAsync(target.Id, target.IsDatabase, CurrentUsername, _accessRequestMessage);
+            ErrorMessage = string.Empty;
+            _accessRequestTarget = null;
+            _accessRequestMessage = null;
+            StatusMessage = sent ? "Asked for access. You'll be able to open it once it's shared with you." : "You've already asked for access to this.";
+        }
+        catch (InvalidOperationException ex)
+        {
+            ErrorMessage = ex.Message;
+        }
     }
 
     // ---- F-285 Home / F-625 dashboard (03-12-26) ----
@@ -4137,6 +4269,28 @@
                 TrashedDatabases = TrashedDatabases.Where(database => manageableTrashTargets.Contains(
                     new SentinelAccessTarget(database.Id, IsDatabase: true))).ToList();
             }
+            {
+                // F-400: an archived page and everything under it leave the tree (not Trash).
+                var archivedIds = WikiPages.Where(page => page.ArchivedAt is not null).Select(page => page.Id).ToHashSet();
+                if (archivedIds.Count > 0)
+                {
+                    var parents = WikiPages.ToDictionary(page => page.Id, page => page.ParentWikiPageId);
+                    bool UnderArchived(Guid? parent)
+                    {
+                        var seen = new HashSet<Guid>();
+                        while (parent is { } id && seen.Add(id))
+                        {
+                            if (archivedIds.Contains(id)) return true;
+                            parent = parents.GetValueOrDefault(id);
+                        }
+                        return false;
+                    }
+                    ArchivedPages = WikiPages.Where(page => page.ArchivedAt is not null).ToList();
+                    WikiPages = WikiPages.Where(page => page.ArchivedAt is null && !UnderArchived(page.ParentWikiPageId)).ToList();
+                    WikiDatabases = WikiDatabases.Where(database => !UnderArchived(database.ParentWikiPageId)).ToList();
+                }
+                else ArchivedPages = [];
+            }
             if (_workspace is not null)
             {
                 // F-281: the sidebar shows one workspace at a time.
@@ -4145,8 +4299,10 @@
                         .Concat(WikiDatabases.Select(database => new SentinelAccessTarget(database.Id, IsDatabase: true)))
                         .Concat(TrashedPages.Select(page => new SentinelAccessTarget(page.Id, IsDatabase: false)))
                         .Concat(TrashedDatabases.Select(database => new SentinelAccessTarget(database.Id, IsDatabase: true)))
+                        .Concat(ArchivedPages.Select(page => new SentinelAccessTarget(page.Id, IsDatabase: false)))
                         .ToList(),
                     _workspace.Id);
+                ArchivedPages = ArchivedPages.Where(page => inWorkspace.Contains(new SentinelAccessTarget(page.Id, IsDatabase: false))).ToList();
                 WikiPages = WikiPages.Where(page => inWorkspace.Contains(new SentinelAccessTarget(page.Id, IsDatabase: false))).ToList();
                 WikiDatabases = WikiDatabases.Where(database => inWorkspace.Contains(new SentinelAccessTarget(database.Id, IsDatabase: true))).ToList();
                 TrashedPages = TrashedPages.Where(page => inWorkspace.Contains(new SentinelAccessTarget(page.Id, IsDatabase: false))).ToList();
@@ -4421,6 +4577,7 @@
         if (!await CanAccessPageOrDatabaseAsync(wikiDatabaseId, isDatabase: true, SentinelAccessLevels.View))
         {
             ErrorMessage = "You don't have access to this Sentinel database.";
+            _accessRequestTarget = (wikiDatabaseId, true);
             return;
         }
         _canEditOpenDatabase = await CanAccessPageOrDatabaseAsync(wikiDatabaseId, isDatabase: true, SentinelAccessLevels.Edit);
@@ -4578,6 +4735,82 @@
         }
     }
 
+    // F-579..F-585, F-620, F-621 (03-12-26): the panel under a day's note.
+    private int _dailyPanelVersion;
+
+    private async Task OpenPeriodNoteAsync(string period, DateOnly date)
+    {
+        try
+        {
+            var page = await DailyNoteService.OpenOrCreatePeriodAsync(period, date, CurrentUsername);
+            if (WikiPages.All(existing => existing.Id != page.Id)) await LoadTreeAsync(selectFirstPage: false);
+            await OpenPageAsync(page.Id);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or WikiPageConcurrencyException)
+        {
+            Logger.LogWarning(ex, "Opening the {Period} note for {Date} failed", period, date);
+            ErrorMessage = "Couldn't open that note. Try again.";
+        }
+    }
+
+    // F-580: today's note in the side pane, beside whatever is open.
+    private async Task OpenTodayToTheSideAsync()
+    {
+        try
+        {
+            var page = await DailyNoteService.OpenOrCreateAsync(Today, CurrentUsername);
+            if (WikiPages.All(existing => existing.Id != page.Id)) await LoadTreeAsync(selectFirstPage: false);
+            if (SelectedPageId == page.Id) return;
+            OpenToTheSide(page.Id);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or WikiPageConcurrencyException)
+        {
+            Logger.LogWarning(ex, "Opening today's note to the side failed");
+            ErrorMessage = "Couldn't open today's note. Try again.";
+        }
+    }
+
+    private async Task OpenDailyItemAsync(DailyNoteItem item)
+    {
+        if (item.IsDatabase) await OpenDatabaseAsync(item.Id);
+        else if (item.BlockId is { } blockId) await OpenPageBlockAsync(new SentinelBlockTarget(item.Id, blockId));
+        else await OpenPageAsync(item.Id);
+    }
+
+    private async Task AddDailyTaskAsync(DateOnly date, string text)
+    {
+        await FlushAutosaveAsync();
+        if (PageConflict is not null) return;
+        try
+        {
+            var page = await DailyNoteService.AddTaskAsync(date, text, CurrentUsername);
+            if (SelectedPageId == page.Id) await ReopenSelectedPageAsync();
+            _dailyPanelVersion++;
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or ArgumentException or WikiPageConcurrencyException)
+        {
+            Logger.LogWarning(ex, "Adding a task to the daily note for {Date} failed", date);
+            ErrorMessage = ex is SentinelPageLockedException or ArgumentException ? ex.Message : "Couldn't add that task. Try again.";
+        }
+    }
+
+    private async Task CreateDailyPageAsync(DateOnly date, string title)
+    {
+        await FlushAutosaveAsync();
+        if (PageConflict is not null) return;
+        try
+        {
+            var page = await DailyNoteService.CreateLinkedPageAsync(date, title, CurrentUsername);
+            await LoadTreeAsync(selectFirstPage: false);
+            await OpenPageAsync(page.Id);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or WikiPageConcurrencyException)
+        {
+            Logger.LogWarning(ex, "Creating a page for {Date} failed", date);
+            ErrorMessage = "Couldn't create that page. Try again.";
+        }
+    }
+
     private Task OnDailyDatePicked(ChangeEventArgs args) =>
         DateOnly.TryParse(args.Value?.ToString(), out var date) ? OpenDailyNoteAsync(date) : Task.CompletedTask;
 
@@ -4603,6 +4836,7 @@
             if (!await CanAccessPageOrDatabaseAsync(wikiPageId, isDatabase: false, SentinelAccessLevels.View))
             {
                 ErrorMessage = "You don't have access to this Sentinel page.";
+                _accessRequestTarget = (wikiPageId, false);
                 return;
             }
 

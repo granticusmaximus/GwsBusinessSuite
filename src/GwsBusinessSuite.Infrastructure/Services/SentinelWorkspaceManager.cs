@@ -22,7 +22,7 @@ public sealed class SentinelWorkspaceManager(IAppDbContext db, string? systemOwn
         var ids = await SentinelWorkspaceMemberLookup.OfAsync(db, me, cancellationToken);
         var workspaces = await db.SentinelWorkspaces.AsNoTracking().Where(item => ids.Contains(item.Id)).ToListAsync(cancellationToken);
         var counts = (await db.SentinelWorkspaceMemberships.AsNoTracking()
-                .Where(item => ids.Contains(item.WorkspaceId) && item.Role == SentinelWorkspaceRoles.Member)
+                .Where(item => ids.Contains(item.WorkspaceId) && item.Role != SentinelWorkspaceRoles.Owner)
                 .Select(item => item.WorkspaceId)
                 .ToListAsync(cancellationToken))
             .GroupBy(id => id).ToDictionary(group => group.Key, group => group.Count());
@@ -103,17 +103,18 @@ public sealed class SentinelWorkspaceManager(IAppDbContext db, string? systemOwn
         var me = await RequirePersonAsync(username, cancellationToken);
         var workspace = await RequireMemberAsync(workspaceId, me, cancellationToken);
         var members = await db.SentinelWorkspaceMemberships.AsNoTracking()
-            .Where(item => item.WorkspaceId == workspaceId && item.Role == SentinelWorkspaceRoles.Member)
-            .Select(item => new { item.Username, item.CreatedAt })
+            .Where(item => item.WorkspaceId == workspaceId && item.Role != SentinelWorkspaceRoles.Owner)
+            .Select(item => new { item.Username, item.Role, item.CreatedAt })
             .ToListAsync(cancellationToken);
         return new[] { new SentinelWorkspaceMemberView(workspace.OwnerUsername, SentinelWorkspaceRoles.Owner, workspace.CreatedAt) }
-            .Concat(members.OrderBy(item => item.Username, StringComparer.OrdinalIgnoreCase)
-                .Select(item => new SentinelWorkspaceMemberView(item.Username, SentinelWorkspaceRoles.Member, item.CreatedAt)))
+            .Concat(members.OrderBy(item => item.Role == SentinelWorkspaceRoles.Guest).ThenBy(item => item.Username, StringComparer.OrdinalIgnoreCase)
+                .Select(item => new SentinelWorkspaceMemberView(item.Username, item.Role, item.CreatedAt)))
             .ToList();
     }
 
-    public async Task AddMemberAsync(Guid workspaceId, string memberUsername, string performedBy, CancellationToken cancellationToken = default)
+    public async Task AddMemberAsync(Guid workspaceId, string memberUsername, string performedBy, CancellationToken cancellationToken = default, bool asGuest = false)
     {
+        var role = asGuest ? SentinelWorkspaceRoles.Guest : SentinelWorkspaceRoles.Member;
         var workspace = await RequireOwnerAsync(workspaceId, performedBy, cancellationToken);
         var member = await CanonicalPersonAsync(memberUsername, cancellationToken)
             ?? throw new ArgumentException($"There's no one called \"{memberUsername.Trim()}\".", nameof(memberUsername));
@@ -121,17 +122,42 @@ public sealed class SentinelWorkspaceManager(IAppDbContext db, string? systemOwn
         var row = await MembershipAsync(workspaceId, member, cancellationToken);
         if (row is not null)
         {
-            if (row.Role == SentinelWorkspaceRoles.Member) return;
-            row.Role = SentinelWorkspaceRoles.Member;
+            if (row.Role == role) return;
+            await SetMemberRoleAsync(workspaceId, member, role, performedBy, cancellationToken);
+            return;
         }
-        else
+        if (await db.SentinelWorkspaceMemberships.CountAsync(item => item.WorkspaceId == workspaceId && item.Role != SentinelWorkspaceRoles.Owner, cancellationToken) >= MaxMembers)
+            throw new InvalidOperationException($"A workspace can have up to {MaxMembers} members.");
+        db.SentinelWorkspaceMemberships.Add(new SentinelWorkspaceMembership
         {
-            if (await db.SentinelWorkspaceMemberships.CountAsync(item => item.WorkspaceId == workspaceId && item.Role == SentinelWorkspaceRoles.Member, cancellationToken) >= MaxMembers)
-                throw new InvalidOperationException($"A workspace can have up to {MaxMembers} members.");
-            db.SentinelWorkspaceMemberships.Add(new SentinelWorkspaceMembership
+            WorkspaceId = workspaceId, Username = member, Role = role, CreatedAt = Now, CreatedBy = performedBy
+        });
+        await db.SaveChangesAsync(cancellationToken);
+    }
+
+    public async Task SetMemberRoleAsync(Guid workspaceId, string memberUsername, string role, string performedBy, CancellationToken cancellationToken = default)
+    {
+        if (role is not (SentinelWorkspaceRoles.Member or SentinelWorkspaceRoles.Guest)) throw new ArgumentException("A member or a guest.");
+        var workspace = await RequireOwnerAsync(workspaceId, performedBy, cancellationToken);
+        var row = await MembershipAsync(workspaceId, memberUsername, cancellationToken) ?? throw new InvalidOperationException("They aren't in this workspace.");
+        if (string.Equals(row.Username, workspace.OwnerUsername, StringComparison.OrdinalIgnoreCase)) throw new InvalidOperationException("The owner stays the owner.");
+        row.Role = role;
+        row.UpdatedAt = Now;
+        row.UpdatedBy = performedBy;
+        if (role == SentinelWorkspaceRoles.Guest)
+        {
+            // A guest holds no more than Comment on this workspace's content.
+            var owners = await SentinelOwners.ResolverAsync(db, systemOwnerUsername, cancellationToken);
+            var map = await SentinelWorkspaceMap.LoadAsync(db, owners, cancellationToken);
+            var normalized = row.Username.ToLowerInvariant();
+            var grants = await db.SentinelResourcePermissions.Where(item => item.Username.ToLower() == normalized
+                && (item.AccessLevel == SentinelAccessLevels.Edit || item.AccessLevel == SentinelAccessLevels.FullAccess)).ToListAsync(cancellationToken);
+            foreach (var grant in grants.Where(grant => map.WorkspaceOf(grant.TargetId, grant.IsDatabase)?.Id == workspaceId))
             {
-                WorkspaceId = workspaceId, Username = member, Role = SentinelWorkspaceRoles.Member, CreatedAt = Now, CreatedBy = performedBy
-            });
+                grant.AccessLevel = SentinelAccessLevels.Comment;
+                grant.UpdatedAt = Now;
+                grant.UpdatedBy = performedBy;
+            }
         }
         await db.SaveChangesAsync(cancellationToken);
     }

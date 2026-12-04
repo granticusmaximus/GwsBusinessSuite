@@ -14,6 +14,7 @@ public sealed class WikiEmbedFrameSourceTests
     [InlineData("https://www.figma.com/file/AbC123/My-design/")]
     [InlineData("https://codepen.io/someone/pen/xyz")]
     [InlineData("https://www.loom.com/share/abc123")]
+    [InlineData("https://trello.com/b/AbC123/launch-plan")]
     public void EveryResolvedEmbed_ShouldBeAllowedByTheFrameSources(string url)
     {
         WikiEmbedResolver.TryResolve(url, out var embed, out _).Should().BeTrue();

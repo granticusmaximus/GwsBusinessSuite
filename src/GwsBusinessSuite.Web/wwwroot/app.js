@@ -843,6 +843,7 @@
 			if (runButton) runCommand(runButton.dataset.commandRun);
 			if (event.target.closest('[data-gws-shortcuts-close]')) closeShortcuts();
 			if (event.target.closest('[data-gws-theme-toggle]')) toggleTheme();
+			if (event.target.closest('[data-gws-contrast-toggle]')) toggleContrast();
 			if (event.target.closest('[data-gws-focus-toggle]')) toggleFocusMode();
 			// data-gws-print="timeline" (F-422) prints just that part of the page (app.css @media print).
 			var printTrigger = event.target.closest('[data-gws-print]');
@@ -1095,7 +1096,61 @@
 		try {
 			var stored = localStorage.getItem('gwsTheme');
 			if (stored === 'light' || stored === 'dark') document.documentElement.setAttribute('data-theme', stored);
+			if (localStorage.getItem('gwsContrast') === 'high') document.documentElement.setAttribute('data-contrast', 'high');
+			else document.documentElement.removeAttribute('data-contrast');
+			var sidebarWidth = parseInt(localStorage.getItem('gwsSentinelSidebarWidth') || '', 10);
+			if (sidebarWidth >= 200 && sidebarWidth <= 480) document.documentElement.style.setProperty('--sentinel-sidebar-width', sidebarWidth + 'px');
+			var contrastButton = document.querySelector('[data-gws-contrast-toggle]');
+			if (contrastButton) contrastButton.setAttribute('aria-pressed', document.documentElement.getAttribute('data-contrast') === 'high' ? 'true' : 'false');
 		} catch (e) { /* storage unavailable - the default dark stays */ }
+	}
+
+	// DS Layout (03-12-26): drag (or arrow keys on) the edge of Sentinel's sidebar to resize it;
+	// the width is remembered in this browser.
+	function setSentinelSidebarWidth(width) {
+		var clamped = Math.max(200, Math.min(480, Math.round(width)));
+		document.documentElement.style.setProperty('--sentinel-sidebar-width', clamped + 'px');
+		var handle = document.querySelector('[data-gws-resize-sidebar]');
+		if (handle) handle.setAttribute('aria-valuenow', String(clamped));
+		try { localStorage.setItem('gwsSentinelSidebarWidth', String(clamped)); } catch (e) { /* storage unavailable */ }
+	}
+
+	document.addEventListener('pointerdown', function (event) {
+		var handle = event.target.closest && event.target.closest('[data-gws-resize-sidebar]');
+		if (!handle) return;
+		var layout = handle.closest('.sentinel-layout');
+		if (!layout) return;
+		event.preventDefault();
+		handle.setPointerCapture(event.pointerId);
+		var left = layout.getBoundingClientRect().left;
+		function move(e) { setSentinelSidebarWidth(e.clientX - left); }
+		function up() {
+			handle.removeEventListener('pointermove', move);
+			handle.removeEventListener('pointerup', up);
+			handle.removeEventListener('pointercancel', up);
+		}
+		handle.addEventListener('pointermove', move);
+		handle.addEventListener('pointerup', up);
+		handle.addEventListener('pointercancel', up);
+	});
+
+	document.addEventListener('keydown', function (event) {
+		var handle = event.target.closest && event.target.closest('[data-gws-resize-sidebar]');
+		if (!handle || (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight')) return;
+		event.preventDefault();
+		var aside = handle.closest('.sentinel-layout') && handle.closest('.sentinel-layout').querySelector('.sentinel-local-sidebar');
+		var current = aside ? aside.getBoundingClientRect().width : 286;
+		setSentinelSidebarWidth(current + (event.key === 'ArrowRight' ? 16 : -16));
+	});
+
+	// F-419 (03-12-26): high contrast on or off, remembered in this browser.
+	function toggleContrast() {
+		var on = document.documentElement.getAttribute('data-contrast') !== 'high';
+		if (on) document.documentElement.setAttribute('data-contrast', 'high');
+		else document.documentElement.removeAttribute('data-contrast');
+		try { localStorage.setItem('gwsContrast', on ? 'high' : 'normal'); } catch (e) { /* storage unavailable */ }
+		var button = document.querySelector('[data-gws-contrast-toggle]');
+		if (button) button.setAttribute('aria-pressed', on ? 'true' : 'false');
 	}
 
 	// The Mac app's marker (18-11-26), set first by theme-init.js and put back here after each

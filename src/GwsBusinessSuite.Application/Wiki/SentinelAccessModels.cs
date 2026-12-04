@@ -51,6 +51,9 @@ public readonly record struct SentinelAccessTarget(Guid TargetId, bool IsDatabas
 public interface ISentinelAccessService
 {
     Task<SentinelAccessSnapshot> GetAccessAsync(Guid targetId, bool isDatabase, CancellationToken cancellationToken = default);
+    // D-09 (03-12-26): who can open this besides its own shares - its owner, the workspace it's in,
+    // and shares on pages above it (nearest first), for the Share panel to explain.
+    Task<SentinelAccessExplanation> ExplainAccessAsync(Guid targetId, bool isDatabase, CancellationToken cancellationToken = default);
     Task SetPermissionAsync(Guid targetId, bool isDatabase, string username, string accessLevel, string performedBy, CancellationToken cancellationToken = default);
     Task RemovePermissionAsync(Guid permissionId, string performedBy, CancellationToken cancellationToken = default);
     Task<SentinelShareView> CreatePublicShareAsync(
@@ -91,3 +94,7 @@ public interface ISentinelAccessService
         string requiredAccessLevel,
         CancellationToken cancellationToken = default);
 }
+
+public sealed record SentinelInheritedShare(Guid PageId, string PageTitle, IReadOnlyList<SentinelPermissionView> Permissions);
+
+public sealed record SentinelAccessExplanation(string? Owner, string? WorkspaceName, bool WorkspaceIsPersonal, IReadOnlyList<SentinelInheritedShare> Inherited);

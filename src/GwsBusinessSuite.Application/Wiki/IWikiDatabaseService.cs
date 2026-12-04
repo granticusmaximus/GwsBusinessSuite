@@ -7,6 +7,11 @@ public interface IWikiDatabaseService
     Task<IReadOnlyList<WikiDatabase>> ListDatabasesAsync(bool includeTrashed = false, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<WikiDatabase>> ListTrashedDatabasesAsync(CancellationToken cancellationToken = default);
     Task<WikiDatabase?> GetDatabaseAsync(Guid wikiDatabaseId, CancellationToken cancellationToken = default);
+    // F-297 (03-12-26): the database as this person may see it - restricted properties removed.
+    // A null person (a public link) sees no restricted property.
+    Task<WikiDatabase?> GetDatabaseForAsync(Guid wikiDatabaseId, string? username, CancellationToken cancellationToken = default);
+    Task<IReadOnlySet<string>> HiddenPropertyKeysAsync(Guid wikiDatabaseId, string? username, CancellationToken cancellationToken = default);
+    Task<WikiInlineDatabaseSnapshot?> RedactSnapshotAsync(WikiInlineDatabaseSnapshot? snapshot, string? username, CancellationToken cancellationToken = default);
     Task<WikiDatabase> CreateDatabaseAsync(string title, Guid? parentWikiPageId, string performedBy, CancellationToken cancellationToken = default);
     Task<WikiDatabase> CreateDatabaseFromDesignAsync(SentinelDatabaseDesign design, Guid? parentWikiPageId, string performedBy, CancellationToken cancellationToken = default);
     Task<WikiDatabase> DuplicateDatabaseAsync(Guid wikiDatabaseId, string performedBy, CancellationToken cancellationToken = default);

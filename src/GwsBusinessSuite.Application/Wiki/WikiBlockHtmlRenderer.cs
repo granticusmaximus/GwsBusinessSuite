@@ -143,6 +143,7 @@ public static class WikiBlockHtmlRenderer
             WikiBlockTypes.Business => string.Empty,
             // Custom HTML runs only in Sentinel's sandboxed frame, never inlined into another page.
             WikiBlockTypes.Html => string.Empty,
+            WikiBlockTypes.Search => $"<p class=\"wiki-search-block\">Search: {WebUtility.HtmlEncode(block.Props.GetValueOrDefault("query") ?? string.Empty)}</p>",
             WikiBlockTypes.Breadcrumb => $"<nav class=\"wiki-breadcrumb\"{indentStyle} aria-label=\"Breadcrumb\">{content}</nav>",
             WikiBlockTypes.TableOfContents => $"<nav class=\"wiki-table-of-contents\"{indentStyle}>Table of contents</nav>",
             // A workflow button only works inside Sentinel (it needs an Admin session), so

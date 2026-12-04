@@ -39,8 +39,17 @@ public static class NotificationInboxItems
         "chat", notice.ThreadId, notice.ThreadTitle, notice.IsGroup ? $"{notice.SenderDisplayName}: {notice.Preview}" : notice.Preview,
         false, notice.SentAt, $"/admin/community/messages/{notice.ThreadId}");
 
+    // F-295: someone asked for access to a page or database this person manages.
+    public static InboxItem From(GwsBusinessSuite.Application.Wiki.SentinelAccessRequestView request) => new(
+        "access", request.Id, $"{request.Requester} asked for access", request.TargetTitle + (string.IsNullOrWhiteSpace(request.Message) ? string.Empty : $" - “{request.Message}”"),
+        false, request.CreatedAt, request.Url);
+
+    // Every kind the bell can show, for the notification settings list.
+    public static readonly IReadOnlyList<string> AllKinds = ["chat", "board", "access", "overwatch", "world-news", "sentinelgpt", "docker", "social"];
+
     public static string KindLabel(string kind) => kind switch
     {
+        "access" => "Access requests",
         "docker" => "Containers",
         "social" => "Social posts",
         "chat" => "Messages",

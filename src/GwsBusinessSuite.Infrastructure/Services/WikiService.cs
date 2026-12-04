@@ -520,6 +520,16 @@ public sealed class WikiService(
         return duplicated;
     }
 
+    public async Task SetArchivedAsync(Guid wikiPageId, bool archived, string performedBy, CancellationToken cancellationToken = default)
+    {
+        var page = await dbContext.WikiPages.FirstOrDefaultAsync(item => item.Id == wikiPageId && item.TrashedAt == null, cancellationToken)
+            ?? throw new InvalidOperationException("That page isn't there.");
+        page.ArchivedAt = archived ? page.ArchivedAt ?? DateTimeOffset.UtcNow : null;
+        page.UpdatedAt = DateTimeOffset.UtcNow;
+        page.UpdatedBy = performedBy;
+        await dbContext.SaveChangesAsync(cancellationToken);
+    }
+
     public async Task TrashPageAsync(Guid wikiPageId, string performedBy, CancellationToken cancellationToken = default)
     {
         var page = await dbContext.WikiPages.FirstOrDefaultAsync(item => item.Id == wikiPageId, cancellationToken);

@@ -17,7 +17,10 @@ public sealed record WikiDatabaseFormSettings(
     IReadOnlyList<string>? HiddenPropertyIds = null,
     // Required on this form, on top of properties that are Required everywhere.
     IReadOnlyList<string>? RequiredPropertyIds = null,
-    IReadOnlyList<WikiDatabaseFormCondition>? Conditions = null);
+    IReadOnlyList<WikiDatabaseFormCondition>? Conditions = null,
+    // F-311 (03-12-26): a cover picture (https) and an emoji above the form's title.
+    string? CoverImageUrl = null,
+    string? Icon = null);
 
 // Ask PropertyId only when WhenPropertyId's answer matches (see WikiDatabaseFormOperators).
 public sealed record WikiDatabaseFormCondition(string PropertyId, string WhenPropertyId, string Operator, string? Value = null);
@@ -64,15 +67,28 @@ public static class SentinelPublicForm
     public const string SubmittedBy = "public-form";
     public const int MaxAnswerLength = 4000;
 
-    // Types a stranger can answer. Person, Relation and Files would show workspace users, other
-    // databases' rows or need uploads; computed types can't be answered at all.
+    // Types a stranger can answer. Person and Relation would show workspace users or other
+    // databases' rows; computed types can't be answered at all. Files (F-323, 03-12-26) take an
+    // upload of the kinds below, stored by the submit endpoint, never a reference typed in.
     public static readonly IReadOnlySet<string> AnswerableTypes = new HashSet<string>
     {
         WikiDatabasePropertyTypes.Title, WikiDatabasePropertyTypes.Text, WikiDatabasePropertyTypes.Number,
         WikiDatabasePropertyTypes.Select, WikiDatabasePropertyTypes.Status, WikiDatabasePropertyTypes.MultiSelect,
         WikiDatabasePropertyTypes.Date, WikiDatabasePropertyTypes.Checkbox, WikiDatabasePropertyTypes.Url,
-        WikiDatabasePropertyTypes.Email, WikiDatabasePropertyTypes.Phone, WikiDatabasePropertyTypes.Place
+        WikiDatabasePropertyTypes.Email, WikiDatabasePropertyTypes.Phone, WikiDatabasePropertyTypes.Place,
+        WikiDatabasePropertyTypes.Files
     };
+
+    public const long MaxUploadBytes = 10 * 1024 * 1024;
+    public const int MaxUploadsPerQuestion = 3;
+    // No HTML, SVG, scripts or programs from strangers.
+    public static readonly IReadOnlySet<string> UploadExtensions = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+    {
+        ".pdf", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".heic", ".txt", ".csv", ".docx", ".xlsx", ".pptx", ".odt", ".mp3", ".m4a", ".mp4", ".mov"
+    };
+
+    public static bool IsAllowedUpload(string fileName, long length) =>
+        length > 0 && length <= MaxUploadBytes && UploadExtensions.Contains(Path.GetExtension(WikiFileValues.CleanFileName(fileName)));
 
     public static IReadOnlyList<WikiDatabaseProperty> Questions(WikiDatabase database, WikiDatabaseFormSettings settings)
     {
@@ -173,6 +189,10 @@ public static class SentinelPublicForm
                     }
                     if (question.Type == WikiDatabasePropertyTypes.MultiSelect) WikiPropertyValues.SetMultiSelect(values, question.Id, given.Distinct().ToList());
                     else WikiPropertyValues.SetText(values, question.Id, given[0]);
+                    break;
+                case WikiDatabasePropertyTypes.Files:
+                    // Only references the submit endpoint made from this request's uploads.
+                    WikiPropertyValues.SetMultiSelect(values, question.Id, given.Where(answer => WikiFileValues.Parse(answer) is not null).Distinct().Take(MaxUploadsPerQuestion).ToList());
                     break;
                 default:
                     WikiPropertyValues.SetText(values, question.Id, given[0].Trim());

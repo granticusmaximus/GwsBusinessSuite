@@ -375,10 +375,16 @@ public sealed partial class KanbanBoardService(IAppDbContext db, IWikiDatabaseSe
     public Task<KanbanBoard?> GetBoardAsync(Guid databaseId, CancellationToken cancellationToken = default) =>
         LoadBoardAsync(databaseId, includeArchived: false, cancellationToken);
 
+    // F-297 (03-12-26): the board as this person may see it - restricted properties left off cards.
+    public Task<KanbanBoard?> GetBoardForAsync(Guid databaseId, string username, CancellationToken cancellationToken = default) =>
+        LoadBoardAsync(databaseId, includeArchived: false, cancellationToken, username);
+
     // Archived cards (K9a) are off the board, but Insights still counts them.
-    private async Task<KanbanBoard?> LoadBoardAsync(Guid databaseId, bool includeArchived, CancellationToken cancellationToken)
+    private async Task<KanbanBoard?> LoadBoardAsync(Guid databaseId, bool includeArchived, CancellationToken cancellationToken, string? viewer = null)
     {
-        var database = await databases.GetDatabaseAsync(databaseId, cancellationToken);
+        var database = viewer is null
+            ? await databases.GetDatabaseAsync(databaseId, cancellationToken)
+            : await databases.GetDatabaseForAsync(databaseId, viewer, cancellationToken);
         if (database is null || StatusProperty(database) is not { } status) return null;
 
         var properties = database.Properties.ToList();

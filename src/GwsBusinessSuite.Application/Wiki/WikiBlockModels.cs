@@ -62,13 +62,16 @@ public static class WikiBlockTypes
     // Custom HTML (F-205, 03-12-26): markup in props["html"], shown in Sentinel only, in a
     // sandboxed frame of its own (SentinelHtmlBlocks). Exports and public shares leave it out.
     public const string Html = "html";
+    // Search results (F-662, 03-12-26): props["query"]; the editor lists the live matches the
+    // reader can open. Exports keep the query as text.
+    public const string Search = "search";
 
     public static readonly IReadOnlyList<string> All =
     [
         Paragraph, Heading1, Heading2, Heading3, BulletedListItem, NumberedListItem,
         ToDo, Toggle, Quote, Callout, Code, Divider, Image, Embed, Video, Audio, File, Pdf,
         PageLink, LinkedDatabase, InlineDatabase,
-        Table, Equation, Diagram, Business, Canvas, MindMap, Html, Breadcrumb, TableOfContents, Button, SyncedBlock, Columns, Tab, Markdown
+        Table, Equation, Diagram, Business, Canvas, MindMap, Html, Search, Breadcrumb, TableOfContents, Button, SyncedBlock, Columns, Tab, Markdown
     ];
 
     public static bool IsListItem(string type) => type is BulletedListItem or NumberedListItem;

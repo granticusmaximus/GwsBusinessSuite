@@ -2084,7 +2084,7 @@ public sealed class WikiBlockEditorBrowserTests(PlaywrightBrowserFixture fixture
             json => {
                 window.calls = [];
                 window.opened = [];
-                window.confirm = () => true;
+                window.gwsPrompt = { confirm: () => Promise.resolve(true), ask: () => Promise.resolve(null) };
                 window.open = url => { window.opened.push(url); return null; };
                 window.sentinelBlockEditor.initialize(document.querySelector('#editor'), {
                     invokeMethodAsync: (method, ...args) => {

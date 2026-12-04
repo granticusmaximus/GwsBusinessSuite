@@ -347,6 +347,7 @@ public interface IKanbanBoardService
 
     // Null when the database is gone or has nothing to make columns from.
     Task<KanbanBoard?> GetBoardAsync(Guid databaseId, CancellationToken cancellationToken = default);
+    Task<KanbanBoard?> GetBoardForAsync(Guid databaseId, string username, CancellationToken cancellationToken = default);
 
     // Renames the board - its Sentinel database, so Sentinel shows the new name too. The icon is
     // an emoji; blank goes back to the default.

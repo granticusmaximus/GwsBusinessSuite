@@ -26,6 +26,8 @@ public interface IWikiService
     // RestorePageAsync/RestoreDatabaseAsync (WikiDatabaseService) on each item individually -
     // restoring the parent does not automatically restore its (also-trashed) descendants.
     Task TrashPageAsync(Guid wikiPageId, string performedBy, CancellationToken cancellationToken = default);
+    // F-400 (03-12-26): archive or bring back a page (its sub-pages go with it).
+    Task SetArchivedAsync(Guid wikiPageId, bool archived, string performedBy, CancellationToken cancellationToken = default);
 
     // Restores just this one page. If its original parent is itself still trashed (or gone),
     // the page is reparented to the workspace root instead of coming back invisible.

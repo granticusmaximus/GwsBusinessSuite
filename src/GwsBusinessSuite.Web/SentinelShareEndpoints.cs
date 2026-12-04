@@ -27,7 +27,8 @@ public static class SentinelShareEndpoints
         HttpContext httpContext,
         IAntiforgery antiforgery,
         TurnstileService turnstile,
-        ISentinelPublicFormService forms)
+        ISentinelPublicFormService forms,
+        IWikiDatabaseService databases)
     {
         var back = $"/sentinel/form/{token}";
         try
@@ -47,9 +48,33 @@ public static class SentinelShareEndpoints
                 httpContext.Connection.RemoteIpAddress?.ToString(), httpContext.RequestAborted, TurnstileService.FormAction);
             if (verification != TurnstileResult.Verified) return Results.LocalRedirect(back + "?error=verification");
         }
+        // A typed-in file reference is never trusted: it could point at someone's private file.
         var answers = form
             .Where(field => Guid.TryParse(field.Key, out _))
-            .ToDictionary(field => field.Key, field => (IReadOnlyList<string>)field.Value.Select(value => value ?? string.Empty).ToList());
+            .ToDictionary(field => field.Key, field => (IReadOnlyList<string>)field.Value
+                .Select(value => value ?? string.Empty).Where(value => WikiFileValues.Parse(value) is null).ToList());
+        // F-323 (03-12-26): uploads for this form's file questions are stored here, then answered
+        // with their references.
+        if (form.Files.Count > 0 && await forms.GetAsync(token, httpContext.RequestAborted) is { } view)
+        {
+            var fileQuestions = view.Questions.Where(question => question.Type == GwsBusinessSuite.Domain.Entities.WikiDatabasePropertyTypes.Files)
+                .ToDictionary(question => question.Id.ToString(), question => question.Id, StringComparer.OrdinalIgnoreCase);
+            foreach (var group in form.Files.GroupBy(file => file.Name, StringComparer.OrdinalIgnoreCase))
+            {
+                if (!fileQuestions.TryGetValue(group.Key, out var propertyId)) continue;
+                var refs = new List<string>();
+                foreach (var file in group.Take(SentinelPublicForm.MaxUploadsPerQuestion))
+                {
+                    if (!SentinelPublicForm.IsAllowedUpload(file.FileName, file.Length))
+                        return Results.LocalRedirect(back + "?error=" + Uri.EscapeDataString($"\"{file.FileName}\" can't be uploaded: up to 10 MB, documents, pictures, audio or video only."));
+                    await using var stream = file.OpenReadStream();
+                    using var buffer = new MemoryStream();
+                    await stream.CopyToAsync(buffer, httpContext.RequestAborted);
+                    refs.Add(await databases.StorePropertyFileAsync(view.Database.Id, propertyId, file.FileName, buffer.ToArray(), httpContext.RequestAborted));
+                }
+                answers[group.Key] = refs;
+            }
+        }
         var result = await forms.SubmitAsync(token, answers, httpContext.RequestAborted);
         if (result.Saved) return Results.LocalRedirect(back + "?sent=true");
         var message = string.Join(" ", result.Errors);

@@ -40,6 +40,11 @@ public static class WikiEmbedResolver
             "CodePen",
             new Regex(@"^https?://codepen\.io/(?<user>[\w-]+)/pen/(?<id>[\w-]+)", RegexOptions.IgnoreCase),
             (match, _) => $"https://codepen.io/{match.Groups["user"].Value}/embed/{match.Groups["id"].Value}?default-tab=result"),
+        // F-659 (03-12-26): a public Trello board, through Trello's own embed page.
+        new Provider(
+            "Trello",
+            new Regex(@"^https?://trello\.com/b/(?<id>[A-Za-z0-9]+)", RegexOptions.IgnoreCase),
+            (match, _) => $"https://trello.com/b/{match.Groups["id"].Value}.html"),
         new Provider(
             "Loom",
             new Regex(@"^https?://(?:www\.)?loom\.com/share/(?<id>[\w]+)", RegexOptions.IgnoreCase),
@@ -47,7 +52,7 @@ public static class WikiEmbedResolver
     ];
 
     // The CSP frame-src entries for the providers above; keep in step with them.
-    public const string FrameSources = "https://www.youtube.com https://player.vimeo.com https://open.spotify.com https://www.figma.com https://codepen.io https://www.loom.com";
+    public const string FrameSources = "https://www.youtube.com https://player.vimeo.com https://open.spotify.com https://www.figma.com https://codepen.io https://www.loom.com https://trello.com";
 
     public static bool TryResolve(string? url, out string embedUrl, out string providerLabel)
     {

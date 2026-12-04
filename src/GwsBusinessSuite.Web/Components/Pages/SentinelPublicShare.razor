@@ -276,7 +276,7 @@
     {
         if (_share is null) return;
         if (_share.IsAutomationWorkflow) _automationStatus = await AutomationWorkflowService.GetPublicStatusAsync(_share.TargetId);
-        else if (_share.IsDatabase) _database = await WikiDatabaseService.GetDatabaseAsync(_share.TargetId);
+        else if (_share.IsDatabase) _database = await WikiDatabaseService.GetDatabaseForAsync(_share.TargetId, null);
         else
         {
             _site = await PublishedSiteService.GetSiteAsync(_share);

@@ -34,8 +34,10 @@
         document.head.appendChild(style);
     }
 
-    function ask(message, defaultValue) {
+    // options.confirmOnly: no text box; resolves true on OK, false on Cancel (window.confirm's stand-in).
+    function ask(message, defaultValue, options) {
         ensureStyle();
+        var confirmOnly = !!(options && options.confirmOnly);
         return new Promise(function (resolve) {
             var id = 'gws-prompt-input-' + (++count);
             var dialog = document.createElement('dialog');
@@ -62,6 +64,7 @@
             ok.className = 'gws-prompt-ok';
             ok.textContent = 'OK';
             actions.append(cancel, ok);
+            if (confirmOnly) { input.hidden = true; label.removeAttribute('for'); }
             form.append(label, input, actions);
             dialog.appendChild(form);
 
@@ -71,7 +74,7 @@
                 settled = true;
                 if (dialog.open) dialog.close();
                 dialog.remove();
-                resolve(value);
+                resolve(confirmOnly ? value !== null : value);
             }
             form.addEventListener('submit', function (event) { event.preventDefault(); finish(input.value); });
             cancel.addEventListener('click', function () { finish(null); });
@@ -82,8 +85,8 @@
 
             document.body.appendChild(dialog);
             dialog.showModal();
-            input.focus();
-            input.select();
+            if (confirmOnly) ok.focus();
+            else { input.focus(); input.select(); }
         });
     }
 
@@ -106,5 +109,7 @@
         });
     }
 
-    window.gwsPrompt = { ask: ask, askKeepingSelection: askKeepingSelection };
+    function confirm(message) { return ask(message, '', { confirmOnly: true }); }
+
+    window.gwsPrompt = { ask: ask, askKeepingSelection: askKeepingSelection, confirm: confirm };
 })();

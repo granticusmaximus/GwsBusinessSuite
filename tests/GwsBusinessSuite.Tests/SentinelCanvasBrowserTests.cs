@@ -193,6 +193,30 @@ public sealed class SentinelCanvasBrowserTests(PlaywrightBrowserFixture fixture)
     private static async Task<JsonElement> LastDocAsync(IPage page) =>
         await page.EvaluateAsync<JsonElement>("() => window.changes.at(-1).doc");
 
+    // D-12 (03-12-26): the minimap shows the board's items and the visible area; clicking it moves the view.
+    [Fact]
+    public async Task Minimap_ShouldOutlineTheView_AndMoveThereOnClick()
+    {
+        await using var page = await fixture.Browser.NewPageAsync(new() { ViewportSize = new() { Width = 1200, Height = 800 } });
+        await OpenHarnessAsync(page);
+        await page.EvaluateAsync("""
+            async () => {
+              const module = await import('/js/sentinel-canvas.js');
+              const doc = { v: 1, view: { x: 0, y: 0, zoom: 1 }, items: [
+                { id: 'a', type: 'sticky', x: 100, y: 100, w: 160, h: 120, text: 'Near' },
+                { id: 'b', type: 'rect', x: 3000, y: 2000, w: 200, h: 120, text: 'Far' } ] };
+              window.board = module.mountCanvas(document.getElementById('board'), { doc: JSON.stringify(doc), onChange: () => {} });
+            }
+            """);
+        var minimap = page.Locator(".sentinel-canvas-minimap");
+        await Assertions.Expect(minimap).ToBeVisibleAsync();
+        (await minimap.Locator(".sc-minimap-item").CountAsync()).Should().Be(2);
+        var before = await page.Locator(".sc-minimap-view").GetAttributeAsync("x");
+        var box = (await minimap.BoundingBoxAsync())!;
+        await page.Mouse.ClickAsync(box.X + box.Width - 6, box.Y + box.Height - 6);
+        (await page.Locator(".sc-minimap-view").GetAttributeAsync("x")).Should().NotBe(before, "the view moved toward the far item");
+    }
+
     private async Task OpenHarnessAsync(IPage page)
     {
         await RouteStaticAsync(page);

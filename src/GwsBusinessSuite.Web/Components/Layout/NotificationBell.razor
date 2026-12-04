@@ -12,11 +12,14 @@
 @inject GwsBusinessSuite.Infrastructure.Services.OverwatchAreaNotifier OverwatchAreaNotifier
 @inject GwsBusinessSuite.Infrastructure.Services.WorldNewsService WorldNews
 @inject GwsBusinessSuite.Application.Boards.IBoardNotificationService BoardNotifications
+@inject GwsBusinessSuite.Application.Wiki.ISentinelAccessRequestService AccessRequests
+@inject GwsBusinessSuite.Application.Wiki.SentinelAccessRequestNotifier AccessRequestNotifier
 @inject GwsBusinessSuite.Application.SentinelAgent.SentinelAgentTurns AgentTurns
 @inject GwsBusinessSuite.Infrastructure.Services.SentinelRoutineRunner Routines
 @inject GwsBusinessSuite.Application.Boards.BoardNotificationNotifier BoardNotifier
 @inject GwsBusinessSuite.Application.Abstractions.ICurrentUserAccessor CurrentUserAccessor
 @inject INotificationInboxStateService InboxStates
+@inject GwsBusinessSuite.Application.AdminPortal.IUserPreferenceService NotificationPreferences
 @inject GwsBusinessSuite.Web.Services.ToastState Toasts
 @inject NavigationManager Navigation
 @inject ILogger<NotificationBell> Logger
@@ -55,8 +58,25 @@
                     {
                         <button type="button" class="notif-bell-mark-all" @onclick="MarkAllReadAsync">Mark all as read</button>
                     }
+                    <button type="button" class="notif-bell-back" title="Notification settings" aria-label="Notification settings" aria-expanded="@(_showSettings ? "true" : "false")"
+                            @onclick="() => _showSettings = !_showSettings"><i class="bi bi-gear" aria-hidden="true"></i></button>
                 }
             </div>
+            @* F-410 (03-12-26): which kinds this person wants, in the bell and as pushes. *@
+            @if (_showSettings)
+            {
+                <div class="notif-bell-settings" role="group" aria-label="Notification settings">
+                    <div class="small text-secondary mb-1">Show and push:</div>
+                    @foreach (var kind in GwsBusinessSuite.Infrastructure.Services.NotificationInboxItems.AllKinds.Where(k => _isAdmin || k is not ("docker" or "social")))
+                    {
+                        <div class="form-check">
+                            <input class="form-check-input" type="checkbox" id="@($"notif-kind-{kind}")" checked="@(!_muted.Contains(kind))"
+                                   @onchange="e => SetMutedAsync(kind, !(bool)e.Value!)" />
+                            <label class="form-check-label small" for="@($"notif-kind-{kind}")">@KindLabel(kind)</label>
+                        </div>
+                    }
+                </div>
+            }
 
             @if (_showSnoozed)
             {
@@ -205,11 +225,13 @@
         var overwatchAlerts = await LoadOverwatchAlertsAsync();
         var worldNewsAlerts = WorldNews.Store.Alerts(_currentUsername).Select(ToInboxItem);
         var boardAlerts = await LoadBoardAlertsAsync();
+        var accessRequests = await LoadAccessRequestsAsync();
         var jobAlerts = AgentTurns.FinishedUnwatched(_currentUsername).Select(JobItem);
         var routineRuns = await Routines.RecentRunsAsync(_currentUsername);
-        _items = dockerAlerts.Concat(socialAlerts).Concat(chatAlerts).Concat(overwatchAlerts).Concat(worldNewsAlerts).Concat(boardAlerts).Concat(jobAlerts)
+        _items = dockerAlerts.Concat(socialAlerts).Concat(chatAlerts).Concat(overwatchAlerts).Concat(worldNewsAlerts).Concat(boardAlerts).Concat(accessRequests).Concat(jobAlerts)
             .Concat(routineRuns).ToList();
         await LoadStatesAsync();
+        await LoadMutedAsync();
         Recompute();
 
         if (_isAdmin)
@@ -221,6 +243,7 @@
         OverwatchAreaNotifier.OnAlert += HandleOverwatchAlert;
         WorldNews.AlertCreated += HandleWorldNewsAlert;
         BoardNotifier.OnNotified += HandleBoardNotified;
+        AccessRequestNotifier.Requested += HandleAccessRequested;
         AgentTurns.JobFinishedUnwatched += HandleJobFinished;
         Routines.Ran += HandleRoutineRan;
     }
@@ -254,6 +277,30 @@
             .ToList();
     }
 
+    // F-295: access requests on what this person manages.
+    private async Task<List<InboxItem>> LoadAccessRequestsAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_currentUsername)) return [];
+        try
+        {
+            return (await AccessRequests.ListForManagerAsync(_currentUsername)).Select(GwsBusinessSuite.Infrastructure.Services.NotificationInboxItems.From).ToList();
+        }
+        catch (Exception ex) when (ex is InvalidOperationException)
+        {
+            Logger.LogWarning(ex, "Couldn't load access requests for the bell.");
+            return [];
+        }
+    }
+
+    private void HandleAccessRequested(string username)
+    {
+        if (!string.Equals(username, _currentUsername, StringComparison.OrdinalIgnoreCase)) return;
+        _ = InvokeAsync(async () =>
+        {
+            foreach (var item in await LoadAccessRequestsAsync()) AddItem(item);
+        });
+    }
+
     private void HandleBoardNotified(string username)
     {
         if (!string.Equals(username, _currentUsername, StringComparison.OrdinalIgnoreCase)) return;
@@ -276,9 +323,26 @@
         }
     }
 
+    private bool _showSettings;
+    private HashSet<string> _muted = new(StringComparer.Ordinal);
+
+    private async Task LoadMutedAsync()
+    {
+        try { _muted = GwsBusinessSuite.Application.AdminPortal.NotificationMutes.Parse(await NotificationPreferences.GetAsync(_currentUsername, GwsBusinessSuite.Application.AdminPortal.UserPreferenceRules.Notifications)).ToHashSet(StringComparer.Ordinal); }
+        catch (ArgumentException) { _muted = new(StringComparer.Ordinal); }
+    }
+
+    private async Task SetMutedAsync(string kind, bool muted)
+    {
+        if (muted) _muted.Add(kind); else _muted.Remove(kind);
+        try { await NotificationPreferences.SetAsync(_currentUsername, GwsBusinessSuite.Application.AdminPortal.UserPreferenceRules.Notifications, GwsBusinessSuite.Application.AdminPortal.NotificationMutes.Serialize(_muted)); }
+        catch (ArgumentException ex) { Logger.LogWarning(ex, "Saving notification settings failed."); }
+        Recompute();
+    }
+
     private void Recompute()
     {
-        _view = NotificationInboxRules.Apply(_items, _states, DateTimeOffset.UtcNow);
+        _view = NotificationInboxRules.Apply(_items.Where(item => !_muted.Contains(item.Kind)).ToList(), _states, DateTimeOffset.UtcNow);
         ScheduleWake();
     }
 
@@ -543,6 +607,7 @@
         ChatNotifier.OnMessage -= HandleChatMessage;
         OverwatchAreaNotifier.OnAlert -= HandleOverwatchAlert;
         BoardNotifier.OnNotified -= HandleBoardNotified;
+        AccessRequestNotifier.Requested -= HandleAccessRequested;
         AgentTurns.JobFinishedUnwatched -= HandleJobFinished;
         Routines.Ran -= HandleRoutineRan;
         WorldNews.AlertCreated -= HandleWorldNewsAlert;
