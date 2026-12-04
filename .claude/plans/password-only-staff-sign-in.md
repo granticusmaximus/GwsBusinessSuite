@@ -40,5 +40,19 @@ login page without a return destination. The Mac guard blocked the public root.
 - [x] Add regression coverage that checks the resolved workspace home against the native guard.
 - [x] Mac guard: a same-origin site root (`/`) now opens the workspace home instead of being
   blocked, so a stray root redirect (an older server, a future fallback) can't strand the app.
-- [x] Release gate rerun 04-12-26: PARTIAL (deployed checks only), full suite and Mac Release build passed.
-- [ ] Live check: sign in to each installed workspace app after this deploys.
+- [x] Checked on a disposable local server (04-12-26): signing in as each workspace app
+  (Sentinel, Kanban, Overwatch, World News) redirects to that app's home, the browser still
+  goes to `/admin`, and a stale form posting `returnUrl=/` from Kanban lands on `/admin/boards`.
+- [x] Full release gate with every row run (deployed checks and the enforced responsive
+  audit, against that server). Making that possible needed:
+  - `verify-release.sh`: a 45-minute hang timeout when the audit is on (it is one ~20-minute
+    test, so the 5-minute timeout always killed it).
+  - The audit answers the new account's one-time compact-layout toast, waits for Overwatch's
+    boot screen to finish fading, and puts the caret at the end of a Sentinel block with a
+    `caret:end` step (End stopped at a wrapped line, which split the paragraph).
+  - Real fixes it found: the page-lock page lost its `.gws-account-touchid` wrapper in
+    3ed0aafb, so the panel floated over the heading (dead scoped CSS removed too); the World
+    News briefing's "Explore"/"Manage" links get full touch targets (`gws-touch-link`).
+- [x] Deployed in 3b51e45d (deploy passed). The live login page now carries each workspace's
+  home as its return destination (checked with each app's user agent on 04-12-26).
+- [ ] Grant: sign in once in each installed app after rebuilding with `open gws`.
