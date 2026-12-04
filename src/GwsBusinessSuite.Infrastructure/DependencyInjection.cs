@@ -1189,7 +1189,7 @@ public static class DependencyInjection
         // Threat Intelligence fresh feeds (06-11-26): CIRCL new CVEs, GitHub malicious packages, and
         // SEC 8-K Item 1.05 filings once SecEdgar:ContactEmail is set.
         services.AddOptions<SecEdgarOptions>().Bind(configuration.GetSection(SecEdgarOptions.SectionName));
-        services.AddHttpClient<ThreatFeedService>(client =>
+        services.AddHttpClient<IThreatFeedService, ThreatFeedService>(client =>
         {
             client.Timeout = TimeSpan.FromSeconds(25);
             client.MaxResponseContentBufferSize = 8 * 1024 * 1024;

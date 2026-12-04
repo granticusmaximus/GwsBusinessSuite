@@ -9,50 +9,409 @@
 @inject IMalwareFeedService MalwareFeedService
 @inject IExposureIntelService ExposureService
 @inject IDataBreachFeedService BreachFeedService
+@inject IThreatFeedService ThreatFeeds
 @inject IThreatIntelWorkspaceService WorkspaceService
 @inject ICurrentUserAccessor CurrentUserAccessor
+@inject NavigationManager Navigation
 @inject ILogger<ThreatIntelligence> Logger
 
 <PageTitle>Threat Intelligence</PageTitle>
 
+@* Design A, "Investigation console" (approved 04-12-26): search first, then Signals (the feeds
+   merged into one stream), My exposure, Toolbox and Terminal. The plan and the rest of the
+   OSINT expansion are in .claude/plans/threat-intel-osint-expansion.md. *@
 <main class="threat-intel">
 <PageHeader Title="Threat Intelligence" CssClass="page-header-rich"
-            Description="Investigate any IP, domain, URL, file hash or CVE against free public sources, and watch your own domains, servers, software and packages under My exposure.">
+            Description="Investigate any IP, domain, URL, file hash or CVE against free public sources, follow what's new in Signals, and watch your own domains, servers and software under My exposure.">
     <Filters>
-        <div class="btn-group threat-intel-tabs" role="tablist" aria-label="Threat Intelligence views">
-            <button type="button" role="tab" aria-selected="@(_tab == "live")" class="btn @(_tab == "live" ? "btn-primary" : "btn-outline-primary")"
-                    @onclick='() => _tab = "live"'><i class="bi bi-broadcast"></i> Live intel</button>
-            <button type="button" role="tab" aria-selected="@(_tab == "exposure")" class="btn @(_tab == "exposure" ? "btn-primary" : "btn-outline-primary")"
-                    @onclick='() => _tab = "exposure"'><i class="bi bi-shield-check"></i> My exposure</button>
+        <div class="threat-intel-tabs" role="tablist" aria-label="Threat Intelligence views">
+            @foreach (var (key, label, icon) in Tabs)
+            {
+                <button type="button" role="tab" id="ti-tab-@key" aria-controls="ti-panel" aria-selected="@(_tab == key)"
+                        class="threat-intel-tab @(_tab == key ? "is-active" : "")" @onclick="() => SelectTab(key)">
+                    <i class="bi @icon" aria-hidden="true"></i> @label
+                    @if (key == "signals" && NewSignalCount > 0)
+                    {
+                        <span class="threat-intel-tab-count" title="New since your last visit">@NewSignalCount</span>
+                    }
+                </button>
+            }
         </div>
     </Filters>
 </PageHeader>
 
-@if (_tab == "exposure")
+<section id="ti-panel" role="tabpanel" aria-labelledby="ti-tab-@_tab">
+@switch (_tab)
 {
-    <ThreatExposurePanel />
-}
-else
-{
-<div class="row g-4">
-    <div class="col-12">
-        <div class="card border-0 shadow-sm">
-            <div class="card-header bg-white border-bottom py-3">
-                <span class="fw-semibold"><i class="bi bi-search"></i> Investigate</span>
-            </div>
-            <div class="card-body">
-                <form class="d-flex flex-wrap gap-2 mb-2" @onsubmit="InvestigateAsync">
-                    <input class="form-control threat-intel-omnibox" placeholder="IP, domain, URL, file hash (MD5/SHA-1/SHA-256) or CVE id"
-                           aria-label="Indicator to investigate"
-                           value="@_investigateTarget" @oninput="e => _investigateTarget = e.Value?.ToString() ?? string.Empty" />
-                    <button type="submit" class="btn btn-primary" disabled="@(_investigating || string.IsNullOrWhiteSpace(_investigateTarget))">
-                        @(_investigating ? "Looking up…" : "Investigate")
-                    </button>
-                </form>
-                <p class="small text-secondary mb-3">
-                    Defanged input (<code>hxxp://</code>, <code>example[.]com</code>) works too. Every lookup is saved to the history below.
-                </p>
+    case "exposure":
+        <ThreatExposurePanel />
+        break;
 
+    case "signals":
+        <div class="threat-intel-signals">
+            <div class="threat-intel-chips" role="group" aria-label="Signal sources">
+                <button type="button" class="threat-intel-chip" aria-pressed="@(_signalSource == AllSources)" @onclick="() => SelectSource(AllSources)">
+                    All <span class="threat-intel-chip-count">@_signals.Count(ThreatSignalStream.InAll)</span>
+                </button>
+                @foreach (var source in Enum.GetValues<ThreatSignalSource>())
+                {
+                    var key = source.ToString();
+                    <button type="button" class="threat-intel-chip" aria-pressed="@(_signalSource == key)" @onclick="() => SelectSource(key)">
+                        @ThreatSignalStream.Label(source) <span class="threat-intel-chip-count">@_signals.Count(s => s.Source == source)</span>
+                    </button>
+                }
+                <button type="button" class="threat-intel-chip" aria-pressed="@(_signalSource == InfrastructureSource)" @onclick="() => SelectSource(InfrastructureSource)">
+                    Live infrastructure (abuse.ch)
+                </button>
+            </div>
+
+            @if (_cveLoading)
+            {
+                <LoadingIndicator Message="Looking up the CVE…" />
+            }
+            else if (_cveError is not null)
+            {
+                <div class="alert alert-warning py-2 small">@_cveError</div>
+            }
+            else if (_cveDetail is { } signalCve)
+            {
+                @RenderCve(signalCve, closable: true)
+            }
+
+            @if (_signalSource == InfrastructureSource)
+            {
+                <div class="card">
+                    <div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
+                        <h2 class="threat-intel-card-title"><i class="bi bi-radioactive" aria-hidden="true"></i> Live malicious infrastructure</h2>
+                        <div class="btn-group btn-group-sm flex-wrap" role="tablist" aria-label="Malware feed">
+                            @foreach (var (key, label) in MalwareTabs)
+                            {
+                                <button type="button" role="tab" aria-selected="@(_malwareTab == key)"
+                                        class="btn @(_malwareTab == key ? "btn-primary" : "btn-outline-primary")" @onclick="() => _malwareTab = key">@label</button>
+                            }
+                        </div>
+                    </div>
+                    <div class="card-body">
+                <p class="small text-secondary">
+                    Addresses and links below are live malicious infrastructure. They're shown defanged
+                    (<code>hxxp</code>, <code>[.]</code>) and never as clickable links - don't visit them.
+                </p>
+                @if (_malwareLoading)
+                {
+                    <LoadingIndicator Message="Loading abuse.ch feeds…" />
+                }
+                else if (_malwareTab == "urls")
+                {
+                    <ul class="list-group list-group-flush threat-intel-feed">
+                        @foreach (var url in _maliciousUrls)
+                        {
+                            <li class="list-group-item px-0">
+                                <code class="text-break">@ThreatInvestigationMarkdown.Defang(url.Url)</code>
+                                <div class="small text-secondary">
+                                    @url.Threat · @(url.IsOnline ? "online" : "offline") · @(url.DateAdded?.ToString("dd-MM-yy HH:mm") ?? "") UTC
+                                    @if (url.Tags.Count > 0) { <span> · @string.Join(", ", url.Tags)</span> }
+                                    · <a href="@url.ReferenceUrl" target="_blank" rel="noopener">report</a>
+                                </div>
+                            </li>
+                        }
+                    </ul>
+                    @if (_maliciousUrls.Count == 0) { <p class="text-secondary mb-0">No URLhaus data right now.</p> }
+                }
+                else if (_malwareTab == "iocs")
+                {
+                    <ul class="list-group list-group-flush threat-intel-feed">
+                        @foreach (var ioc in _indicators)
+                        {
+                            <li class="list-group-item px-0">
+                                <code class="text-break">@ThreatInvestigationMarkdown.Defang(ioc.Value)</code>
+                                <div class="small text-secondary">
+                                    @ioc.Malware · @ioc.ThreatType (@ioc.IndicatorType) · confidence @ioc.ConfidenceLevel% · @(ioc.FirstSeen?.ToString("dd-MM-yy HH:mm") ?? "") UTC
+                                    · <a href="@ioc.ReferenceUrl" target="_blank" rel="noopener">report</a>
+                                </div>
+                            </li>
+                        }
+                    </ul>
+                    @if (_indicators.Count == 0) { <p class="text-secondary mb-0">No ThreatFox data right now.</p> }
+                }
+                else if (_malwareTab == "samples")
+                {
+                    <ul class="list-group list-group-flush threat-intel-feed">
+                        @foreach (var sample in _samples)
+                        {
+                            <li class="list-group-item px-0">
+                                <div class="d-flex flex-wrap gap-2 align-items-baseline">
+                                    <span class="fw-semibold">@(sample.Signature ?? "Unclassified")</span>
+                                    <span class="small text-secondary">@sample.FileType · @(sample.FileName ?? "unnamed") · @(sample.FirstSeen?.ToString("dd-MM-yy HH:mm") ?? "") UTC</span>
+                                </div>
+                                <a class="small text-break font-monospace" href="@sample.ReferenceUrl" target="_blank" rel="noopener">@sample.Sha256</a>
+                            </li>
+                        }
+                    </ul>
+                    @if (_samples.Count == 0) { <p class="text-secondary mb-0">No MalwareBazaar data right now.</p> }
+                }
+                else
+                {
+                    <ul class="list-group list-group-flush threat-intel-feed">
+                        @foreach (var server in _c2Servers)
+                        {
+                            <li class="list-group-item px-0 d-flex flex-wrap justify-content-between gap-2">
+                                <span><code>@ThreatInvestigationMarkdown.Defang($"{server.IpAddress}:{server.Port}")</code> <span class="fw-semibold">@server.Malware</span></span>
+                                <span class="small text-secondary">
+                                    <span class="badge @(server.IsOnline ? "bg-danger" : "bg-secondary-subtle text-secondary-emphasis")">@(server.IsOnline ? "online" : "offline")</span>
+                                    @string.Join(" · ", new[] { server.Country, server.AsName, server.LastOnline is { } last ? $"last online {last:dd-MM-yy}" : null }.Where(v => !string.IsNullOrWhiteSpace(v)))
+                                </span>
+                            </li>
+                        }
+                    </ul>
+                    @if (_c2Servers.Count == 0) { <p class="text-secondary mb-0">No Feodo Tracker data right now.</p> }
+                }
+                    </div>
+                </div>
+            }
+            else if (_signalSource == nameof(ThreatSignalSource.Kev))
+            {
+                <div class="card">
+                    <div class="card-header">
+                        <h2 class="threat-intel-card-title"><i class="bi bi-bug" aria-hidden="true"></i> Known exploited vulnerabilities (CISA)</h2>
+                    </div>
+                    <div class="card-body">
+                @if (_kevLoading)
+                {
+                    <LoadingIndicator Message="Loading the KEV catalog…" />
+                }
+                else if (_kev.Count == 0)
+                {
+                    <p class="text-secondary mb-0">The KEV catalog couldn't be loaded right now.</p>
+                }
+                else
+                {
+                    <div class="d-flex flex-wrap gap-2 align-items-center mb-2 threat-intel-kev-filters">
+                        <input class="form-control form-control-sm threat-intel-kev-search" placeholder="Filter by vendor, product or name"
+                               aria-label="Filter known exploited vulnerabilities"
+                               value="@_kevFilter" @oninput="OnKevFilterInputAsync" />
+                        <select class="form-select form-select-sm w-auto" aria-label="Sort known exploited vulnerabilities"
+                                value="@_kevSort" @onchange="OnKevSortChangedAsync">
+                            <option value="newest">Newest first</option>
+                            <option value="epss">Highest EPSS first</option>
+                        </select>
+                        <div class="form-check form-switch mb-0">
+                            <input class="form-check-input" type="checkbox" id="kev-ransomware" checked="@_kevRansomwareOnly"
+                                   @onchange="e => OnKevToggleAsync(() => _kevRansomwareOnly = e.Value is true)" />
+                            <label class="form-check-label small" for="kev-ransomware">Ransomware only</label>
+                        </div>
+                        <div class="form-check form-switch mb-0">
+                            <input class="form-check-input" type="checkbox" id="kev-new" checked="@_kevNewOnly"
+                                   @onchange="e => OnKevToggleAsync(() => _kevNewOnly = e.Value is true)" />
+                            <label class="form-check-label small" for="kev-new">New since my last visit (@NewKevCount)</label>
+                        </div>
+                    </div>
+                    <p class="small text-secondary">
+                        Vulnerabilities CISA has confirmed attackers are actively exploiting - @FilteredKev.Count of @_kev.Count shown@(FilteredKev.Count > KevShown ? $" (first {KevShown})" : "").
+                        @if (_kevSort == "epss" && _epssLoading) { <span><i class="bi bi-arrow-repeat gws-spin"></i> loading EPSS scores&hellip;</span> }
+                    </p>
+                    <ul class="list-group list-group-flush">
+                        @foreach (var entry in FilteredKev.Take(KevShown))
+                        {
+                            <li class="list-group-item px-0">
+                                <div class="d-flex justify-content-between align-items-start gap-2 flex-wrap">
+                                    <span>
+                                        <button type="button" class="btn btn-link p-0 fw-semibold text-start" @onclick="() => LookupCveAsync(entry.CveId)">@entry.CveId</button>
+                                        @if (IsNewKev(entry))
+                                        {
+                                            <span class="badge text-bg-info ms-1">New</span>
+                                        }
+                                    </span>
+                                    <span class="text-secondary small">
+                                        @if (_epss.TryGetValue(entry.CveId, out var epssScore))
+                                        {
+                                            <span class="badge bg-light text-dark border me-1" title="FIRST EPSS: probability of exploitation in the next 30 days">EPSS @($"{epssScore * 100:0.0}%")</span>
+                                        }
+                                        added @entry.DateAdded.ToString("dd-MM-yy")
+                                    </span>
+                                </div>
+                                <div class="small">@entry.Vendor @entry.Product - @entry.Name</div>
+                                @if (entry.KnownRansomwareUse)
+                                {
+                                    <span class="badge bg-danger-subtle text-danger-emphasis">Used by ransomware</span>
+                                }
+                            </li>
+                        }
+                    </ul>
+                    @if (FilteredKev.Count == 0)
+                    {
+                        <p class="text-secondary mb-0">Nothing matches these filters.</p>
+                    }
+                }
+                    </div>
+                </div>
+            }
+            else
+            {
+                <div class="threat-intel-stream-bar">
+                    <div class="form-check form-switch mb-0">
+                        <input class="form-check-input" type="checkbox" id="signals-new" checked="@_signalsNewOnly"
+                               @onchange="e => { _signalsNewOnly = e.Value is true; _signalsShown = SignalPage; }" />
+                        <label class="form-check-label small" for="signals-new">New since my last visit (@NewSignalCount)</label>
+                    </div>
+                    @if (_signalSource == nameof(ThreatSignalSource.Otx) && !string.IsNullOrWhiteSpace(Options.Value.OtxApiKey))
+                    {
+                        <form class="d-flex gap-2" @onsubmit="SearchPulsesAsync">
+                            <input class="form-control form-control-sm" placeholder="Search pulses" aria-label="Search OTX pulses"
+                                   value="@_otxSearchTerm" @oninput="e => _otxSearchTerm = e.Value?.ToString() ?? string.Empty" />
+                            <button type="submit" class="btn btn-sm btn-outline-primary" disabled="@_otxLoading">Search</button>
+                        </form>
+                    }
+                    @if (_feedsPending > 0)
+                    {
+                        <span class="small text-secondary">Still loading @_feedsPending source@(_feedsPending == 1 ? "" : "s")…</span>
+                    }
+                </div>
+
+                @if (_signalSource == nameof(ThreatSignalSource.Otx) && string.IsNullOrWhiteSpace(Options.Value.OtxApiKey))
+                {
+                    <p class="small text-secondary">
+                        No OTX API key configured. Get a free key at
+                        <a href="https://otx.alienvault.com" target="_blank" rel="noopener">otx.alienvault.com</a>, then set
+                        <code>THREAT_INTEL_OTX_API_KEY</code> in the server's <code>.env</code> and recreate the container.
+                    </p>
+                }
+                @if (_signalSource == nameof(ThreatSignalSource.SecFiling) && _disclosures is { Configured: false } disclosures)
+                {
+                    <p class="small text-secondary">@disclosures.Note</p>
+                }
+
+                @if (_signals.Count == 0 && _feedsPending > 0)
+                {
+                    <LoadingIndicator Message="Loading signals…" />
+                }
+                else if (VisibleSignals.Count == 0)
+                {
+                    <p class="text-secondary">Nothing matches. @(_signalsNewOnly ? "Nothing has arrived since your last visit." : "This source didn't answer just now.")</p>
+                }
+                else
+                {
+                    <ul class="threat-intel-stream">
+                        @foreach (var signal in VisibleSignals.Take(_signalsShown))
+                        {
+                            <li class="threat-intel-signal is-@signal.Severity.ToString().ToLowerInvariant()">
+                                <div class="threat-intel-signal-meta">
+                                    <span class="threat-intel-source">@ThreatSignalStream.Label(signal.Source)</span>
+                                    @if (ThreatSignalStream.IsNew(signal, _lastVisit))
+                                    {
+                                        <span class="badge text-bg-info">New</span>
+                                    }
+                                    <span class="threat-intel-signal-time">@SignalTime(signal)</span>
+                                </div>
+                                @if (signal.CveId is { } cveId)
+                                {
+                                    <button type="button" class="btn btn-link p-0 text-start fw-semibold threat-intel-signal-title gws-touch-link" @onclick="() => LookupCveAsync(cveId)">@signal.Title</button>
+                                }
+                                else if (signal.Url is { } url)
+                                {
+                                    <a class="fw-semibold threat-intel-signal-title gws-touch-link" href="@url" target="_blank" rel="noopener noreferrer">@signal.Title</a>
+                                }
+                                else
+                                {
+                                    <span class="fw-semibold threat-intel-signal-title">@signal.Title</span>
+                                }
+                                @if (!string.IsNullOrWhiteSpace(signal.Detail))
+                                {
+                                    <div class="small text-secondary threat-intel-signal-detail">@signal.Detail</div>
+                                }
+                            </li>
+                        }
+                    </ul>
+                    @if (VisibleSignals.Count > _signalsShown)
+                    {
+                        <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="() => _signalsShown += SignalPage">
+                            Show more (@(VisibleSignals.Count - _signalsShown) left)
+                        </button>
+                    }
+                }
+            }
+        </div>
+        break;
+
+    case "toolbox":
+        <div class="threat-intel-toolbox">
+            <div class="card">
+                <div class="card-header"><h2 class="threat-intel-card-title"><i class="bi bi-bug" aria-hidden="true"></i> CVE lookup</h2></div>
+                <div class="card-body">
+                    <form class="d-flex flex-wrap gap-2 mb-3" @onsubmit="LookupTypedCveAsync">
+                        <input class="form-control threat-intel-cve-input" placeholder="CVE-2024-3400" aria-label="Look up a CVE"
+                               value="@_cveQuery" @oninput="e => _cveQuery = e.Value?.ToString() ?? string.Empty" />
+                        <button type="submit" class="btn btn-primary" disabled="@(_cveLoading || string.IsNullOrWhiteSpace(_cveQuery))">Look up</button>
+                    </form>
+                    @if (_cveLoading)
+                    {
+                        <LoadingIndicator Message="Looking up the CVE…" />
+                    }
+                    else if (_cveError is not null)
+                    {
+                        <div class="alert alert-warning py-2 small mb-0">@_cveError</div>
+                    }
+                    else if (_cveDetail is { } toolCve)
+                    {
+                        @RenderCve(toolCve, closable: true)
+                    }
+                    else
+                    {
+                        <p class="small text-secondary mb-0">CVSS, EPSS and whether CISA lists it as exploited in the wild.</p>
+                    }
+                </div>
+            </div>
+            <div class="card">
+                <div class="card-header"><h2 class="threat-intel-card-title"><i class="bi bi-shield-slash" aria-hidden="true"></i> Defang or refang</h2></div>
+                <div class="card-body">
+                    <label class="form-label small text-secondary" for="ti-fang-input">Indicators, one per line</label>
+                    <textarea id="ti-fang-input" class="form-control font-monospace mb-2" rows="4" placeholder="https://evil.example/path"
+                              value="@_fangInput" @oninput="e => _fangInput = e.Value?.ToString() ?? string.Empty"></textarea>
+                    <label class="form-label small text-secondary" for="ti-fang-defanged">Defanged, safe to paste into a report</label>
+                    <textarea id="ti-fang-defanged" class="form-control font-monospace mb-2" rows="3" readonly value="@ThreatInvestigationMarkdown.Defang(_fangInput)"></textarea>
+                    <label class="form-label small text-secondary" for="ti-fang-refanged">Refanged, ready for a tool</label>
+                    <textarea id="ti-fang-refanged" class="form-control font-monospace" rows="3" readonly value="@ThreatIndicatorClassifier.Refang(_fangInput)"></textarea>
+                </div>
+            </div>
+            <div class="card">
+                <div class="card-header"><h2 class="threat-intel-card-title"><i class="bi bi-tools" aria-hidden="true"></i> More tools</h2></div>
+                <div class="card-body">
+                    <ul class="threat-intel-links">
+                        <li><a class="gws-touch-link" href="admin/dev-tools">Developer Tools</a><span class="small text-secondary"> Base64, hex, JWT decoding, hashes and more</span></li>
+                        <li><a class="gws-touch-link" href="admin/osint">Overwatch</a><span class="small text-secondary"> Cameras, places and photos on the globe</span></li>
+                        <li><button type="button" class="btn btn-link p-0 gws-touch-link" @onclick='() => SelectTab("terminal")'>Terminal</button><span class="small text-secondary"> dig, whois, curl and openssl from the server</span></li>
+                    </ul>
+                </div>
+            </div>
+        </div>
+        break;
+
+    case "terminal":
+        <div class="threat-intel-terminal">
+            <p class="small text-secondary mb-0">
+                An SSH session on the web droplet for passive checks such as <code>dig</code>, <code>whois</code>,
+                <code>curl -I</code> and <code>openssl s_client</code>. Scanning other people's hosts breaks DigitalOcean's
+                acceptable use policy, so keep scans to your own servers.
+                <a href="admin/ssh-terminal-window" target="_blank" rel="noopener">Open in its own window</a>
+            </p>
+            <SshTerminalPanel />
+        </div>
+        break;
+
+    default:
+        <div class="threat-intel-investigate">
+            <div class="card threat-intel-main">
+                <div class="card-body">
+                    <form class="threat-intel-search" @onsubmit="InvestigateAsync">
+                        <input class="form-control threat-intel-omnibox" placeholder="IP, domain, URL, file hash (MD5/SHA-1/SHA-256) or CVE id"
+                               aria-label="Indicator to investigate" aria-describedby="ti-detected"
+                               value="@_investigateTarget" @oninput="e => _investigateTarget = e.Value?.ToString() ?? string.Empty" />
+                        <span id="ti-detected" class="threat-intel-kind @(DetectedKind is null ? "is-unknown" : "")" aria-live="polite">
+                            @(string.IsNullOrWhiteSpace(_investigateTarget) ? "Any indicator" : DetectedKind ?? "Not recognised")
+                        </span>
+                        <button type="submit" class="btn btn-primary" disabled="@(_investigating || string.IsNullOrWhiteSpace(_investigateTarget))">
+                            @(_investigating ? "Looking up…" : "Investigate")
+                        </button>
+                    </form>
                 @if (_investigationError is not null)
                 {
                     <div class="alert alert-warning py-2 small">@_investigationError</div>
@@ -89,7 +448,7 @@ else
                         {
                             <li class="list-group-item px-0">
                                 <span class="badge bg-danger-subtle text-danger-emphasis me-1">@match.Feed</span>
-                                <code class="text-break">@Defang(match.MatchedValue)</code>
+                                <code class="text-break">@ThreatInvestigationMarkdown.Defang(match.MatchedValue)</code>
                                 <div class="small text-secondary">
                                     @match.Description@(match.SeenAt is { } seen ? $" · seen {seen:dd-MM-yy}" : "")
                                     · <a href="@match.ReferenceUrl" target="_blank" rel="noopener">report</a>
@@ -286,22 +645,28 @@ else
                         }
                     }
                 }
+                    @if (_investigating)
+                    {
+                        <LoadingIndicator Message="Asking every source…" />
+                    }
+                    else if (_currentInvestigation is null && _investigationError is null)
+                    {
+                        <p class="text-secondary mb-0 threat-intel-empty">
+                            Results show registration, DNS, certificates, open ports, certificate-log hostnames, web archive history
+                            and whether abuse.ch threat feeds name it. Reopen anything from Recent.
+                        </p>
+                    }
+                </div>
             </div>
-        </div>
-    </div>
-
-    <div class="col-lg-5">
-        <div class="card border-0 shadow-sm h-100">
-            <div class="card-header bg-white border-bottom py-3">
-                <span class="fw-semibold"><i class="bi bi-clock-history"></i> Investigation history</span>
-            </div>
-            <div class="card-body">
-                @if (_history.Count == 0)
-                {
-                    <p class="text-secondary mb-0">Lookups you run above are saved here, for every admin to reopen.</p>
-                }
-                else
-                {
+            <aside class="card threat-intel-recent" aria-labelledby="ti-recent">
+                <div class="card-header"><h2 id="ti-recent" class="threat-intel-card-title"><i class="bi bi-clock-history" aria-hidden="true"></i> Recent</h2></div>
+                <div class="card-body">
+                    @if (_history.Count == 0)
+                    {
+                        <p class="text-secondary mb-0">Lookups you run are saved here, for every admin to reopen.</p>
+                    }
+                    else
+                    {
                     <ul class="list-group list-group-flush threat-intel-history">
                         @foreach (var item in _history)
                         {
@@ -321,348 +686,43 @@ else
                             </li>
                         }
                     </ul>
-                }
-            </div>
-        </div>
-    </div>
-
-    <div class="col-lg-7">
-        <div class="card border-0 shadow-sm h-100">
-            <div class="card-header bg-white border-bottom py-3 d-flex justify-content-between align-items-center flex-wrap gap-2">
-                <span class="fw-semibold"><i class="bi bi-broadcast"></i> OTX Threat Pulses</span>
-                <form class="d-flex gap-2" @onsubmit="SearchPulsesAsync">
-                    <input class="form-control form-control-sm" style="max-width: 12rem;" placeholder="Search pulses (optional)"
-                           value="@_otxSearchTerm" @oninput="e => _otxSearchTerm = e.Value?.ToString() ?? string.Empty" />
-                    <button type="submit" class="btn btn-sm btn-outline-primary" disabled="@_otxLoading">
-                        <i class="bi bi-search"></i>
-                    </button>
-                </form>
-            </div>
-            <div class="card-body">
-                @if (_otxLoading)
-                {
-                    <p class="text-secondary mb-0"><i class="bi bi-arrow-repeat gws-spin"></i> Loading pulses&hellip;</p>
-                }
-                else if (string.IsNullOrWhiteSpace(Options.Value.OtxApiKey))
-                {
-                    <p class="text-secondary mb-0">
-                        No OTX API key configured. Get a free key at
-                        <a href="https://otx.alienvault.com" target="_blank" rel="noopener">otx.alienvault.com</a>, then set
-                        <code>THREAT_INTEL_OTX_API_KEY</code> in the server's <code>.env</code> and recreate the container.
-                    </p>
-                }
-                else if (_otxPulses.Count == 0)
-                {
-                    <p class="text-secondary mb-0">No pulses found.</p>
-                }
-                else
-                {
-                    <ul class="list-group list-group-flush">
-                        @foreach (var pulse in _otxPulses)
-                        {
-                            <li class="list-group-item px-0">
-                                <div class="d-flex flex-wrap justify-content-between align-items-start gap-2">
-                                    <a href="@pulse.PulseUrl" target="_blank" rel="noopener" class="fw-semibold">@pulse.Name</a>
-                                    <span class="badge bg-secondary-subtle text-secondary-emphasis">@pulse.IndicatorCount indicators</span>
-                                </div>
-                                @if (!string.IsNullOrWhiteSpace(pulse.Description))
-                                {
-                                    <p class="small text-secondary mb-1">@pulse.Description</p>
-                                }
-                                <div class="d-flex flex-wrap gap-1">
-                                    @foreach (var tag in pulse.Tags)
-                                    {
-                                        <span class="badge bg-light text-dark border">@tag</span>
-                                    }
-                                </div>
-                            </li>
-                        }
-                    </ul>
-                }
-            </div>
-        </div>
-    </div>
-
-
-    @* New CVEs, malicious packages and SEC cyber filings (06-11-26): three cards in this row. *@
-    <ThreatFreshFeedsPanel />
-
-    <div class="col-lg-7">
-        <div class="card border-0 shadow-sm h-100">
-            <div class="card-header bg-white border-bottom py-3 d-flex justify-content-between align-items-center flex-wrap gap-2">
-                <span class="fw-semibold"><i class="bi bi-bug"></i> Known Exploited Vulnerabilities (CISA)</span>
-                <form class="d-flex flex-wrap gap-2" @onsubmit="LookupTypedCveAsync">
-                    <input class="form-control form-control-sm" style="max-width: 11rem;" placeholder="CVE-2024-3400" aria-label="Look up a CVE"
-                           value="@_cveQuery" @oninput="e => _cveQuery = e.Value?.ToString() ?? string.Empty" />
-                    <button type="submit" class="btn btn-sm btn-outline-primary" disabled="@(_cveLoading || string.IsNullOrWhiteSpace(_cveQuery))">Look up</button>
-                </form>
-            </div>
-            <div class="card-body">
-                @if (_cveLoading)
-                {
-                    <p class="text-secondary"><i class="bi bi-arrow-repeat gws-spin"></i> Looking up CVE&hellip;</p>
-                }
-                else if (_cveError is not null)
-                {
-                    <div class="alert alert-warning py-2 small">@_cveError</div>
-                }
-                else if (_cveDetail is { } cveDetail)
-                {
-                    @RenderCve(cveDetail, closable: true)
-                }
-
-                @if (_kevLoading)
-                {
-                    <p class="text-secondary mb-0"><i class="bi bi-arrow-repeat gws-spin"></i> Loading the KEV catalog&hellip;</p>
-                }
-                else if (_kev.Count == 0)
-                {
-                    <p class="text-secondary mb-0">The KEV catalog couldn't be loaded right now.</p>
-                }
-                else
-                {
-                    <div class="d-flex flex-wrap gap-2 align-items-center mb-2 threat-intel-kev-filters">
-                        <input class="form-control form-control-sm threat-intel-kev-search" placeholder="Filter by vendor, product or name"
-                               aria-label="Filter known exploited vulnerabilities"
-                               value="@_kevFilter" @oninput="OnKevFilterInputAsync" />
-                        <select class="form-select form-select-sm w-auto" aria-label="Sort known exploited vulnerabilities"
-                                value="@_kevSort" @onchange="OnKevSortChangedAsync">
-                            <option value="newest">Newest first</option>
-                            <option value="epss">Highest EPSS first</option>
-                        </select>
-                        <div class="form-check form-switch mb-0">
-                            <input class="form-check-input" type="checkbox" id="kev-ransomware" checked="@_kevRansomwareOnly"
-                                   @onchange="e => OnKevToggleAsync(() => _kevRansomwareOnly = e.Value is true)" />
-                            <label class="form-check-label small" for="kev-ransomware">Ransomware only</label>
-                        </div>
-                        <div class="form-check form-switch mb-0">
-                            <input class="form-check-input" type="checkbox" id="kev-new" checked="@_kevNewOnly"
-                                   @onchange="e => OnKevToggleAsync(() => _kevNewOnly = e.Value is true)" />
-                            <label class="form-check-label small" for="kev-new">New since my last visit (@NewKevCount)</label>
-                        </div>
-                    </div>
-                    <p class="small text-secondary">
-                        Vulnerabilities CISA has confirmed attackers are actively exploiting - @FilteredKev.Count of @_kev.Count shown@(FilteredKev.Count > KevShown ? $" (first {KevShown})" : "").
-                        @if (_kevSort == "epss" && _epssLoading) { <span><i class="bi bi-arrow-repeat gws-spin"></i> loading EPSS scores&hellip;</span> }
-                    </p>
-                    <ul class="list-group list-group-flush">
-                        @foreach (var entry in FilteredKev.Take(KevShown))
-                        {
-                            <li class="list-group-item px-0">
-                                <div class="d-flex justify-content-between align-items-start gap-2 flex-wrap">
-                                    <span>
-                                        <button type="button" class="btn btn-link p-0 fw-semibold text-start" @onclick="() => LookupCveAsync(entry.CveId)">@entry.CveId</button>
-                                        @if (IsNewKev(entry))
-                                        {
-                                            <span class="badge text-bg-info ms-1">New</span>
-                                        }
-                                    </span>
-                                    <span class="text-secondary small">
-                                        @if (_epss.TryGetValue(entry.CveId, out var epssScore))
-                                        {
-                                            <span class="badge bg-light text-dark border me-1" title="FIRST EPSS: probability of exploitation in the next 30 days">EPSS @($"{epssScore * 100:0.0}%")</span>
-                                        }
-                                        added @entry.DateAdded.ToString("dd-MM-yy")
-                                    </span>
-                                </div>
-                                <div class="small">@entry.Vendor @entry.Product - @entry.Name</div>
-                                @if (entry.KnownRansomwareUse)
-                                {
-                                    <span class="badge bg-danger-subtle text-danger-emphasis">Used by ransomware</span>
-                                }
-                            </li>
-                        }
-                    </ul>
-                    @if (FilteredKev.Count == 0)
-                    {
-                        <p class="text-secondary mb-0">Nothing matches these filters.</p>
-                    }
-                }
-            </div>
-        </div>
-    </div>
-
-    <div class="col-lg-5">
-        <div class="card border-0 shadow-sm h-100">
-            <div class="card-header bg-white border-bottom py-3">
-                <span class="fw-semibold"><i class="bi bi-person-exclamation"></i> Recent Data Breaches (Have I Been Pwned)</span>
-            </div>
-            <div class="card-body">
-                @if (_breachesLoading)
-                {
-                    <p class="text-secondary mb-0"><i class="bi bi-arrow-repeat gws-spin"></i> Loading breaches&hellip;</p>
-                }
-                else if (_breaches.Count == 0)
-                {
-                    <p class="text-secondary mb-0">The breach list couldn't be loaded right now.</p>
-                }
-                else
-                {
-                    <ul class="list-group list-group-flush">
-                        @foreach (var breach in _breaches)
-                        {
-                            <li class="list-group-item px-0">
-                                <div class="d-flex justify-content-between align-items-start gap-2 flex-wrap">
-                                    <a href="@breach.ReferenceUrl" target="_blank" rel="noopener" class="fw-semibold">@breach.Title</a>
-                                    <span class="text-secondary small text-nowrap">@breach.AccountCount.ToString("N0") accounts</span>
-                                </div>
-                                <div class="small text-secondary">
-                                    @(breach.Domain ?? "no domain") · breached @(breach.BreachDate?.ToString("dd-MM-yy") ?? "unknown") · published @breach.AddedDate.ToString("dd-MM-yy")
-                                    @if (!breach.IsVerified)
-                                    {
-                                        <span class="badge bg-warning-subtle text-warning-emphasis ms-1">unverified</span>
-                                    }
-                                </div>
-                                <div class="small">@string.Join(", ", breach.DataClasses.Take(6))@(breach.DataClasses.Count > 6 ? ", …" : "")</div>
-                            </li>
-                        }
-                    </ul>
-                }
-            </div>
-        </div>
-    </div>
-
-    <div class="col-12">
-        <div class="card border-0 shadow-sm">
-            <div class="card-header bg-white border-bottom py-3 d-flex justify-content-between align-items-center flex-wrap gap-2">
-                <span class="fw-semibold"><i class="bi bi-radioactive"></i> Malware Infrastructure (abuse.ch)</span>
-                <div class="btn-group btn-group-sm flex-wrap" role="tablist" aria-label="Malware feed">
-                    @foreach (var (key, label) in MalwareTabs)
-                    {
-                        <button type="button" role="tab" aria-selected="@(_malwareTab == key)"
-                                class="btn @(_malwareTab == key ? "btn-primary" : "btn-outline-primary")" @onclick="() => _malwareTab = key">@label</button>
                     }
                 </div>
-            </div>
-            <div class="card-body">
-                <p class="small text-secondary">
-                    Addresses and links below are live malicious infrastructure. They're shown defanged
-                    (<code>hxxp</code>, <code>[.]</code>) and never as clickable links - don't visit them.
-                </p>
-                @if (_malwareLoading)
-                {
-                    <p class="text-secondary mb-0"><i class="bi bi-arrow-repeat gws-spin"></i> Loading abuse.ch feeds&hellip;</p>
-                }
-                else if (_malwareTab == "urls")
-                {
-                    <ul class="list-group list-group-flush threat-intel-feed">
-                        @foreach (var url in _maliciousUrls)
-                        {
-                            <li class="list-group-item px-0">
-                                <code class="text-break">@Defang(url.Url)</code>
-                                <div class="small text-secondary">
-                                    @url.Threat · @(url.IsOnline ? "online" : "offline") · @(url.DateAdded?.ToString("dd-MM-yy HH:mm") ?? "") UTC
-                                    @if (url.Tags.Count > 0) { <span> · @string.Join(", ", url.Tags)</span> }
-                                    · <a href="@url.ReferenceUrl" target="_blank" rel="noopener">report</a>
-                                </div>
-                            </li>
-                        }
-                    </ul>
-                    @if (_maliciousUrls.Count == 0) { <p class="text-secondary mb-0">No URLhaus data right now.</p> }
-                }
-                else if (_malwareTab == "iocs")
-                {
-                    <ul class="list-group list-group-flush threat-intel-feed">
-                        @foreach (var ioc in _indicators)
-                        {
-                            <li class="list-group-item px-0">
-                                <code class="text-break">@Defang(ioc.Value)</code>
-                                <div class="small text-secondary">
-                                    @ioc.Malware · @ioc.ThreatType (@ioc.IndicatorType) · confidence @ioc.ConfidenceLevel% · @(ioc.FirstSeen?.ToString("dd-MM-yy HH:mm") ?? "") UTC
-                                    · <a href="@ioc.ReferenceUrl" target="_blank" rel="noopener">report</a>
-                                </div>
-                            </li>
-                        }
-                    </ul>
-                    @if (_indicators.Count == 0) { <p class="text-secondary mb-0">No ThreatFox data right now.</p> }
-                }
-                else if (_malwareTab == "samples")
-                {
-                    <ul class="list-group list-group-flush threat-intel-feed">
-                        @foreach (var sample in _samples)
-                        {
-                            <li class="list-group-item px-0">
-                                <div class="d-flex flex-wrap gap-2 align-items-baseline">
-                                    <span class="fw-semibold">@(sample.Signature ?? "Unclassified")</span>
-                                    <span class="small text-secondary">@sample.FileType · @(sample.FileName ?? "unnamed") · @(sample.FirstSeen?.ToString("dd-MM-yy HH:mm") ?? "") UTC</span>
-                                </div>
-                                <a class="small text-break font-monospace" href="@sample.ReferenceUrl" target="_blank" rel="noopener">@sample.Sha256</a>
-                            </li>
-                        }
-                    </ul>
-                    @if (_samples.Count == 0) { <p class="text-secondary mb-0">No MalwareBazaar data right now.</p> }
-                }
-                else
-                {
-                    <ul class="list-group list-group-flush threat-intel-feed">
-                        @foreach (var server in _c2Servers)
-                        {
-                            <li class="list-group-item px-0 d-flex flex-wrap justify-content-between gap-2">
-                                <span><code>@Defang($"{server.IpAddress}:{server.Port}")</code> <span class="fw-semibold">@server.Malware</span></span>
-                                <span class="small text-secondary">
-                                    <span class="badge @(server.IsOnline ? "bg-danger" : "bg-secondary-subtle text-secondary-emphasis")">@(server.IsOnline ? "online" : "offline")</span>
-                                    @string.Join(" · ", new[] { server.Country, server.AsName, server.LastOnline is { } last ? $"last online {last:dd-MM-yy}" : null }.Where(v => !string.IsNullOrWhiteSpace(v)))
-                                </span>
-                            </li>
-                        }
-                    </ul>
-                    @if (_c2Servers.Count == 0) { <p class="text-secondary mb-0">No Feodo Tracker data right now.</p> }
-                }
-            </div>
+            </aside>
         </div>
-    </div>
-
-    <div class="col-12">
-        <div class="card border-0 shadow-sm">
-            <div class="card-header bg-white border-bottom py-3">
-                <span class="fw-semibold"><i class="bi bi-newspaper"></i> defend.network Threat Briefings</span>
-            </div>
-            <div class="card-body">
-                @if (_briefingsLoading)
-                {
-                    <p class="text-secondary mb-0"><i class="bi bi-arrow-repeat gws-spin"></i> Loading briefings&hellip;</p>
-                }
-                else if (_briefings.Count == 0)
-                {
-                    <p class="text-secondary mb-0">No briefings available right now.</p>
-                }
-                else
-                {
-                    <ul class="list-group list-group-flush">
-                        @foreach (var briefing in _briefings)
-                        {
-                            <li class="list-group-item px-0">
-                                <div class="d-flex flex-wrap justify-content-between align-items-start gap-2">
-                                    <a href="@briefing.Url" target="_blank" rel="noopener" class="fw-semibold">@briefing.Title</a>
-                                    @if (briefing.PublishedAt is { } published)
-                                    {
-                                        <span class="text-secondary small text-nowrap">@published.ToString("dd-MM-yy")</span>
-                                    }
-                                </div>
-                                <p class="small text-secondary mb-1">@briefing.Description</p>
-                                <div class="d-flex flex-wrap gap-1">
-                                    @if (!string.IsNullOrWhiteSpace(briefing.Severity))
-                                    {
-                                        <span class="badge bg-danger-subtle text-danger-emphasis">@briefing.Severity</span>
-                                    }
-                                    @foreach (var tag in briefing.Tags)
-                                    {
-                                        <span class="badge bg-light text-dark border">@tag</span>
-                                    }
-                                </div>
-                            </li>
-                        }
-                    </ul>
-                }
-            </div>
-        </div>
-    </div>
-</div>
+        break;
 }
+</section>
 </main>
 
 @code {
-    private string _tab = "live";
+    private static readonly (string Key, string Label, string Icon)[] Tabs =
+    [
+        ("investigate", "Investigate", "bi-search"),
+        ("signals", "Signals", "bi-broadcast"),
+        ("exposure", "My exposure", "bi-shield-check"),
+        ("toolbox", "Toolbox", "bi-tools"),
+        ("terminal", "Terminal", "bi-terminal")
+    ];
+
+    // ?view= opens a tab directly, so a link or bookmark can land on Signals or Terminal.
+    [SupplyParameterFromQuery(Name = "view")]
+    public string? View { get; set; }
+
+    private string _tab = "investigate";
+
+    private const string AllSources = "all";
+    private const string InfrastructureSource = "infrastructure";
+    private const int SignalPage = 30;
+    private string _signalSource = AllSources;
+    private bool _signalsNewOnly;
+    private int _signalsShown = SignalPage;
+    private int _feedsPending;
+    private IReadOnlyList<ThreatSignal> _signals = [];
+    private IReadOnlyList<NewCve> _newCves = [];
+    private IReadOnlyList<MaliciousPackage> _packages = [];
+    private CyberDisclosures? _disclosures;
+    private string _fangInput = string.Empty;
     private string _otxSearchTerm = string.Empty;
     private bool _otxLoading;
     private IReadOnlyList<OtxPulse> _otxPulses = [];
@@ -683,11 +743,11 @@ else
     private string _kevSort = "newest";
     private bool _kevRansomwareOnly;
     private bool _kevNewOnly;
-    private DateTimeOffset? _lastKevVisit;
+    // The previous visit, recorded when the page loads; "new" in Signals and KEV is measured from it.
+    private DateTimeOffset? _lastVisit;
     private bool _epssLoading;
     private IReadOnlyDictionary<string, double> _epss = new Dictionary<string, double>();
 
-    private bool _briefingsLoading;
     private IReadOnlyList<ThreatBriefing> _briefings = [];
 
     private ExposureIntelResult? _exposureResult;
@@ -699,7 +759,6 @@ else
     private string? _cveError;
     private CveDetail? _cveDetail;
 
-    private bool _breachesLoading;
     private IReadOnlyList<DataBreach> _breaches = [];
 
     private static readonly (string Key, string Label)[] MalwareTabs =
@@ -717,9 +776,61 @@ else
     {
         // Each section renders as soon as its own source answers; the abuse.ch exports (~7MB
         // each on a cold cache) must not hold up the rest of the page.
-        await Task.WhenAll(
-            Refresh(LoadPulsesAsync()), Refresh(LoadBriefingsAsync()), Refresh(LoadKevAsync()),
-            Refresh(LoadBreachesAsync()), Refresh(LoadMalwareAsync()), Refresh(LoadHistoryAsync()));
+        if (Tabs.Any(t => t.Key == View)) _tab = View!;
+        Task[] feeds = [LoadPulsesAsync(), LoadBriefingsAsync(), LoadKevAsync(), LoadBreachesAsync(), LoadFreshFeedsAsync()];
+        _feedsPending = feeds.Length;
+        await Task.WhenAll(feeds.Select(f => Refresh(FeedLoaded(f))).Append(Refresh(LoadMalwareAsync())).Append(Refresh(LoadHistoryAsync())));
+    }
+
+    private void SelectTab(string key)
+    {
+        _tab = key;
+        Navigation.NavigateTo(Navigation.GetUriWithQueryParameter("view", key == "investigate" ? null : key), replace: true);
+    }
+
+    private void SelectSource(string key)
+    {
+        _signalSource = key;
+        _signalsShown = SignalPage;
+    }
+
+    private IReadOnlyList<ThreatSignal> VisibleSignals => _signals
+        .Where(s => _signalSource == AllSources ? ThreatSignalStream.InAll(s) : s.Source.ToString() == _signalSource)
+        .Where(s => !_signalsNewOnly || ThreatSignalStream.IsNew(s, _lastVisit))
+        .ToList();
+
+    private int NewSignalCount => _signals.Count(s => ThreatSignalStream.InAll(s) && ThreatSignalStream.IsNew(s, _lastVisit));
+
+    private string? DetectedKind
+    {
+        get
+        {
+            var kind = ThreatIndicatorClassifier.Classify(_investigateTarget).Kind;
+            return kind == IndicatorKind.Unknown ? null : KindLabel(kind.ToString());
+        }
+    }
+
+    // KEV and SEC filings carry only a day; the rest carry a time.
+    private static string SignalTime(ThreatSignal signal) =>
+        signal.At == DateTimeOffset.MinValue ? "undated"
+        : signal.Source is ThreatSignalSource.Kev or ThreatSignalSource.SecFiling ? signal.At.ToGwsDate()
+        : signal.At.ToLocalGwsDateTime();
+
+    private void RebuildSignals() =>
+        _signals = ThreatSignalStream.Build(new ThreatSignalInputs(
+            _kev, _newCves, _otxPulses, _briefings, _breaches, _packages, _disclosures?.Filings ?? []));
+
+    private async Task LoadFreshFeedsAsync()
+    {
+        async Task<T> Safe<T>(Task<T> load, T fallback, string name)
+        {
+            try { return await load; }
+            catch (Exception ex) { Logger.LogWarning(ex, "Failed to load {Feed}", name); return fallback; }
+        }
+        var cves = Safe(ThreatFeeds.NewCvesAsync(), [], "new CVEs");
+        var packages = Safe(ThreatFeeds.MaliciousPackagesAsync(), [], "malicious packages");
+        var disclosures = Safe(ThreatFeeds.CyberDisclosuresAsync(), new CyberDisclosures(true, [], null), "SEC filings");
+        (_newCves, _packages, _disclosures) = (await cves, await packages, await disclosures);
     }
 
     private async Task LoadHistoryAsync()
@@ -728,10 +839,21 @@ else
         catch (Exception ex) { Logger.LogError(ex, "Failed to load investigation history"); }
     }
 
+    // Each source renders as soon as it answers; the stream is rebuilt from whatever has arrived.
     private async Task Refresh(Task load)
     {
         await load;
-        await InvokeAsync(StateHasChanged);
+        await InvokeAsync(() =>
+        {
+            RebuildSignals();
+            StateHasChanged();
+        });
+    }
+
+    private async Task FeedLoaded(Task load)
+    {
+        await load;
+        _feedsPending--;
     }
 
     private async Task LoadKevAsync()
@@ -741,7 +863,7 @@ else
         {
             var visitTask = WorkspaceService.TouchKevVisitAsync(await CurrentUserAccessor.GetCurrentUsernameAsync());
             _kev = await VulnerabilityService.GetKnownExploitedAsync(5000);
-            _lastKevVisit = await visitTask;
+            _lastVisit = await visitTask;
             await LoadEpssAsync(FilteredKev.Take(KevShown));
         }
         catch (Exception ex) { Logger.LogError(ex, "Failed to load the KEV catalog"); _kev = []; }
@@ -770,7 +892,7 @@ else
     // KEV only records the date added, so "new" means added on or after the day of the last visit.
     // A first visit marks nothing as new.
     private bool IsNewKev(KnownExploitedVulnerability entry) =>
-        _lastKevVisit is { } visit && entry.DateAdded >= DateOnly.FromDateTime(visit.UtcDateTime);
+        _lastVisit is { } visit && entry.DateAdded >= DateOnly.FromDateTime(visit.UtcDateTime);
 
     private int NewKevCount => _kev.Count(IsNewKev);
 
@@ -813,10 +935,8 @@ else
 
     private async Task LoadBreachesAsync()
     {
-        _breachesLoading = true;
         try { _breaches = await BreachFeedService.GetRecentBreachesAsync(12); }
         catch (Exception ex) { Logger.LogError(ex, "Failed to load the HIBP breach list"); _breaches = []; }
-        finally { _breachesLoading = false; }
     }
 
     private async Task LoadMalwareAsync()
@@ -859,13 +979,6 @@ else
         }
     }
 
-    // Live malicious infrastructure is shown as text that can't be clicked or auto-linked:
-    // hxxp(s):// and [.] in place of the last dot-separated parts.
-    private static string Defang(string value) =>
-        value.Replace("http://", "hxxp://", StringComparison.OrdinalIgnoreCase)
-             .Replace("https://", "hxxps://", StringComparison.OrdinalIgnoreCase)
-             .Replace(".", "[.]");
-
     private static string SeverityClass(string? severity) => severity?.ToUpperInvariant() switch
     {
         "CRITICAL" => "bg-danger",
@@ -899,6 +1012,7 @@ else
         try
         {
             _otxPulses = await OtxService.GetPulsesAsync(string.IsNullOrWhiteSpace(_otxSearchTerm) ? null : _otxSearchTerm);
+            RebuildSignals();
         }
         catch (Exception ex)
         {
@@ -1104,7 +1218,6 @@ else
 
     private async Task LoadBriefingsAsync()
     {
-        _briefingsLoading = true;
         try
         {
             _briefings = await DefendNetworkFeedService.GetRecentBriefingsAsync();
@@ -1113,10 +1226,6 @@ else
         {
             Logger.LogError(ex, "Failed to load defend.network briefings");
             _briefings = [];
-        }
-        finally
-        {
-            _briefingsLoading = false;
         }
     }
 }

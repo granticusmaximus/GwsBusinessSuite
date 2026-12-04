@@ -129,6 +129,11 @@ public sealed class ResponsiveAuditTests(PlaywrightBrowserFixture fixture)
         // Notion-style hover controls beside a block, with the "+" tooltip showing.
         new(@"^/admin/sentinel(\?page=[^&]+)?$", "block controls", ["hover:main .wiki-block-content >> visible=true", "hover:.wiki-block:hover > .wiki-block-gutter .wiki-block-add"], ".wiki-block:hover > .wiki-block-gutter"),
         new("^/admin/sentinel$", "block menu", ["click:main [contenteditable]", "caret:end", "press:Enter", "type:/"], ".wiki-slash-menu"),
+        // Threat Intelligence's tabs (design A, 04-12-26); the crawl itself only sees Investigate.
+        new("^/admin/threat-intel$", "signals", ["click:#ti-tab-signals"], ".threat-intel-signals"),
+        new("^/admin/threat-intel$", "my exposure", ["click:#ti-tab-exposure"], "#ti-panel"),
+        new("^/admin/threat-intel$", "toolbox", ["click:#ti-tab-toolbox"], ".threat-intel-toolbox"),
+        new("^/admin/threat-intel$", "terminal", ["click:#ti-tab-terminal"], ".threat-intel-terminal"),
         new("^/admin/pages/[^/]+/edit$", "all modules", ["click:.desk-module-button:has-text('All modules')"], ".studio-panel-left:not([hidden])"),
         new("^/admin/pages/[^/]+/edit$", "page settings", ["click:.desk-nav-button:has-text('Page settings')"], "#desk-inspector"),
     ];

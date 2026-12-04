@@ -1,4 +1,5 @@
 using FluentAssertions;
+using GwsBusinessSuite.Application.ThreatIntel;
 using GwsBusinessSuite.Infrastructure.Services;
 
 namespace GwsBusinessSuite.Tests;
