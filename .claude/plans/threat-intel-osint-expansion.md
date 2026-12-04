@@ -164,5 +164,9 @@ Phase 5 Overwatch (all items listed above). JARM is out (needs hand-built TLS Cl
 - [x] Public Mastodon #infosec RSS in the Signals News source.
 - [x] Terminal host picker and read-only command presets. The gws-ai option uses the web
   droplet's existing SSH alias and requires a pinned host key on that droplet.
+- [x] CI fix (04-12-26, Claude): the push of 4f93f880 failed CssClassReferenceTests because
+  OverwatchCameraHistory.razor (a child component) used tg-sun-tool, tg-toggle, tg-input and
+  tg-favorites-empty, styled only in OverwatchGrid.razor.css; those rules now have
+  `.tg-side-panel ::deep` forms.
 - [ ] Final release gate for this continuation. Live vision-model quality, the production
   SSH alias, and installed MapKit interactions are separate acceptance checks.

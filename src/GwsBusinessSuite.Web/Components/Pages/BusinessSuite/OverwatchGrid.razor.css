@@ -147,7 +147,8 @@
 }
 
 
-.tg-toggle {
+.tg-toggle,
+.tg-side-panel ::deep .tg-toggle {
     background: rgba(5, 8, 10, 0.7);
     border: 1px solid rgb(var(--ow-accent-rgb, 127 163 217) / 0.5);
     color: var(--ow-accent, #7fa3d9);
@@ -159,7 +160,8 @@
     text-shadow: 0 0 6px rgb(var(--ow-accent-rgb, 127 163 217) / 0.5);
 }
 
-.tg-toggle:hover {
+.tg-toggle:hover,
+.tg-side-panel ::deep .tg-toggle:hover {
     background: rgb(var(--ow-accent-rgb, 127 163 217) / 0.15);
 }
 
@@ -359,7 +361,8 @@
 /* Favorites reuses .tg-coverage-panel's base look but sits on the opposite side, so both panels
    can be open at once without overlapping. */
 
-.tg-favorites-empty {
+.tg-favorites-empty,
+.tg-side-panel ::deep .tg-favorites-empty {
     padding: 0.6rem;
     opacity: 0.75;
     font-size: var(--gws-type-xs);
@@ -1037,8 +1040,10 @@
 }
 
 /* Sun and shadow tool (13-11-26). */
-.tg-sun-tool { display: grid; gap: 4px; margin-top: 6px; }
-.tg-sun-tool .tg-input {
+/* OverwatchCameraHistory (a child component) uses these too, so each has a ::deep form. */
+.tg-sun-tool, .tg-side-panel ::deep .tg-sun-tool { display: grid; gap: 4px; margin-top: 6px; }
+.tg-sun-tool .tg-input,
+.tg-side-panel ::deep .tg-sun-tool .tg-input {
     background: rgba(0, 0, 0, 0.35); color: inherit; border: 1px solid rgba(120, 255, 170, 0.35);
     font: 11px monospace; padding: 4px 6px; border-radius: var(--gws-radius-xs); color-scheme: dark;
 }
