@@ -28,10 +28,6 @@ internal static class MacToolbarActions
     // Set by MainPage while it is on screen.
     public static Action<string>? EvaluateScript { get; set; }
     public static Action? ConfigureDeviceLogin { get; set; }
-    // "Set Up Touch ID..." (app menu, toolbar, first-sign-in offer). Set by MainPage and kept while
-    // other tabs show - the menu switches to the Workspace tab first.
-    public static Action? SetUpTouchId { get; set; }
-    public static Action? SignInWithTouchId { get; set; }
     public static MainPage? ActiveSentinelWindow { get; set; }
 
     // Raised by a tab button; AppShell owns the actual navigation.

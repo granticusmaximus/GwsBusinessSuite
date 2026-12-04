@@ -1548,7 +1548,6 @@ public static class DependencyInjection
         services.AddScoped<ISentinelLockRecoveryService, SentinelLockRecoveryService>();
         services.AddScoped<ISentinelPasskeyService, SentinelPasskeyService>();
         services.AddScoped<ISentinelDeviceKeyService, SentinelDeviceKeyService>();
-        services.AddSingleton<GwsBusinessSuite.Application.NativeApp.MacSignInApprovals>();
         services.AddHostedService<SentinelEmailInBackgroundService>();
         services.AddHostedService<SupportEmailInBackgroundService>();
         services.AddScoped<ISentinelAiService, SentinelAiService>();

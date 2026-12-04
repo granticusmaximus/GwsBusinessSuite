@@ -190,8 +190,8 @@ Mac app (MAUI, Mac Catalyst):
 - **The Mac app** shows admin pages served by the server. A network connection made from one of
   those pages, such as mail or HTTP, runs on the droplet. A test from the Mac's terminal proves
   nothing about it.
-- **Production login needs MFA,** so scripted logins can't get past it. Local development skips
-  it.
+- Staff sign in with a username and password in every environment. Use disposable accounts
+  and an isolated database for scripted sign-in checks.
 
 ## Docs and tracking
 

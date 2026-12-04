@@ -15,8 +15,10 @@ public sealed class SentinelWindowTests
     [InlineData("/admin/wiki?database=123", (int)SentinelWindowDestination.Workspace)]
     [InlineData("/admin/sentinel/window?page=123", (int)SentinelWindowDestination.Allow)]
     [InlineData("/admin/sentinel/present/123", (int)SentinelWindowDestination.Allow)]
-    [InlineData("/admin/login/mfa", (int)SentinelWindowDestination.Allow)]
-    [InlineData("/auth/touchid/web-login", (int)SentinelWindowDestination.Allow)]
+    [InlineData("/admin/login", (int)SentinelWindowDestination.Allow)]
+    [InlineData("/auth/login", (int)SentinelWindowDestination.Allow)]
+    [InlineData("/admin/login/mfa", (int)SentinelWindowDestination.External)]
+    [InlineData("/auth/touchid/web-login", (int)SentinelWindowDestination.External)]
     [InlineData("/admin/osint", (int)SentinelWindowDestination.External)]
     [InlineData("/admin/sentinel/window-other", (int)SentinelWindowDestination.External)]
     public void Navigation_StaysInSentinel_AndAllowsSignIn(string path, int expected)

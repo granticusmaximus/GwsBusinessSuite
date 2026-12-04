@@ -1,9 +1,6 @@
 namespace GwsBusinessSuite.Web.Security;
 
-// A completely separate cookie authentication scheme from the internal staff admin login
-// (CookieAuthenticationDefaults.AuthenticationScheme) and its MFA-pending scheme
-// (MfaAuthenticationDefaults.PendingScheme) - a client-portal session must never be able to
-// authorize against an admin policy, or vice versa, so they don't share a cookie or a scheme.
+// Client portal and staff sessions use separate cookies and authentication schemes.
 public static class ClientPortalAuthenticationDefaults
 {
     public const string Scheme = "GwsClientPortal";

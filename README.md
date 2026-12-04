@@ -55,9 +55,11 @@ app from the CMS.
   in a separate window and keeps its own sign-in.
 - **Sentinel menu bar** (`src/GwsBusinessSuite.SentinelMenuBar`): a Mac menu-bar companion for
   quick notes and board cards.
-- **Phones and tablets:** install the site as an app (PWA) for push notifications and
-  passkey sign-in.
+- **Phones and tablets:** install the site as an app (PWA) for push notifications.
 - **SentinelCLI** (`src/SentinelCLI`): a terminal coding agent on local Ollama models.
+
+Staff sign in with their GWS username and password on the web, the installed web app,
+and each of the five Mac apps.
 
 ## Install and update on Mac
 

@@ -13,26 +13,26 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace GwsBusinessSuite.Tests;
 
-// 05-11-26: the Mac app asked for Touch ID on every launch because its session cookie died with the
-// app. Only that sign-in now outlives the app; every browser sign-in still ends with the browser.
 public sealed class PortalSessionCookieTests
 {
-    [Fact]
-    public void TheMacAppsTouchIdSignIn_ShouldOutliveTheApp() =>
-        PortalSessionCookie.PropertiesFor("device-key").IsPersistent.Should().BeTrue();
-
     [Theory]
-    [InlineData("mfa")]
-    [InlineData("passkey")]
-    [InlineData("mac-approval")]
-    [InlineData("device-secret")]
-    [InlineData("dev-bypass")]
-    public void EveryOtherSignIn_ShouldEndWithTheBrowser(string amr) =>
-        PortalSessionCookie.PropertiesFor(amr).IsPersistent.Should().BeFalse();
-
-    [Fact]
-    public void ThePersistentSession_ShouldKeepTheCookiesFixedLifetime() =>
-        PortalSessionCookie.PropertiesFor("device-key").ExpiresUtc.Should().BeNull("the cookie's 8-hour ExpireTimeSpan sets it, unrenewed");
+    [InlineData("password", true)]
+    [InlineData("device-secret", true)]
+    [InlineData("mfa", true)]
+    [InlineData("device-key", false)]
+    [InlineData("passkey", false)]
+    [InlineData("mac-approval", false)]
+    public async Task PasswordSessionsRemainUsableAndRetiredBiometricSessionsAreRejected(string method, bool accepted)
+    {
+        var options = new CookieAuthenticationOptions();
+        PortalSessionCookie.Configure(options);
+        var scheme = new AuthenticationScheme(CookieAuthenticationDefaults.AuthenticationScheme, null, typeof(CookieAuthenticationHandler));
+        var principal = new ClaimsPrincipal(new ClaimsIdentity([new Claim("amr", method)], scheme.Name));
+        var context = new CookieValidatePrincipalContext(new DefaultHttpContext(), scheme, options,
+            new AuthenticationTicket(principal, new AuthenticationProperties(), scheme.Name));
+        await options.Events.ValidatePrincipal(context);
+        (context.Principal is not null).Should().Be(accepted);
+    }
 
     [Fact]
     public async Task AdminCookie_ShouldExpireEightHoursAfterSignInDespiteActivity()
@@ -54,8 +54,7 @@ public sealed class PortalSessionCookieTests
         {
             var principal = new ClaimsPrincipal(new ClaimsIdentity(
                 [new Claim(ClaimTypes.Name, "test-user")], CookieAuthenticationDefaults.AuthenticationScheme));
-            await context.SignInAsync(CookieAuthenticationDefaults.AuthenticationScheme, principal,
-                PortalSessionCookie.PropertiesFor("mfa"));
+            await context.SignInAsync(CookieAuthenticationDefaults.AuthenticationScheme, principal);
         });
         app.MapGet("/protected", () => "ok").RequireAuthorization();
         await app.StartAsync();
@@ -67,6 +66,7 @@ public sealed class PortalSessionCookieTests
         };
         var login = await client.GetAsync("/signin");
         login.StatusCode.Should().Be(HttpStatusCode.OK);
+        login.Headers.GetValues("Set-Cookie").Single().Should().NotContain("expires=", "login issues a session cookie");
         var cookie = login.Headers.GetValues("Set-Cookie").Single().Split(';', 2)[0];
         client.DefaultRequestHeaders.Add("Cookie", cookie);
 

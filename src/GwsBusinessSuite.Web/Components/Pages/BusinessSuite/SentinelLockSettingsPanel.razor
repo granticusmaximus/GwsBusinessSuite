@@ -4,7 +4,7 @@
 @inject ISentinelLockRecoveryService Recovery
 @inject ICurrentUserAccessor CurrentUserAccessor
 
-@* Page lock settings: the PIN, and (later phases) Touch ID passkeys and Mac app keys. *@
+@* Biometric unlock and previously enrolled authenticators are limited to page locks. *@
 <div class="sentinel-ask sentinel-lock-settings" role="dialog" aria-label="Page lock settings">
     <div class="sentinel-ask-header">
         <strong><i class="bi bi-lock me-1" aria-hidden="true"></i>Page lock</strong>
@@ -14,19 +14,17 @@
         }
     </div>
     <p class="small text-secondary mb-2">
-        Lock a page from its ⋯ menu. A locked page is stored encrypted, and only you can open it - with Touch ID or your PIN.
+        Lock a page from its ⋯ menu. A locked page is stored encrypted. Use your page PIN or Touch ID to open it.
         One unlock opens all your locked pages for 15 minutes.
     </p>
 
-    @* Adding or changing a way to unlock needs an unlock first. The authenticator code is the way
-       back when the PIN is forgotten or the only Touch ID key is gone (31-10-26). *@
     @if (_methods.Any && !_unlocked)
     {
         <div class="sentinel-lock-confirm mb-3">
             <div class="fw-semibold small mb-1"><i class="bi bi-shield-lock me-1" aria-hidden="true"></i>Confirm it's you</div>
             <p class="small text-secondary mb-1">
-                To add or remove Touch ID or change your PIN, unlock first. No PIN, or the Mac you set Touch ID up on is gone?
-                Enter the 6-digit code from the authenticator app you sign in with.
+                If you previously set up an authenticator, you can use its code to recover
+                access to your locked pages. Signing in to GWS does not require this code.
             </p>
             <div class="d-flex flex-wrap align-items-center gap-2">
                 <input type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="20" class="form-control form-control-sm"
@@ -76,7 +74,6 @@
 @code {
     [Parameter] public EventCallback OnClose { get; set; }
     [Parameter] public EventCallback OnLockedAll { get; set; }
-    // Touch ID sections (passkeys, Mac app), supplied by the page.
     [Parameter] public RenderFragment? TouchIdSettings { get; set; }
     [Parameter] public int Generation { get; set; }
     [Parameter] public string? SessionId { get; set; }
@@ -114,7 +111,7 @@
         {
             await unlock(await CurrentUserAccessor.GetCurrentUsernameAsync());
             _unlocked = true;
-            (_message, _isError) = ("Unlocked for 15 minutes - you can add Touch ID or set your PIN now.", false);
+            (_message, _isError) = ("Unlocked for 15 minutes. You can update your page-lock settings now.", false);
         }
         catch (SentinelLockException ex)
         {

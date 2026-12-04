@@ -49,20 +49,18 @@ public partial class MainPage : ContentPage
 
     private readonly CameraWatcher _cameraWatcher;
 
-    private readonly TouchIdKeyStore _touchIdKeys;
     private readonly TouchIdLockService _touchIdLock;
     private readonly NativeSessionClient _session;
 
     public MainPage(DeviceSecretStore deviceSecretStore, NativeAppAuthService nativeAppAuthService, CameraWatcher cameraWatcher,
-        TouchIdKeyStore touchIdKeys, TouchIdLockService touchIdLock, NativeSessionClient session)
+        TouchIdLockService touchIdLock, NativeSessionClient session)
     {
         _session = session;
+        _touchIdLock = touchIdLock;
         InitializeComponent();
         _deviceSecretStore = deviceSecretStore;
         _nativeAppAuthService = nativeAppAuthService;
         _cameraWatcher = cameraWatcher;
-        _touchIdKeys = touchIdKeys;
-        _touchIdLock = touchIdLock;
 #if MACCATALYST
         WorkspaceView.HandlerChanged += OnWorkspaceViewHandlerChanged;
         OnWorkspaceViewHandlerChanged(WorkspaceView, EventArgs.Empty);
@@ -71,8 +69,6 @@ public partial class MainPage : ContentPage
 
 #if MACCATALYST
     internal void EvaluateWorkspaceScript(string script) => _ = WorkspaceView.EvaluateJavaScriptAsync(script);
-    internal void SignInWithTouchId() => _ = SignInWithTouchIdAsync(reportProblems: true);
-    internal void SetUpTouchId() => _ = SetUpTouchIdAsync();
     internal void ReloadCurrentWorkspace()
     {
         if (CurrentWorkspaceLocation is null) ReloadWorkspace();
@@ -81,10 +77,6 @@ public partial class MainPage : ContentPage
 
     internal void SignOutWorkspace()
     {
-        _resumingSession = false;
-        _touchIdSigningIn = false;
-        _verifyTouchIdSessionAfterLoad = false;
-        HideTouchIdScreen();
         BeginBlockingNavigation();
         WorkspaceView.Source = AppEndpoints.BaseUrl + "/auth/logout";
     }
@@ -136,8 +128,6 @@ public partial class MainPage : ContentPage
             MacToolbarActions.Reload = () => OnReloadClicked(this, EventArgs.Empty);
             MacToolbarActions.EvaluateScript = script => _ = WorkspaceView.EvaluateJavaScriptAsync(script);
             MacToolbarActions.ConfigureDeviceLogin = () => OnConfigureDeviceLoginClicked(this, EventArgs.Empty);
-            MacToolbarActions.SetUpTouchId = () => _ = SetUpTouchIdAsync();
-            MacToolbarActions.SignInWithTouchId = () => _ = SignInWithTouchIdAsync(reportProblems: true);
             MacToolbarActions.SyncSelectedTab?.Invoke("MainPage");
         }
 #endif
@@ -198,28 +188,13 @@ public partial class MainPage : ContentPage
 #if MACCATALYST
         if (IsWorkspaceWindow)
         {
-            _resumingSession = _touchIdLock.IsSetUp;
             DebugLog($"Workspace window: loading {WorkspaceStartUrl} handler={(WorkspaceView.Handler is not null)}");
             BeginBlockingNavigation();
-            if (App.StandaloneKind is not null && !_resumingSession) await StartPasswordSignInAsync();
+            if (App.StandaloneKind is not null) await StartPasswordSignInAsync();
             else WorkspaceView.Source = WorkspaceStartUrl;
             return;
         }
         await ClearStaleWebViewCacheAsync();
-
-        // With Touch ID set up, open the workspace first (05-11-26). A Touch ID sign-in now lasts its
-        // full 8 hours across quitting the app (PortalSessionCookie on the server), so a session
-        // that's still valid opens with no Touch ID at all. Only when the server sends the workspace
-        // to the sign-in page does Touch ID run (OnWorkspaceNavigated) - silently, if this Mac was
-        // unlocked with Touch ID in the last 5 minutes. If that doesn't go through, the Touch ID
-        // screen stays up with Try Again and Use Password (the sign-in below).
-        if (_touchIdLock.IsSetUp)
-        {
-            _resumingSession = true;
-            BeginBlockingNavigation();
-            WorkspaceView.Source = WorkspaceStartUrl;
-            return;
-        }
 #endif
         await StartPasswordSignInAsync();
     }
@@ -238,8 +213,7 @@ public partial class MainPage : ContentPage
         await Task.CompletedTask;
 #endif
         // No device secret configured, device login failed/was cancelled, or a non-MacCatalyst
-        // platform - fall back to today's behavior exactly: load the WebView and let the user
-        // sign in (with MFA) inside it.
+        // platform: load the WebView and let the user sign in with their password.
         WorkspaceView.Source = WorkspaceStartUrl;
     }
 
@@ -293,29 +267,20 @@ public partial class MainPage : ContentPage
 
     private async void OnConfigureDeviceLoginClicked(object? sender, EventArgs e)
     {
-        var choice = await DisplayActionSheetAsync("Sign-in for this Mac", "Cancel", null,
-            _touchIdLock.IsSetUp ? "Set Up Touch ID Again" : "Set Up Touch ID (recommended)", "Device Secret…");
-        if (choice is null || choice == "Cancel") return;
-        if (choice.StartsWith("Set Up Touch ID", StringComparison.Ordinal))
-        {
-            await SetUpTouchIdAsync();
-            return;
-        }
-
         var secret = await DisplayPromptAsync(
-            "Device Login",
+            "Configure Mac Access",
             "Enter the device secret configured on the server (NATIVE_APP_DEVICE_SECRET). Leave blank and confirm to remove a previously saved secret.");
         if (secret is null) return;
 
         if (string.IsNullOrWhiteSpace(secret))
         {
             _deviceSecretStore.Remove();
-            await DisplayAlertAsync("Device Login", "Device login disabled for this app. It will use the normal browser login next launch.", "OK");
+            await DisplayAlertAsync("Mac Access", "Mac-only tools are disabled for this app. Username and password still sign you in.", "OK");
             return;
         }
 
         await _deviceSecretStore.SetAsync(secret.Trim());
-        await DisplayAlertAsync("Device Login", "Saved. Relaunch the app to sign in without the browser MFA challenge.", "OK");
+        await DisplayAlertAsync("Mac Access", "Saved. Relaunch the app, then sign in with your username and password to enable Mac-only tools.", "OK");
     }
 
     protected override void OnDisappearing()
@@ -368,7 +333,7 @@ public partial class MainPage : ContentPage
     private void OnWorkspaceNavigating(object? sender, WebNavigatingEventArgs args)
     {
         DebugLog($"OnWorkspaceNavigating url={args.Url}");
-        // Page lock: the web page asks the app for Touch ID with gws-native://unlock or ://enroll.
+        // The suite can open a Sentinel workspace window from a link.
         if (Uri.TryCreate(args.Url, UriKind.Absolute, out var nativeUri) && nativeUri.Scheme == "gws-native")
         {
             args.Cancel = true;
@@ -385,13 +350,6 @@ public partial class MainPage : ContentPage
                 HandleStandaloneDestination(destination, standaloneUri);
                 return;
             }
-        }
-        else if (IsWorkspaceWindow && _touchIdSigningIn && Uri.TryCreate(args.Url, UriKind.Absolute, out var signInUri)
-            && MacWorkspaceNavigation.ShouldReturnAfterSignIn(AppEndpoints.BaseUrl, signInUri, new Uri(WorkspaceStartUrl)))
-        {
-            args.Cancel = true;
-            WorkspaceView.Source = WorkspaceStartUrl;
-            return;
         }
         else if (IsSentinelWindow && Uri.TryCreate(args.Url, UriKind.Absolute, out var sentinelUri)
             && AppEndpoints.IsTrusted(sentinelUri))
@@ -461,8 +419,6 @@ public partial class MainPage : ContentPage
     }
 #endif
 
-    // Does the Touch ID step, then tells the page (a "gws-native" DOM event). The page doesn't
-    // trust the event: it asks the server whether the unlock or the new key is really there.
     private async Task HandleNativeRequestAsync(string action, string query = "")
     {
         // The dashboard's "Open Sentinel in New Window" button and the nav's right-click menu.
@@ -477,12 +433,6 @@ public partial class MainPage : ContentPage
             }
             if (Microsoft.Maui.Controls.Application.Current is App app) app.OpenSentinelWindow(query);
 #endif
-            return;
-        }
-        // The sign-in page's Touch ID button: the Touch ID screen takes it from here.
-        if (action == "signin")
-        {
-            await SignInWithTouchIdAsync(reportProblems: true);
             return;
         }
         var (ok, message) = action switch
@@ -548,7 +498,7 @@ public partial class MainPage : ContentPage
 
         var usePin = choice == PinChoice;
         var entered = await DisplayPromptAsync("Set Up Touch ID",
-            usePin ? "Enter your page-lock PIN." : "Enter the 6-digit code from the authenticator app you sign in with.",
+            usePin ? "Enter your page-lock PIN." : "Enter the 6-digit code from your previously enrolled authenticator app.",
             accept: "Continue", cancel: "Cancel", maxLength: usePin ? 8 : 20, keyboard: Keyboard.Numeric);
         if (string.IsNullOrWhiteSpace(entered)) return Cancelled;
         var error = usePin
@@ -558,157 +508,6 @@ public partial class MainPage : ContentPage
         return error;
     }
 
-    // Set Up Touch ID: creates this Mac's key (Touch ID asked), registers it with Sentinel - after
-    // the PIN or authenticator code when it asks - and then offers to sign in with it straight away, which
-    // gives the session the Mac-app sign-in that Content Studio needs.
-    private async Task SetUpTouchIdAsync()
-    {
-#if MACCATALYST
-        var (ok, message) = await EnrollTouchIdAsync();
-        if (!ok)
-        {
-            await DisplayAlertAsync("Set Up Touch ID", message.Contains("Sign in", StringComparison.OrdinalIgnoreCase) || message.Contains("session", StringComparison.OrdinalIgnoreCase)
-                ? $"{message}\n\nSign in on the Workspace tab first, then choose Set Up Touch ID again."
-                : message, "OK");
-            return;
-        }
-        Preferences.Default.Set(TouchIdOfferedKey, true);
-        var signInNow = await DisplayAlertAsync("Touch ID Is Set Up",
-            $"{message} From now on the app signs you in with Touch ID when it opens. Sign in with Touch ID now? That also turns on Mac-only tools like Content Studio.",
-            "Sign In Now", "Later");
-        if (!signInNow) return;
-        await SignInWithTouchIdAsync(reportProblems: true);
-#else
-        await DisplayAlertAsync("Set Up Touch ID", "Touch ID is available in the Mac app.", "OK");
-#endif
-    }
-
-    // Signs the web view in with Touch ID, then asks the server what session the web view really
-    // has - Content Studio and the other Mac-only tools need the Touch ID (or device) sign-in.
-    // Every step goes to the debug log (never cookie values).
-    private async Task<bool> SignInWithTouchIdAsync(bool reportProblems)
-    {
-#if MACCATALYST
-        if (!_touchIdLock.IsSetUp)
-        {
-            if (reportProblems) await DisplayAlertAsync("Sign In with Touch ID", "Touch ID isn't set up on this Mac yet - choose GWS Business Suite > Set Up Touch ID first.", "OK");
-            return false;
-        }
-        // Touch ID + signature here, on the Touch ID screen; the web view itself opens the sign-in
-        // address, so the session cookie is set in its own store (an HTTP-client cookie can't be
-        // handed over on macOS).
-        ShowTouchIdScreen("Sign in with Touch ID", "Touch the sensor to open GWS Business Suite.", scanning: true);
-        var (url, error) = await _nativeAppAuthService.PrepareTouchIdWebSignInAsync(_touchIdKeys);
-        DebugLog($"TouchId sign-in: prepared={url is not null} error={error}");
-        if (url is null)
-        {
-            ShowTouchIdScreen("Touch ID didn't sign you in", error ?? "Touch ID sign-in didn't work.", scanning: false);
-            return false;
-        }
-        _verifyTouchIdSessionAfterLoad = reportProblems;
-        _touchIdSigningIn = true;
-        TouchIdMessage.Text = "Opening your workspace…";
-        BeginBlockingNavigation();
-        WorkspaceView.Source = url;
-        return true;
-#else
-        await Task.CompletedTask;
-        return false;
-#endif
-    }
-
-    // After a Touch ID sign-in from the menu: once the workspace has loaded, confirm the window's
-    // session really is the Mac-app one (what Content Studio needs).
-    private bool _verifyTouchIdSessionAfterLoad;
-
-    private async Task VerifyTouchIdSessionAsync(string url)
-    {
-        if (!_verifyTouchIdSessionAfterLoad || !url.Contains("/admin", StringComparison.OrdinalIgnoreCase)) return;
-        _verifyTouchIdSessionAfterLoad = false;
-        // A refused sign-in lands on the sign-in page, which the Touch ID screen explains.
-        if (url.Contains("/login", StringComparison.OrdinalIgnoreCase)) return;
-        var (signedIn, macApp, method) = await _session.GetSessionInfoAsync();
-        DebugLog($"TouchId sign-in: web view session signedIn={signedIn} macApp={macApp} amr={method}");
-        if (signedIn && !macApp)
-            await DisplayAlertAsync("Sign In with Touch ID", $"This window is still using a '{method}' sign-in, so Mac-only tools like Content Studio stay hidden.", "OK");
-    }
-
-    // The Touch ID screen (31-10-26): while Touch ID is asked the fingerprint pulses; when it doesn't
-    // go through it says why and offers Try Again and Use Password.
-    private CancellationTokenSource? _touchIdPulse;
-    private bool _touchIdSigningIn;
-    // Launching with Touch ID set up: the first load shows whether the last session is still valid.
-    private bool _resumingSession;
-
-    private void ShowTouchIdScreen(string title, string message, bool scanning)
-    {
-        TouchIdTitle.Text = title;
-        TouchIdMessage.Text = message;
-        TouchIdButtons.IsVisible = !scanning;
-        TouchIdBadge.Stroke = Color.FromArgb(scanning ? "#66501F" : "#7F1D1D");
-        TouchIdOverlay.IsVisible = true;
-        if (scanning && _touchIdPulse is null)
-        {
-            _touchIdPulse = new CancellationTokenSource();
-            _ = TouchIdPulse.RunAsync(TouchIdPulseOuter, TimeSpan.Zero, _touchIdPulse.Token);
-            _ = TouchIdPulse.RunAsync(TouchIdPulseInner, TimeSpan.FromMilliseconds(800), _touchIdPulse.Token);
-        }
-        else if (!scanning)
-        {
-            StopTouchIdPulse();
-        }
-    }
-
-    private void HideTouchIdScreen()
-    {
-        StopTouchIdPulse();
-        TouchIdOverlay.IsVisible = false;
-    }
-
-    private void StopTouchIdPulse()
-    {
-        _touchIdPulse?.Cancel();
-        _touchIdPulse = null;
-    }
-
-    // Where the Touch ID sign-in landed: the workspace (done) or the sign-in page (refused).
-    private void FinishTouchIdSignIn(string url, bool loaded)
-    {
-        if (!_touchIdSigningIn) return;
-        _touchIdSigningIn = false;
-        if (loaded && url.Contains("/login", StringComparison.OrdinalIgnoreCase))
-            ShowTouchIdScreen("Sentinel didn't accept Touch ID",
-                "Sign in with your password, then set Touch ID up again (GWS Business Suite > Set Up Touch ID).", scanning: false);
-        else
-            HideTouchIdScreen();
-    }
-
-    private void OnTouchIdRetryClicked(object? sender, EventArgs e) => _ = SignInWithTouchIdAsync(reportProblems: false);
-
-    private void OnTouchIdPasswordClicked(object? sender, EventArgs e)
-    {
-        HideTouchIdScreen();
-        _ = StartPasswordSignInAsync();
-    }
-
-    // Offered once, after the first ordinary sign-in on a Mac without Touch ID set up.
-    private const string TouchIdOfferedKey = "touchid-setup-offered";
-
-    private async Task OfferTouchIdOnceAsync(string url)
-    {
-#if MACCATALYST
-        if (_touchIdLock.IsSetUp || Preferences.Default.Get(TouchIdOfferedKey, false)) return;
-        if (!url.Contains("/admin", StringComparison.OrdinalIgnoreCase) || url.Contains("/login", StringComparison.OrdinalIgnoreCase)) return;
-        Preferences.Default.Set(TouchIdOfferedKey, true);
-        var setUp = await DisplayAlertAsync("Sign In with Touch ID?",
-            "Set up Touch ID and the app signs you in with your fingerprint next time - no password or code. It also turns on Mac-only tools like Content Studio. You can do it later from the app menu: GWS Business Suite > Set Up Touch ID.",
-            "Set Up Touch ID", "Not Now");
-        if (setUp) await SetUpTouchIdAsync();
-#else
-        await Task.CompletedTask;
-#endif
-    }
-
     private async void OnWorkspaceNavigated(object? sender, WebNavigatedEventArgs args)
     {
         DebugLog($"OnWorkspaceNavigated url={args.Url} result={args.Result}");
@@ -716,19 +515,6 @@ public partial class MainPage : ContentPage
         NavigationProgress.IsVisible = false;
         SlowNavigationNotice.IsVisible = false;
         LoadingOverlay.IsVisible = false;
-        // The launch check above: still signed in (the workspace) - done, no Touch ID. Sent to the
-        // sign-in page - sign in with Touch ID now.
-        if (_resumingSession)
-        {
-            _resumingSession = false;
-            if (args.Result == WebNavigationResult.Success && args.Url.Contains("/login", StringComparison.OrdinalIgnoreCase))
-            {
-                StatusOverlay.IsVisible = false;
-                _ = SignInWithTouchIdAsync(reportProblems: false);
-                return;
-            }
-        }
-        FinishTouchIdSignIn(args.Url, args.Result == WebNavigationResult.Success);
         if (args.Result == WebNavigationResult.Success)
         {
             StatusOverlay.IsVisible = false;
@@ -752,9 +538,9 @@ public partial class MainPage : ContentPage
                 if (!IsWorkspaceWindow) OverwatchSelfTest.OnNavigated(webView, args.Url);
 #endif
             }
+#else
+            await Task.CompletedTask;
 #endif
-            if (!IsWorkspaceWindow) _ = OfferTouchIdOnceAsync(args.Url);
-            _ = VerifyTouchIdSessionAsync(args.Url);
             return;
         }
 

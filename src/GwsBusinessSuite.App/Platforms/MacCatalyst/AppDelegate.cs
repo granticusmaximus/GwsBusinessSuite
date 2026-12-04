@@ -49,9 +49,7 @@ public class AppDelegate : MauiUIApplicationDelegate
 			: UIMenuIdentifier.NewScene).GetConstant()!);
 #pragma warning restore CA1422
 		var checkForUpdates = UICommand.Create("Check for Updates…", null, new Selector("gwsCheckForUpdates:"), null);
-		var setUpTouchId = UICommand.Create("Set Up Touch ID…", null, new Selector("gwsSetUpTouchId:"), null);
-		var signInWithTouchId = UICommand.Create("Sign In with Touch ID", null, new Selector("gwsSignInWithTouchId:"), null);
-		var deviceLogin = UICommand.Create("Configure Device Login…", null, new Selector("gwsConfigureDeviceLogin:"), null);
+		var deviceLogin = UICommand.Create("Configure Mac Access…", null, new Selector("gwsConfigureDeviceLogin:"), null);
 		var openSentinelWindow = UICommand.Create("Open Sentinel in New Window", null, new Selector("gwsOpenSentinelWindow:"), null);
 		var openKanbanWindow = UICommand.Create("Open Kanban in New Window", null, new Selector("gwsOpenKanbanWindow:"), null);
 		var openOverwatchWindow = UICommand.Create("Open Overwatch in New Window", null, new Selector("gwsOpenOverwatchWindow:"), null);
@@ -70,8 +68,8 @@ public class AppDelegate : MauiUIApplicationDelegate
 		builder.InsertSiblingMenuAfter(
 			UIMenu.Create(string.Empty, null, UIMenuIdentifier.None, UIMenuOptions.DisplayInline,
 				App.StandaloneKind is null
-					? [checkForUpdates, setUpTouchId, signInWithTouchId, deviceLogin, openApps, openSentinelWindow, openKanbanWindow, openOverwatchWindow, openNewsWindow, openAtLogin]
-					: [checkForUpdates, setUpTouchId, signInWithTouchId, deviceLogin, reload, signOut]),
+					? [checkForUpdates, deviceLogin, openApps, openSentinelWindow, openKanbanWindow, openOverwatchWindow, openNewsWindow, openAtLogin]
+					: [checkForUpdates, deviceLogin, reload, signOut]),
 			UIMenuIdentifier.About.GetConstant()!);
 
 		// The standard Mac commands for the web workspace (12-11-26): Settings..., Back, Forward and
@@ -252,30 +250,6 @@ public class AppDelegate : MauiUIApplicationDelegate
 		if (page is not null && !await page.DisplayAlertAsync("Open at Login", MacAiServer.LoginItemsHelp, "Open Login Items", "Not Now")) return;
 		if (!await MacAiServer.OpenLoginItemsSettingsAsync() && page is not null)
 			await page.DisplayAlertAsync("Open at Login", "Open System Settings → General → Login Items yourself, then add GWS Business Suite under \"Open at Login\".", "OK");
-	});
-
-	[Export("gwsSignInWithTouchId:")]
-	public void SignInWithTouchId(NSObject sender) => MainThread.BeginInvokeOnMainThread(() =>
-	{
-		if (WorkspacePage is { } workspace)
-		{
-			workspace.SignInWithTouchId();
-			return;
-		}
-		MacToolbarActions.SelectTab?.Invoke("MainPage");
-		MacToolbarActions.SignInWithTouchId?.Invoke();
-	});
-
-	[Export("gwsSetUpTouchId:")]
-	public void SetUpTouchId(NSObject sender) => MainThread.BeginInvokeOnMainThread(() =>
-	{
-		if (WorkspacePage is { } workspace)
-		{
-			workspace.SetUpTouchId();
-			return;
-		}
-		MacToolbarActions.SelectTab?.Invoke("MainPage");
-		MacToolbarActions.SetUpTouchId?.Invoke();
 	});
 
 	[Export("gwsConfigureDeviceLogin:")]

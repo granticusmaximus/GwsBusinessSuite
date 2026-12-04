@@ -69,6 +69,15 @@
   full automated suite; deployed-site checks were not run.
 - [ ] Verify native interaction, launcher and Finder/Dock icons with the updated installed apps
   after the matching server and app builds are installed.
+  - On 04-12-26, launched all five installed bundles. The four standalone window titles matched
+    their apps; their installed `.icns` files match the four distinct source icons, and each
+    standalone bundle registers its own launch URL scheme. Before sign-in, all four showed the
+    shared GWS landing/login page, including suite-wide Sentinel/CRM/Automation promotional
+    content, but no suite navigation controls. After Grant approved the Mac sign-in challenge,
+    Sentinel loaded its own workspace with no suite navigation or links to the other apps. The
+    main app restored its existing signed-in dashboard. The other three standalone apps remain
+    unsigned. The native Open Apps submenu is present in `AppDelegate`, but its UI launch behavior
+    and actual Dock/Finder rendering remain unchecked.
 
 ## Privacy and live sync audit (03-12-26)
 

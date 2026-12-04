@@ -199,15 +199,6 @@ builder.Services.AddAuthentication(options =>
                 : CookieAuthenticationDefaults.AuthenticationScheme;
     })
     .AddCookie(PortalSessionCookie.Configure)
-    .AddCookie(MfaAuthenticationDefaults.PendingScheme, options =>
-    {
-        options.Cookie.Name = "GwsBusinessSuite.MfaPending";
-        options.Cookie.HttpOnly = true;
-        options.Cookie.SameSite = SameSiteMode.Strict;
-        options.Cookie.SecurePolicy = CookieSecurePolicy.Always;
-        options.ExpireTimeSpan = TimeSpan.FromMinutes(10);
-        options.SlidingExpiration = false;
-    })
     // A wholly separate cookie/scheme from the internal staff admin login above - a client
     // contact's session must never be usable against any admin-scoped policy, and vice versa.
     // No MFA here: the passwordless magic-link flow (ClientPortalAuthService) is itself the
@@ -242,16 +233,10 @@ builder.Services.AddAuthorization(options =>
     options.AddPolicy("NativeContentStudioAccess", policy =>
         policy.RequireAuthenticatedUser()
             .RequireRole(AppRoles.Admin, AppRoles.Author, AppRoles.Contributor)
-            .RequireClaim("amr", "device-secret", "device-key"));
+            .RequireClaim("amr", "device-secret"));
 
     options.AddPolicy("ContributorAccess", policy =>
         policy.RequireAuthenticatedUser().RequireRole(AppRoles.Admin, AppRoles.Contributor));
-
-    options.AddPolicy("MfaPending", policy =>
-    {
-        policy.AddAuthenticationSchemes(MfaAuthenticationDefaults.PendingScheme);
-        policy.RequireAuthenticatedUser();
-    });
 
     // Deliberately named "ClientPortalAccess", not "PortalAccess" - that name is already taken
     // by the internal staff admin dashboard's own policy above and means something unrelated.
@@ -324,21 +309,16 @@ builder.Services.AddRateLimiter(options =>
                 QueueLimit           = 0,
             }));
 
-    // The other sign-in steps have budgets of their own (31-10-26): sharing "login" meant one
-    // password + MFA sign-in and a PIN prompt used four of its five, and the next sign-in was
-    // refused. "login-code" is for codes a person types after the password (MFA, the page-lock
-    // PIN, which also locks itself after repeated misses); "login-key" is for steps a key or a
-    // one-time code proves (Touch ID, passkeys, the Mac app's hand-off, Mac approvals), which
-    // can't be guessed, so it only dampens floods.
+    // Page-lock recovery and the Mac's one-time handoff are rate-limited independently.
     options.AddPolicy("login-code", context =>
         RateLimitPartition.GetFixedWindowLimiter(
             partitionKey: context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
             factory: _ => new FixedWindowRateLimiterOptions
             {
-                Window               = TimeSpan.FromMinutes(15),
-                PermitLimit          = 5,
+                Window = TimeSpan.FromMinutes(15),
+                PermitLimit = 5,
                 QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
-                QueueLimit           = 0,
+                QueueLimit = 0,
             }));
     options.AddPolicy("login-key", context =>
         RateLimitPartition.GetFixedWindowLimiter(
@@ -1810,16 +1790,13 @@ app.MapPost("/admin/api/native/offline-pages", async (
     .RequireAuthorization("ContentAccess")
     .RequireRateLimiting("admin-mutation");
 
-// Page lock phase 3: Touch ID in the Mac app (SentinelDeviceKeys). Cookie session + the
-// X-GWS-Native header (a cross-site page can't send custom headers without CORS, which isn't
-// allowed). The unlock lands in this sign-in session (the "sid" claim) - the same one the app's
-// web view uses, since the app sends that web view's cookies.
 static string? NativeLockSession(HttpContext httpContext) =>
     httpContext.User.FindFirst(GwsBusinessSuite.Application.Wiki.SentinelPageLock.SessionClaim)?.Value;
 
 static bool IsNativeCall(HttpContext httpContext) =>
     httpContext.Request.Headers.TryGetValue("X-GWS-Native", out var marker) && marker == "1";
 
+// Page-lock credentials are separate from sign-in and use the current authorized session.
 app.MapPost("/admin/api/native/lock-device", async (
     NativeLockDeviceRequest request,
     HttpContext httpContext,
@@ -1938,19 +1915,6 @@ app.MapGet("/admin/api/native/lock-methods", async (
     var methods = await pageLocks.GetMethodsAsync(httpContext.User.Identity!.Name!, cancellationToken);
     return Results.Json(new { hasPin = methods.HasPin, passkeys = methods.Passkeys, deviceKeys = methods.DeviceKeys });
 })
-    .RequireAuthorization("ContentAccess");
-
-// What the app's web-view session is (the Mac app checks it after a Touch ID sign-in: Content
-// Studio and other Mac-only tools need amr device-key or device-secret).
-app.MapGet("/admin/api/native/session-info", (HttpContext httpContext) =>
-    !IsNativeCall(httpContext)
-        ? Results.BadRequest(new { error = "Missing X-GWS-Native header." })
-        : Results.Json(new
-        {
-            username = httpContext.User.Identity?.Name,
-            amr = httpContext.User.FindFirst("amr")?.Value,
-            macApp = httpContext.User.HasClaim(claim => claim.Type == "amr" && claim.Value is "device-secret" or "device-key")
-        }))
     .RequireAuthorization("ContentAccess");
 
 // The Mac app was hidden: lock this session's pages again.
@@ -2194,229 +2158,16 @@ app.MapPost("/auth/login", async (
 
     var user = attempt.User;
 
-    // Local dev/testing only - mandatory MFA is otherwise a hard requirement with no exceptions
-    // (see the class of comments throughout this file and AddMandatoryPortalMfa's migration
-    // name). Driven purely by IHostEnvironment.IsDevelopment() (ASPNETCORE_ENVIRONMENT), a
-    // server-side startup setting no client request can influence - production's Docker Compose
-    // config never sets this to Development, so this can never activate in production.
-    if (app.Environment.IsDevelopment())
-    {
-        await SignInPortalAsync(httpContext, user, amr: "dev-bypass");
-        await securityAudit.RecordAsync(new SecurityAuditInput(
-            SecurityAuditCategories.Authentication, "PasswordLogin", SecurityAuditOutcomes.Succeeded,
-            TargetType: "AppUser", TargetId: user.Id.ToString(),
-            Details: new Dictionary<string, string?> { ["nextFactor"] = "DevBypass" },
-            NetworkAddress: httpContext.Connection.RemoteIpAddress?.ToString(), ActorUsername: user.Username));
-        return Results.LocalRedirect(safeReturn);
-    }
-
-    var pendingClaims = new List<Claim>
-    {
-        new(ClaimTypes.Name, user.Username),
-        new("UserId", user.Id.ToString()),
-        new(MfaAuthenticationDefaults.ReturnUrlClaim, safeReturn)
-    };
-    var pendingIdentity = new ClaimsIdentity(pendingClaims, MfaAuthenticationDefaults.PendingScheme);
-    await httpContext.SignInAsync(
-        MfaAuthenticationDefaults.PendingScheme,
-        new ClaimsPrincipal(pendingIdentity),
-        new AuthenticationProperties { IsPersistent = false });
-
+    await SignInPortalAsync(httpContext, user, amr: "password");
     await securityAudit.RecordAsync(new SecurityAuditInput(
         SecurityAuditCategories.Authentication, "PasswordLogin", SecurityAuditOutcomes.Succeeded,
         TargetType: "AppUser", TargetId: user.Id.ToString(),
-        Details: new Dictionary<string, string?> { ["nextFactor"] = user.MfaEnabled ? "MfaChallenge" : "MfaEnrollment" },
         NetworkAddress: httpContext.Connection.RemoteIpAddress?.ToString(), ActorUsername: user.Username));
-
-    return Results.LocalRedirect(user.MfaEnabled ? "/admin/login/mfa" : "/admin/login/mfa/setup");
+    return Results.LocalRedirect(safeReturn);
 }).AllowAnonymous().RequireRateLimiting("login");
 
-// Lets the native macOS app skip the interactive MFA challenge against the real production
-// server, via a pre-provisioned shared secret (NativeApp:DeviceSecret / NATIVE_APP_DEVICE_SECRET
-// env var) the app must already hold - a real, separate credential the shared browser login page
-// never exposes, not a spoofable signal like User-Agent. Deliberately weaker than true MFA
-// (anyone who obtains both this secret and the account password bypasses the second factor
-// entirely) - a proportionate tradeoff for a single-user, self-hosted app with one trusted
-// device, not a multi-tenant fleet. Disabled by default: an unset/empty configured secret always
-// fails closed. Every successful use is logged at High severity under its own distinct action
-// ("DeviceSecretLogin", not "PasswordLogin"/"MfaChallenge") so an MFA-bypassed login is always
-// individually visible in Security Audit.
-// Sign in with Touch ID (page-lock plan, added 2026-10-17). A user-verified key - the Mac app's
-// Touch ID key, or a passkey in the browser - is possession plus biometric, so it replaces password
-// + MFA. Both also unlock the person's locked Sentinel pages for this new session, since Touch ID
-// was just given. Unknown keys and failures look the same to the caller; every attempt is audited.
-async Task<IResult> CompleteTouchIdSignInAsync(HttpContext httpContext, string? username, string method, string amr,
-    IUserManagementService users, ISecurityAuditService audit,
-    GwsBusinessSuite.Application.Wiki.ISentinelPageLockService pageLocks, object successBody)
-{
-    var now = DateTimeOffset.UtcNow;
-    var user = username is null ? null : (await users.ListUsersAsync()).FirstOrDefault(item =>
-        string.Equals(item.Username, username, StringComparison.OrdinalIgnoreCase) && item.IsActive
-        && (item.LockoutEndAt is null || item.LockoutEndAt <= now));
-    if (user is null)
-    {
-        await audit.RecordAsync(new SecurityAuditInput(
-            SecurityAuditCategories.Authentication, "TouchIdSignIn", SecurityAuditOutcomes.Failed,
-            SecurityAuditSeverities.High, "AppUser", username ?? "unknown",
-            new Dictionary<string, string?> { ["method"] = method },
-            httpContext.Connection.RemoteIpAddress?.ToString(), username));
-        return Results.Json(new { error = "Touch ID sign-in didn't work - use your password instead." }, statusCode: StatusCodes.Status401Unauthorized);
-    }
-    var sessionId = await SignInPortalAsync(httpContext, user, amr);
-    await pageLocks.GrantAsync(user.Username, sessionId, method);
-    await audit.RecordAsync(new SecurityAuditInput(
-        SecurityAuditCategories.Authentication, "TouchIdSignIn", SecurityAuditOutcomes.Succeeded,
-        SecurityAuditSeverities.High, "AppUser", user.Id.ToString(),
-        new Dictionary<string, string?> { ["method"] = method },
-        httpContext.Connection.RemoteIpAddress?.ToString(), user.Username));
-    return Results.Json(successBody);
-}
-
-app.MapPost("/auth/touchid/challenge", async (TouchIdChallengeRequest request,
-    GwsBusinessSuite.Application.Wiki.ISentinelDeviceKeyService deviceKeys) =>
-    Results.Json(new { challenge = await deviceKeys.CreateSignInChallengeAsync(request.KeyId) }))
-    .AllowAnonymous().RequireRateLimiting("public-read");
-
-app.MapPost("/auth/touchid/login", async (TouchIdLoginRequest request, HttpContext httpContext,
-    GwsBusinessSuite.Application.Wiki.ISentinelDeviceKeyService deviceKeys, IUserManagementService users,
-    ISecurityAuditService audit, GwsBusinessSuite.Application.Wiki.ISentinelPageLockService pageLocks) =>
-{
-    var username = await deviceKeys.CompleteSignInAsync(request.KeyId, request.Signature ?? string.Empty);
-    // device-key: a Mac app session, like device-secret (Content Studio etc.).
-    return await CompleteTouchIdSignInAsync(httpContext, username, "device", "device-key", users, audit, pageLocks, new { ok = true });
-})
-    .AllowAnonymous().RequireRateLimiting("login-key");
-
-// The Mac app's web view signs itself in with Touch ID: the app gets a challenge (above), signs it
-// after Touch ID, and opens this address in the web view, so the session cookie is set right in
-// the web view's own cookie store. (Handing a cookie from the app's HTTP client to the web view
-// doesn't work on macOS - the client keeps Set-Cookie to itself.) The signature only answers that
-// one challenge, which is used up here, so the address is worthless afterwards.
-app.MapGet("/auth/touchid/web-login", async (Guid keyId, string? signature, HttpContext httpContext,
-    GwsBusinessSuite.Application.Wiki.ISentinelDeviceKeyService deviceKeys, IUserManagementService users,
-    ISecurityAuditService audit, GwsBusinessSuite.Application.Wiki.ISentinelPageLockService pageLocks) =>
-{
-    var username = await deviceKeys.CompleteSignInAsync(keyId, signature ?? string.Empty);
-    var result = await CompleteTouchIdSignInAsync(httpContext, username, "device", "device-key", users, audit, pageLocks, new { ok = true });
-    return result is IStatusCodeHttpResult { StatusCode: >= 400 }
-        ? Results.LocalRedirect("/admin/login?error=touchid")
-        : Results.LocalRedirect("/admin");
-})
-    .AllowAnonymous().RequireRateLimiting("login-key");
-
-// "Approve with your Mac" (31-10-26): a browser signs in with the fingerprint on the person's Mac
-// (MacSignInApprovals). The browser starts it and shows a number; the Mac app, signed in as that
-// person, picks the same number with Touch ID; the browser then finishes signing in. Starting
-// counts against the login limit; the secret only the starting browser holds guards the rest.
-app.MapPost("/auth/mac-approval/start", (MacApprovalStartRequest request, HttpContext httpContext,
-    GwsBusinessSuite.Application.NativeApp.MacSignInApprovals approvals) =>
-{
-    var username = request.Username?.Trim();
-    if (string.IsNullOrEmpty(username) || username.Length > 100) return Results.BadRequest(new { error = "Enter your username first." });
-    // The same answer whether or not the person has a Mac set up, so it doesn't reveal accounts.
-    var started = approvals.Start(username, GwsBusinessSuite.Application.NativeApp.MacSignInApprovals.DescribeBrowser(httpContext.Request.Headers.UserAgent.ToString()),
-        httpContext.Connection.RemoteIpAddress?.ToString());
-    return Results.Json(new { id = started.Id, secret = started.Secret, number = started.Number, expiresInSeconds = (int)GwsBusinessSuite.Application.NativeApp.MacSignInApprovals.Lifetime.TotalSeconds });
-})
-    .AllowAnonymous().RequireRateLimiting("login-key");
-
-app.MapGet("/auth/mac-approval/{id:guid}", (Guid id, string? secret, GwsBusinessSuite.Application.NativeApp.MacSignInApprovals approvals) =>
-    Results.Json(new { state = approvals.State(id, secret ?? string.Empty).ToString().ToLowerInvariant() }))
-    .AllowAnonymous().RequireRateLimiting("public-read");
-
-app.MapGet("/auth/mac-approval/{id:guid}/complete", async (Guid id, string? secret, string? returnUrl, HttpContext httpContext,
-    GwsBusinessSuite.Application.NativeApp.MacSignInApprovals approvals, IUserManagementService users, ISecurityAuditService audit,
-    GwsBusinessSuite.Application.Wiki.ISentinelPageLockService pageLocks) =>
-{
-    var username = approvals.Redeem(id, secret ?? string.Empty);
-    // Not "device-key": this is a browser, so the Mac-only tools stay in the Mac app.
-    var result = await CompleteTouchIdSignInAsync(httpContext, username, "mac-approval", "mac-approval", users, audit, pageLocks, new { ok = true });
-    if (result is IStatusCodeHttpResult { StatusCode: >= 400 }) return Results.LocalRedirect("/admin/login?error=mac");
-    return Results.LocalRedirect(returnUrl is { Length: > 0 } candidate && candidate.StartsWith('/') && !candidate.StartsWith("//", StringComparison.Ordinal)
-        && !candidate.StartsWith("/\\", StringComparison.Ordinal) ? candidate : "/admin");
-})
-    .AllowAnonymous().RequireRateLimiting("public-read");
-
-// The Mac app's side: a long poll for this person's waiting request, then the answer. Approving
-// needs Touch ID on this person's own Mac key just now (a signed /auth/touchid/challenge).
-app.MapGet("/admin/api/native/sign-in-requests", async (HttpContext httpContext,
-    GwsBusinessSuite.Application.NativeApp.MacSignInApprovals approvals, CancellationToken cancellationToken) =>
-{
-    if (!httpContext.Request.Headers.TryGetValue("X-GWS-Native", out var marker) || marker != "1")
-        return Results.BadRequest(new { error = "Missing X-GWS-Native header." });
-    if (httpContext.User.Identity?.Name is not { Length: > 0 } username) return Results.Unauthorized();
-    var request = await approvals.WaitForAsync(username, TimeSpan.FromSeconds(25), cancellationToken);
-    return request is null
-        ? Results.NoContent()
-        : Results.Json(new { id = request.Id, numbers = request.Numbers, browser = request.Browser, address = request.Address, startedAt = request.StartedAt, expiresAt = request.ExpiresAt });
-})
-    .RequireAuthorization("ContentAccess");
-
-app.MapPost("/admin/api/native/sign-in-requests/{id:guid}/approve", async (Guid id, NativeSignInApproval body, HttpContext httpContext,
-    GwsBusinessSuite.Application.NativeApp.MacSignInApprovals approvals, GwsBusinessSuite.Application.Wiki.ISentinelDeviceKeyService deviceKeys,
-    ISecurityAuditService audit) =>
-{
-    if (!httpContext.Request.Headers.TryGetValue("X-GWS-Native", out var marker) || marker != "1")
-        return Results.BadRequest(new { error = "Missing X-GWS-Native header." });
-    if (httpContext.User.Identity?.Name is not { Length: > 0 } username) return Results.Unauthorized();
-    var keyOwner = await deviceKeys.CompleteSignInAsync(body.KeyId, body.Signature ?? string.Empty);
-    var error = string.Equals(keyOwner, username, StringComparison.OrdinalIgnoreCase)
-        ? approvals.Approve(id, username, body.Number)
-        : "Touch ID didn't confirm it on this Mac - nothing was signed in.";
-    await audit.RecordAsync(new SecurityAuditInput(
-        SecurityAuditCategories.Authentication, "MacSignInApproval", error is null ? SecurityAuditOutcomes.Succeeded : SecurityAuditOutcomes.Failed,
-        SecurityAuditSeverities.High, "AppUser", username, new Dictionary<string, string?> { ["request"] = id.ToString(), ["reason"] = error },
-        httpContext.Connection.RemoteIpAddress?.ToString(), username));
-    return error is null ? Results.Json(new { approved = true }) : Results.BadRequest(new { error });
-})
-    .RequireAuthorization("ContentAccess").RequireRateLimiting("admin-mutation");
-
-app.MapPost("/admin/api/native/sign-in-requests/{id:guid}/decline", (Guid id, HttpContext httpContext,
-    GwsBusinessSuite.Application.NativeApp.MacSignInApprovals approvals) =>
-{
-    if (!httpContext.Request.Headers.TryGetValue("X-GWS-Native", out var marker) || marker != "1")
-        return Results.BadRequest(new { error = "Missing X-GWS-Native header." });
-    if (httpContext.User.Identity?.Name is not { Length: > 0 } username) return Results.Unauthorized();
-    approvals.Decline(id, username);
-    return Results.Json(new { declined = true });
-})
-    .RequireAuthorization("ContentAccess").RequireRateLimiting("admin-mutation");
-
-app.MapPost("/auth/passkey/options", async (HttpContext httpContext,
-    GwsBusinessSuite.Application.Wiki.ISentinelPasskeyService passkeys) =>
-{
-    try
-    {
-        var (ceremonyId, options) = await passkeys.BeginSignInAsync($"{httpContext.Request.Scheme}://{httpContext.Request.Host}");
-        return Results.Json(new { ceremonyId, options });
-    }
-    catch (GwsBusinessSuite.Application.Wiki.SentinelLockException ex)
-    {
-        return Results.BadRequest(new { error = ex.Message });
-    }
-})
-    .AllowAnonymous().RequireRateLimiting("public-read");
-
-app.MapPost("/auth/passkey/login", async (PasskeyLoginRequest request, HttpContext httpContext,
-    GwsBusinessSuite.Application.Wiki.ISentinelPasskeyService passkeys, IUserManagementService users,
-    ISecurityAuditService audit, GwsBusinessSuite.Application.Wiki.ISentinelPageLockService pageLocks) =>
-{
-    string? username;
-    try
-    {
-        username = await passkeys.CompleteSignInAsync(request.CeremonyId ?? string.Empty,
-            $"{httpContext.Request.Scheme}://{httpContext.Request.Host}", request.Assertion ?? string.Empty);
-    }
-    catch (GwsBusinessSuite.Application.Wiki.SentinelLockException)
-    {
-        username = null;
-    }
-    var returnUrl = request.ReturnUrl is { Length: > 0 } candidate && candidate.StartsWith('/') && !candidate.StartsWith("//", StringComparison.Ordinal)
-        && !candidate.StartsWith("/\\", StringComparison.Ordinal) ? candidate : "/admin";
-    return await CompleteTouchIdSignInAsync(httpContext, username, "passkey", "passkey", users, audit, pageLocks, new { redirect = returnUrl });
-})
-    .AllowAnonymous().RequireRateLimiting("login-key");
-
+// A provisioned Mac presents its device credential alongside the same username and password.
+// That separate proof controls access to tools that run on this Mac.
 app.MapPost("/auth/device-login", async (
     HttpContext httpContext,
     IConfiguration configuration,
@@ -2510,139 +2261,6 @@ app.MapGet("/auth/device-login/web", async (string? code, HttpContext httpContex
     return Results.LocalRedirect("/admin");
 }).AllowAnonymous().RequireRateLimiting("login-key");
 
-app.MapPost("/auth/mfa/verify", async (
-    HttpContext httpContext,
-    IAntiforgery antiforgery,
-    IUserManagementService userManagementService,
-    ISecurityAuditService securityAudit) =>
-{
-    if (await ValidateAntiforgeryAsync(httpContext, antiforgery) is not null)
-        return Results.LocalRedirect("/admin/login/mfa?error=invalid");
-
-    var pending = await httpContext.AuthenticateAsync(MfaAuthenticationDefaults.PendingScheme);
-    if (!TryGetPendingUser(pending, out var userId))
-        return Results.LocalRedirect("/admin/login?error=expired");
-
-    var form = await httpContext.Request.ReadFormAsync();
-    var result = await userManagementService.VerifyMfaAsync(userId, form["code"].ToString());
-    if (!result.Succeeded || result.User is null)
-    {
-        await securityAudit.RecordAsync(new SecurityAuditInput(
-            SecurityAuditCategories.Authentication, "MfaChallenge", SecurityAuditOutcomes.Failed,
-            SecurityAuditSeverities.High, "AppUser", userId.ToString(),
-            NetworkAddress: httpContext.Connection.RemoteIpAddress?.ToString(),
-            ActorUsername: pending.Principal?.Identity?.Name));
-        return Results.LocalRedirect("/admin/login/mfa?error=invalid");
-    }
-
-    await SignInPortalAsync(httpContext, result.User);
-    await httpContext.SignOutAsync(MfaAuthenticationDefaults.PendingScheme);
-    await securityAudit.RecordAsync(new SecurityAuditInput(
-        SecurityAuditCategories.Authentication, "MfaChallenge", SecurityAuditOutcomes.Succeeded,
-        TargetType: "AppUser", TargetId: userId.ToString(),
-        Details: new Dictionary<string, string?> { ["factor"] = result.UsedRecoveryCode ? "RecoveryCode" : "Totp" },
-        NetworkAddress: httpContext.Connection.RemoteIpAddress?.ToString(), ActorUsername: result.User.Username));
-    return Results.LocalRedirect(GetPendingReturnUrl(pending));
-}).RequireAuthorization("MfaPending").RequireRateLimiting("login-code");
-
-app.MapGet("/admin/login/mfa", (HttpContext httpContext, IAntiforgery antiforgery) =>
-{
-    var token = antiforgery.GetAndStoreTokens(httpContext).RequestToken
-        ?? throw new InvalidOperationException("Unable to issue an antiforgery token.");
-    var error = httpContext.Request.Query["error"].ToString();
-    return MfaHtmlPage(
-        "Verify your identity",
-        "Two-factor verification",
-        "Enter the current code from your authenticator app, or use one of your recovery codes.",
-        "/auth/mfa/verify",
-        token,
-        string.Equals(error, "invalid", StringComparison.OrdinalIgnoreCase)
-            ? "That code is invalid, expired, or was already used."
-            : null,
-        "Authenticator or recovery code",
-        "Verify and sign in");
-}).RequireAuthorization("MfaPending").RequireRateLimiting("public-read");
-
-app.MapGet("/admin/login/mfa/setup", async (
-    HttpContext httpContext,
-    IAntiforgery antiforgery,
-    IUserManagementService userManagementService) =>
-{
-    if (!Guid.TryParse(httpContext.User.FindFirstValue("UserId"), out var userId))
-        return Results.LocalRedirect("/admin/login?error=expired");
-
-    var enrollment = await userManagementService.PrepareMfaEnrollmentAsync(userId);
-    if (enrollment is null)
-        return Results.LocalRedirect("/admin/login?error=expired");
-
-    var token = antiforgery.GetAndStoreTokens(httpContext).RequestToken
-        ?? throw new InvalidOperationException("Unable to issue an antiforgery token.");
-    var secret = System.Net.WebUtility.HtmlEncode(FormatMfaSecret(enrollment.Secret));
-    var uri = System.Net.WebUtility.HtmlEncode(enrollment.AuthenticatorUri);
-    var instructions = $"""
-        <ol><li>Open your password manager or authenticator app and add a time-based one-time password (TOTP).</li>
-        <li>Enter this setup key:<br><code class="secret">{secret}</code></li>
-        <li>Enter the six-digit code it generates.</li></ol>
-        <details><summary>Advanced: authenticator URI</summary><code class="uri">{uri}</code></details>
-        """;
-    var error = httpContext.Request.Query["error"].ToString();
-    return MfaHtmlPage(
-        "Set up two-factor authentication",
-        "Secure your GWS account",
-        "Two-factor authentication is required before confidential portal access is granted.",
-        "/auth/mfa/enroll",
-        token,
-        string.Equals(error, "invalid", StringComparison.OrdinalIgnoreCase)
-            ? "The code did not match. Check your device clock and try a new code."
-            : null,
-        "Authenticator code",
-        "Enable MFA and continue",
-        instructions,
-        numericCodeOnly: true);
-}).RequireAuthorization("MfaPending").RequireRateLimiting("public-read");
-
-app.MapPost("/auth/mfa/enroll", async (
-    HttpContext httpContext,
-    IAntiforgery antiforgery,
-    IUserManagementService userManagementService,
-    ISecurityAuditService securityAudit) =>
-{
-    if (await ValidateAntiforgeryAsync(httpContext, antiforgery) is not null)
-        return Results.LocalRedirect("/admin/login/mfa/setup?error=invalid");
-
-    var pending = await httpContext.AuthenticateAsync(MfaAuthenticationDefaults.PendingScheme);
-    if (!TryGetPendingUser(pending, out var userId))
-        return Results.LocalRedirect("/admin/login?error=expired");
-
-    var form = await httpContext.Request.ReadFormAsync();
-    var result = await userManagementService.CompleteMfaEnrollmentAsync(userId, form["code"].ToString());
-    if (!result.Succeeded || result.User is null)
-    {
-        await securityAudit.RecordAsync(new SecurityAuditInput(
-            SecurityAuditCategories.Authentication, "MfaEnrollment", SecurityAuditOutcomes.Failed,
-            SecurityAuditSeverities.High, "AppUser", userId.ToString(),
-            NetworkAddress: httpContext.Connection.RemoteIpAddress?.ToString(),
-            ActorUsername: pending.Principal?.Identity?.Name));
-        return Results.LocalRedirect("/admin/login/mfa/setup?error=invalid");
-    }
-
-    await SignInPortalAsync(httpContext, result.User);
-    await httpContext.SignOutAsync(MfaAuthenticationDefaults.PendingScheme);
-    await securityAudit.RecordAsync(new SecurityAuditInput(
-        SecurityAuditCategories.Authentication, "MfaEnrollment", SecurityAuditOutcomes.Succeeded,
-        TargetType: "AppUser", TargetId: userId.ToString(),
-        Details: new Dictionary<string, string?> { ["recoveryCodeCount"] = result.RecoveryCodes.Count.ToString() },
-        NetworkAddress: httpContext.Connection.RemoteIpAddress?.ToString(), ActorUsername: result.User.Username));
-    var returnUrl = GetPendingReturnUrl(pending);
-    var encodedCodes = string.Join("", result.RecoveryCodes.Select(code => $"<li><code>{System.Net.WebUtility.HtmlEncode(code)}</code></li>"));
-    var encodedReturn = System.Net.WebUtility.HtmlEncode(returnUrl);
-    return Results.Content($$"""
-        <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">
-        <title>Save GWS recovery codes</title><style>body{font:16px system-ui;background:#111;color:#eee;margin:0;padding:2rem}.card{max-width:42rem;margin:auto;background:#1c1a18;border:1px solid #4b4338;border-radius:14px;padding:2rem}code{font-size:1.05rem}a{display:inline-block;margin-top:1rem;padding:.7rem 1rem;border-radius:8px;background:#f5a000;color:#111;text-decoration:none;font-weight:700}</style></head>
-        <body><main class="card"><h1>MFA is enabled</h1><p>Save these one-time recovery codes in a secure password manager. They will not be shown again.</p><ol>{{encodedCodes}}</ol><a href="{{encodedReturn}}">Continue to GWS</a></main></body></html>
-        """, "text/html; charset=utf-8");
-}).RequireAuthorization("MfaPending").RequireRateLimiting("login-code");
-
 app.MapGet("/auth/logout", async (HttpContext httpContext, ISecurityAuditService securityAudit) =>
 {
     var username = httpContext.User.Identity?.Name;
@@ -2653,11 +2271,10 @@ app.MapGet("/auth/logout", async (HttpContext httpContext, ISecurityAuditService
             NetworkAddress: httpContext.Connection.RemoteIpAddress?.ToString(), ActorUsername: username));
     }
     await httpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
-    await httpContext.SignOutAsync(MfaAuthenticationDefaults.PendingScheme);
     return Results.LocalRedirect("/admin/login");
 }).AllowAnonymous().RequireRateLimiting("public-read");
 
-// Client portal passwordless login. Mirrors the /auth/login -> /auth/mfa/* split: the
+// Client portal passwordless login. Like the staff login, the
 // SignInAsync call has to happen from a minimal-API endpoint, not an interactive Razor
 // component, because interactive Blazor Server components run over a SignalR circuit that
 // can't set HTTP response cookies directly.
@@ -5683,18 +5300,7 @@ static async Task<IResult?> ValidateAntiforgeryAsync(HttpContext httpContext, IA
     }
 }
 
-static bool TryGetPendingUser(AuthenticateResult result, out Guid userId)
-{
-    return Guid.TryParse(result.Principal?.FindFirstValue("UserId"), out userId);
-}
-
-static string GetPendingReturnUrl(AuthenticateResult result)
-{
-    return PortalNavigation.ResolvePostLoginPath(
-        result.Principal?.FindFirstValue(MfaAuthenticationDefaults.ReturnUrlClaim));
-}
-
-static async Task<string> SignInPortalAsync(HttpContext httpContext, UserView user, string amr = "mfa")
+static async Task SignInPortalAsync(HttpContext httpContext, UserView user, string amr)
 {
     var sessionId = Guid.NewGuid().ToString("N");
     var claims = new List<Claim>
@@ -5710,42 +5316,8 @@ static async Task<string> SignInPortalAsync(HttpContext httpContext, UserView us
     var identity = new ClaimsIdentity(claims, CookieAuthenticationDefaults.AuthenticationScheme);
     await httpContext.SignInAsync(
         CookieAuthenticationDefaults.AuthenticationScheme,
-        new ClaimsPrincipal(identity),
-        PortalSessionCookie.PropertiesFor(amr)); // persistent only for the Mac app's Touch ID sign-in
-    return sessionId;
+        new ClaimsPrincipal(identity));
 }
-
-static IResult MfaHtmlPage(
-    string title,
-    string heading,
-    string description,
-    string action,
-    string antiforgeryToken,
-    string? error,
-    string codeLabel,
-    string buttonLabel,
-    string? instructions = null,
-    bool numericCodeOnly = false)
-{
-    static string H(string value) => System.Net.WebUtility.HtmlEncode(value);
-    var errorMarkup = string.IsNullOrWhiteSpace(error)
-        ? string.Empty
-        : $"<div class=\"error\" role=\"alert\">{H(error)}</div>";
-    var inputAttributes = numericCodeOnly
-        ? "inputmode=\"numeric\" pattern=\"[0-9]{6}\" maxlength=\"6\""
-        : "autocomplete=\"one-time-code\"";
-    return Results.Content($$"""
-        <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-        <meta name="robots" content="noindex,nofollow"><title>{{H(title)}} · GWS Business Suite</title>
-        <style>:root{color-scheme:dark}*{box-sizing:border-box}body{margin:0;background:#100f0e;color:#f4f1ed;font:16px system-ui,-apple-system,sans-serif}.shell{min-height:100vh;display:grid;place-items:center;padding:1.5rem}.card{width:min(42rem,100%);background:#1b1917;border:1px solid #4c4337;border-radius:14px;padding:clamp(1.25rem,4vw,2rem);box-shadow:0 20px 60px #0008}h1{margin:.2rem 0 .5rem;font-size:1.75rem}p{color:#bdb5aa;line-height:1.55}.brand{color:#f5a000;font-weight:800;margin-bottom:1.5rem}.error{background:#4b1717;border:1px solid #a74343;padding:.8rem;border-radius:8px;margin:1rem 0}ol{padding-left:1.3rem}li{margin:.8rem 0;line-height:1.5}code{font-family:ui-monospace,monospace}.secret{display:inline-block;margin-top:.5rem;padding:.7rem;background:#0d0c0b;border-radius:7px;font-size:1.05rem;letter-spacing:.08em;user-select:all}.uri{display:block;overflow-wrap:anywhere;margin:.7rem 0;padding:.7rem;background:#0d0c0b;border-radius:7px}details{margin:1rem 0}label{display:block;font-weight:700;margin:1rem 0 .45rem}input{width:100%;padding:.8rem;border:1px solid #62594d;border-radius:8px;background:#111;color:#fff;font-size:1.15rem}button{width:100%;margin-top:1rem;padding:.8rem;border:0;border-radius:8px;background:#f5a000;color:#111;font-weight:800;font-size:1rem;cursor:pointer}.cancel{display:inline-block;margin-top:1rem;color:#d8cdbf}</style></head>
-        <body><main class="shell"><section class="card"><div class="brand">GWS Business Suite</div><h1>{{H(heading)}}</h1><p>{{H(description)}}</p>{{errorMarkup}}{{instructions}}
-        <form method="post" action="{{H(action)}}"><input type="hidden" name="__RequestVerificationToken" value="{{H(antiforgeryToken)}}"><label for="mfa-code">{{H(codeLabel)}}</label><input id="mfa-code" name="code" {{inputAttributes}} autocomplete="one-time-code" autofocus required><button type="submit">{{H(buttonLabel)}}</button></form><a class="cancel" href="/auth/logout">Cancel sign in</a></section></main></body></html>
-        """, "text/html; charset=utf-8");
-}
-
-static string FormatMfaSecret(string secret) =>
-    string.Join(' ', Enumerable.Range(0, (secret.Length + 3) / 4)
-        .Select(index => secret.Substring(index * 4, Math.Min(4, secret.Length - index * 4))));
 
 static string Csv(string? value)
 {
@@ -5800,20 +5372,15 @@ record ArticleUpsertRequest(
     string BodyMarkdown);
 
 record MobileDeviceRegistrationRequest(string Platform, string PushToken, string? DeviceName);
-record TouchIdChallengeRequest(Guid KeyId);
-record TouchIdLoginRequest(Guid KeyId, string? Signature);
-record PasskeyLoginRequest(string? CeremonyId, string? Assertion, string? ReturnUrl);
 record PushSubscribeRequest(string? Endpoint, PushSubscribeKeys? Keys, string? Device);
 record PushSubscribeKeys(string? P256dh, string? Auth);
 record PushUnsubscribeRequest(string? Endpoint);
-record MacApprovalStartRequest(string? Username);
-record NativeSignInApproval(Guid KeyId, string? Signature, int Number);
+record NativeOfflineKnownPage(Guid Id, long UpdatedAtUnix);
 record NativeLockPinRequest(string? Pin);
 record NativeLockAuthenticatorRequest(string? Code);
 record NativeLockDeviceRequest(string? Name, string? PublicKey, string? Storage);
 record NativeLockChallengeRequest(Guid KeyId);
 record NativeLockUnlockRequest(Guid KeyId, string? Signature);
-record NativeOfflineKnownPage(Guid Id, long UpdatedAtUnix);
 record NativeOfflinePagesRequest(List<NativeOfflineKnownPage>? Known);
 record NativeQuickNoteRequest(string? Title, string? Markdown, bool? DailyNote = null, Guid? ContactId = null, Guid? BookingId = null);
 record NativeWorldNewsSummary(string? EventId, string? Model, string? Answer, int ArticleCount);

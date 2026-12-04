@@ -81,7 +81,8 @@ public sealed class ResponsiveAuditTests(PlaywrightBrowserFixture fixture)
         "/admin/time", "/admin/users", "/admin/wiki", "/admin/world-news", "/admin/world-news/about",
         "/admin/world-news/brief", "/admin/world-news/desk", "/admin/world-news/front-pages",
         "/admin/world-news/briefing", "/admin/world-news/methodology", "/admin/world-news/search", "/admin/world-news/shared-pdfs", "/admin/world-news/source-book",
-        "/admin/world-news/sources", "/admin/access-denied", "/admin/account/touch-id", "/admin/ai-health",
+        "/admin/world-news/sources", "/admin/access-denied", "/admin/account/page-lock",
+        "/admin/account/touch-id", "/admin/ai-health",
         "/admin/article-refresh", "/admin/not-found"
     ];
 

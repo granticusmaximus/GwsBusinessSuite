@@ -76,7 +76,7 @@ public static class MauiProgram
 		builder.Services.AddSingleton<DeepAnalysisAdvisor>();
 		builder.Services.AddTransient<SentinelGptPage>();
 
-		// MacCatalyst-only device login and Touch ID sign-in (NativeAppAuthService). UseCookies: false
+		// MacCatalyst-only password sign-in for provisioned Macs (NativeAppAuthService). UseCookies: false
 		// keeps this client sessionless: the web view signs itself in with a one-time address.
 		builder.Services.AddSingleton(_ =>
 			new DeviceSecretStore(Path.Combine(FileSystem.Current.AppDataDirectory, "sentinelgpt-device-secret.txt")));
@@ -99,9 +99,6 @@ public static class MauiProgram
 		builder.Services.AddSingleton<WorldNewsEmbedRelay>();
 		// SentinelGPT's agent: lets a browser on another computer think with this Mac's model.
 		builder.Services.AddSingleton<SentinelAgentMacRelay>();
-		// "Approve on my Mac": browsers sign in with this Mac's Touch ID.
-		builder.Services.AddSingleton<SignInApprovalRelay>();
-		// Page lock / sign in with Touch ID.
 		builder.Services.AddSingleton(_ => new TouchIdKeyStore(Path.Combine(FileSystem.Current.AppDataDirectory, "touchid")));
 		builder.Services.AddSingleton<TouchIdLockService>();
 		builder.Services.AddTransient<OfflinePage>();

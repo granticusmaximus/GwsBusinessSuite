@@ -47,6 +47,11 @@ release page when the installed version is older. Installation runs through macO
 
 - [x] Select GitHub Releases and define the stable Mac release and updater contract.
 - [x] Implement native Settings and signed package preparation.
-- [ ] Run the release gate and verify the first Developer ID signed, notarized package
-  on a clean Apple silicon Mac.
+- [x] Verify the unsigned package layout contains the five app bundles and validate
+  the five non-relocatable Installer components.
+- [x] Finish the local release gate. The server and Mac Catalyst Release builds and
+  the full Playwright-enabled suite passed. The result was PARTIAL because deployed
+  targets were omitted (`artifacts/release-readiness/release-20261204T015748Z.md`).
+- [ ] Verify the first Developer ID signed, notarized package on a clean Apple silicon
+  Mac. The development Mac currently has an Apple Development signing identity only.
 - [ ] Grant publishes the first downloadable release and verifies the public update flow.

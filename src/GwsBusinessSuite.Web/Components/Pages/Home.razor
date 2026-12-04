@@ -283,7 +283,7 @@
     {
         var authenticationState = await AuthenticationStateProvider.GetAuthenticationStateAsync();
         _role = authenticationState.User.FindFirst(ClaimTypes.Role)?.Value ?? string.Empty;
-        IsNativeApp = authenticationState.User.HasClaim(claim => claim.Type == "amr" && claim.Value is "device-secret" or "device-key");
+        IsNativeApp = authenticationState.User.HasClaim("amr", "device-secret");
 
         var summary = await SummaryService.GetAsync(includeAdminMetrics: IsAdmin);
         if (IsAdmin)
