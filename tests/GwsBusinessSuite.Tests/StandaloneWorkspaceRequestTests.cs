@@ -10,6 +10,8 @@ public sealed class StandaloneWorkspaceRequestTests
     [InlineData("kanban", "/admin/osint", "/admin/boards")]
     [InlineData("overwatch", "/admin/boards", "/admin/osint")]
     [InlineData("world-news", "/admin", "/admin/world-news")]
+    [InlineData("sentinel", "/auth/mfa/enroll", "/admin/sentinel/window")]
+    [InlineData("overwatch", "/auth/touchid/web-login", "/admin/osint")]
     public async Task CrossWorkspaceDocumentsReturnToTheWorkspace(string workspace, string path, string home)
     {
         foreach (var accept in new[] { "text/html,application/xhtml+xml", "text/html; blazor-enhanced-nav=on" })
@@ -30,9 +32,9 @@ public sealed class StandaloneWorkspaceRequestTests
 
     [Theory]
     [InlineData("kanban", "/admin/shared-boards", "text/html")]
-    [InlineData("sentinel", "/admin/login/mfa/setup", "text/html")]
-    [InlineData("sentinel", "/auth/mfa/enroll", "text/html")]
-    [InlineData("overwatch", "/auth/touchid/web-login", "text/html")]
+    [InlineData("sentinel", "/admin/login", "text/html")]
+    [InlineData("sentinel", "/auth/login", "text/html")]
+    [InlineData("overwatch", "/auth/device-login/web", "text/html")]
     [InlineData("overwatch", "/admin/field-kit/01234567-89ab-4cde-8fab-0123456789ab", "text/html")]
     [InlineData("overwatch", "/admin/api/overwatch/incident-report", "text/html")]
     [InlineData("world-news", "/admin/world-news/events/example/document.pdf", "text/html")]
@@ -56,7 +58,7 @@ public sealed class StandaloneWorkspaceRequestTests
         var url = new Uri(new Uri("https://example.test"), path);
         context.Request.Path = url.AbsolutePath;
         context.Request.QueryString = new QueryString(url.Query);
-        context.Request.Method = path is "/auth/mfa/enroll" or "/api/world-news/tips" ? "POST" : "GET";
+        context.Request.Method = path is "/auth/login" or "/api/world-news/tips" ? "POST" : "GET";
         context.Request.Headers.Accept = accept;
         context.Request.Headers.UserAgent = workspace is null ? "Mozilla/5.0" : $"Mozilla/5.0 GWSStandalone/{workspace}";
         await StandaloneWorkspaceRequest.ConstrainNavigationAsync(context, routed =>

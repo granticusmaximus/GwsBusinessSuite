@@ -23,8 +23,6 @@ public sealed class SignInRateLimitsTests
     }
 
     [Theory]
-    [InlineData("POST", "/auth/mfa/verify")]
-    [InlineData("GET", "/auth/touchid/web-login")]
     [InlineData("GET", "/auth/device-login/web")]
     public async Task OtherSignInSteps_LoadedAsAPage_ShouldAlsoGoBackToTheSignInPage(string method, string path)
     {
@@ -36,7 +34,6 @@ public sealed class SignInRateLimitsTests
     }
 
     [Theory]
-    [InlineData("/auth/passkey/login")]
     [InlineData("/auth/device-login")]
     [InlineData("/admin/api/native/lock-unlock-pin")]
     public async Task AScriptOrTheMacApp_ShouldGetA429WithAMessage(string path)

@@ -17,7 +17,7 @@ public sealed class NavAudienceProvider(AuthenticationStateProvider auth, ISiteS
         if (_audience is not null) return _audience;
         var user = (await auth.GetAuthenticationStateAsync()).User;
         var role = user.FindFirst(ClaimTypes.Role)?.Value ?? string.Empty;
-        var native = user.HasClaim(claim => claim.Type == "amr" && claim.Value is "device-secret" or "device-key");
+        var native = user.HasClaim("amr", "device-secret");
         IReadOnlyList<string> hidden = [];
         if (user.Identity?.IsAuthenticated == true)
         {

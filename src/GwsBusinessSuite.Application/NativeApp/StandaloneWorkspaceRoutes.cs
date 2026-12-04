@@ -7,9 +7,7 @@ public static class StandaloneWorkspaceRoutes
 {
     public const string UserAgentPrefix = "GWSStandalone/";
     private const string Id = "[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}";
-    private const string SignIn = "admin/(?:login(?:/mfa(?:/setup)?)?|access-denied)"
-        + "|auth/(?:login|logout|mfa/(?:verify|enroll)|touchid/(?:challenge|login|web-login)"
-        + "|passkey/(?:options|login)|device-login(?:/web)?|mac-approval/(?:start|" + Id + "(?:/complete)?))";
+    private const string SignIn = "admin/(?:login|access-denied)|auth/(?:login|logout|device-login(?:/web)?)";
 
     public static string? Home(string key) => key switch
     {

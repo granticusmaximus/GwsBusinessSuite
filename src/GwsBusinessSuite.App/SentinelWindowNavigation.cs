@@ -1,3 +1,5 @@
+using GwsBusinessSuite.Application.NativeApp;
+
 namespace GwsBusinessSuite.App;
 
 internal enum SentinelWindowDestination
@@ -47,9 +49,7 @@ internal static class SentinelWindowNavigation
 
         if (path.Equals("/admin/sentinel/window", StringComparison.OrdinalIgnoreCase)
             || path.StartsWith("/admin/sentinel/present/", StringComparison.OrdinalIgnoreCase)
-            || path.Equals("/admin/login", StringComparison.OrdinalIgnoreCase)
-            || path.StartsWith("/admin/login/", StringComparison.OrdinalIgnoreCase)
-            || path.StartsWith("/auth/", StringComparison.OrdinalIgnoreCase))
+            || StandaloneWorkspaceRoutes.IsSignInPath(path))
             return SentinelWindowDestination.Allow;
 
         return SentinelWindowDestination.External;

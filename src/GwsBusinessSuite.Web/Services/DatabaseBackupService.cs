@@ -281,8 +281,7 @@ public sealed class DatabaseBackupService(
             var secretProtector = new RestoredSecretProtector(keysPath);
             var protectedSecretsChecked = await VerifyProtectedSecretsAsync(restoredDb, secretProtector, cancellationToken);
             var activeAdmins = await restoredDb.AppUsers.CountAsync(x => x.IsActive && x.Role == GwsBusinessSuite.Domain.Entities.AppRoles.Admin, cancellationToken);
-            var mfaAdmins = await restoredDb.AppUsers.CountAsync(x => x.IsActive && x.Role == GwsBusinessSuite.Domain.Entities.AppRoles.Admin && x.MfaEnabled, cancellationToken);
-            if (activeAdmins == 0 || mfaAdmins != activeAdmins) throw new InvalidDataException("The restored database does not have MFA enabled for every active administrator.");
+            if (activeAdmins == 0) throw new InvalidDataException("The restored database has no active administrator.");
             var pages = await restoredDb.WikiPages.CountAsync(cancellationToken);
             // An image whose database copy has been cleared exists only as a file: the archive
             // must have it, or restoring would lose the image.
@@ -443,7 +442,7 @@ public static class RestoreDrill
 
     public static string Summarize(BackupVerificationResult result) =>
         $"{result.FileCount:N0} files, {result.SentinelPageCount:N0} Sentinel pages, {result.AuditEventCount:N0} audit events, " +
-        $"{result.ActiveAdministratorCount} admin(s) with MFA, {result.MediaFileCount:N0} media files; migrations replayed.";
+        $"{result.ActiveAdministratorCount} active administrator(s), {result.MediaFileCount:N0} media files; migrations replayed.";
 
     public static RestoreDrillRecord? Read(string backupsPath)
     {

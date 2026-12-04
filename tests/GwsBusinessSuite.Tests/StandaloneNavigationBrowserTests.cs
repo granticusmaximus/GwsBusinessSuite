@@ -107,8 +107,8 @@ public sealed class StandaloneNavigationBrowserTests(PlaywrightBrowserFixture fi
         await page.EvaluateAsync("target => window.Blazor.navigateTo(target)", allowed);
         await Expect(page).ToHaveURLAsync($"http://localhost{allowed}");
         await page.WaitForLoadStateAsync(LoadState.DOMContentLoaded);
-        await page.EvaluateAsync("() => window.Blazor.navigateTo('/admin/login/mfa')");
-        await Expect(page).ToHaveURLAsync("http://localhost/admin/login/mfa");
+        await page.EvaluateAsync("() => window.Blazor.navigateTo('/admin/login')");
+        await Expect(page).ToHaveURLAsync("http://localhost/admin/login");
     }
 
     [Fact]
