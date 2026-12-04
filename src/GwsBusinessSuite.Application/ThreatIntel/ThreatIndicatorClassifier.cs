@@ -44,7 +44,11 @@ public static partial class ThreatIndicatorClassifier
             if (kind != IndicatorKind.Unknown) return new(kind, value.ToLowerInvariant(), null);
         }
 
-        if (IPAddress.TryParse(value.Trim('[', ']'), out var ip)) return new(IndicatorKind.IpAddress, ip.ToString(), ip.ToString());
+        // IPAddress.TryParse also takes shorthand IPv4 ("443" is 0.0.1.187, "10.1" is 10.0.0.1), so a
+        // port or a number would read as an address; IPv4 needs all four parts (04-12-26).
+        var bare = value.Trim('[', ']');
+        if ((bare.Contains(':') || bare.Count(c => c == '.') == 3) && IPAddress.TryParse(bare, out var ip))
+            return new(IndicatorKind.IpAddress, ip.ToString(), ip.ToString());
 
         // An address range: its network is investigated through its base address.
         if (value.Contains('/') && !value.Contains("://", StringComparison.Ordinal) && IPNetwork.TryParse(value, out var network))

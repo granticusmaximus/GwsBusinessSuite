@@ -21,6 +21,8 @@ public sealed class ThreatMonitorService(
     IExposureIntelService exposureIntel,
     IMalwareFeedService malwareFeeds,
     IBlocklistService blocklists,
+    IRansomwareLeakService ransomware,
+    IPasteWatchService pastes,
     IVulnerabilityIntelService vulnerabilities,
     IEmailSecurityService emailSecurity,
     IDependencyInventory dependencyInventory,
@@ -31,7 +33,8 @@ public sealed class ThreatMonitorService(
     ILogger<ThreatMonitorService> logger) : IThreatMonitorService
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
-    private static readonly HashSet<string> EventFamilies = ["new-host", "new-port", "dns-change", "nvd"];
+    // Events (raised once, closed when acknowledged) rather than states (closed when fixed).
+    private static readonly HashSet<string> EventFamilies = ["new-host", "new-port", "dns-change", "nvd", "ransomware-claim", "paste"];
 
     // NVD allows 5 requests per 30 seconds without an API key.
     public TimeSpan NvdRequestSpacing { get; init; } = TimeSpan.FromSeconds(7);
@@ -202,8 +205,14 @@ public sealed class ThreatMonitorService(
 
         if (scope.HasFlag(ThreatCheckScope.Stack))
         {
+            await CheckRansomwareAsync(tally, cancellationToken);
             await CheckStackAsync(tally, cancellationToken);
             settings.LastStackCheckAt = now;
+        }
+
+        if (scope.HasFlag(ThreatCheckScope.Pastes))
+        {
+            await CheckPastesAsync(tally, cancellationToken);
         }
 
         if (scope.HasFlag(ThreatCheckScope.Dependencies))
@@ -380,6 +389,41 @@ public sealed class ThreatMonitorService(
         asset.SnapshotJson = JsonSerializer.Serialize(snapshot, JsonOptions);
         asset.LastCheckedAt = timeProvider.GetUtcNow();
         asset.LastError = errors.Count == 0 ? null : string.Join("; ", errors.Distinct().Take(4));
+    }
+
+    // A ransomware group claiming one of your domains, or a vendor or product you run (04-12-26).
+    // Raised once per post (an event): the post ageing out of the recent list doesn't end the problem.
+    private async Task CheckRansomwareAsync(Tally tally, CancellationToken ct)
+    {
+        var victims = await ransomware.RecentAsync(ct);
+        if (victims.Count == 0) return;
+        var domains = (await dbContext.ThreatWatchAssets.Where(a => a.Kind == ThreatAssetKinds.Domain).Select(a => a.Value).ToListAsync(ct));
+        var stack = await dbContext.ThreatStackItems.ToListAsync(ct);
+        var terms = domains.Select(d => (Term: d, What: "your domain"))
+            .Concat(stack.SelectMany(i => new[] { i.Vendor, i.Product, i.Name }.OfType<string>().Select(t => (Term: t, What: $"{i.Name} (software you run)"))))
+            .Where(t => t.Term.Trim().Length >= 3)
+            .DistinctBy(t => t.Term.ToLowerInvariant())
+            .ToList();
+        foreach (var victim in victims)
+            foreach (var (term, what) in terms.Where(t => victim.Names(t.Term)))
+                await AddEventAsync($"ransomware:{KeySubject(victim.Group)}:ransomware-claim:{Hash(victim.Name)}-{Hash(term)}", ThreatFindingSeverities.Critical,
+                    $"{victim.Group} claims {victim.Name}",
+                    $"A ransomware leak site names {victim.Name}, matching {term} ({what}). If it's you or a supplier, check for data exposure and talk to them.",
+                    tally, ct, victim.Url);
+    }
+
+    // A new public paste naming one of your domains (04-12-26): often a credential dump, a config
+    // or an internal list posted by mistake. Raised once per paste and domain; the finding names
+    // what matched (addresses masked), never the paste's text.
+    private async Task CheckPastesAsync(Tally tally, CancellationToken ct)
+    {
+        var domains = await dbContext.ThreatWatchAssets.Where(a => a.Kind == ThreatAssetKinds.Domain).Select(a => a.Value).ToListAsync(ct);
+        if (domains.Count == 0) return;
+        foreach (var hit in await pastes.ScanAsync(domains, ct))
+            await AddEventAsync($"paste:{KeySubject(hit.Domain)}:paste:{hit.Source.Replace(':', '_')}-{hit.PasteId}", ThreatFindingSeverities.High,
+                $"{hit.Domain} named in a public paste ({hit.Source})",
+                $"A public paste posted {hit.Created.ToUniversalTime().ToGwsDateTime()} UTC names {string.Join(", ", hit.Matches)}. Check it for passwords, keys or internal details, and have it taken down if it leaks anything.",
+                tally, ct, hit.Url);
     }
 
     private async Task CheckStackAsync(Tally tally, CancellationToken ct)

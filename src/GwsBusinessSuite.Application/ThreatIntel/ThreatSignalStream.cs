@@ -12,7 +12,10 @@ public enum ThreatSignalSource
     Briefing,
     Breach,
     MaliciousPackage,
-    SecFiling
+    SecFiling,
+    Ransomware,
+    News,
+    Misp
 }
 
 public enum ThreatSignalSeverity
@@ -30,7 +33,11 @@ public sealed record ThreatSignal(
     string? Url,
     ThreatSignalSeverity Severity,
     // Set for a CVE id the page can open in its own CVE detail rather than an outside link.
-    string? CveId = null);
+    string? CveId = null,
+    // The indicators a news article names, for one-click investigation (04-12-26).
+    IReadOnlyList<ClassifiedIndicator>? Indicators = null,
+    // A CIRCL MISP OSINT event, whose indicators load on demand.
+    Guid? MispEventId = null);
 
 public sealed record ThreatSignalInputs(
     IReadOnlyList<KnownExploitedVulnerability> Kev,
@@ -39,7 +46,10 @@ public sealed record ThreatSignalInputs(
     IReadOnlyList<ThreatBriefing> Briefings,
     IReadOnlyList<DataBreach> Breaches,
     IReadOnlyList<MaliciousPackage> Packages,
-    IReadOnlyList<CyberDisclosure> Filings);
+    IReadOnlyList<CyberDisclosure> Filings,
+    IReadOnlyList<RansomwareVictim>? Ransomware = null,
+    IReadOnlyList<SecurityNewsItem>? News = null,
+    IReadOnlyList<MispEvent>? Misp = null);
 
 public static class ThreatSignalStream
 {
@@ -58,6 +68,9 @@ public static class ThreatSignalStream
         ThreatSignalSource.Breach => "Data breach",
         ThreatSignalSource.MaliciousPackage => "Malicious package",
         ThreatSignalSource.SecFiling => "SEC filing",
+        ThreatSignalSource.Ransomware => "Ransomware victim",
+        ThreatSignalSource.News => "Security news",
+        ThreatSignalSource.Misp => "MISP OSINT (CIRCL)",
         _ => source.ToString()
     };
 
@@ -135,13 +148,53 @@ public static class ThreatSignalStream
             f.Url,
             ThreatSignalSeverity.Medium)));
 
+        signals.AddRange((inputs.Ransomware ?? []).Select(v => new ThreatSignal(
+            ThreatSignalSource.Ransomware,
+            $"{v.Name} (claimed by {v.Group})",
+            v.Description ?? "Posted on a ransomware leak site",
+            v.Discovered,
+            v.Url,
+            ThreatSignalSeverity.Medium)));
+
+        signals.AddRange((inputs.News ?? []).Select(n => new ThreatSignal(
+            ThreatSignalSource.News,
+            n.Title,
+            $"{n.Source}: {n.Summary}",
+            n.Published ?? DateTimeOffset.MinValue,
+            n.Url,
+            n.HasActionableIndicators ? ThreatSignalSeverity.Medium : ThreatSignalSeverity.Info,
+            Indicators: n.Indicators.Count > 0 ? n.Indicators : null)));
+
+        signals.AddRange((inputs.Misp ?? []).Select(e => new ThreatSignal(
+            ThreatSignalSource.Misp,
+            e.Info,
+            MispDetail(e),
+            e.Updated,
+            null,
+            e.ThreatLevel == 1 ? ThreatSignalSeverity.Medium : ThreatSignalSeverity.Info,
+            MispEventId: e.Id)));
+
         return signals.OrderByDescending(s => s.At).ToList();
+    }
+
+    // "Actors: Turla Group · Malware: Kazuar · ATT&CK: Email Collection (T1114), +3 more".
+    public static string MispDetail(MispEvent e)
+    {
+        static string List(IReadOnlyList<string> items, int shown) =>
+            string.Join(", ", items.Take(shown)) + (items.Count > shown ? $", +{items.Count - shown} more" : "");
+        var parts = new List<string>();
+        if (e.Actors.Count > 0) parts.Add("Actors: " + List(e.Actors, 3));
+        if (e.Malware.Count > 0) parts.Add("Malware: " + List(e.Malware, 3));
+        if (e.Techniques.Count > 0) parts.Add("ATT&CK: " + List(e.Techniques, 3));
+        parts.Add($"Threat level {e.ThreatLevelName.ToLowerInvariant()}");
+        return string.Join(" · ", parts);
     }
 
     // "All" leaves out new CVEs scored under 7 (or unscored): CIRCL sends about 100 a day, which
     // buried the KEV entries, breaches and briefings (04-12-26). The New CVE chip shows them all.
+    // News without an indicator to act on is left out of "All" the same way; its chip shows every article.
     public static bool InAll(ThreatSignal signal) =>
-        signal.Source != ThreatSignalSource.NewCve || signal.Severity >= ThreatSignalSeverity.Medium;
+        signal.Source is not (ThreatSignalSource.NewCve or ThreatSignalSource.News) || signal.Severity >= ThreatSignalSeverity.Medium;
 
     // KEV records only the day an entry was added, so "new" means on or after the day of the
     // last visit; other sources carry a time. A first visit marks nothing as new.

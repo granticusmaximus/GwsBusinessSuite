@@ -1009,6 +1009,8 @@ public static class DependencyInjection
             configuration["Overwatch:TimelapsePath"] ?? "/app/data/overwatch-timelapse",
             sp.GetRequiredService<ILogger<CameraWatchFrameStore>>()));
         services.AddScoped<CameraWatchService>();
+        services.AddScoped<GwsBusinessSuite.Application.Overwatch.PhotoLocationService>();
+        services.AddSingleton<GwsBusinessSuite.Application.ThreatIntel.IFileMetadataService, FileMetadataService>();
         // Overwatch time machine: incident history (buffered, flushed every minute) + the snapshot service.
         services.AddSingleton<IncidentHistoryRecorder>();
         // #6: live-layer history beside World News' database (live-history.db), so local runs and
@@ -1171,6 +1173,12 @@ public static class DependencyInjection
         }).AddHttpMessageHandler<RefusedHostPauseHandler>();
         // Mapped surveillance cameras and plate readers (OpenStreetMap via Overpass, key-less), 04-12-26.
         services.AddHttpClient<GwsBusinessSuite.Application.Overwatch.SurveillanceCameraService>(client =>
+        {
+            client.Timeout = TimeSpan.FromSeconds(30);
+            client.DefaultRequestHeaders.UserAgent.ParseAdd("GwsBusinessSuite-Overwatch/1.0 (+https://www.gwsapp.net)");
+        }).AddHttpMessageHandler<RefusedHostPauseHandler>();
+        // Submarine cables (TeleGeography's public cable map GeoJSON, key-less), 04-12-26.
+        services.AddHttpClient<GwsBusinessSuite.Application.Overwatch.SubmarineCableService>(client =>
         {
             client.Timeout = TimeSpan.FromSeconds(30);
             client.DefaultRequestHeaders.UserAgent.ParseAdd("GwsBusinessSuite-Overwatch/1.0 (+https://www.gwsapp.net)");
@@ -1341,6 +1349,20 @@ public static class DependencyInjection
         services.AddHttpClient<IOrganisationIntelService, OrganisationIntelService>(client => ThreatIntelClient(client, TimeSpan.FromSeconds(20)))
             .AddHttpMessageHandler<RefusedHostPauseHandler>();
         services.AddHttpClient<IThreatActorService, ThreatActorService>(client => ThreatIntelClient(client, TimeSpan.FromSeconds(30)))
+            .AddHttpMessageHandler<RefusedHostPauseHandler>();
+        // The email (.eml) analyzer (04-12-26): parsing only, no network.
+        services.AddSingleton<IEmailAnalyzer, EmailAnalyzer>();
+        // Ransomware leak-site victims (RansomLook, key-less), 04-12-26.
+        services.AddHttpClient<IRansomwareLeakService, RansomwareLeakService>(client => ThreatIntelClient(client, TimeSpan.FromSeconds(20)))
+            .AddHttpMessageHandler<RefusedHostPauseHandler>();
+        // Security news RSS with the indicators each article names (key-less), 04-12-26.
+        services.AddHttpClient<ISecurityNewsService, SecurityNewsService>(client => ThreatIntelClient(client, TimeSpan.FromSeconds(20)))
+            .AddHttpMessageHandler<RefusedHostPauseHandler>();
+        // CIRCL's MISP OSINT feed: curated events with actor and ATT&CK tags (key-less), 04-12-26.
+        services.AddHttpClient<IMispFeedService, MispFeedService>(client => ThreatIntelClient(client, TimeSpan.FromSeconds(60)))
+            .AddHttpMessageHandler<RefusedHostPauseHandler>();
+        // Paste watch: new public gists and paste.gg pastes naming a watched domain (key-less), 04-12-26.
+        services.AddHttpClient<IPasteWatchService, PasteWatchService>(client => ThreatIntelClient(client, TimeSpan.FromSeconds(30)))
             .AddHttpMessageHandler<RefusedHostPauseHandler>();
         // Phase 4 (04-12-26): self-checks of registered identities, lookalike domains, mail blocklists.
         services.AddHttpClient<IIdentityExposureService, IdentityExposureService>(client => ThreatIntelClient(client, TimeSpan.FromSeconds(100)))

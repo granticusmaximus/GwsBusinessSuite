@@ -463,12 +463,12 @@ window.tacticalGlobe = (function () {
         'cloud.bolt.rain.fill': 'cloud-lightning-rain-fill', 'cross.case.fill': 'bandaid-fill', 'cross.fill': 'plus-lg',
         'exclamationmark.octagon.fill': 'exclamation-octagon-fill', 'exclamationmark.triangle.fill': 'exclamation-triangle-fill',
         'ferry.fill': 'water', 'figure.fall': 'arrow-down-right-circle-fill', 'figure.wave': 'cone-striped', 'flame.fill': 'fire',
-        'globe.americas.fill': 'globe-americas', 'hurricane': 'hurricane', 'lifepreserver.fill': 'life-preserver',
+        'folder.fill': 'folder-fill', 'globe.americas.fill': 'globe-americas', 'hurricane': 'hurricane', 'lifepreserver.fill': 'life-preserver',
         'location.fill': 'geo-alt-fill', 'mappin': 'geo-alt-fill', 'mappin.and.ellipse': 'pin-map-fill', 'mountain.2.fill': 'triangle-fill',
         'newspaper.fill': 'newspaper', 'person.3.fill': 'people-fill', 'sailboat.fill': 'wind', 'scope': 'crosshair',
         'shield.lefthalf.filled': 'shield-shaded', 'shippingbox.fill': 'box-seam-fill', 'signpost.right.fill': 'signpost-fill',
         'smoke.fill': 'cloud-haze-fill', 'snowflake': 'snow', 'sparkles': 'stars', 'sun.dust.fill': 'sun-fill', 'target': 'bullseye',
-        'thermometer.medium': 'thermometer-half', 'video.fill': 'camera-video-fill', 'water.waves': 'water',
+        'thermometer.medium': 'thermometer-half', 'video.fill': 'camera-video-fill', 'server.rack': 'hdd-rack-fill', 'water.waves': 'water',
         'waveform.path.ecg': 'activity', 'wifi.slash': 'wifi-off'
     };
 
@@ -505,6 +505,7 @@ window.tacticalGlobe = (function () {
             case 'setAircraft':
                 return item && item.emergency && String(item.emergency).trim() ? macStyle('airplane.circle.fill', 'Red', true) : macStyle('airplane', 'Cyan');
             case 'setShips':
+                if (item && item.sanctioned) return macStyle('exclamationmark.octagon.fill', 'Red', true);
                 switch (type) {
                     case 'sailing': case 'pleasure craft': return macStyle('sailboat.fill', 'Orange');
                     case 'cargo': case 'tanker': return macStyle('shippingbox.fill', 'Orange');
@@ -531,6 +532,7 @@ window.tacticalGlobe = (function () {
             case 'setChokepoints': return macStyle('arrow.left.arrow.right', severityTone, major);
             case 'setWeatherWarnings': return macStyle('cloud.bolt.rain.fill', severityTone, major);
             case 'setTravelAdvice': return macStyle('globe.americas.fill', severityTone, major);
+            case 'setCaseCountries': return macStyle('folder.fill', 'Purple');
             case 'setFireHotspots': return macStyle('flame.fill', 'Red', major);
             case 'setConflict': return macStyle(kind === 'conflict-confirmed' ? 'target' : 'scope', 'Red', major);
             case 'setHumanitarian': return macStyle('cross.fill', 'Red', major);
@@ -1432,6 +1434,12 @@ window.tacticalGlobe = (function () {
         await viewer.dataSources.add(fireDataSource);
         const surveillanceDataSource = new Cesium.CustomDataSource('tg-surveillance');
         await viewer.dataSources.add(surveillanceDataSource);
+        const cableDataSource = new Cesium.CustomDataSource('tg-cables');
+        await viewer.dataSources.add(cableDataSource);
+        const c2DataSource = new Cesium.CustomDataSource('tg-c2');
+        await viewer.dataSources.add(c2DataSource);
+        const caseCountryDataSource = new Cesium.CustomDataSource('tg-case-countries');
+        await viewer.dataSources.add(caseCountryDataSource);
         const conflictDataSource = new Cesium.CustomDataSource('tg-conflict');
         await viewer.dataSources.add(conflictDataSource);
         // Conflict reports crowd (hundreds in one region); the Mac groups them (NativeShapes.Groupable),
@@ -1507,7 +1515,7 @@ window.tacticalGlobe = (function () {
                     candidate._tacticalGlobeSatellite || candidate._tacticalGlobePhoto ||
                     candidate._tacticalGlobeSign || candidate._tacticalGlobeRoadWeather ||
                     candidate._tacticalGlobeAircraft || candidate._tacticalGlobeSpeed ||
-                    candidate._tacticalGlobeRoad || candidate._tacticalGlobeNote));
+                    candidate._tacticalGlobeRoad || candidate._tacticalGlobeNote || candidate._tacticalGlobeCable));
             };
             let entity = pickIdentifier(picked);
             if (entity && entity._tgBracket) entity = null;
@@ -1553,6 +1561,8 @@ window.tacticalGlobe = (function () {
                 openNewsCountryPanel(entity._tacticalGlobeNewsCountry);
             } else if (entity && entity._tacticalGlobeHazard) {
                 openHazardPanel(entity._tacticalGlobeHazard);
+            } else if (entity && entity._tacticalGlobeCable) {
+                openCablePanel(entity._tacticalGlobeCable);
             } else if (entity && entity._tacticalGlobeConvergence) {
                 openConvergencePanel(entity._tacticalGlobeConvergence);
             } else if (entity && entity._tacticalGlobeSatellite) {
@@ -1589,7 +1599,7 @@ window.tacticalGlobe = (function () {
         viewers.set(containerId, {
             containerId, viewer, dotNetRef, cameraDataSource, cameraEntities, alertEntities, incidentDataSource, incidentEntities, worldNewsDataSource,
             hazardDataSource, internetDataSource, convergenceDataSource, airportDataSource, chokepointDataSource, weatherWarningDataSource, auroraLayers: [], satelliteDataSource, signDataSource, roadWeatherDataSource, radar, clickHandler, selectMode: false, selectedCameras: new Map(), currentView: null,
-            travelDataSource, fireDataSource, surveillanceDataSource, conflictDataSource, humanitarianDataSource, satelliteImagery: null,
+            travelDataSource, fireDataSource, surveillanceDataSource, cableDataSource, c2DataSource, caseCountryDataSource, conflictDataSource, humanitarianDataSource, satelliteImagery: null,
             ionToken: options && typeof options.ionToken === 'string' && options.ionToken.length > 0 ? options.ionToken : null, threeD: null,
             renderTimer, pulseTimer: null, onRenderError, resizeObserver
         });
@@ -2739,9 +2749,18 @@ window.tacticalGlobe = (function () {
             const pin = macPin('setShips', ship, { callout: null });
             billboards.add({
                 position: position, image: pin.image, width: pin.width, height: pin.height, color: pin.color,
-                rotation: hasHeading ? -Cesium.Math.toRadians(Number(ship.heading)) : 0, alignedAxis: Cesium.Cartesian3.ZERO,
+                rotation: hasHeading && !ship.sanctioned ? -Cesium.Math.toRadians(Number(ship.heading)) : 0, alignedAxis: Cesium.Cartesian3.ZERO,
                 disableDepthTestDistance: 0
             });
+            // A name matching a sanctioned vessel (04-12-26) is labelled with the list it's on.
+            if (ship.sanctioned) {
+                labels.add({
+                    position: position, text: (ship.name || 'VESSEL') + ' \u00b7 ' + ship.sanctioned,
+                    font: '600 12px system-ui, sans-serif', fillColor: Cesium.Color.WHITE,
+                    showBackground: true, backgroundColor: Cesium.Color.fromCssColorString('#b42318').withAlpha(0.9),
+                    pixelOffset: new Cesium.Cartesian2(0, -24), disableDepthTestDistance: Number.POSITIVE_INFINITY
+                });
+            }
         });
     }
 
@@ -2977,7 +2996,7 @@ window.tacticalGlobe = (function () {
 
     // Shadow geolocation (04-12-26, after Bellingcat's ShadowFinder): the band of places a photo's
     // shadow could have been cast, as latitude rows of [lat, west, east] cells `step` degrees tall
-    // (worked out by ShadowGeolocation in C#). Drawn as translucent amber strips; replaces any earlier band.
+    // (worked out by ShadowGeolocation in C#). Drawn as translucent strips in the warning tone; replaces any earlier band.
     function setShadowBand(containerId, rows, step, fly) {
         const entry = viewers.get(containerId || 'tg-viewport');
         if (!entry) return;
@@ -4873,6 +4892,65 @@ window.tacticalGlobe = (function () {
         entry.viewer.scene.requestRender();
     }
 
+    // Submarine cables (04-12-26): TeleGeography's cable map, each cable in its own colour.
+    // cables: [{ id, name, color, lines: [[[lon, lat], ...], ...] }]. Clicking one names it.
+    function setSubmarineCables(containerId, cables) {
+        const entry = viewers.get(containerId || 'tg-viewport');
+        if (!entry) return;
+        const entities = entry.cableDataSource.entities;
+        entities.suspendEvents();
+        entities.removeAll();
+        (cables || []).forEach(function (cable) {
+            const colour = Cesium.Color.fromCssColorString(cable.color || owAccent()).withAlpha(0.85);
+            (cable.lines || []).forEach(function (line) {
+                if (!line || line.length < 2) return;
+                const entity = entities.add({
+                    polyline: {
+                        positions: Cesium.Cartesian3.fromDegreesArray([].concat.apply([], line)),
+                        width: 1.6, arcType: Cesium.ArcType.GEODESIC, material: colour
+                    }
+                });
+                entity._tacticalGlobeCable = { id: cable.id, name: cable.name };
+            });
+        });
+        entities.resumeEvents();
+        if (!entry.cableCredit) {
+            entry.cableCredit = new Cesium.Credit('Submarine cables \u00a9 TeleGeography (CC BY-NC-SA)');
+            entry.viewer.creditDisplay.addStaticCredit(entry.cableCredit);
+        }
+        entry.viewer.scene.requestRender();
+    }
+
+    function clearSubmarineCables(containerId) {
+        const entry = viewers.get(containerId || 'tg-viewport');
+        if (!entry) return;
+        entry.cableDataSource.entities.removeAll();
+        if (entry.cableCredit) {
+            entry.viewer.creditDisplay.removeStaticCredit(entry.cableCredit);
+            entry.cableCredit = null;
+        }
+        entry.viewer.scene.requestRender();
+    }
+
+    function openCablePanel(cable) {
+        closeIncidentPanel();
+        const panel = document.createElement('div');
+        panel.className = 'tg-stream-panel tg-incident-panel';
+        panel.innerHTML =
+            '<div class="tg-stream-panel-header">' +
+            '<span>' + escapeHtml(cable.name) + '</span>' +
+            '<button type="button" class="tg-stream-panel-close" aria-label="Close">X</button>' +
+            '</div>' +
+            '<div class="tg-stream-panel-body">' +
+            '<dl class="tg-incident-facts"><dt>TYPE</dt><dd>SUBMARINE CABLE</dd></dl>' +
+            '<div class="tg-hazard-detail">Owners, length, landing points and ready-for-service year are on TeleGeography\u2019s page.</div>' +
+            '<div class="tg-stream-panel-meta"><a href="https://www.submarinecablemap.com/submarine-cable/' + encodeURIComponent(cable.id) +
+            '" target="_blank" rel="noopener noreferrer">CABLE DETAILS</a></div>' +
+            '</div>';
+        panel.querySelector('.tg-stream-panel-close').addEventListener('click', closeIncidentPanel);
+        openAsModal(panel, closeIncidentPanel);
+    }
+
     // Mapped surveillance cameras and plate readers (04-12-26, OpenStreetMap).
     function setSurveillance(items, containerId) {
         const entry = viewers.get(containerId || 'tg-viewport');
@@ -4882,6 +4960,27 @@ window.tacticalGlobe = (function () {
     function clearSurveillance(containerId) {
         const entry = viewers.get(containerId || 'tg-viewport');
         if (entry) entry.surveillanceDataSource.entities.removeAll();
+    }
+
+    // Botnet C2 servers by country (04-12-26, abuse.ch Feodo Tracker).
+    function setC2Servers(items, containerId) {
+        const entry = viewers.get(containerId || 'tg-viewport');
+        if (entry) drawHazardPins(entry.c2DataSource, items);
+    }
+
+    function clearC2Servers(containerId) {
+        const entry = viewers.get(containerId || 'tg-viewport');
+        if (entry) entry.c2DataSource.entities.removeAll();
+    }
+
+    function setCaseCountries(items, containerId) {
+        const entry = viewers.get(containerId || 'tg-viewport');
+        if (entry) drawHazardPins(entry.caseCountryDataSource, items);
+    }
+
+    function clearCaseCountries(containerId) {
+        const entry = viewers.get(containerId || 'tg-viewport');
+        if (entry) entry.caseCountryDataSource.entities.removeAll();
     }
 
     function setConflict(events, containerId) {
@@ -5189,7 +5288,8 @@ window.tacticalGlobe = (function () {
     const hazardOperations = {
         'tg-internet': 'setInternetOutages', 'tg-airports': 'setAirportStatus', 'tg-chokepoints': 'setChokepoints',
         'tg-weather-warnings': 'setWeatherWarnings', 'tg-travel': 'setTravelAdvice', 'tg-fires': 'setFireHotspots',
-        'tg-conflict': 'setConflict', 'tg-humanitarian': 'setHumanitarian', 'tg-hazards': 'setHazards'
+        'tg-conflict': 'setConflict', 'tg-humanitarian': 'setHumanitarian', 'tg-hazards': 'setHazards',
+        'tg-surveillance': 'setSurveillance', 'tg-c2': 'setC2Servers', 'tg-case-countries': 'setCaseCountries'
     };
 
     function drawHazardPins(dataSource, hazards) {
@@ -5382,7 +5482,8 @@ window.tacticalGlobe = (function () {
         earthquake: 'EARTHQUAKE', wildfire: 'WILDFIRE', river: 'RIVER FLOODING',
         cyclone: 'TROPICAL CYCLONE', flood: 'FLOOD', volcano: 'VOLCANO', drought: 'DROUGHT', internet: 'INTERNET OUTAGE', airport: 'AIRPORT STATUS',
         landslide: 'LANDSLIDE', dust: 'DUST AND HAZE', ice: 'SEA AND LAKE ICE', travel: 'TRAVEL ADVICE', hotspot: 'FIRE HOTSPOTS',
-        conflict: 'CONFLICT (REPORTED)', 'conflict-confirmed': 'CONFLICT (CONFIRMED)', humanitarian: 'HUMANITARIAN'
+        conflict: 'CONFLICT (REPORTED)', 'conflict-confirmed': 'CONFLICT (CONFIRMED)', humanitarian: 'HUMANITARIAN',
+        c2: 'BOTNET C2 SERVERS', 'case-country': 'MY CASE COUNTRIES'
     };
 
     // Reuses the incident window (same chrome, same single-instance handling).
@@ -5390,7 +5491,9 @@ window.tacticalGlobe = (function () {
         closeIncidentPanel();
         const panel = document.createElement('div');
         panel.className = 'tg-stream-panel tg-incident-panel';
-        const facts = [['TYPE', hazardKindLabels[hazard.kind] || hazard.kind], ['SEVERITY', hazard.severity]];
+        const caseCountry = hazard.kind === 'case-country';
+        const facts = [['TYPE', hazardKindLabels[hazard.kind] || hazard.kind]];
+        if (!caseCountry) facts.push(['SEVERITY', hazard.severity]);
         if (hazard.observedAt) facts.push(['AS OF', hazard.observedAt]);
         panel.innerHTML =
             '<div class="tg-stream-panel-header">' +
@@ -5402,13 +5505,14 @@ window.tacticalGlobe = (function () {
                 return '<dt>' + f[0] + '</dt><dd>' + escapeHtml(String(f[1]).toUpperCase()) + '</dd>';
             }).join('') + '</dl>' +
             '<div class="tg-hazard-detail">' + escapeHtml(hazard.detail || '') + '</div>' +
-            '<button type="button" class="tg-incident-report tg-hazard-world-news">OPEN IN WORLD NEWS</button>' +
-            '<div class="tg-stream-panel-meta"><a href="' + escapeHtml(hazard.url) + '" target="_blank" rel="noopener noreferrer">OFFICIAL SOURCE</a></div>' +
+            (caseCountry ? '' :
+                '<button type="button" class="tg-incident-report tg-hazard-world-news">OPEN IN WORLD NEWS</button>' +
+                '<div class="tg-stream-panel-meta"><a href="' + escapeHtml(hazard.url) + '" target="_blank" rel="noopener noreferrer">OFFICIAL SOURCE</a></div>') +
             '</div>';
         panel.querySelector('.tg-stream-panel-close').addEventListener('click', closeIncidentPanel);
         // 19-11-26: the item's World News briefing: what it is, SentinelGPT's executive summary, the
         // report itself and what the news says about it (WorldNewsOverwatchBrief).
-        panel.querySelector('.tg-hazard-world-news').addEventListener('click', function () {
+        panel.querySelector('.tg-hazard-world-news')?.addEventListener('click', function () {
             const params = new URLSearchParams({
                 kind: hazard.kind || '', label: hazardKindLabels[hazard.kind] || hazard.kind || '', title: hazard.title || '',
                 detail: hazard.detail || '', severity: hazard.severity || '', asof: hazard.observedAt || '',
@@ -6464,6 +6568,12 @@ window.tacticalGlobe = (function () {
         setShadowBand: setShadowBand,
         setSurveillance: setSurveillance,
         setRailways: setRailways,
+        setSubmarineCables: setSubmarineCables,
+        setC2Servers: setC2Servers,
+        clearC2Servers: clearC2Servers,
+        setCaseCountries: setCaseCountries,
+        clearCaseCountries: clearCaseCountries,
+        clearSubmarineCables: clearSubmarineCables,
         clearSurveillance: clearSurveillance,
         clearShadowBand: clearShadowBand,
         clearCoverageMarkers: clearCoverageMarkers,
@@ -6553,6 +6663,7 @@ window.tacticalGlobe = (function () {
             setChokepoints: function (point) { openHazardPanel(point); },
             setWeatherWarnings: function (country) { openHazardPanel(country); },
             setTravelAdvice: function (pin) { openHazardPanel(pin); },
+            setCaseCountries: function (pin) { openHazardPanel(pin); },
             setFireHotspots: function (cell) { openHazardPanel(cell); },
             setConflict: function (event) { openHazardPanel(event); },
             setHumanitarian: function (item) { openHazardPanel(item); },
@@ -6601,7 +6712,7 @@ window.tacticalGlobe = (function () {
             setRoadWeather: 'ROAD WEATHER', setMessageSigns: 'SIGN', setTrafficIncidents: 'INCIDENT',
             setConvergence: 'SIGNALS', setSatellites: 'SATELLITE', setHazards: 'HAZARD', setInternetOutages: 'INTERNET',
             setAirportStatus: 'AIRPORT', setChokepoints: 'CHOKEPOINT', setWeatherWarnings: 'WARNINGS', setTravelAdvice: 'TRAVEL', setFireHotspots: 'FIRE', setConflict: 'CONFLICT',
-            setHumanitarian: 'HUMANITARIAN', setMapNotes: 'NOTE', setPhoto: 'PHOTO'
+            setHumanitarian: 'HUMANITARIAN', setMapNotes: 'NOTE', setPhoto: 'PHOTO', setCaseCountries: 'CASE COUNTRY'
         };
         const openNativeChoices = function (group) {
             const items = (group && group.items) || [];
@@ -6694,7 +6805,9 @@ window.tacticalGlobe = (function () {
             'setSatellites', 'clearSatellites', 'setTravelAdvice', 'clearTravelAdvice',
             'setFireHotspots', 'clearFireHotspots', 'setConflict', 'clearConflict',
             'setHumanitarian', 'clearHumanitarian', 'setWeatherSnapshot', 'focusLayer', 'splitSatelliteScene',
-            'setPhoto', 'clearPhoto', 'setSurveillance', 'clearSurveillance', 'setRailways', 'setShadowBand', 'clearShadowBand'
+            'setPhoto', 'clearPhoto', 'setSurveillance', 'clearSurveillance', 'setRailways', 'setShadowBand', 'clearShadowBand',
+            'setSubmarineCables', 'clearSubmarineCables', 'setC2Servers', 'clearC2Servers',
+            'setCaseCountries', 'clearCaseCountries'
         ]);
 
         // Ops that also draw page HTML (not the map) keep running on the page: the weather panel

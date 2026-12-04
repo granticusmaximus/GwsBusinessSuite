@@ -35,7 +35,9 @@ public enum ThreatCheckScope
     Assets = 1,
     Stack = 2,
     Dependencies = 4,
-    All = Assets | Stack | Dependencies
+    // New public pastes naming a watched domain (04-12-26); every monitor tick.
+    Pastes = 8,
+    All = Assets | Stack | Dependencies | Pastes
 }
 
 public sealed record WatchAssetView(Guid Id, string Value, string Kind, string? Label, DateTimeOffset? LastCheckedAt, string? LastError, int OpenFindings);

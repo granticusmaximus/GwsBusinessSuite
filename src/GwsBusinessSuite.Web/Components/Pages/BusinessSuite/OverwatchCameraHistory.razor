@@ -1,0 +1,71 @@
+@using GwsBusinessSuite.Infrastructure.Services
+@inject CameraWatchService CameraWatch
+@inject CameraWatchFrameStore Frames
+@inject TimeProvider Time
+
+<div class="tg-sun-tool">
+    <button type="button" class="tg-toggle" aria-expanded="@(_open ? "true" : "false")" @onclick="LoadAsync">Watched camera keyframes</button>
+    @if (_open)
+    {
+    <p class="tg-favorites-empty">Up to 90 days. Camera Watch saves one image per six-hour period while it is running.</p>
+    @if (_cameras is { Count: > 0 })
+    {
+        <label>
+            Camera
+            <select class="tg-input" @bind="_camera" @bind:after="SelectCamera">
+                <option value="">Choose a camera</option>
+                @foreach (var camera in _cameras)
+                {
+                    <option value="@camera.Id">@camera.Name</option>
+                }
+            </select>
+        </label>
+        @if (_timestamps.Count > 0)
+        {
+            <label>
+                Captured
+                <select class="tg-input" @bind="_captured">
+                    @foreach (var timestamp in _timestamps)
+                    {
+                        <option value="@timestamp">@DateTimeOffset.FromUnixTimeSeconds(timestamp).ToLocalGwsDateTime()</option>
+                    }
+                </select>
+            </label>
+            <img class="img-fluid" src="@($"/admin/api/overwatch/camera-keyframes?camera={Uri.EscapeDataString(_camera)}&captured={_captured}")" alt="Saved watched-camera keyframe" />
+        }
+        else if (_camera.Length > 0)
+        {
+            <p role="status">No saved keyframes for this camera yet.</p>
+        }
+    }
+    else if (_cameras is not null)
+    {
+        <p role="status">No snapshot cameras are on your watch list.</p>
+    }
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public string Username { get; set; } = string.Empty;
+    private IReadOnlyList<WatchedCamera>? _cameras;
+    private IReadOnlyList<long> _timestamps = [];
+    private string _camera = string.Empty;
+    private long _captured;
+    private bool _loading;
+    private bool _open;
+
+    private async Task LoadAsync()
+    {
+        _open = !_open;
+        if (!_open || _cameras is not null || _loading) return;
+        _loading = true;
+        try { _cameras = await CameraWatch.GetWatchListAsync(Username); }
+        finally { _loading = false; }
+    }
+
+    private void SelectCamera()
+    {
+        _timestamps = _camera.Length == 0 ? [] : Frames.ListKeyframes(Username, _camera, Time.GetUtcNow());
+        _captured = _timestamps.FirstOrDefault();
+    }
+}

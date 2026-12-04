@@ -50,6 +50,10 @@
 @inject GwsBusinessSuite.Application.Overwatch.SatelliteSceneService SatelliteSceneService
 @inject GwsBusinessSuite.Application.Overwatch.WaybackImageryService WaybackImagery
 @inject GwsBusinessSuite.Application.Overwatch.SurveillanceCameraService SurveillanceCameras
+@inject GwsBusinessSuite.Application.Overwatch.SubmarineCableService SubmarineCables
+@inject GwsBusinessSuite.Application.ThreatIntel.IMalwareFeedService MalwareFeeds
+@inject GwsBusinessSuite.Application.ThreatIntel.ISanctionsService Sanctions
+@inject IServiceScopeFactory ScopeFactory
 @inject GwsBusinessSuite.Infrastructure.Services.OverwatchViewBriefingPdf ViewBriefingPdf
 @inject GwsBusinessSuite.Application.LiveLayers.SpaceWeatherService SpaceWeatherService
 @inject GwsBusinessSuite.Infrastructure.Services.SatelliteService SatelliteService
@@ -290,6 +294,20 @@
                         @onclick="ToggleConflictAsync">
                     <span class="tg-row-name">CONFLICT</span><span class="tg-row-state">@(_conflictOn ? "ON" : "OFF")</span><span class="tg-switch" aria-hidden="true"></span>
                 </button>
+                <button type="button" data-tg-toggle="c2" class="tg-toggle tg-layer-row @(_c2On ? "tg-toggle-on" : "")"
+                        title="Botnet command-and-control servers abuse.ch's Feodo Tracker lists, one pin per hosting country; click for the malware families and servers"
+                        @onclick="ToggleC2Async">
+                    <span class="tg-row-name">BOTNET C2</span>@if (_c2On && _c2Count > 0) { <span class="tg-row-count">@_c2Count.ToString("N0", System.Globalization.CultureInfo.InvariantCulture)</span> }<span class="tg-row-state">@(_c2On ? "ON" : "OFF")</span><span class="tg-switch" aria-hidden="true"></span>
+                </button>
+                <button type="button" data-tg-toggle="case-countries" class="tg-toggle tg-layer-row @(_caseCountriesOn ? "tg-toggle-on" : "")"
+                        title="Country hints from your own Threat Intelligence cases"
+                        aria-pressed="@(_caseCountriesOn ? "true" : "false")" disabled="@_caseCountriesLoading"
+                        @onclick="ToggleCaseCountriesAsync">
+                    <span class="tg-row-name">MY CASE COUNTRIES</span>
+                    @if (_caseCountriesOn && !_caseCountriesLoading) { <span class="tg-row-count">@_caseCountryCount</span> }
+                    <span class="tg-row-state">@(_caseCountriesLoading ? "LOADING" : _caseCountriesOn ? "ON" : "OFF")</span>
+                    <span class="tg-switch" aria-hidden="true"></span>
+                </button>
                 <button type="button" data-tg-toggle="travel" class="tg-toggle tg-layer-row @(_travelOn ? "tg-toggle-on" : "")"
                         title="The US State Department's travel advice: countries at level 2 (increased caution), 3 (reconsider travel) and 4 (do not travel), shaded and pinned"
                         @onclick="ToggleTravelAsync">
@@ -404,6 +422,10 @@
                 <button type="button" data-tg-toggle="railways" class="tg-toggle tg-layer-row @(_railwaysOn ? "tg-toggle-on" : "")"
                         title="Railway lines, stations, yards and signals worldwide (OpenRailwayMap, OpenStreetMap data)" @onclick="ToggleRailwaysAsync">
                     <span class="tg-row-name">RAILWAYS</span><span class="tg-row-state">@(_railwaysOn ? "ON" : "OFF")</span><span class="tg-switch" aria-hidden="true"></span>
+                </button>
+                <button type="button" data-tg-toggle="cables" class="tg-toggle tg-layer-row @(_cablesOn ? "tg-toggle-on" : "")"
+                        title="Every submarine internet and power cable, each in its own colour; click one for its name and details (TeleGeography Submarine Cable Map)" @onclick="ToggleCablesAsync">
+                    <span class="tg-row-name">SUBMARINE CABLES</span><span class="tg-row-state">@(_cablesOn ? "ON" : "OFF")</span><span class="tg-switch" aria-hidden="true"></span>
                 </button>
                 <button type="button" data-tg-toggle="surveillance" class="tg-toggle tg-layer-row @(_surveillanceOn ? "tg-toggle-on" : "")"
                         title="CCTV cameras and licence-plate readers mapped by OpenStreetMap volunteers, with who runs them and which way they face. City-sized views and closer." @onclick="ToggleSurveillanceAsync">
@@ -551,6 +573,30 @@
                             <strong>@name.ToUpperInvariant()</strong> · @source ·
                             @(loads is { } l ? GwsBusinessSuite.Web.OverwatchLayerCatalog.Describe(l) + " · " : string.Empty)
                             @(problem is { } p ? $"LAST PROBLEM {p.At.ToGwsTime()}: {p.Message}" : "no problems since this page opened")
+                        </div>
+                    }
+                </div>
+            }
+            <button type="button" class="tg-toggle" aria-pressed="@(_sweepOn ? "true" : "false")" @onclick="ToggleSweepAsync">SWEPT AREA GRID</button>
+            @if (_sweepOn)
+            {
+                <div class="tg-sun-tool">
+                    <div class="tg-favorites-empty" role="status">@_sweepMessage</div>
+                    <label class="tg-favorites-empty">
+                        ROWS AND COLUMNS
+                        <input class="tg-input" type="number" min="2" max="8" @bind="_sweepDivisions" />
+                    </label>
+                    <button type="button" class="tg-toggle" @onclick="StartSweepAsync">PICK TWO CORNERS</button>
+                    @if (_sweepGrid is { } grid)
+                    {
+                        <div class="tg-hazard-summary">@_sweptCells.Count of @grid.Cells.Count marked swept. Rows start at the north edge and columns at the west edge.</div>
+                        <div class="tg-layer-buttons">
+                            @foreach (var cell in grid.Cells)
+                            {
+                                <button type="button" class="tg-toggle @(_sweptCells.Contains(cell.Label) ? "tg-toggle-on" : "")"
+                                        aria-pressed="@(_sweptCells.Contains(cell.Label) ? "true" : "false")"
+                                        @onclick="() => ToggleSweepCellAsync(cell.Label)">@cell.Label</button>
+                            }
                         </div>
                     }
                 </div>
@@ -1195,11 +1241,19 @@
                         </label>
                         <div class="tg-route-row">
                             <button type="button" disabled="@(_routeStops.Count >= GwsBusinessSuite.Application.RouteWatch.RouteWatchService.MaxStops)" @onclick="AddStop">+ STOP</button>
+                            @if (_routeStops.Count(s => !string.IsNullOrWhiteSpace(s)) >= 4)
+                            {
+                                <button type="button" disabled="@_routeBusy" title="Reorder the stops between start and destination for the shortest drive" @onclick="OrderStopsAsync">BEST ORDER</button>
+                            }
                             <button type="submit" disabled="@(_routeBusy || _routeStops.Count(s => !string.IsNullOrWhiteSpace(s)) < 2)">
                                 @(_routeBusy ? "ROUTING..." : "WATCH ROUTE")
                             </button>
                         </div>
                     </form>
+                    @if (!string.IsNullOrEmpty(_stopOrderMessage))
+                    {
+                        <div class="tg-favorites-empty" role="status">@_stopOrderMessage</div>
+                    }
                     <form class="tg-route-form" @onsubmit="SaveTripAsync" @onsubmit:preventDefault>
                         <div class="tg-route-row">
                             <input aria-label="Trip name" placeholder="NAME THIS TRIP" maxlength="80" value="@_tripName" @oninput="e => _tripName = e.Value?.ToString() ?? string.Empty" />
@@ -1606,6 +1660,7 @@
                             </ul>
                         }
                     }
+                    <OverwatchCameraHistory Username="@_username" />
                     <div class="tg-coverage-panel-header">WATCHED AREAS</div>
                     <form class="tg-route-form" @onsubmit="AddAreaAsync" @onsubmit:preventDefault>
                         <input aria-label="Area name" placeholder="NAME FOR THE CURRENT VIEW" maxlength="80" value="@_areaName" @oninput="e => _areaName = e.Value?.ToString() ?? string.Empty" />
@@ -1766,6 +1821,9 @@
 @code {
     // "v" for "view" - a Base64Url-encoded SharedGridView (see SharedGridViewCodec), read the
     // same way Login.razor reads its own query parameters.
+    [SupplyParameterFromQuery(Name = "at")]
+    public string? LinkedPhotoLocation { get; set; }
+
     [SupplyParameterFromQuery(Name = "v")]
     public string? SharedViewToken { get; set; }
 
@@ -1960,6 +2018,9 @@
             await WatchRouteAsync();
             StateHasChanged();
         }
+
+        if (GwsBusinessSuite.Application.Overwatch.AnalystGeometry.TryCoordinates(LinkedPhotoLocation) is { } location)
+            await FlyToPointAsync(location.Lat, location.Lon);
 
         var sharedView = SharedGridViewCodec.TryDecode(SharedViewToken);
         if (sharedView is not null)
@@ -3110,9 +3171,9 @@
     private int ActiveLayerCount => LayerStates.Count(on => on);
     private int LayerTotal => LayerStates.Length;
 
-    // Every on/off layer the sidebar counts ("26 · 3 ON").
+    // Every on/off layer the sidebar counts.
     private bool[] LayerStates =>
-        new[] { _radarOn, _alertsOn, _incidentsOn, _worldNewsOn, _hazardsOn, _signsOn, _roadWeatherOn, _aircraftOn, _airQualityOn, _shipsOn, _outagesOn, _internetOn, _convergenceOn, _airportsOn, _wmoOn, _auroraOn, _satellitesOn, _cityTrafficOn, _liveFlowOn, _hideUnhealthy, _liveVideoOnly, _selectModeOn, _travelOn, _firesOn, _conflictOn, _humanitarianOn };
+        new[] { _radarOn, _alertsOn, _incidentsOn, _worldNewsOn, _hazardsOn, _signsOn, _roadWeatherOn, _aircraftOn, _airQualityOn, _shipsOn, _outagesOn, _internetOn, _convergenceOn, _airportsOn, _wmoOn, _auroraOn, _satellitesOn, _cityTrafficOn, _liveFlowOn, _hideUnhealthy, _liveVideoOnly, _selectModeOn, _travelOn, _firesOn, _conflictOn, _humanitarianOn, _caseCountriesOn };
 
     private async Task SelectPanelTabAsync(string tab, bool keepOpen = false)
     {
@@ -3179,6 +3240,7 @@
             await JS.InvokeVoidAsync("tacticalGlobe.cancelPickPoint", "tg-viewport");
             return;
         }
+        _sweepPicking = false;
         await CancelPickAsync();
         _streetPicking = true;
         await JS.InvokeVoidAsync("tacticalGlobe.startPickPoint", "tg-viewport");
@@ -3792,6 +3854,7 @@
 
     private async Task StartNoteAsync(string kind)
     {
+        _sweepPicking = false;
         await CancelPickAsync();
         _noteMessage = null;
         _noteDraft = new NoteDraft { Kind = kind, Picking = true };
@@ -3819,6 +3882,7 @@
     private async Task RestartNotePickAsync()
     {
         if (_noteDraft is not { } draft) return;
+        _sweepPicking = false;
         draft.Picking = true;
         await JS.InvokeVoidAsync("tacticalGlobe.startPickPoint", "tg-viewport");
     }
@@ -4050,6 +4114,7 @@
             await CancelPickAsync();
             return;
         }
+        _sweepPicking = false;
         _streetPicking = false;
         _pickingStop = index;
         await JS.InvokeVoidAsync("tacticalGlobe.startPickPoint", "tg-viewport");
@@ -4073,6 +4138,7 @@
             _streetPicking = false;
             return ShowStreetViewAsync(latitude, longitude);
         }
+        if (_sweepPicking && _pickingStop is null) return AddSweepCornerAsync((latitude, longitude));
         if (_pickingStop is { } index && index < _routeStops.Count)
         {
             _routeStops[index] = string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{latitude:0.#####}, {longitude:0.#####}");
@@ -4080,6 +4146,39 @@
         _pickingStop = null;
         StateHasChanged();
         return Task.CompletedTask;
+    }
+
+    private string? _stopOrderMessage;
+
+    // Reorders the stops between start and destination for the shortest drive, then routes it.
+    private async Task OrderStopsAsync()
+    {
+        _routeBusy = true;
+        _stopOrderMessage = null;
+        try
+        {
+            var stops = _routeStops.Where(s => !string.IsNullOrWhiteSpace(s)).ToList();
+            var result = await RouteWatchService.OrderStopsAsync(stops);
+            if (result.Error is not null)
+            {
+                _stopOrderMessage = result.Error;
+                return;
+            }
+            if (result.Ordered.SequenceEqual(stops))
+            {
+                _stopOrderMessage = "These stops are already in the shortest order.";
+                return;
+            }
+            _routeStops.Clear();
+            _routeStops.AddRange(result.Ordered);
+            _stopOrderMessage = string.Create(System.Globalization.CultureInfo.InvariantCulture,
+                $"Reordered: {result.OrderedMiles:N0} mi instead of {result.CurrentMiles:N0} mi (saves {result.SavedMiles:N0} mi).");
+        }
+        finally
+        {
+            _routeBusy = false;
+        }
+        await WatchRouteAsync();
     }
 
     private async Task WatchRouteAsync()
@@ -4904,9 +5003,86 @@
     private bool _measureOn;
     private readonly List<(double Lat, double Lon)> _measurePoints = [];
     private string _measureRings = string.Empty;
+    private bool _sweepOn;
+    private bool _sweepPicking;
+    private int _sweepDivisions = 4;
+    private (double Lat, double Lon)? _sweepCorner;
+    private GwsBusinessSuite.Application.Overwatch.SweptAreaGrid? _sweepGrid;
+    private readonly HashSet<string> _sweptCells = new(StringComparer.Ordinal);
+    private string _sweepMessage = "Choose two opposite corners to draw a grid.";
+
+    private async Task ToggleSweepAsync()
+    {
+        _sweepOn = !_sweepOn;
+        if (_sweepOn)
+        {
+            if (_measureOn) await ToggleMeasureAsync();
+        }
+        else
+        {
+            if (_sweepPicking) await JS.InvokeVoidAsync("tacticalGlobe.cancelPickPoint", "tg-viewport");
+            _sweepPicking = false;
+            _sweepCorner = null;
+            _sweepGrid = null;
+            _sweptCells.Clear();
+            _sweepMessage = "Choose two opposite corners to draw a grid.";
+            await JS.InvokeVoidAsync("tacticalGlobe.clearMeasure", "tg-viewport");
+        }
+    }
+
+    private async Task StartSweepAsync()
+    {
+        _streetPicking = false;
+        _pickingStop = null;
+        if (_noteDraft is { } draft) draft.Picking = false;
+        _sweepCorner = null;
+        _sweepPicking = true;
+        _sweepMessage = "Click the first corner on the map.";
+        await JS.InvokeVoidAsync("tacticalGlobe.startPickPoint", "tg-viewport");
+    }
+
+    private async Task AddSweepCornerAsync((double Lat, double Lon) point)
+    {
+        if (_sweepCorner is not { } first)
+        {
+            _sweepCorner = point;
+            _sweepMessage = "Click the opposite corner.";
+            await JS.InvokeVoidAsync("tacticalGlobe.startPickPoint", "tg-viewport");
+        }
+        else
+        {
+            _sweepPicking = false;
+            if (GwsBusinessSuite.Application.Overwatch.SweptAreaGrid.Between(first, point, _sweepDivisions) is { } grid)
+            {
+                _sweepGrid = grid;
+                _sweptCells.Clear();
+                _sweepMessage = "Mark cells swept as you review them.";
+                await DrawSweepAsync();
+            }
+            else _sweepMessage = "Choose distinct opposite corners and a grid between 2 and 8.";
+        }
+        StateHasChanged();
+    }
+
+    private async Task ToggleSweepCellAsync(string label)
+    {
+        if (!_sweptCells.Add(label)) _sweptCells.Remove(label);
+        await DrawSweepAsync();
+    }
+
+    private async Task DrawSweepAsync()
+    {
+        if (_sweepGrid is { } grid)
+            await JS.InvokeVoidAsync("tacticalGlobe.setMeasure", "tg-viewport", new
+            {
+                lines = grid.Lines.Concat(grid.Cells.Where(cell => _sweptCells.Contains(cell.Label))
+                    .SelectMany(cell => cell.SweepMark)).ToArray()
+            });
+    }
 
     private async Task ToggleMeasureAsync()
     {
+        if (_sweepOn && !_measureOn) await ToggleSweepAsync();
         _measureOn = !_measureOn;
         if (_measureOn) await JS.InvokeVoidAsync("tacticalGlobe.startPickPoint", "tg-viewport");
         else await ClearMeasureAsync(keepArmed: false);
@@ -5256,6 +5432,92 @@
         await JS.InvokeVoidAsync("tacticalGlobe.setRailways", "tg-viewport", _railwaysOn);
     }
 
+    // ---- Botnet C2 servers (04-12-26): abuse.ch Feodo Tracker, by hosting country. ----
+    private bool _c2On;
+    private int _c2Count;
+
+    private async Task ToggleC2Async()
+    {
+        _c2On = !_c2On;
+        if (!_c2On)
+        {
+            _c2Count = 0;
+            await JS.InvokeVoidAsync("tacticalGlobe.clearC2Servers");
+            return;
+        }
+        try
+        {
+            var servers = await MalwareFeeds.GetBotnetC2ServersAsync();
+            if (!_c2On) return;
+            _c2Count = servers.Count;
+            await JS.InvokeVoidAsync("tacticalGlobe.setC2Servers",
+                HazardPayload(GwsBusinessSuite.Infrastructure.Services.BotnetC2Pins.Pins(servers, GwsBusinessSuite.Infrastructure.Services.WorldNewsPlaces.Instance)));
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            Logger.LogWarning(ex, "Overwatch botnet C2 layer failed"); NoteLayerProblem("botnet c2", ex);
+        }
+    }
+
+    private bool _caseCountriesOn;
+    private bool _caseCountriesLoading;
+    private int _caseCountryCount;
+
+    private async Task ToggleCaseCountriesAsync()
+    {
+        if (_caseCountriesLoading) return;
+        _caseCountriesLoading = true;
+        try
+        {
+            if (_caseCountriesOn)
+            {
+                await JS.InvokeVoidAsync("tacticalGlobe.clearCaseCountries");
+                _caseCountriesOn = false;
+                return;
+            }
+
+            await using var scope = ScopeFactory.CreateAsyncScope();
+            var cases = scope.ServiceProvider.GetRequiredService<GwsBusinessSuite.Application.ThreatIntel.IThreatCaseService>();
+            var pins = await cases.ListCountryPinsAsync(_username);
+            await JS.InvokeVoidAsync("tacticalGlobe.setCaseCountries", HazardPayload(pins));
+            _caseCountryCount = pins.Count;
+            _caseCountriesOn = true;
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "Overwatch case countries layer failed");
+            NoteLayerProblem("my case countries", ex);
+        }
+        finally
+        {
+            _caseCountriesLoading = false;
+        }
+    }
+
+    // ---- Submarine cables (04-12-26): TeleGeography's cable map, sent once per toggle. ----
+    private bool _cablesOn;
+
+    private async Task ToggleCablesAsync()
+    {
+        _cablesOn = !_cablesOn;
+        if (!_cablesOn)
+        {
+            await JS.InvokeVoidAsync("tacticalGlobe.clearSubmarineCables", "tg-viewport");
+            return;
+        }
+        try
+        {
+            var cables = await SubmarineCables.AllAsync();
+            if (!_cablesOn) return;
+            await JS.InvokeVoidAsync("tacticalGlobe.setSubmarineCables", "tg-viewport",
+                cables.Select(c => new { id = c.Id, name = c.Name, color = c.Color, lines = c.Lines }));
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            Logger.LogWarning(ex, "Overwatch submarine cable layer failed"); NoteLayerProblem("submarine cables", ex);
+        }
+    }
+
     // ---- Mapped surveillance (04-12-26): OpenStreetMap cameras and plate readers in view. ----
     private bool _surveillanceOn;
     private bool _surveillanceZoomIn;
@@ -5497,8 +5759,29 @@
         catch (OperationCanceledException) { }
     }
 
+    // Sanctioned vessel names (04-12-26), loaded in the background the first time ships are shown
+    // (the three lists take about 30 seconds); flags appear from the next ship refresh.
+    private IReadOnlyDictionary<string, GwsBusinessSuite.Application.ThreatIntel.SanctionsMatch>? _listedVessels;
+    private bool _listedVesselsLoading;
+
+    private void LoadListedVesselsInBackground()
+    {
+        if (_listedVessels is not null || _listedVesselsLoading) return;
+        _listedVesselsLoading = true;
+        _ = Task.Run(async () =>
+        {
+            try { _listedVessels = await Sanctions.ListedVesselsAsync(); }
+            catch (Exception ex) when (ex is not OperationCanceledException) { Logger.LogInformation(ex, "Sanctioned vessel names couldn't be loaded for the ships layer"); }
+            finally { _listedVesselsLoading = false; }
+        });
+    }
+
+    private GwsBusinessSuite.Application.ThreatIntel.SanctionsMatch? SanctionedVessel(string? name) =>
+        _listedVessels is { } listed && listed.TryGetValue(GwsBusinessSuite.Infrastructure.Services.SanctionsService.VesselKey(name), out var match) ? match : null;
+
     private async Task PushShipsAsync()
     {
+        LoadListedVesselsInBackground();
         try
         {
             var result = await ShipService.GetAsync(_lastBbox);
@@ -5509,9 +5792,12 @@
             await JS.InvokeVoidAsync("tacticalGlobe.setShips", "tg-viewport", result.Ships.Select(s => new
             {
                 id = s.Mmsi, name = s.Name, lat = s.Latitude, lon = s.Longitude, speedKnots = s.SpeedKnots,
-                heading = s.HeadingDegrees ?? s.CourseDegrees, type = s.ShipType, destination = s.Destination
+                heading = s.HeadingDegrees ?? s.CourseDegrees, type = s.ShipType, destination = s.Destination,
+                sanctioned = SanctionedVessel(s.Name) is { } listed ? $"{listed.List} SANCTIONS" : null
             }));
-            _shipSummary = result.Note ?? $"SHIPS {result.Ships.Count} (updated {DateTimeOffset.Now.ToGwsTime()})";
+            var flagged = result.Ships.Where(s => SanctionedVessel(s.Name) is not null).Select(s => s.Name).Distinct().ToList();
+            _shipSummary = result.Note ?? $"SHIPS {result.Ships.Count} (updated {DateTimeOffset.Now.ToGwsTime()})"
+                + (flagged.Count > 0 ? $" · NAME MATCHES A SANCTIONED VESSEL: {string.Join(", ", flagged.Take(3))}{(flagged.Count > 3 ? "…" : "")} (check the IMO number)" : "");
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

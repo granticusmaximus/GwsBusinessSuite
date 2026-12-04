@@ -1,6 +1,8 @@
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text.Json;
 using GwsBusinessSuite.Application.Abstractions;
+using GwsBusinessSuite.Application.Hazards;
 using GwsBusinessSuite.Application.ThreatIntel;
 using GwsBusinessSuite.Application.Wiki;
 using GwsBusinessSuite.Domain.Entities;
@@ -22,6 +24,40 @@ public sealed class ThreatCaseService(
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
     private const long MaxEvidenceBytes = ThreatCaseLimits.MaxEvidenceBytes;
+
+    public async Task<IReadOnlyList<HazardFeature>> ListCountryPinsAsync(
+        string username, CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(username)) return [];
+
+        var snapshots = await (
+            from threatCase in dbContext.ThreatCases.AsNoTracking()
+            join entry in dbContext.ThreatCaseEntries.AsNoTracking() on threatCase.Id equals entry.CaseId
+            join investigation in dbContext.ThreatInvestigations.AsNoTracking() on entry.InvestigationId equals (Guid?)investigation.Id
+            where threatCase.CreatedBy == username && entry.Kind == ThreatCaseEntryKinds.Indicator
+            select new { threatCase.Id, investigation.ResultJson }).ToListAsync(cancellationToken);
+
+        // Saved IP reputation and registry data give country hints only. Send counts to the
+        // renderer, without any case titles, addresses or investigation contents.
+        return snapshots.Select(row =>
+            {
+                var snapshot = Deserialize(row.ResultJson);
+                var places = WorldNewsPlaces.Instance;
+                var country = places.Country(snapshot?.Domain?.IpReputation?.CountryCode?.Trim())
+                    ?? places.Country(snapshot?.Network?.Country?.Trim());
+                return (CaseId: row.Id, Country: country);
+            })
+            .Where(row => row.Country is not null)
+            .GroupBy(row => row.Country!)
+            .OrderBy(group => group.Key.Name, StringComparer.Ordinal)
+            .Select(group =>
+            {
+                var count = group.Select(row => row.CaseId).Distinct().Count();
+                return new HazardFeature($"case-country-{group.Key.Code}", HazardKinds.CaseCountry, group.Key.Name,
+                    string.Create(CultureInfo.InvariantCulture, $"{count} of your cases have a saved country hint here. The marker shows the country centre."),
+                    group.Key.Latitude, group.Key.Longitude, "minor", "", null);
+            }).ToList();
+    }
 
     public async Task<IReadOnlyList<ThreatCaseSummary>> ListAsync(string username, CancellationToken cancellationToken = default)
     {

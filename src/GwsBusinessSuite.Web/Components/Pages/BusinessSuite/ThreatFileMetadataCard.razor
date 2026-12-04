@@ -1,0 +1,71 @@
+@using System.Globalization
+@using GwsBusinessSuite.Application.ThreatIntel
+@inject IFileMetadataService Metadata
+
+<section class="card">
+    <div class="card-header"><h2 class="threat-intel-card-title">File metadata and image analysis</h2></div>
+    <div class="card-body">
+        <label for="threat-metadata-file" class="form-label">JPEG, PNG, PDF, DOCX, XLSX or PPTX (up to 30 MB)</label>
+        <InputFile id="threat-metadata-file" class="form-control" accept=".jpg,.jpeg,.png,.pdf,.docx,.xlsx,.pptx"
+                   disabled="@_busy" OnChange="AnalyzeAsync" />
+        @if (_busy)
+        {
+            <LoadingIndicator Message="Reading file metadata…" />
+        }
+        @if (_error is not null)
+        {
+            <p role="alert" class="text-danger mt-2">@_error</p>
+        }
+        @if (_report is { } report)
+        {
+            <p class="mt-2 text-break"><strong>@report.FileName</strong> · @report.Kind · @report.Size.ToString("N0", CultureInfo.InvariantCulture) bytes</p>
+            <dl>
+                <dt>SHA-256</dt><dd class="text-break"><code>@report.Sha256</code></dd>
+                @foreach (var field in report.Fields)
+                {
+                    <dt>@field.Name</dt><dd class="text-break">@field.Value</dd>
+                }
+            </dl>
+            @if (report.Latitude is { } lat && report.Longitude is { } lon)
+            {
+                <a href="@string.Create(CultureInfo.InvariantCulture, $"/admin/osint?at={lat:R},{lon:R}")" data-enhance-nav="false">Show embedded GPS in Overwatch</a>
+            }
+            @if (report.ElaPngBase64 is { } ela)
+            {
+                <h3 class="h6 mt-3">JPEG error level analysis</h3>
+                <img class="img-fluid" src="@($"data:image/png;base64,{ela}")" alt="Difference between the image and its JPEG recompression" />
+            }
+            @foreach (var note in report.Notes)
+            {
+                <p class="small mt-2 mb-0">@note</p>
+            }
+        }
+    </div>
+</section>
+
+@code {
+    private bool _busy;
+    private string? _error;
+    private FileMetadataReport? _report;
+
+    private async Task AnalyzeAsync(InputFileChangeEventArgs args)
+    {
+        if (_busy) return;
+        _busy = true;
+        _report = null;
+        _error = null;
+        try
+        {
+            await using var source = args.File.OpenReadStream(IFileMetadataService.MaxBytes);
+            using var bytes = new MemoryStream();
+            await source.CopyToAsync(bytes);
+            var content = bytes.ToArray();
+            _report = await Task.Run(() => Metadata.Analyze(content, args.File.Name));
+        }
+        catch (Exception ex) when (ex is IOException or ArgumentException or InvalidOperationException)
+        {
+            _error = "The file could not be read. Check the format and the 30 MB size limit.";
+        }
+        finally { _busy = false; }
+    }
+}

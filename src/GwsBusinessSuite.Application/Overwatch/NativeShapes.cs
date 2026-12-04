@@ -40,6 +40,8 @@ public static class NativeShapes
         "splitSatelliteScene",
         // Railway tiles and the shadow-geolocation band (04-12-26): the Apple map fallback doesn't draw these.
         "setRailways", "setShadowBand",
+        // Submarine cables (04-12-26): drawn on the globe only.
+        "setSubmarineCables", "clearSubmarineCables",
     };
 
     private static readonly string[] PathKeys = ["path", "points", "positions", "polygon", "ring", "coordinates", "rings", "paths"];
@@ -393,6 +395,8 @@ public static class NativeShapes
             "setTravelAdvice" => "travel advisories",
             "setFireHotspots" => "fire hotspots",
             "setSurveillance" => "mapped cameras and plate readers",
+            "setC2Servers" => "countries hosting botnet C2 servers",
+            "setCaseCountries" => "countries linked to your cases",
             "setHumanitarian" => "humanitarian emergencies",
             "setAirportStatus" => "airports with delays",
             "setChokepoints" => "chokepoints",
@@ -442,6 +446,8 @@ public static class NativeShapes
             "setCameraPins" => new("camera.fill", MarkerTone.Green),
             "setCameraAlertHighlights" => new("camera.badge.ellipsis", MarkerTone.Red, true),
             "setAircraft" when !string.IsNullOrWhiteSpace(Text(item, "emergency")) => new("airplane.circle.fill", MarkerTone.Red, true),
+            // A ship whose name matches a sanctioned vessel (04-12-26).
+            "setShips" when !string.IsNullOrWhiteSpace(Text(item, "sanctioned")) => new("exclamationmark.octagon.fill", MarkerTone.Red, true),
             "setAircraft" => new("airplane", MarkerTone.Cyan),
             "setShips" => ShipMarker(type),
             "setWorldNews" => new("newspaper.fill", MarkerTone.Purple),
@@ -457,6 +463,8 @@ public static class NativeShapes
             "setTravelAdvice" => new("globe.americas.fill", severityTone, major),
             "setFireHotspots" => new("flame.fill", MarkerTone.Red, major),
             "setSurveillance" => new("video.fill", severityTone, major),
+            "setC2Servers" => new("server.rack", severityTone, major),
+            "setCaseCountries" => new("folder.fill", MarkerTone.Purple),
             "setConflict" => new(kind == "conflict-confirmed" ? "target" : "scope", MarkerTone.Red, major),
             "setHumanitarian" => new("cross.fill", MarkerTone.Red, major),
             "setSatellites" => new("antenna.radiowaves.left.and.right.circle.fill", MarkerTone.Cyan),

@@ -159,6 +159,14 @@ public static class NativeOverwatchOperations
     public const string SetRailways = "setRailways";
     public const string SetShadowBand = "setShadowBand";
     public const string ClearShadowBand = "clearShadowBand";
+    // Submarine cables (04-12-26); the Apple map fallback doesn't draw them.
+    public const string SetSubmarineCables = "setSubmarineCables";
+    public const string ClearSubmarineCables = "clearSubmarineCables";
+    // Botnet C2 servers by country (04-12-26).
+    public const string SetC2Servers = "setC2Servers";
+    public const string ClearC2Servers = "clearC2Servers";
+    public const string SetCaseCountries = "setCaseCountries";
+    public const string ClearCaseCountries = "clearCaseCountries";
 
     public static IReadOnlyList<string> All { get; } =
     [
@@ -173,7 +181,8 @@ public static class NativeOverwatchOperations
         ClearFireHotspots, SetConflict, ClearConflict, SetHumanitarian, ClearHumanitarian,
         SetHazards, ClearHazards, SetShips, SetCoverageMarkers, ClearCoverageMarkers, SetRoute,
         ClearRoute, SetRouteHighlights, SetRouteConditions, SetStreetViewMarker, ClearStreetViewMarker, FocusLayer,
-        SetPhoto, ClearPhoto, SplitSatelliteScene, SetSurveillance, ClearSurveillance, SetRailways, SetShadowBand, ClearShadowBand
+        SetPhoto, ClearPhoto, SplitSatelliteScene, SetSurveillance, ClearSurveillance, SetRailways, SetShadowBand, ClearShadowBand,
+        SetSubmarineCables, ClearSubmarineCables, SetC2Servers, ClearC2Servers, SetCaseCountries, ClearCaseCountries
     ];
 
     /// <summary>
@@ -186,6 +195,6 @@ public static class NativeOverwatchOperations
     {
         SetCameraPins, SetWorldNews, SetNewsShading, SetAircraft, SetRoadWeather, SetMessageSigns,
         SetTrafficIncidents, SetConvergence, SetSatellites, SetHazards, SetInternetOutages,
-        SetAirportStatus, SetChokepoints, SetWeatherWarnings, SetTravelAdvice, SetFireHotspots, SetConflict, SetHumanitarian, SetMapNotes, SetPhoto
+        SetAirportStatus, SetChokepoints, SetWeatherWarnings, SetTravelAdvice, SetFireHotspots, SetConflict, SetHumanitarian, SetMapNotes, SetPhoto, SetCaseCountries
     };
 }

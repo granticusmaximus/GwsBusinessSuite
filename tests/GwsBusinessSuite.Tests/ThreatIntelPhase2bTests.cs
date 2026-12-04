@@ -80,4 +80,21 @@ public sealed class ThreatIntelPhase2bTests
         ThreatInvestigationMarkdown.Build("1.2.3.4", "s", DateTimeOffset.UnixEpoch, "grant", snapshot)
             .Should().Contain("SANS ISC: 5 reports against 2 targets").And.Contain("scanning the internet, classified malicious");
     }
+
+    [Fact]
+    public void Ransomware_ParsesRansomLookAndMatchesWholeWords()
+    {
+        var victims = RansomwareLeakService.Parse("""
+            [{"post_title": "marinercapital.com", "discovered": "2026-12-04 19:21:36.323141", "description": "An investment firm.", "link": "/breaches#304fcf", "group_name": "scarlettgroup"},
+             {"post_title": "No date", "group_name": "x"}]
+            """);
+        var victim = victims.Single();
+        victim.Url.Should().Be("https://www.ransomlook.io/breaches#304fcf");
+        victim.Names("marinercapital.com").Should().BeTrue();
+        victim.Names("capital").Should().BeFalse("a word inside another doesn't count");
+        victim.Names("ab").Should().BeFalse("too short to match safely");
+
+        var signals = ThreatSignalStream.Build(new ThreatSignalInputs([], [], [], [], [], [], [], victims));
+        signals.Single().Title.Should().Be("marinercapital.com (claimed by scarlettgroup)");
+    }
 }

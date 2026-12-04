@@ -54,11 +54,10 @@ public sealed class ThreatMonitorBackgroundService(
         var now = timeProvider.GetUtcNow();
         var scopeToRun = DueChecks(settings.LastAssetCheckAt, settings.LastStackCheckAt, settings.LastDependencyCheckAt, now);
         var monitor = scope.ServiceProvider.GetRequiredService<IThreatMonitorService>();
-        if (scopeToRun != ThreatCheckScope.None)
-        {
-            var result = await monitor.RunChecksAsync(scopeToRun, ct);
+        var result = await monitor.RunChecksAsync(scopeToRun, ct);
+        // The paste watch alone runs every 15 minutes; it's logged only when it finds something.
+        if (scopeToRun != ThreatCheckScope.Pastes || result.NewFindings > 0)
             logger.LogInformation("Threat monitor ran {Scope}: {New} new, {Resolved} resolved finding(s).", scopeToRun, result.NewFindings, result.ResolvedFindings);
-        }
 
         if (DigestDue(settings.DigestEnabled, settings.DigestHourLocal, settings.LastDigestSentAt, now.ToLocalTime()))
         {
@@ -67,9 +66,10 @@ public sealed class ThreatMonitorBackgroundService(
         }
     }
 
+    // The paste watch runs every tick: the public gist list holds about 30 minutes of pastes.
     public static ThreatCheckScope DueChecks(DateTimeOffset? lastAssets, DateTimeOffset? lastStack, DateTimeOffset? lastDependencies, DateTimeOffset now)
     {
-        var scope = ThreatCheckScope.None;
+        var scope = ThreatCheckScope.Pastes;
         if (lastAssets is null || now - lastAssets >= AssetInterval) scope |= ThreatCheckScope.Assets;
         if (lastStack is null || now - lastStack >= StackInterval) scope |= ThreatCheckScope.Stack;
         if (lastDependencies is null || now - lastDependencies >= DependencyInterval) scope |= ThreatCheckScope.Dependencies;

@@ -80,6 +80,7 @@ public sealed class CameraWatchService(
         var reading = CameraConditions.Parse(modelOutput);
         var summary = Summary(reading);
         var now = timeProvider.GetUtcNow();
+        if (frame is { Length: > 0 }) frames.SaveKeyframe(username, cameraId, frame, now);
 
         await using var db = await dbContextFactory.CreateDbContextAsync(ct);
         var state = await db.OverwatchCameraWatchStates.FirstOrDefaultAsync(s => s.Username == username && s.CameraId == cameraId, ct);
@@ -182,7 +183,104 @@ public sealed class CameraWatchService(
 public sealed class CameraWatchFrameStore(string rootPath, ILogger<CameraWatchFrameStore> logger)
 {
     private const int MaxFrameBytes = 2 * 1024 * 1024;
+    public static readonly TimeSpan KeyframeRetention = TimeSpan.FromDays(90);
+    private const long KeyframeBudget = 500L * 1024 * 1024;
+    private const long SlotSeconds = 6 * 60 * 60;
+    private readonly object _keyframeGate = new();
+    private DateTimeOffset _nextKeyframeCleanup;
     private string Root => Path.Combine(rootPath, "_camera-watch");
+    private string KeyframeRoot => Path.Combine(Root, "keyframes");
+
+    public static string? KeyframeContentType(byte[] bytes) => bytes switch
+    {
+        [0xFF, 0xD8, 0xFF, ..] => "image/jpeg",
+        [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, ..] => "image/png",
+        [0x47, 0x49, 0x46, 0x38, ..] => "image/gif",
+        [0x52, 0x49, 0x46, 0x46, _, _, _, _, 0x57, 0x45, 0x42, 0x50, ..] => "image/webp",
+        _ => null
+    };
+
+    public void SaveKeyframe(string username, string cameraId, byte[] image, DateTimeOffset now)
+    {
+        if (image.Length > MaxFrameBytes || KeyframeContentType(image) is null) return;
+        var slot = now.ToUnixTimeSeconds() / SlotSeconds * SlotSeconds;
+        var folder = KeyframeFolder(username, cameraId);
+        lock (_keyframeGate)
+        {
+            try
+            {
+                Directory.CreateDirectory(folder);
+                // Keep the first frame in the time slot, with its actual capture time.
+                if (Directory.EnumerateFiles(folder, $"{slot}-*.frame").Any()) return;
+                Write(Path.Combine(folder, $"{slot}-{now.ToUnixTimeSeconds()}.frame"), image);
+                PruneKeyframes(now);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                logger.LogWarning(ex, "Camera watch: couldn't maintain keyframe history");
+            }
+        }
+    }
+
+    public IReadOnlyList<long> ListKeyframes(string username, string cameraId, DateTimeOffset now)
+    {
+        var folder = KeyframeFolder(username, cameraId);
+        lock (_keyframeGate)
+        {
+            if (!Directory.Exists(folder)) return [];
+            return Directory.EnumerateFiles(folder, "*.frame")
+                .Select(file => Timestamp(Path.GetFileName(file)))
+                .Where(at => at >= now - KeyframeRetention && at <= now)
+                .OrderDescending().Select(at => at.ToUnixTimeSeconds()).ToList();
+        }
+    }
+
+    public byte[]? ReadKeyframe(string username, string cameraId, long captured, DateTimeOffset now)
+    {
+        if (captured < (now - KeyframeRetention).ToUnixTimeSeconds() || captured > now.ToUnixTimeSeconds()) return null;
+        var slot = captured / SlotSeconds * SlotSeconds;
+        lock (_keyframeGate)
+            return Read(Path.Combine(KeyframeFolder(username, cameraId), $"{slot}-{captured}.frame"));
+    }
+
+    public void MaintainKeyframes(DateTimeOffset now)
+    {
+        lock (_keyframeGate)
+        {
+            if (now < _nextKeyframeCleanup || !Directory.Exists(KeyframeRoot)) return;
+            try
+            {
+                PruneKeyframes(now);
+                _nextKeyframeCleanup = now.AddHours(6);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                logger.LogWarning(ex, "Camera watch: couldn't expire old keyframes");
+            }
+        }
+    }
+
+    private void PruneKeyframes(DateTimeOffset now)
+    {
+        var files = new DirectoryInfo(KeyframeRoot).EnumerateFiles("*.frame", SearchOption.AllDirectories)
+            .OrderBy(file => Timestamp(file.Name)).ToList();
+        var total = files.Sum(file => file.Length);
+        foreach (var file in files)
+        {
+            if (Timestamp(file.Name) >= now - KeyframeRetention && total <= KeyframeBudget) break;
+            total -= file.Length;
+            file.Delete();
+        }
+    }
+
+    private string KeyframeFolder(string username, string cameraId) => Path.Combine(KeyframeRoot, Key(username), Key(cameraId));
+
+    private static DateTimeOffset Timestamp(string fileName)
+    {
+        var fields = Path.GetFileNameWithoutExtension(fileName).Split('-', 2);
+        return fields.Length == 2 && long.TryParse(fields[1], out var seconds) && seconds is >= 0 and <= 253402300799
+            ? DateTimeOffset.FromUnixTimeSeconds(seconds) : DateTimeOffset.MinValue;
+    }
 
     public void SaveLatest(string username, string cameraId, byte[] frame) =>
         Write(Path.Combine(Root, "latest", Key(username), Key(cameraId) + ".jpg"), frame);

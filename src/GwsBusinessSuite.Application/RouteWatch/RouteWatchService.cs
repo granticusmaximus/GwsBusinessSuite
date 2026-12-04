@@ -26,6 +26,13 @@ public sealed record RouteLeg(string From, string To, double DistanceMiles, doub
 // The resolved position of each stop (in order), so the globe can mark them.
 public sealed record RouteStop(string Label, double Latitude, double Longitude);
 
+// The stops in their shortest order, with the drive's length as typed and as reordered.
+public sealed record StopOrderResult(IReadOnlyList<string> Ordered, double CurrentMiles, double OrderedMiles, string? Error)
+{
+    public static StopOrderResult Failed(IReadOnlyList<string> stops, string error) => new(stops, 0, 0, error);
+    public double SavedMiles => Math.Max(0, CurrentMiles - OrderedMiles);
+}
+
 public sealed record RouteWatchResult(
     string From,
     string To,
@@ -157,6 +164,57 @@ public sealed class RouteWatchService(
 
         return new RouteWatchResult(from, to, miles, r.Seconds / 60, r.Path,
             ThinAlongRoute(routeCameras, MaxCameras), routeIncidents, routeAlerts, null, legs, routeStops, routeSigns, routeRoadWeather, steps);
+    }
+
+    // Best stop order (04-12-26): OSRM's trip service orders the stops between a fixed start and
+    // destination for the shortest drive (the public server answers it, checked that day). Also
+    // routes the stops as typed, so the saving can be shown. Needs at least two stops in between.
+    private const string OsrmTripUrl = "https://router.project-osrm.org/trip/v1/driving/";
+    private const string OsrmRouteOnlyUrl = "https://router.project-osrm.org/route/v1/driving/";
+
+    public async Task<StopOrderResult> OrderStopsAsync(IReadOnlyList<string> stops, CancellationToken cancellationToken = default)
+    {
+        var names = (stops ?? []).Select(s => (s ?? string.Empty).Trim()).Where(s => s.Length > 0).ToList();
+        if (names.Count < 4) return StopOrderResult.Failed(names, "Add at least two stops between the start and destination to reorder.");
+        if (names.Count > MaxStops) return StopOrderResult.Failed(names, $"A trip can have up to {MaxStops} stops.");
+        var points = await Task.WhenAll(names.Select(n => ResolveAsync(n, cancellationToken)));
+        for (var i = 0; i < names.Count; i++)
+            if (points[i] is null) return StopOrderResult.Failed(names, $"Couldn't find \"{names[i]}\".");
+        var coordinates = string.Join(';', points.Select(p => string.Create(CultureInfo.InvariantCulture, $"{p!.Longitude},{p.Latitude}")));
+        try
+        {
+            var tripJson = await httpClient.GetStringAsync($"{OsrmTripUrl}{coordinates}?source=first&destination=last&roundtrip=false&overview=false", cancellationToken);
+            var routeJson = await httpClient.GetStringAsync($"{OsrmRouteOnlyUrl}{coordinates}?overview=false", cancellationToken);
+            if (ParseOsrmTripOrder(tripJson, names.Count) is not { } trip || ParseOsrmRoute(routeJson) is not { } asTyped)
+                return StopOrderResult.Failed(names, "No drivable order was found for those stops.");
+            return new StopOrderResult(trip.Order.Select(i => names[i]).ToList(), asTyped.Meters / 1609.344, trip.Meters / 1609.344, null);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException && !cancellationToken.IsCancellationRequested)
+        {
+            logger.LogWarning(ex, "Route watch: OSRM trip ordering failed");
+            return StopOrderResult.Failed(names, "The routing service didn't answer. Try again in a moment.");
+        }
+    }
+
+    // OSRM trip: waypoints[i].waypoint_index is input i's place in the trip. Returns the input
+    // indexes in trip order and the trip's length, or null when the answer isn't a full ordering.
+    public static (IReadOnlyList<int> Order, double Meters)? ParseOsrmTripOrder(string json, int count)
+    {
+        using var doc = JsonDocument.Parse(json);
+        var root = doc.RootElement;
+        if (!root.TryGetProperty("code", out var code) || code.GetString() != "Ok") return null;
+        if (!root.TryGetProperty("waypoints", out var waypoints) || waypoints.GetArrayLength() != count) return null;
+        if (!root.TryGetProperty("trips", out var trips) || trips.GetArrayLength() != 1) return null;
+        var order = new int[count];
+        Array.Fill(order, -1);
+        var input = 0;
+        foreach (var waypoint in waypoints.EnumerateArray())
+        {
+            if (!waypoint.TryGetProperty("waypoint_index", out var place) || !place.TryGetInt32(out var at) || at < 0 || at >= count || order[at] != -1) return null;
+            order[at] = input++;
+        }
+        if (order[0] != 0 || order[^1] != count - 1) return null;
+        return (order, trips[0].GetProperty("distance").GetDouble());
     }
 
     // Drive mode's way around a closure. OSRM doesn't take "avoid this point", but for a single

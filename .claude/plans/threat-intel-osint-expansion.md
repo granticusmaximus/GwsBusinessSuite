@@ -105,9 +105,31 @@ they fit into the phases below:
   feeds, DNSBL via the server's resolver), ExposureScore, ThreatIdentityPanel in My exposure,
   browser-only Pwned Passwords (wwwroot/js/pwned-password.js; CSP connect-src allows
   api.pwnedpasswords.com). Hudson Rock dropped: 403 to automated requests (respect refusals).
-- [ ] Paste watch (not started): a background job polling paste.gg's public list and GitHub's
-  public gists (60 requests/hour unauthenticated) for watched domains, emails and identities,
-  raising ThreatMonitor findings. Both list endpoints were confirmed live 04-12-26.
+- [x] Paste watch (04-12-26): PasteWatchService reads every new public gist (newest 100 = about
+  30 min; the monitor ticks every 15) and paste.gg paste, PasteMatcher finds hosts/addresses under
+  watched domains (masked), ThreatMonitor raises "paste" events (ThreatCheckScope.Pastes, due every
+  tick). Watched domains only: identities are private per person and findings are shared.
+  Also fixed: the ransomware key now has family "ransomware-claim", an event closed by acknowledging.
+
+- [x] Ransomware victims (04-12-26): RansomLook /api/recent (ransomware.live's free API is retired)
+  as a Signals source, and ThreatMonitor raises a critical finding when a group claims a watched
+  domain or a stack vendor/product.
+- [x] Email analyzer (04-12-26): EmailAnalyzer (MimeKit) in the Toolbox; hops, SPF/DKIM/DMARC,
+  links, attachment hashes, warnings, indicators to Investigate.
+- [x] CVSS 3.1 calculator (04-12-26): CvssCalculator (FIRST equations) and ThreatCvssCard.
+- [x] Security news (04-12-26): SecurityNewsService, 7 key-less RSS feeds; SecurityNewsText keeps
+  only marked indicators (hashes, CVEs, wallets; defanged hosts/IPs; plain IPs from SANS ISC).
+  Signals source News; All shows only articles with non-CVE indicators.
+- [x] CIRCL MISP OSINT feed + ATT&CK tags (04-12-26): MispFeedService (manifest, 180 days, 25
+  events; actors, malware, techniques from galaxy tags); an event's to_ids attributes load on
+  demand (20 MB cap). Fixed on the way: the classifier read "443" as 0.0.1.187 (IPv4 shorthand).
+- [x] Server crash found by the gate (04-12-26): Wiki.razor/SentinelSidePane disposed their save
+  SemaphoreSlim while a save still held it; Release threw from a fire-and-forget task and ended the
+  process. Semaphores no longer disposed; ComponentSemaphoreGuardTests.
+
+- [x] Toolbox file metadata and ELA. Wired the parked EXIF reader, PNG text, PDF information,
+  Office document properties, and SkiaSharp JPEG recompression analysis. Toolbox supports an
+  Overwatch link for coordinates embedded in the file. Uploaded files are processed in memory.
 
 ## Handoff (04-12-26, end of session)
 
@@ -120,5 +142,27 @@ CIRCL MISP OSINT feed, Mastodon infosec chatter, security news RSS with IOC extr
 ATT&CK tagging); Toolbox (CVSS 3.1 calculator, photo check with ELA and metadata, document
 metadata); Terminal (host picker adding gws-ai through the web droplet, saved passive commands);
 Phase 5 Overwatch (all items listed above). JARM is out (needs hand-built TLS ClientHellos).
-- [ ] Phase 5: Overwatch (shadow geolocation, pin status/categories, KML/KMZ/GeoJSON, swept
-  grid, measuring, stop ordering, 90-day watched-camera keyframes, C2 layer).
+- [ ] Phase 5: Overwatch. Done: shadow geolocation, pin status/categories, KML/KMZ/GeoJSON,
+  measuring (already existed), BEST ORDER stop ordering (OSRM trip), SUBMARINE CABLES
+  (TeleGeography, CC BY-NC-SA), BOTNET C2 (Feodo by country), ship sanctions flag (OFAC/UK vessel
+  names on the ships layer), "what's here" (already existed: hover card via Overpass).
+  Continued (04-12-26): My Case Countries draws one country-centre pin with a count of the
+  signed-in owner's cases linked to that country by saved IP lookups. Pins carry no case titles
+  or indicator values. Cesium and native MapKit use the same marker data.
+  The focused case and renderer checks passed (88 tests). A Chrome fixture with a simulated
+  Mac host checked pin selection and clearing. Live MapKit interaction is pending.
+  The country-layer release gate passed both Release builds and all 5,370 tests
+  (report `release-20261204T221147Z.md`).
+
+### Continuation
+
+- [x] Swept-area grid with two map corners, selectable density, and completion marks shared
+  by the web and MapKit measurement renderers.
+- [x] Watched-camera keyframes with one capture per six-hour UTC slot, a 90-day age limit,
+  a separate storage budget, and access scoped to the camera watcher's account.
+- [x] Vision-model photo location with country-level hints using the configured GWS model.
+- [x] Public Mastodon #infosec RSS in the Signals News source.
+- [x] Terminal host picker and read-only command presets. The gws-ai option uses the web
+  droplet's existing SSH alias and requires a pinned host key on that droplet.
+- [ ] Final release gate for this continuation. Live vision-model quality, the production
+  SSH alias, and installed MapKit interactions are separate acceptance checks.
