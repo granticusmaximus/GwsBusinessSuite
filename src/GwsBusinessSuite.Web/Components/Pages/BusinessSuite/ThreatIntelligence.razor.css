@@ -342,3 +342,184 @@
         justify-content: center;
     }
 }
+
+/* Phase 2a (04-12-26): pivot links to other services, clickable result values, exploit list. */
+.threat-intel-pivots {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: .25rem .75rem;
+    margin: -.25rem 0 .75rem;
+    font-size: var(--gws-type-sm);
+}
+
+.threat-intel-chip-link {
+    padding: 0;
+    border: 0;
+    border-bottom: 1px dashed currentColor;
+    background: none;
+    color: var(--civic-accent-strong);
+    text-align: left;
+    overflow-wrap: anywhere;
+}
+
+.threat-intel-chip-link:hover,
+.threat-intel-chip-link:focus-visible {
+    border-bottom-style: solid;
+}
+
+.threat-intel-exploits {
+    margin-top: .5rem;
+    padding-top: .5rem;
+    border-top: 1px solid var(--civic-line);
+}
+
+.threat-intel-exploit-list {
+    padding-left: 1.1rem;
+    overflow-wrap: anywhere;
+}
+
+@media (pointer: coarse) {
+    .threat-intel-chip-link {
+        padding-block: .7rem;
+    }
+}
+
+/* Phase 2c (04-12-26): the list/paste check. */
+.threat-intel-batch {
+    margin-bottom: 1rem;
+    padding: .9rem 1rem;
+    border-radius: var(--gws-radius-md);
+    background: var(--gws-neu-well);
+    box-shadow: var(--gws-neu-inset-shadow);
+}
+
+.threat-intel-batch-table code {
+    overflow-wrap: anywhere;
+}
+
+/* Phase 3 (04-12-26): cases. ThreatCasesPanel renders inside the page, hence ::deep. */
+.threat-intel ::deep .threat-cases {
+    display: grid;
+    grid-template-columns: minmax(15rem, 20rem) minmax(0, 1fr);
+    gap: 1.25rem;
+    align-items: start;
+}
+
+.threat-intel ::deep .threat-cases-items,
+.threat-intel ::deep .threat-cases-entries,
+.threat-intel ::deep .threat-cases-relations {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.threat-intel ::deep .threat-cases-item {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    min-height: 2.75rem;
+    padding: .55rem .7rem;
+    border: 0;
+    border-radius: var(--gws-radius-sm);
+    background: transparent;
+    color: var(--civic-ink);
+    text-align: left;
+}
+
+.threat-intel ::deep .threat-cases-item.is-active {
+    background: var(--gws-neu-raised);
+    box-shadow: var(--gws-neu-raised-shadow-sm), inset 3px 0 0 var(--civic-accent);
+}
+
+.threat-intel ::deep .threat-cases-entries > li,
+.threat-intel ::deep .threat-cases-relations > li {
+    padding: .5rem 0;
+    border-top: 1px solid var(--civic-line);
+    overflow-wrap: anywhere;
+}
+
+.threat-intel ::deep .threat-cases-graph {
+    display: block;
+    width: 100%;
+    height: auto;
+    max-height: 26rem;
+    border-radius: var(--gws-radius-md);
+    background: var(--gws-neu-well);
+}
+
+.threat-intel ::deep .threat-cases-edge {
+    stroke: var(--civic-muted);
+    stroke-width: 1.5;
+}
+
+.threat-intel ::deep .threat-cases-node circle {
+    fill: var(--gws-neu-raised);
+    stroke: var(--civic-accent);
+    stroke-width: 2;
+}
+
+.threat-intel ::deep .threat-cases-node.is-network circle { stroke: #38bdf8; }
+.threat-intel ::deep .threat-cases-node.is-file circle { stroke: var(--gws-status-danger-text); }
+
+.threat-intel ::deep .threat-cases-node text {
+    fill: var(--civic-ink);
+    font-size: var(--gws-type-xs);
+    paint-order: stroke;
+    stroke: var(--gws-neu-well);
+    stroke-width: 4px;
+}
+
+.threat-intel ::deep .threat-cases-hypothesis {
+    margin-bottom: .75rem;
+    padding: .7rem .85rem;
+    border-radius: var(--gws-radius-md);
+    background: var(--gws-neu-well);
+}
+
+.threat-intel ::deep .threat-cases-input {
+    flex: 1 1 14rem;
+    max-width: 28rem;
+}
+
+.threat-intel ::deep .threat-cases-timeline {
+    padding-left: 1.1rem;
+}
+
+.threat-intel ::deep .threat-cases-when {
+    display: inline-block;
+    min-width: 7.5rem;
+    color: var(--civic-muted);
+    font-variant-numeric: tabular-nums;
+}
+
+@container gws-main (max-width: 767.98px) {
+    .threat-intel ::deep .threat-cases {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+
+.threat-intel-actor {
+    padding: .5rem 0;
+    border-top: 1px solid var(--civic-line);
+}
+
+.threat-intel-actor summary {
+    min-height: 2.75rem;
+    cursor: pointer;
+}
+
+/* Phase 4 (04-12-26): self-check results under My exposure. */
+.threat-intel ::deep .threat-identity-report {
+    margin-top: .5rem;
+    padding: .6rem .75rem;
+    border-radius: var(--gws-radius-md);
+    background: var(--gws-neu-well);
+    overflow-wrap: anywhere;
+}
+
+.threat-intel ::deep .threat-identity-lookalikes {
+    max-height: 18rem;
+    overflow-y: auto;
+    padding-left: 1.1rem;
+}

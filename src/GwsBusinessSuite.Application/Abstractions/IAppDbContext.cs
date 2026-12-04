@@ -64,6 +64,10 @@ public interface IAppDbContext : IAsyncDisposable
     DbSet<ThreatStackItem> ThreatStackItems { get; }
     DbSet<ThreatFinding> ThreatFindings { get; }
     DbSet<ThreatInvestigation> ThreatInvestigations { get; }
+    DbSet<ThreatCase> ThreatCases { get; }
+    DbSet<ThreatCaseEntry> ThreatCaseEntries { get; }
+    DbSet<ThreatCaseLink> ThreatCaseLinks { get; }
+    DbSet<ThreatWatchIdentity> ThreatWatchIdentities { get; }
     DbSet<ThreatMonitorSettings> ThreatMonitorSettings { get; }
     DbSet<ThreatIntelUserState> ThreatIntelUserStates { get; }
     DbSet<SentinelDiscussion> SentinelDiscussions { get; }

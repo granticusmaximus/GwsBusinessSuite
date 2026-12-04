@@ -15,4 +15,7 @@ public sealed class ThreatIntelOptions
     // Free-tier, self-registered API key from Focsec (focsec.com) - used only for the IP
     // reputation (VPN/proxy/Tor/bot) classification in the domain/IP investigation panel.
     public string FocsecApiKey { get; set; } = "";
+
+    // Where case evidence files are kept (04-12-26). Private: served only to the case's owner.
+    public string EvidencePath { get; set; } = "/app/data/threat-evidence";
 }

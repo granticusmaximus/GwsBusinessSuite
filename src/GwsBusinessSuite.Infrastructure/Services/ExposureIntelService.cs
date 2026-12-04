@@ -82,7 +82,7 @@ public sealed partial class ExposureIntelService(
         return target.TrimEnd('.').ToLowerInvariant();
     }
 
-    private static bool IsNonPublic(IPAddress ip)
+    internal static bool IsNonPublic(IPAddress ip)
     {
         if (ip.IsIPv4MappedToIPv6) ip = ip.MapToIPv4();
         return NonPublicNetworks.Any(network => network.BaseAddress.AddressFamily == ip.AddressFamily && network.Contains(ip));

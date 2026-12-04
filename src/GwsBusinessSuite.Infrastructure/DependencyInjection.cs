@@ -1295,7 +1295,48 @@ public static class DependencyInjection
         services.AddHttpClient<IExposureIntelService, ExposureIntelService>(client => ThreatIntelClient(client, TimeSpan.FromSeconds(20)));
         services.AddHttpClient<IDataBreachFeedService, DataBreachFeedService>(client => ThreatIntelClient(client, TimeSpan.FromSeconds(30)));
         services.AddHttpClient<IDnsRecordLookup, DnsOverHttpsLookup>(client => ThreatIntelClient(client, TimeSpan.FromSeconds(10)));
+        // OSINT expansion phase 2a (04-12-26): network owner and abuse contact (RIPEstat, PeeringDB,
+        // Team Cymru over DNS), public exploits and CISA SSVC per CVE, and CIRCL's known-file hashes.
+        services.AddHttpClient<INetworkIntelService, NetworkIntelService>(client => ThreatIntelClient(client, TimeSpan.FromSeconds(15)))
+            .AddHttpMessageHandler<RefusedHostPauseHandler>();
+        services.AddHttpClient<IExploitIntelService, ExploitIntelService>(client =>
+        {
+            ThreatIntelClient(client, TimeSpan.FromSeconds(60));
+            client.MaxResponseContentBufferSize = 32 * 1024 * 1024;
+        }).AddHttpMessageHandler<RefusedHostPauseHandler>();
+        services.AddHttpClient<IKnownFileService, KnownFileService>(client => ThreatIntelClient(client, TimeSpan.FromSeconds(10)))
+            .AddHttpMessageHandler<RefusedHostPauseHandler>();
+        // Phase 2b (04-12-26): public blocklists and phishing feeds, and IP activity (SANS ISC,
+        // GreyNoise Community, Onionoo).
+        services.AddHttpClient<IBlocklistService, BlocklistService>(client =>
+        {
+            ThreatIntelClient(client, TimeSpan.FromSeconds(60));
+            client.MaxResponseContentBufferSize = 32 * 1024 * 1024;
+        }).AddHttpMessageHandler<RefusedHostPauseHandler>();
+        services.AddHttpClient<IIpActivityService, IpActivityService>(client => ThreatIntelClient(client, TimeSpan.FromSeconds(15)))
+            .AddHttpMessageHandler<RefusedHostPauseHandler>();
+        // Phase 2c (04-12-26): website reports (fetches the site itself, through a handler that
+        // refuses non-public addresses), crypto addresses, GLEIF organisations and sanctions lists.
+        services.AddHttpClient<IWebsiteReportService, WebsiteReportService>(client =>
+        {
+            ThreatIntelClient(client, TimeSpan.FromSeconds(30));
+            client.MaxResponseContentBufferSize = 16 * 1024 * 1024;
+        }).ConfigurePrimaryHttpMessageHandler(WebsiteReportService.CreateHandler);
+        services.AddHttpClient<ISanctionsService, SanctionsService>(client => ThreatIntelClient(client, TimeSpan.FromMinutes(3)))
+            .AddHttpMessageHandler<RefusedHostPauseHandler>();
+        services.AddHttpClient<ICryptoAddressService, CryptoAddressService>(client => ThreatIntelClient(client, TimeSpan.FromSeconds(20)))
+            .AddHttpMessageHandler<RefusedHostPauseHandler>();
+        services.AddHttpClient<IOrganisationIntelService, OrganisationIntelService>(client => ThreatIntelClient(client, TimeSpan.FromSeconds(20)))
+            .AddHttpMessageHandler<RefusedHostPauseHandler>();
+        services.AddHttpClient<IThreatActorService, ThreatActorService>(client => ThreatIntelClient(client, TimeSpan.FromSeconds(30)))
+            .AddHttpMessageHandler<RefusedHostPauseHandler>();
+        // Phase 4 (04-12-26): self-checks of registered identities, lookalike domains, mail blocklists.
+        services.AddHttpClient<IIdentityExposureService, IdentityExposureService>(client => ThreatIntelClient(client, TimeSpan.FromSeconds(100)))
+            .AddHttpMessageHandler<RefusedHostPauseHandler>();
         services.AddScoped<IThreatIntelWorkspaceService, ThreatIntelWorkspaceService>();
+        // Investigation cases (04-12-26, phase 3); the client is for Wayback "save now".
+        services.AddHttpClient<IThreatCaseService, ThreatCaseService>(client => ThreatIntelClient(client, TimeSpan.FromSeconds(90)))
+            .AddHttpMessageHandler<RefusedHostPauseHandler>();
         // "My exposure" monitor (2026-10-05): email posture, OSV.dev package advisories, the
         // watched-asset/stack checks and the daily digest. All free, no key.
         services.AddHttpClient<IEmailSecurityService, EmailSecurityService>(client => ThreatIntelClient(client, TimeSpan.FromSeconds(10)));

@@ -1,0 +1,16 @@
+namespace GwsBusinessSuite.Application.ThreatIntel;
+
+// Official sanctions lists (04-12-26, OSINT expansion phase 2c): the US OFAC SDN list, the UK
+// Sanctions List (FCDO, the single UK list since 28-01-26) and the EU consolidated list. All are
+// government open data with no key; OpenSanctions was passed over because its data is licensed
+// for non-commercial use only. A match is a lead to check against the list itself, never a
+// finding on its own: names repeat, and only the list's identifiers settle who is meant.
+public interface ISanctionsService
+{
+    Task<IReadOnlyList<SanctionsMatch>> SearchAsync(string name, CancellationToken cancellationToken = default);
+
+    // Digital currency addresses listed against a designation (OFAC records them).
+    Task<IReadOnlyList<SanctionsMatch>> FindAddressAsync(string address, CancellationToken cancellationToken = default);
+}
+
+public sealed record SanctionsMatch(string List, string Name, string? Type, string? Programme, string? Reference, string Url, bool ExactName);

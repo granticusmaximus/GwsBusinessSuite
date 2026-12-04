@@ -134,6 +134,10 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
     public DbSet<ThreatStackItem> ThreatStackItems => Set<ThreatStackItem>();
     public DbSet<ThreatFinding> ThreatFindings => Set<ThreatFinding>();
     public DbSet<ThreatInvestigation> ThreatInvestigations => Set<ThreatInvestigation>();
+    public DbSet<ThreatCase> ThreatCases => Set<ThreatCase>();
+    public DbSet<ThreatCaseEntry> ThreatCaseEntries => Set<ThreatCaseEntry>();
+    public DbSet<ThreatCaseLink> ThreatCaseLinks => Set<ThreatCaseLink>();
+    public DbSet<ThreatWatchIdentity> ThreatWatchIdentities => Set<ThreatWatchIdentity>();
     public DbSet<ThreatMonitorSettings> ThreatMonitorSettings => Set<ThreatMonitorSettings>();
     public DbSet<ThreatIntelUserState> ThreatIntelUserStates => Set<ThreatIntelUserState>();
     public DbSet<SentinelDiscussion> SentinelDiscussions => Set<SentinelDiscussion>();
@@ -505,6 +509,14 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
         modelBuilder.Entity<ThreatFinding>().Property(x => x.Key).HasMaxLength(400);
         modelBuilder.Entity<ThreatFinding>().HasIndex(x => new { x.ResolvedAt, x.Severity });
         modelBuilder.Entity<ThreatInvestigation>().Property(x => x.Query).HasMaxLength(500);
+        modelBuilder.Entity<ThreatCase>().HasIndex(x => x.CreatedBy);
+        modelBuilder.Entity<ThreatCase>().Property(x => x.Title).HasMaxLength(200);
+        modelBuilder.Entity<ThreatCaseEntry>().HasIndex(x => x.CaseId);
+        modelBuilder.Entity<ThreatCaseEntry>().Property(x => x.Title).HasMaxLength(500);
+        modelBuilder.Entity<ThreatCaseLink>().HasIndex(x => x.CaseId);
+        modelBuilder.Entity<ThreatCaseLink>().HasIndex(x => new { x.HypothesisId, x.EntryId }).IsUnique();
+        modelBuilder.Entity<ThreatWatchIdentity>().HasIndex(x => new { x.CreatedBy, x.Value }).IsUnique();
+        modelBuilder.Entity<ThreatWatchIdentity>().Property(x => x.Value).HasMaxLength(320);
         modelBuilder.Entity<ThreatIntelUserState>().HasIndex(x => x.Username).IsUnique();
         modelBuilder.Entity<SentinelDiscussion>()
             .HasOne(x => x.WikiPage)

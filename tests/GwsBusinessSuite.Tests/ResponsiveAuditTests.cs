@@ -130,6 +130,7 @@ public sealed class ResponsiveAuditTests(PlaywrightBrowserFixture fixture)
         new(@"^/admin/sentinel(\?page=[^&]+)?$", "block controls", ["hover:main .wiki-block-content >> visible=true", "hover:.wiki-block:hover > .wiki-block-gutter .wiki-block-add"], ".wiki-block:hover > .wiki-block-gutter"),
         new("^/admin/sentinel$", "block menu", ["click:main [contenteditable]", "caret:end", "press:Enter", "type:/"], ".wiki-slash-menu"),
         // Threat Intelligence's tabs (design A, 04-12-26); the crawl itself only sees Investigate.
+        new("^/admin/threat-intel$", "cases", ["click:#ti-tab-cases"], ".threat-cases"),
         new("^/admin/threat-intel$", "signals", ["click:#ti-tab-signals"], ".threat-intel-signals"),
         new("^/admin/threat-intel$", "my exposure", ["click:#ti-tab-exposure"], "#ti-panel"),
         new("^/admin/threat-intel$", "toolbox", ["click:#ti-tab-toolbox"], ".threat-intel-toolbox"),

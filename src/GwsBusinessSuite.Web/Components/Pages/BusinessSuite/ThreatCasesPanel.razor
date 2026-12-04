@@ -1,0 +1,420 @@
+@using GwsBusinessSuite.Application.ThreatIntel
+@inject IThreatCaseService Cases
+@inject ICurrentUserAccessor CurrentUserAccessor
+@inject ILogger<ThreatCasesPanel> Logger
+
+@* Threat Intelligence cases (04-12-26, OSINT expansion phase 3): lookups, notes, hypotheses and
+   evidence kept together, with a link graph and timeline worked out from the saved lookups.
+   Cases are private to whoever opened them; the service filters every call by owner. *@
+<div class="threat-cases">
+    <aside class="card threat-cases-list" aria-labelledby="ti-cases-title">
+        <div class="card-header"><h2 id="ti-cases-title" class="threat-intel-card-title"><i class="bi bi-folder2-open" aria-hidden="true"></i> Your cases</h2></div>
+        <div class="card-body">
+            <form class="mb-3" @onsubmit="CreateAsync">
+                <label class="form-label small text-secondary" for="ti-case-title">New case</label>
+                <input id="ti-case-title" class="form-control mb-2" placeholder="e.g. VPN brute force, 04-12" value="@_newTitle" @oninput="e => _newTitle = e.Value?.ToString() ?? string.Empty" />
+                <button type="submit" class="btn btn-primary btn-sm" disabled="@string.IsNullOrWhiteSpace(_newTitle)">Open case</button>
+            </form>
+            @if (_cases is null)
+            {
+                <LoadingIndicator Message="Loading cases…" />
+            }
+            else if (_cases.Count == 0)
+            {
+                <p class="small text-secondary mb-0">No cases yet. Open one, then add lookups to it from Investigate.</p>
+            }
+            else
+            {
+                <ul class="threat-cases-items">
+                    @foreach (var item in _cases)
+                    {
+                        <li>
+                            <button type="button" class="threat-cases-item @(item.Id == _detail?.Case.Id ? "is-active" : "")" @onclick="() => OpenAsync(item.Id)">
+                                <span class="fw-semibold">@item.Title</span>
+                                <span class="small text-secondary">@item.EntryCount item@(item.EntryCount == 1 ? "" : "s") · @(item.Status == "closed" ? "closed" : "open") · @((item.UpdatedAt ?? item.CreatedAt).ToLocalGwsDate())</span>
+                            </button>
+                        </li>
+                    }
+                </ul>
+            }
+        </div>
+    </aside>
+
+    <section class="threat-cases-detail" aria-live="polite">
+        @if (_loading)
+        {
+            <LoadingIndicator Message="Opening the case…" />
+        }
+        else if (_detail is { } detail)
+        {
+            var hypotheses = detail.Entries.Where(e => e.Kind == "hypothesis").ToList();
+            var linkable = detail.Entries.Where(e => e.Kind != "hypothesis").ToList();
+            <div class="card">
+                <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+                    <h2 class="threat-intel-card-title">@detail.Case.Title @(detail.Case.Status == "closed" ? "(closed)" : "")</h2>
+                    <div class="d-flex flex-wrap gap-2 align-items-center">
+                        <div class="form-check mb-0">
+                            <input class="form-check-input" type="checkbox" id="ti-case-mask" checked="@_mask" @onchange="e => _mask = e.Value is true" />
+                            <label class="form-check-label small" for="ti-case-mask">Mask indicators</label>
+                        </div>
+                        <button type="button" class="btn btn-sm btn-outline-primary" disabled="@_busy" @onclick="ExportAsync"><i class="bi bi-journal-plus" aria-hidden="true"></i> Export to Sentinel</button>
+                        @if (detail.Case.ExportedWikiPageId is { } pageId)
+                        {
+                            <a class="btn btn-sm btn-outline-secondary" href="admin/sentinel?page=@pageId">Open in Sentinel</a>
+                        }
+                        <button type="button" class="btn btn-sm btn-outline-secondary" disabled="@_busy" @onclick="ToggleStatusAsync">@(detail.Case.Status == "closed" ? "Reopen" : "Close case")</button>
+                        @if (_confirmDelete)
+                        {
+                            <button type="button" class="btn btn-sm btn-danger" @onclick="DeleteAsync">Delete it and its files</button>
+                            <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => _confirmDelete = false">Keep</button>
+                        }
+                        else
+                        {
+                            <button type="button" class="btn btn-sm btn-outline-danger" @onclick="() => _confirmDelete = true">Delete</button>
+                        }
+                    </div>
+                </div>
+                <div class="card-body">
+                    @if (_message is not null)
+                    {
+                        <div class="alert alert-info py-2 small">@_message</div>
+                    }
+                    @if (!string.IsNullOrWhiteSpace(detail.Case.Description))
+                    {
+                        <p class="small">@detail.Case.Description</p>
+                    }
+
+                    <h3 class="h6">Connections</h3>
+                    @if (detail.Graph.Nodes.Count == 0)
+                    {
+                        <p class="small text-secondary">Add lookups from Investigate ("Add to case") and their connections appear here.</p>
+                    }
+                    else
+                    {
+                        <svg class="threat-cases-graph" viewBox="0 0 640 @GraphHeight" role="img" aria-label="Link graph of @detail.Graph.Nodes.Count indicators and @detail.Graph.Edges.Count connections">
+                            @foreach (var edge in detail.Graph.Edges)
+                            {
+                                var (x1, y1) = Position(detail.Graph, edge.From);
+                                var (x2, y2) = Position(detail.Graph, edge.To);
+                                <line x1="@F(x1)" y1="@F(y1)" x2="@F(x2)" y2="@F(y2)" class="threat-cases-edge"><title>@edge.Relation</title></line>
+                            }
+                            @foreach (var node in detail.Graph.Nodes)
+                            {
+                                var (x, y) = Position(detail.Graph, node.EntryId);
+                                <g class="threat-cases-node is-@KindClass(node.Kind)">
+                                    <circle cx="@F(x)" cy="@F(y)" r="9"><title>@node.Label (@node.Kind)</title></circle>
+                                    @SvgLabel(x, y + 24, Shorten(node.Label))
+                                </g>
+                            }
+                        </svg>
+                        @if (detail.Graph.Edges.Count > 0)
+                        {
+                            <ul class="small threat-cases-relations">
+                                @foreach (var edge in detail.Graph.Edges)
+                                {
+                                    <li>@Label(detail, edge.From) <span class="text-secondary">@edge.Relation</span> @Label(detail, edge.To)</li>
+                                }
+                            </ul>
+                        }
+                        else
+                        {
+                            <p class="small text-secondary">No connections found between these indicators yet.</p>
+                        }
+                    }
+
+                    <h3 class="h6 mt-3">Indicators</h3>
+                    @{ var indicators = detail.Entries.Where(e => e.Kind == "indicator").ToList(); }
+                    @if (indicators.Count == 0)
+                    {
+                        <p class="small text-secondary">None yet.</p>
+                    }
+                    else
+                    {
+                        <ul class="threat-cases-entries">
+                            @foreach (var entry in indicators)
+                            {
+                                <li>
+                                    <div><code class="text-break">@ThreatInvestigationMarkdown.Defang(entry.Title)</code> <span class="small text-secondary">@entry.IndicatorKind</span></div>
+                                    <div class="small">@entry.Body</div>
+                                    <div class="small d-flex gap-3">
+                                        @if (entry.InvestigationId is { } investigationId)
+                                        {
+                                            <a href="admin/threat-intel?investigation=@investigationId">Reopen the lookup</a>
+                                        }
+                                        <button type="button" class="btn btn-link btn-sm p-0 text-danger" @onclick="() => DeleteEntryAsync(entry.Id)">Remove</button>
+                                    </div>
+                                </li>
+                            }
+                        </ul>
+                    }
+
+                    <h3 class="h6 mt-3">Hypotheses</h3>
+                    <form class="d-flex flex-wrap gap-2 mb-2" @onsubmit="AddHypothesisAsync">
+                        <input class="form-control form-control-sm threat-cases-input" placeholder="e.g. The same operator runs both servers" aria-label="New hypothesis"
+                               value="@_hypothesis" @oninput="e => _hypothesis = e.Value?.ToString() ?? string.Empty" />
+                        <button type="submit" class="btn btn-sm btn-outline-primary" disabled="@string.IsNullOrWhiteSpace(_hypothesis)">Add</button>
+                    </form>
+                    @foreach (var hypothesis in hypotheses)
+                    {
+                        var hypothesisLinks = detail.Links.Where(l => l.HypothesisId == hypothesis.Id).ToList();
+                        <div class="threat-cases-hypothesis">
+                            <div class="d-flex flex-wrap justify-content-between gap-2 align-items-center">
+                                <span class="fw-semibold">@hypothesis.Title</span>
+                                <select class="form-select form-select-sm w-auto" aria-label="Verdict for @hypothesis.Title" value="@(hypothesis.Verdict ?? "open")"
+                                        @onchange='e => SetVerdictAsync(hypothesis.Id, e.Value?.ToString() ?? "open")'>
+                                    <option value="open">Open</option>
+                                    <option value="supported">Supported</option>
+                                    <option value="refuted">Refuted</option>
+                                </select>
+                            </div>
+                            <div class="small text-secondary">@hypothesisLinks.Count(l => l.Supports) for · @hypothesisLinks.Count(l => !l.Supports) against</div>
+                            <ul class="small mb-1">
+                                @foreach (var link in hypothesisLinks)
+                                {
+                                    <li><span class="badge @(link.Supports ? "bg-success-subtle text-success-emphasis" : "bg-danger-subtle text-danger-emphasis")">@(link.Supports ? "For" : "Against")</span>
+                                        @Label(detail, link.EntryId)
+                                        <button type="button" class="btn btn-link btn-sm p-0 ms-1" @onclick="() => UnlinkAsync(hypothesis.Id, link.EntryId)">unlink</button></li>
+                                }
+                            </ul>
+                            @if (linkable.Count > 0)
+                            {
+                                <div class="d-flex flex-wrap gap-2">
+                                    <select class="form-select form-select-sm w-auto threat-cases-input" aria-label="Evidence to link" @onchange="e => _linkChoice[hypothesis.Id] = e.Value?.ToString() ?? string.Empty">
+                                        <option value="">Link evidence…</option>
+                                        @foreach (var item in linkable)
+                                        {
+                                            <option value="@item.Id">@Shorten(item.Title, 60)</option>
+                                        }
+                                    </select>
+                                    <button type="button" class="btn btn-sm btn-outline-success" @onclick="() => LinkAsync(hypothesis.Id, true)">For</button>
+                                    <button type="button" class="btn btn-sm btn-outline-danger" @onclick="() => LinkAsync(hypothesis.Id, false)">Against</button>
+                                </div>
+                            }
+                        </div>
+                    }
+
+                    <h3 class="h6 mt-3">Notes</h3>
+                    <form class="mb-2" @onsubmit="AddNoteAsync">
+                        <input class="form-control form-control-sm mb-1" placeholder="Note title" aria-label="Note title" value="@_noteTitle" @oninput="e => _noteTitle = e.Value?.ToString() ?? string.Empty" />
+                        <textarea class="form-control form-control-sm mb-1" rows="2" placeholder="What you found or decided" aria-label="Note" value="@_noteBody" @oninput="e => _noteBody = e.Value?.ToString() ?? string.Empty"></textarea>
+                        <button type="submit" class="btn btn-sm btn-outline-primary" disabled="@string.IsNullOrWhiteSpace(_noteTitle)">Add note</button>
+                    </form>
+                    <ul class="threat-cases-entries">
+                        @foreach (var note in detail.Entries.Where(e => e.Kind == "note"))
+                        {
+                            <li><span class="fw-semibold">@note.Title</span> <span class="small text-secondary">@note.CreatedAt.ToLocalGwsDateTime()</span>
+                                <div class="small">@note.Body</div>
+                                <button type="button" class="btn btn-link btn-sm p-0 text-danger" @onclick="() => DeleteEntryAsync(note.Id)">Remove</button></li>
+                        }
+                    </ul>
+
+                    <h3 class="h6 mt-3">Evidence</h3>
+                    <div class="d-flex flex-wrap gap-2 align-items-center mb-2">
+                        <InputFile class="form-control form-control-sm threat-cases-input" OnChange="UploadAsync" aria-label="Add an evidence file" />
+                        <span class="small text-secondary">Up to 25 MB. Hashed (SHA-256) on arrival; downloaded, never opened in the browser.</span>
+                    </div>
+                    <form class="d-flex flex-wrap gap-2 mb-2" @onsubmit="ArchiveAsync">
+                        <input class="form-control form-control-sm threat-cases-input" placeholder="https://page-to-preserve.example/" aria-label="Page to archive"
+                               value="@_archiveUrl" @oninput="e => _archiveUrl = e.Value?.ToString() ?? string.Empty" />
+                        <button type="submit" class="btn btn-sm btn-outline-primary" disabled="@(_busy || string.IsNullOrWhiteSpace(_archiveUrl))">@(_busy ? "Archiving…" : "Archive in the Wayback Machine")</button>
+                    </form>
+                    <ul class="threat-cases-entries">
+                        @foreach (var file in detail.Entries.Where(e => e.Kind is "evidence" or "snapshot"))
+                        {
+                            <li>
+                                @if (file.Kind == "evidence")
+                                {
+                                    <a href="admin/threat-intel/cases/@detail.Case.Id/evidence/@file.Id">@file.Title</a>
+                                    <div class="small text-secondary text-break">SHA-256 <code>@file.Sha256</code> · @(file.SizeBytes?.ToString("N0", System.Globalization.CultureInfo.InvariantCulture)) bytes · @file.CreatedAt.ToLocalGwsDateTime()</div>
+                                }
+                                else
+                                {
+                                    <span>Wayback snapshot of <code class="text-break">@ThreatInvestigationMarkdown.Defang(file.Title)</code></span>
+                                    <div class="small"><a href="@file.Url" target="_blank" rel="noopener noreferrer">Open the snapshot</a> · @file.CreatedAt.ToLocalGwsDateTime()</div>
+                                }
+                                <button type="button" class="btn btn-link btn-sm p-0 text-danger" @onclick="() => DeleteEntryAsync(file.Id)">Remove</button>
+                            </li>
+                        }
+                    </ul>
+
+                    <h3 class="h6 mt-3">Timeline</h3>
+                    @if (detail.Timeline.Count == 0)
+                    {
+                        <p class="small text-secondary mb-0">Events appear as you add lookups and notes.</p>
+                    }
+                    else
+                    {
+                        <ol class="threat-cases-timeline small">
+                            @foreach (var e in detail.Timeline)
+                            {
+                                <li><span class="threat-cases-when">@(e.DayOnly ? e.At.ToGwsDate() : e.At.ToLocalGwsDateTime())</span> @e.Title <span class="text-secondary">· @e.Source</span></li>
+                            }
+                        </ol>
+                    }
+                </div>
+            </div>
+        }
+        else
+        {
+            <div class="card"><div class="card-body">
+                <p class="text-secondary mb-0">Pick a case, or open a new one. A case keeps lookups, notes, hypotheses and evidence together, shows how the indicators connect, and exports to Sentinel, optionally with every indicator masked.</p>
+            </div></div>
+        }
+    </section>
+</div>
+
+@code {
+    [Parameter] public Guid? InitialCaseId { get; set; }
+    [Parameter] public EventCallback CasesChanged { get; set; }
+
+    private IReadOnlyList<ThreatCaseSummary>? _cases;
+    private ThreatCaseDetail? _detail;
+    private bool _loading;
+    private bool _busy;
+    private bool _mask = true;
+    private bool _confirmDelete;
+    private string? _message;
+    private string _newTitle = string.Empty;
+    private string _hypothesis = string.Empty;
+    private string _noteTitle = string.Empty;
+    private string _noteBody = string.Empty;
+    private string _archiveUrl = string.Empty;
+    private readonly Dictionary<Guid, string> _linkChoice = [];
+    private string _username = string.Empty;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _username = await CurrentUserAccessor.GetCurrentUsernameAsync();
+        await RefreshListAsync();
+        if (InitialCaseId is { } id) await OpenAsync(id);
+    }
+
+    private async Task RefreshListAsync() => _cases = await Cases.ListAsync(_username);
+
+    private async Task OpenAsync(Guid id)
+    {
+        _loading = true;
+        _message = null;
+        _confirmDelete = false;
+        StateHasChanged();
+        try { _detail = await Cases.GetAsync(id, _username); }
+        finally { _loading = false; }
+    }
+
+    private async Task ReloadAsync()
+    {
+        if (_detail is null) return;
+        _detail = await Cases.GetAsync(_detail.Case.Id, _username);
+        await RefreshListAsync();
+    }
+
+    private async Task CreateAsync()
+    {
+        var created = await Cases.CreateAsync(_newTitle, null, _username);
+        _newTitle = string.Empty;
+        await RefreshListAsync();
+        await CasesChanged.InvokeAsync();
+        await OpenAsync(created.Id);
+    }
+
+    private async Task RunAsync(Func<Guid, Task> action)
+    {
+        if (_detail is null) return;
+        _busy = true;
+        _message = null;
+        try
+        {
+            await action(_detail.Case.Id);
+            await ReloadAsync();
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or HttpRequestException or IOException)
+        {
+            _message = ex.Message;
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Case action failed");
+            _message = "That didn't work. Try again in a moment.";
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private Task AddHypothesisAsync() => RunAsync(async id => { await Cases.AddHypothesisAsync(id, _hypothesis, _username); _hypothesis = string.Empty; });
+    private Task AddNoteAsync() => RunAsync(async id => { await Cases.AddNoteAsync(id, _noteTitle, _noteBody, _username); _noteTitle = _noteBody = string.Empty; });
+    private Task ArchiveAsync() => RunAsync(async id => { await Cases.ArchiveUrlAsync(id, _archiveUrl, _username); _archiveUrl = string.Empty; _message = "Archived."; });
+    private Task SetVerdictAsync(Guid hypothesisId, string verdict) => RunAsync(id => Cases.SetVerdictAsync(id, hypothesisId, verdict, _username));
+    private Task UnlinkAsync(Guid hypothesisId, Guid entryId) => RunAsync(id => Cases.UnlinkAsync(id, hypothesisId, entryId, _username));
+    private Task DeleteEntryAsync(Guid entryId) => RunAsync(id => Cases.DeleteEntryAsync(id, entryId, _username));
+
+    private Task LinkAsync(Guid hypothesisId, bool supports) => RunAsync(async id =>
+    {
+        if (_linkChoice.TryGetValue(hypothesisId, out var choice) && Guid.TryParse(choice, out var entryId))
+            await Cases.LinkAsync(id, hypothesisId, entryId, supports, _username);
+        else _message = "Pick the evidence to link first.";
+    });
+
+    private Task ToggleStatusAsync() => RunAsync(id => Cases.SetStatusAsync(id, _detail!.Case.Status == "closed" ? "open" : "closed", _username));
+
+    private Task ExportAsync() => RunAsync(async id =>
+    {
+        await Cases.ExportToSentinelAsync(id, _mask, _username);
+        _message = _mask ? "Exported to Sentinel with indicators masked." : "Exported to Sentinel.";
+    });
+
+    private async Task DeleteAsync()
+    {
+        if (_detail is null) return;
+        await Cases.DeleteAsync(_detail.Case.Id, _username);
+        _detail = null;
+        _confirmDelete = false;
+        await RefreshListAsync();
+        await CasesChanged.InvokeAsync();
+    }
+
+    private Task UploadAsync(InputFileChangeEventArgs e) => RunAsync(async id =>
+    {
+        if (e.File.Size > ThreatCaseLimits.MaxEvidenceBytes)
+        {
+            _message = "Evidence files are limited to 25 MB.";
+            return;
+        }
+        await using var stream = e.File.OpenReadStream(ThreatCaseLimits.MaxEvidenceBytes);
+        var added = await Cases.AddEvidenceAsync(id, e.File.Name, stream, _username);
+        _message = added is null ? null : $"Added {added.Title}, SHA-256 {added.Sha256}.";
+    });
+
+    // Nodes on a circle (one in the middle when alone), sized to the viewBox.
+    private int GraphHeight => _detail?.Graph.Nodes.Count > 6 ? 420 : 320;
+
+    private (double X, double Y) Position(ThreatCaseGraph graph, Guid id)
+    {
+        var index = graph.Nodes.ToList().FindIndex(n => n.EntryId == id);
+        var count = graph.Nodes.Count;
+        if (count == 1 || index < 0) return (320, GraphHeight / 2.0 - 10);
+        var angle = 2 * Math.PI * index / count - Math.PI / 2;
+        var radiusY = GraphHeight / 2.0 - 50;
+        return (Math.Round(320 + 240 * Math.Cos(angle), 1), Math.Round(GraphHeight / 2.0 - 10 + radiusY * Math.Sin(angle), 1));
+    }
+
+    private static string F(double value) => value.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture);
+
+    // Razor reserves <text>, so SVG labels are written as encoded markup.
+    private static MarkupString SvgLabel(double x, double y, string label) =>
+        new($"<text x=\"{F(x)}\" y=\"{F(y)}\" text-anchor=\"middle\">{System.Net.WebUtility.HtmlEncode(label)}</text>");
+
+    private static string KindClass(string kind) => kind switch
+    {
+        "IpAddress" or "Cidr" or "Asn" => "network",
+        "Domain" or "Url" or "Email" => "name",
+        "Md5" or "Sha1" or "Sha256" => "file",
+        _ => "other"
+    };
+
+    private static string Shorten(string value, int max = 26) => value.Length <= max ? value : value[..(max - 1)] + "…";
+
+    private static string Label(ThreatCaseDetail detail, Guid id) =>
+        detail.Entries.FirstOrDefault(e => e.Id == id) is { } entry ? Shorten(ThreatInvestigationMarkdown.Defang(entry.Title), 60) : "a removed item";
+}

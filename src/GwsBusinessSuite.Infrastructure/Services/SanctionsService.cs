@@ -1,0 +1,281 @@
+using System.Globalization;
+using System.Text;
+using System.Text.RegularExpressions;
+using GwsBusinessSuite.Application.ThreatIntel;
+using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.Logging;
+
+namespace GwsBusinessSuite.Infrastructure.Services;
+
+// Phase 2c of the OSINT expansion (04-12-26). Lists, each confirmed live that day:
+//   OFAC: sdn.csv (no header: ent_num, name, type, programme, ..., remarks), alt.csv (aliases:
+//     ent_num, alt_num, type, name, remarks) and sdn_comments.csv (overflow remarks, where most
+//     "Digital Currency Address - XBT <address>" entries live). treasury.gov redirects to S3.
+//   UK Sanctions List (FCDO, sanctionslist.fcdo.gov.uk/docs/UK-Sanctions-List.csv, ~50 MB): a
+//     "Report Date" line, then a header; Name 1-5 plus Name 6 make a name; quoted fields can span lines.
+//   EU consolidated list (webgate.ec.europa.eu, ~25 MB, semicolon-separated, one row per name alias).
+// The lists load on first search, are reduced to a name index, and are let go after a few idle hours.
+public sealed partial class SanctionsService(
+    HttpClient httpClient,
+    IMemoryCache cache,
+    ILogger<SanctionsService> logger) : ISanctionsService
+{
+    private const string OfacBase = "https://www.treasury.gov/ofac/downloads/";
+    private const string UkCsv = "https://sanctionslist.fcdo.gov.uk/docs/UK-Sanctions-List.csv";
+    private const string EuCsv = "https://webgate.ec.europa.eu/fsd/fsf/public/files/csvFullSanctionsList_1_1/content?token=dG9rZW4tMjAxNw";
+    private const int MaxResults = 25;
+    private static readonly SemaphoreSlim LoadGate = new(1, 1);
+
+    internal sealed record Entry(string List, string Name, string[] Tokens, string? Type, string? Programme, string? Reference, string Url);
+    internal sealed record Index(List<Entry> Entries, Dictionary<string, List<Entry>> Addresses);
+
+    public async Task<IReadOnlyList<SanctionsMatch>> SearchAsync(string name, CancellationToken cancellationToken = default)
+    {
+        var query = Tokens(name);
+        if (query.Length == 0 || query.All(t => t.Length < 2)) return [];
+        var index = await LoadAsync(cancellationToken);
+        return Match(index.Entries, query);
+    }
+
+    public async Task<IReadOnlyList<SanctionsMatch>> FindAddressAsync(string address, CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(address)) return [];
+        var index = await LoadAsync(cancellationToken);
+        return index.Addresses.TryGetValue(address.Trim(), out var entries)
+            ? entries.Select(e => ToMatch(e, exact: true)).ToList()
+            : [];
+    }
+
+    // Every query word must appear in the listed name; an identical set of words ranks first.
+    internal static IReadOnlyList<SanctionsMatch> Match(IEnumerable<Entry> entries, string[] query)
+    {
+        var wanted = query.ToHashSet(StringComparer.Ordinal);
+        return entries
+            .Where(e => wanted.All(w => e.Tokens.Contains(w)))
+            .Select(e => (Entry: e, Exact: e.Tokens.Length == wanted.Count))
+            .OrderByDescending(x => x.Exact).ThenBy(x => x.Entry.Tokens.Length).ThenBy(x => x.Entry.List)
+            .DistinctBy(x => (x.Entry.List, x.Entry.Reference, x.Entry.Name))
+            .Take(MaxResults)
+            .Select(x => ToMatch(x.Entry, x.Exact))
+            .ToList();
+    }
+
+    private static SanctionsMatch ToMatch(Entry e, bool exact) => new(e.List, e.Name, e.Type, e.Programme, e.Reference, e.Url, exact);
+
+    private static readonly HashSet<string> NoiseWords = new(StringComparer.Ordinal)
+    {
+        "THE", "OF", "AND", "LTD", "LIMITED", "LLC", "INC", "CO", "CORP", "CORPORATION", "COMPANY", "JSC", "OJSC",
+        "PJSC", "CJSC", "OOO", "AO", "PAO", "ZAO", "LLP", "GMBH", "SA", "AG", "BV", "PLC", "FZE", "FZCO", "SRL",
+    };
+
+    // Upper case, accents and punctuation removed, corporate suffixes dropped.
+    internal static string[] Tokens(string? name)
+    {
+        if (string.IsNullOrWhiteSpace(name)) return [];
+        var normalized = name.Normalize(NormalizationForm.FormD);
+        var builder = new StringBuilder(normalized.Length);
+        foreach (var c in normalized)
+        {
+            if (CharUnicodeInfo.GetUnicodeCategory(c) == UnicodeCategory.NonSpacingMark) continue;
+            builder.Append(char.IsLetterOrDigit(c) ? char.ToUpperInvariant(c) : ' ');
+        }
+        return builder.ToString().Split(' ', StringSplitOptions.RemoveEmptyEntries).Where(t => !NoiseWords.Contains(t)).Distinct().ToArray();
+    }
+
+    private async Task<Index> LoadAsync(CancellationToken cancellationToken)
+    {
+        const string key = "sanctions-index";
+        if (cache.TryGetValue(key, out Index? cached) && cached is not null) return cached;
+        await LoadGate.WaitAsync(cancellationToken);
+        try
+        {
+            if (cache.TryGetValue(key, out cached) && cached is not null) return cached;
+            var index = new Index([], new Dictionary<string, List<Entry>>(StringComparer.OrdinalIgnoreCase));
+            var ofac = LoadListAsync("OFAC", r => ReadOfac(r), OfacBase + "sdn.csv", cancellationToken);
+            var ofacAlt = LoadListAsync("OFAC aliases", r => ReadOfacAliases(r), OfacBase + "alt.csv", cancellationToken);
+            var ofacComments = LoadListAsync("OFAC comments", r => ReadOfacComments(r), OfacBase + "sdn_comments.csv", cancellationToken);
+            var uk = LoadListAsync("UK", r => ReadUk(r), UkCsv, cancellationToken);
+            var eu = LoadListAsync("EU", r => ReadEu(r), EuCsv, cancellationToken);
+            await Task.WhenAll(ofac, ofacAlt, ofacComments, uk, eu);
+
+            var primary = await ofac;
+            var byEntNum = primary.Entries.Where(e => e.Reference is not null).GroupBy(e => e.Reference!).ToDictionary(g => g.Key, g => g.First());
+            index.Entries.AddRange(primary.Entries);
+            // Aliases take their programme and type from the primary record.
+            foreach (var alias in (await ofacAlt).Entries)
+                index.Entries.Add(alias.Reference is { } r && byEntNum.TryGetValue(r, out var main) ? alias with { Type = main.Type, Programme = main.Programme } : alias);
+            foreach (var (address, entNums) in primary.AddressRefs.Concat((await ofacComments).AddressRefs))
+                foreach (var entNum in entNums)
+                    if (byEntNum.TryGetValue(entNum, out var main))
+                    {
+                        if (!index.Addresses.TryGetValue(address, out var list)) index.Addresses[address] = list = [];
+                        if (!list.Contains(main)) list.Add(main);
+                    }
+            index.Entries.AddRange((await uk).Entries);
+            index.Entries.AddRange((await eu).Entries);
+            if (index.Entries.Count > 0)
+                cache.Set(key, index, new MemoryCacheEntryOptions { AbsoluteExpirationRelativeToNow = TimeSpan.FromHours(24), SlidingExpiration = TimeSpan.FromHours(3) });
+            return index;
+        }
+        finally
+        {
+            LoadGate.Release();
+        }
+    }
+
+    internal sealed record ListData(List<Entry> Entries, Dictionary<string, List<string>> AddressRefs);
+
+    private async Task<ListData> LoadListAsync(string name, Func<TextReader, ListData> read, string url, CancellationToken cancellationToken)
+    {
+        try
+        {
+            using var response = await httpClient.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+            response.EnsureSuccessStatusCode();
+            await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
+            using var reader = new StreamReader(stream, Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
+            return read(reader);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or IOException)
+        {
+            logger.LogWarning(ex, "The {List} sanctions list didn't load", name);
+            return new ListData([], []);
+        }
+    }
+
+    internal static ListData ReadOfac(TextReader reader)
+    {
+        var data = new ListData([], []);
+        foreach (var row in Csv(reader, ','))
+        {
+            if (row.Count < 4 || row[1] is "" or "-0-") continue;
+            var entNum = row[0].Trim();
+            data.Entries.Add(NewEntry("OFAC", row[1], Clean(row[2]) ?? "Entity", OfacProgrammes(row[3]), entNum,
+                $"https://sanctionssearch.ofac.treas.gov/Details.aspx?id={entNum}"));
+            if (row.Count > 11) AddAddresses(data, entNum, row[11]);
+        }
+        return data;
+    }
+
+    internal static ListData ReadOfacAliases(TextReader reader)
+    {
+        var data = new ListData([], []);
+        foreach (var row in Csv(reader, ','))
+        {
+            if (row.Count < 4 || row[3] is "" or "-0-") continue;
+            var entNum = row[0].Trim();
+            data.Entries.Add(NewEntry("OFAC", row[3], null, null, entNum, $"https://sanctionssearch.ofac.treas.gov/Details.aspx?id={entNum}"));
+        }
+        return data;
+    }
+
+    internal static ListData ReadOfacComments(TextReader reader)
+    {
+        var data = new ListData([], []);
+        foreach (var row in Csv(reader, ','))
+            if (row.Count >= 2) AddAddresses(data, row[0].Trim(), row[1]);
+        return data;
+    }
+
+    private static void AddAddresses(ListData data, string entNum, string remarks)
+    {
+        foreach (Match match in DigitalCurrencyAddress().Matches(remarks))
+        {
+            var address = match.Groups[1].Value;
+            if (!data.AddressRefs.TryGetValue(address, out var refs)) data.AddressRefs[address] = refs = [];
+            refs.Add(entNum);
+        }
+    }
+
+    internal static ListData ReadUk(TextReader reader)
+    {
+        var data = new ListData([], []);
+        Dictionary<string, int>? columns = null;
+        foreach (var row in Csv(reader, ','))
+        {
+            if (columns is null)
+            {
+                // The first line is "Report Date: ..."; the header follows.
+                if (row.Contains("Name 6") && row.Contains("Unique ID"))
+                    columns = row.Select((name, i) => (name, i)).ToDictionary(c => c.name.Trim(), c => c.i, StringComparer.OrdinalIgnoreCase);
+                continue;
+            }
+            string Field(string name) => columns.TryGetValue(name, out var i) && i < row.Count ? row[i].Trim() : string.Empty;
+            var parts = new[] { "Name 1", "Name 2", "Name 3", "Name 4", "Name 5", "Name 6" }.Select(Field).Where(p => p.Length > 0);
+            var name = string.Join(' ', parts);
+            if (name.Length == 0) continue;
+            data.Entries.Add(NewEntry("UK", name, Clean(Field("Designation Type")), Clean(Field("Regime Name")), Clean(Field("Unique ID")),
+                "https://www.gov.uk/government/publications/the-uk-sanctions-list"));
+        }
+        return data;
+    }
+
+    internal static ListData ReadEu(TextReader reader)
+    {
+        var data = new ListData([], []);
+        Dictionary<string, int>? columns = null;
+        foreach (var row in Csv(reader, ';'))
+        {
+            if (columns is null)
+            {
+                columns = row.Select((name, i) => (name: name.Trim().TrimStart('﻿'), i)).ToDictionary(c => c.name, c => c.i, StringComparer.OrdinalIgnoreCase);
+                continue;
+            }
+            string Field(string name) => columns.TryGetValue(name, out var i) && i < row.Count ? row[i].Trim() : string.Empty;
+            var name = Field("NameAlias_WholeName");
+            if (name.Length == 0) continue;
+            var type = Field("Entity_SubjectType") switch { "person" or "P" => "Individual", "enterprise" or "E" => "Entity", var other => Clean(other) };
+            data.Entries.Add(NewEntry("EU", name, type, Clean(Field("Entity_Regulation_Programme")), Clean(Field("Entity_EU_ReferenceNumber")) ?? Clean(Field("Entity_LogicalId")),
+                "https://webgate.ec.europa.eu/fsd/fsf"));
+        }
+        return data;
+    }
+
+    private static Entry NewEntry(string list, string name, string? type, string? programme, string? reference, string url) =>
+        new(list, name.Trim(), Tokens(name), type, programme, reference, url);
+
+    // OFAC writes several programmes as "SDGT] [FTO".
+    internal static string? OfacProgrammes(string? value) =>
+        Clean(value) is { } v ? string.Join(", ", v.Split("] [").Select(p => p.Trim('[', ']', ' '))) : null;
+
+    private static string? Clean(string? value) => string.IsNullOrWhiteSpace(value) || value.Trim() == "-0-" ? null : value.Trim();
+
+    // A CSV reader that handles quoted fields with separators, doubled quotes and line breaks.
+    internal static IEnumerable<List<string>> Csv(TextReader reader, char separator)
+    {
+        var row = new List<string>();
+        var field = new StringBuilder();
+        var quoted = false;
+        int c;
+        while ((c = reader.Read()) != -1)
+        {
+            var ch = (char)c;
+            if (quoted)
+            {
+                if (ch == '"')
+                {
+                    if (reader.Peek() == '"') { field.Append('"'); reader.Read(); }
+                    else quoted = false;
+                }
+                else field.Append(ch);
+            }
+            else if (ch == '"' && field.Length == 0) quoted = true;
+            else if (ch == separator) { row.Add(field.ToString()); field.Clear(); }
+            else if (ch == '\n')
+            {
+                row.Add(field.ToString().TrimEnd('\r'));
+                field.Clear();
+                yield return row;
+                row = [];
+            }
+            else field.Append(ch);
+        }
+        if (field.Length > 0 || row.Count > 0)
+        {
+            row.Add(field.ToString().TrimEnd('\r'));
+            yield return row;
+        }
+    }
+
+    [GeneratedRegex(@"Digital Currency Address - [A-Z0-9]{2,6} ([A-Za-z0-9]{20,100})")]
+    private static partial Regex DigitalCurrencyAddress();
+}

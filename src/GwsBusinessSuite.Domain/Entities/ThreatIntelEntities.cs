@@ -77,6 +77,70 @@ public sealed class ThreatInvestigation : AuditableEntity
     public Guid? ExportedWikiPageId { get; set; }
 }
 
+// An investigation case (04-12-26, OSINT expansion phase 3): lookups, notes, hypotheses and
+// evidence kept together. Private to the person who opened it (CreatedBy), like Sentinel pages.
+public sealed class ThreatCase : AuditableEntity
+{
+    public required string Title { get; set; }
+    public string? Description { get; set; }
+    public string Status { get; set; } = ThreatCaseStatuses.Open;
+    public Guid? ExportedWikiPageId { get; set; }
+}
+
+public static class ThreatCaseStatuses
+{
+    public const string Open = "open";
+    public const string Closed = "closed";
+}
+
+// One thing in a case: an indicator (with the saved lookup it came from), a note, a hypothesis,
+// an evidence file (hashed on upload) or an archived page snapshot.
+public sealed class ThreatCaseEntry : AuditableEntity
+{
+    public Guid CaseId { get; set; }
+    public required string Kind { get; set; }
+    public required string Title { get; set; }
+    public string? Body { get; set; }
+    public string? IndicatorKind { get; set; }
+    public Guid? InvestigationId { get; set; }
+    // Hypotheses: open, supported or refuted.
+    public string? Verdict { get; set; }
+    // Evidence files: where the bytes are, their SHA-256 and size.
+    public string? StoragePath { get; set; }
+    public string? Sha256 { get; set; }
+    public long? SizeBytes { get; set; }
+    public string? Url { get; set; }
+}
+
+public static class ThreatCaseEntryKinds
+{
+    public const string Indicator = "indicator";
+    public const string Note = "note";
+    public const string Hypothesis = "hypothesis";
+    public const string Evidence = "evidence";
+    public const string Snapshot = "snapshot";
+}
+
+// Links an entry to a hypothesis as evidence for (Supports) or against it.
+public sealed class ThreatCaseLink : AuditableEntity
+{
+    public Guid CaseId { get; set; }
+    public Guid HypothesisId { get; set; }
+    public Guid EntryId { get; set; }
+    public bool Supports { get; set; }
+}
+
+// An email address or username someone registered as their own or a staff member's, for the
+// self-checks under My exposure (04-12-26, phase 4). Private to whoever added it.
+public sealed class ThreatWatchIdentity : AuditableEntity
+{
+    public required string Value { get; set; }
+    public required string Kind { get; set; }
+    public string? Label { get; set; }
+    public DateTimeOffset? LastCheckedAt { get; set; }
+    public int? LastScore { get; set; }
+}
+
 // Single row: monitor schedule state and the daily digest settings.
 public sealed class ThreatMonitorSettings : AuditableEntity
 {

@@ -20,6 +20,7 @@ public sealed class ThreatMonitorService(
     IDomainIntelService domainIntel,
     IExposureIntelService exposureIntel,
     IMalwareFeedService malwareFeeds,
+    IBlocklistService blocklists,
     IVulnerabilityIntelService vulnerabilities,
     IEmailSecurityService emailSecurity,
     IDependencyInventory dependencyInventory,
@@ -215,6 +216,15 @@ public sealed class ThreatMonitorService(
         return new ThreatCheckResult(tally.New, tally.Resolved, tally.Errors);
     }
 
+    // abuse.ch's feeds plus the public blocklists and phishing feeds (phase 2b, 04-12-26).
+    private async Task<IReadOnlyList<IndicatorMatch>> FindAllMatchesAsync(ClassifiedIndicator indicator, CancellationToken ct)
+    {
+        var feeds = malwareFeeds.FindMatchesAsync(indicator, ct);
+        var lists = blocklists.FindAsync(indicator, ct);
+        await Task.WhenAll(feeds, lists);
+        return [.. await feeds, .. await lists];
+    }
+
     private async Task CheckAssetAsync(ThreatWatchAsset asset, Tally tally, CancellationToken ct)
     {
         var prefix = $"{ThreatFindingSources.Asset}:{KeySubject(asset.Value)}";
@@ -225,7 +235,7 @@ public sealed class ThreatMonitorService(
 
         var indicator = ThreatIndicatorClassifier.Classify(asset.Value);
         var exposureTask = exposureIntel.InvestigateAsync(asset.Value, ct);
-        var matchesTask = malwareFeeds.FindMatchesAsync(indicator, ct);
+        var matchesTask = FindAllMatchesAsync(indicator, ct);
         var domainTask = asset.Kind == ThreatAssetKinds.Domain ? domainIntel.InvestigateAsync(asset.Value, ct) : null;
         var emailTask = asset.Kind == ThreatAssetKinds.Domain ? emailSecurity.CheckAsync(asset.Value, ct) : null;
         try
