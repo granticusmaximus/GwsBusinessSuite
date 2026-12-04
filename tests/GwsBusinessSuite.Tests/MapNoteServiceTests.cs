@@ -81,6 +81,26 @@ public sealed class MapNoteServiceTests : IAsyncDisposable
         (await service.ListAsync("grant")).Should().BeEmpty();
     }
 
+    [Fact]
+    public async Task Pins_KeepStatusRatingAndCategory_AndImportUpToTheLimit()
+    {
+        var service = await CreateAsync();
+        var saved = await service.SaveAsync("grant", null, MapNoteKinds.Pin, "Mill", null, null, [Spot],
+            status: MapNoteStatuses.Visited, rating: 9, category: "  Mills  ");
+        saved.Status.Should().Be(MapNoteStatuses.Visited);
+        saved.Rating.Should().Be(3, "ratings are 0 to 3");
+        saved.Category.Should().Be("Mills");
+        (await service.SaveAsync("grant", null, MapNoteKinds.Pin, "Odd", null, null, [Spot], status: "haunted")).Status.Should().BeEmpty();
+
+        var imported = await service.ImportAsync("grant",
+        [
+            new ImportedMapNote(MapNoteKinds.Pin, "Bridge", "", null, "Bridges", [Spot]),
+            new ImportedMapNote(MapNoteKinds.Area, "Too small", "", null, null, [Spot]),
+        ]);
+        imported.Should().Be(1, "an area with one corner is skipped");
+        (await service.ListAsync("grant")).Should().Contain(n => n.Title == "Bridge" && n.Category == "Bridges");
+    }
+
     public async ValueTask DisposeAsync() => await _connection.DisposeAsync();
 
     private sealed class Factory(DbContextOptions<ApplicationDbContext> options) : IAppDbContextFactory

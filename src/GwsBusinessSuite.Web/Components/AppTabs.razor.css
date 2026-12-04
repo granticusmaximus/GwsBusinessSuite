@@ -40,7 +40,7 @@
 
 .gws-app-tabs ::deep .gws-app-tab.active {
     color: var(--gws-text-strong);
-    border-bottom-color: var(--gws-sidebar-accent, #f59e0b);
+    border-bottom-color: var(--gws-sidebar-accent, var(--gws-sidebar-accent));
     background: color-mix(in srgb, var(--gws-sidebar-accent) 10%, transparent);
     font-weight: 600;
 }

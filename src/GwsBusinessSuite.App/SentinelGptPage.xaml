@@ -26,7 +26,7 @@
             <Setter Property="LineBreakMode" Value="NoWrap" />
         </Style>
         <Style x:Key="AdminAccentControl" TargetType="local:FilledButton" BasedOn="{StaticResource AdminControl}">
-            <Setter Property="TextColor" Value="#FBBF24" />
+            <Setter Property="TextColor" Value="#9DB9E6" />
             <Setter Property="FontAttributes" Value="Bold" />
         </Style>
     </ContentPage.Resources>
@@ -98,7 +98,7 @@
                     <Label Text="Lets SentinelGPT search your wiki for grounded answers. Inference always stays local either way."
                            TextColor="#78716C" FontSize="11" />
                 </VerticalStackLayout>
-                <Button Grid.Column="1" Text="Save" VerticalOptions="Start" BackgroundColor="#F59E0B" TextColor="#1C1917"
+                <Button Grid.Column="1" Text="Save" VerticalOptions="Start" BackgroundColor="#7FA3D9" TextColor="#1C1917"
                         FontAttributes="Bold" CornerRadius="6" Clicked="OnSaveApiKeyClicked" />
 
                 <!-- Personas and skills, the two SentinelCLI session controls that carry over to a
@@ -126,7 +126,7 @@
                 </VerticalStackLayout>
                 <Button x:Name="ClearFolderButton" Grid.Column="1" Text="Clear" VerticalOptions="Start" BackgroundColor="Transparent"
                         TextColor="#A8A29E" IsVisible="False" Clicked="OnClearFolderClicked" />
-                <Button Grid.Column="2" Text="Choose Folder..." VerticalOptions="Start" BackgroundColor="#F59E0B" TextColor="#1C1917"
+                <Button Grid.Column="2" Text="Choose Folder..." VerticalOptions="Start" BackgroundColor="#7FA3D9" TextColor="#1C1917"
                         FontAttributes="Bold" CornerRadius="6" Clicked="OnChooseFolderClicked" />
             </Grid>
 
@@ -146,10 +146,10 @@
                     <Button x:Name="RefreshModelsButton" Grid.Column="2" Text="Refresh" VerticalOptions="Start"
                             BackgroundColor="Transparent" TextColor="#A8A29E" Clicked="OnRefreshModelLibraryClicked" />
                     <Button x:Name="ScoreModelsButton" Grid.Column="4" Text="Score models" VerticalOptions="Start" BackgroundColor="Transparent"
-                            TextColor="#FBBF24" ToolTipProperties.Text="Tests every installed model on this Mac: app actions, answers, code, reasoning, pictures and speed"
+                            TextColor="#9DB9E6" ToolTipProperties.Text="Tests every installed model on this Mac: app actions, answers, code, reasoning, pictures and speed"
                             Clicked="OnScoreModelsClicked" />
                     <Button Grid.Column="3" Text="Ollama library" VerticalOptions="Start" BackgroundColor="Transparent"
-                            TextColor="#FBBF24" ToolTipProperties.Text="Opens ollama.com/library: copy a model's name into the box below"
+                            TextColor="#9DB9E6" ToolTipProperties.Text="Opens ollama.com/library: copy a model's name into the box below"
                             Clicked="OnOpenOllamaLibraryClicked" />
                 </Grid>
 
@@ -165,7 +165,7 @@
                                 </VerticalStackLayout>
                                 <Button Grid.Column="1" Text="{Binding ActionText}" IsEnabled="{Binding CanInstall}"
                                         FontSize="12" Padding="10,4" CornerRadius="6" VerticalOptions="Center"
-                                        BackgroundColor="#F59E0B" TextColor="#1C1917"
+                                        BackgroundColor="#7FA3D9" TextColor="#1C1917"
                                         Clicked="OnInstallModelClicked" />
                             </Grid>
                         </DataTemplate>
@@ -175,7 +175,7 @@
                 <Grid Grid.Row="2" ColumnDefinitions="*,Auto" ColumnSpacing="8" Margin="0,8,0,0">
                     <Entry x:Name="CustomModelEntry" Grid.Column="0" Placeholder="...or any other Ollama model name, e.g. mistral-small"
                            PlaceholderColor="#78716C" TextColor="#FAFAF9" />
-                    <Button Grid.Column="1" Text="Install" BackgroundColor="#F59E0B" TextColor="#1C1917"
+                    <Button Grid.Column="1" Text="Install" BackgroundColor="#7FA3D9" TextColor="#1C1917"
                             FontAttributes="Bold" CornerRadius="6" Clicked="OnInstallCustomModelClicked" />
                 </Grid>
 
@@ -253,7 +253,7 @@
                                                     <Label Text="{Binding Title}" TextColor="#FAFAF9" FontSize="13" LineBreakMode="WordWrap" />
                                                     <HorizontalStackLayout Spacing="6">
                                                         <Button Text="{Binding ConfirmLabel}" IsVisible="{Binding AwaitingConfirm}" Clicked="OnAgentConfirmClicked"
-                                                                FontSize="12" Padding="10,2" BackgroundColor="#F59E0B" TextColor="#1C1917" />
+                                                                FontSize="12" Padding="10,2" BackgroundColor="#7FA3D9" TextColor="#1C1917" />
                                                         <Button Text="{Binding DeclineLabel}" IsVisible="{Binding AwaitingConfirm}" Clicked="OnAgentDeclineClicked"
                                                                 FontSize="12" Padding="10,2" BackgroundColor="Transparent" TextColor="#A8A29E" />
                                                         <Button Text="Open" IsVisible="{Binding ShowOpen}" Clicked="OnAgentOpenClicked"
@@ -294,7 +294,7 @@
                         <CollectionView.ItemTemplate>
                             <DataTemplate x:DataType="kit:CommandMenuItem">
                                 <Grid Padding="8,6" ColumnDefinitions="Auto,*" ColumnSpacing="12">
-                                    <Label Text="{Binding Name, StringFormat='/{0}'}" TextColor="#FBBF24"
+                                    <Label Text="{Binding Name, StringFormat='/{0}'}" TextColor="#9DB9E6"
                                            FontFamily="Menlo" FontSize="12" WidthRequest="100" LineBreakMode="TailTruncation" />
                                     <Label Grid.Column="1" Text="{Binding Description}" TextColor="#E7E5E4"
                                            FontSize="12" LineBreakMode="TailTruncation" />

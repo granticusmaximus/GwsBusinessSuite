@@ -7,7 +7,7 @@
    sensibly standalone and still picks up the surrounding page's civic-watch theme -
    including dark mode - when one is present. */
 .legislation-brief { border-color: var(--civic-line, rgba(0, 0, 0, .175)) !important; }
-.legislation-brief > summary { color: var(--civic-accent-strong, #0d6efd); }
+.legislation-brief > summary { color: var(--civic-accent-strong, var(--gws-sidebar-accent)); }
 .legislation-brief .bg-light { background: var(--civic-soft, #f8f9fa) !important; }
 .legislation-brief .bg-white { background: var(--civic-surface, #fff) !important; }
 .legislation-brief .border { border-color: var(--civic-line, rgba(0, 0, 0, .175)) !important; }

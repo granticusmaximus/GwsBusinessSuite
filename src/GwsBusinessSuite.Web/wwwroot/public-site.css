@@ -9,10 +9,12 @@
   --bg-surface:   #24272a;
   --bg-surface-2: #292c2f;
   --border:       #454a4d;
-  --accent:       #f59e0b;
-  --accent-contrast: #1c1917;
-  --accent-low:   rgba(245, 158, 11, 0.12);
-  --accent-hover: #d97706;
+  --accent:       #4f72a8;
+  --accent-contrast: #ffffff;
+  /* Warnings stay amber: a status colour, not the accent. */
+  --warning:      #d97706;
+  --accent-low:   rgba(79, 114, 168, 0.12);
+  --accent-hover: #3d5f8f;
   --text-1:       #fafaf9;
   --text-2:       #b5bcc0;
   --text-3:       #9ba2a6;
@@ -248,7 +250,7 @@ a { color: inherit; }
 .article-card:hover {
   border-color: var(--accent);
   transform: translateY(-3px);
-  box-shadow: 0 8px 32px rgba(245, 158, 11, 0.08);
+  box-shadow: 0 8px 32px color-mix(in srgb, var(--accent) 8%, transparent);
 }
 
 .article-card-img {
@@ -1456,7 +1458,7 @@ a { color: inherit; }
    can't silently drift from it if someone changes the site's global accent color. */
 .resume-page {
   --resume-dark: #141210;
-  --resume-accent: #B45309;
+  --resume-accent: #3d5f8f;
   --resume-text: #27272A;
   --resume-muted: #6B7280;
   --resume-rule: #E5E7EB;
@@ -1686,7 +1688,7 @@ a { color: inherit; }
 .gws-email-signup-form.is-done .gws-email-signup-fields,
 .gws-email-signup-form.is-done .gws-email-signup-verification,
 .gws-email-signup-form.is-done .gws-email-signup-consent { display: none; }
-.gws-email-signup-warning { margin-bottom: .75rem; padding: .6rem .8rem; border: 1px dashed #f59e0b; border-radius: 8px; font-size: .85rem; background: rgba(245, 158, 11, .1); }
+.gws-email-signup-warning { margin-bottom: .75rem; padding: .6rem .8rem; border: 1px dashed var(--warning); border-radius: 8px; font-size: .85rem; background: color-mix(in srgb, var(--warning) 10%, transparent); }
 @media (max-width: 575.98px) { .gws-email-signup-submit { flex-basis: 100%; } }
 
 /* Location map widget (OpenStreetMap embed) */

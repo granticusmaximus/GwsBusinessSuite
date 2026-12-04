@@ -12,7 +12,7 @@
 
 .cms-block-preview-empty i {
     font-size: var(--gws-type-3xl);
-    color: #2563eb;
+    color: var(--gws-sidebar-accent);
 }
 
 .cms-block-preview-stack {

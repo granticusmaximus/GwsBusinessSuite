@@ -19,7 +19,7 @@
                  HeightRequest="3"
                  HorizontalOptions="Fill"
                  VerticalOptions="Start"
-                 Color="#F59E0B" />
+                 Color="#7FA3D9" />
 
         <!-- A slow ordinary navigation leaves the current page usable. -->
         <Border x:Name="SlowNavigationNotice"
@@ -39,7 +39,7 @@
                 <Button Text="Dismiss"
                         Padding="10,4"
                         BackgroundColor="Transparent"
-                        TextColor="#FBBF24"
+                        TextColor="#9DB9E6"
                         BorderWidth="0"
                         FontSize="12"
                         Clicked="OnDismissSlowNavigationClicked" />
@@ -62,7 +62,7 @@
                 HorizontalOptions="End"
                 VerticalOptions="Start"
                 BackgroundColor="#231F1D"
-                TextColor="#F59E0B"
+                TextColor="#7FA3D9"
                 BorderColor="#44403C"
                 BorderWidth="1"
                 Clicked="OnReloadClicked"
@@ -93,7 +93,7 @@
                 HorizontalOptions="End"
                 VerticalOptions="Start"
                 BackgroundColor="#231F1D"
-                TextColor="#F59E0B"
+                TextColor="#7FA3D9"
                 BorderColor="#44403C"
                 BorderWidth="1"
                 Clicked="OnConfigureDeviceLoginClicked"
@@ -123,11 +123,11 @@
                     <Label Text="S"
                            HorizontalTextAlignment="Center"
                            VerticalTextAlignment="Center"
-                           TextColor="#FBBF24"
+                           TextColor="#9DB9E6"
                            FontAttributes="Bold"
                            FontSize="21" />
                 </Border>
-                <ActivityIndicator Color="#F59E0B" IsRunning="True" />
+                <ActivityIndicator Color="#7FA3D9" IsRunning="True" />
                 <Label Text="Opening GWS Business Suite"
                        TextColor="#A8A29E"
                        FontSize="13" />
@@ -167,7 +167,7 @@
                         <Label Text="S"
                                HorizontalTextAlignment="Center"
                                VerticalTextAlignment="Center"
-                               TextColor="#FBBF24"
+                               TextColor="#9DB9E6"
                                FontAttributes="Bold"
                                FontSize="18" />
                     </Border>
@@ -184,7 +184,7 @@
                             Margin="0,6,0,0"
                             Padding="18,11"
                             HorizontalOptions="Start"
-                            BackgroundColor="#F59E0B"
+                            BackgroundColor="#7FA3D9"
                             TextColor="#1C1917"
                             CornerRadius="8"
                             FontAttributes="Bold"

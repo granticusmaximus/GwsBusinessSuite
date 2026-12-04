@@ -56,13 +56,13 @@
     white-space: nowrap;
 }
 
-.segment-manage:hover, .rule-add:hover { border-color: rgba(245,158,11,.5); }
+.segment-manage:hover, .rule-add:hover { border-color: color-mix(in srgb, var(--gws-sidebar-accent) 50%, transparent); }
 
 .segment-message {
     margin: -.35rem 0 .9rem;
-    border: 1px solid rgba(245,158,11,.3);
+    border: 1px solid color-mix(in srgb, var(--gws-sidebar-accent) 30%, transparent);
     border-radius: var(--gws-radius-sm);
-    background: rgba(245,158,11,.08);
+    background: color-mix(in srgb, var(--gws-sidebar-accent) 8%, transparent);
     padding: .65rem .8rem;
     color: var(--gws-text-strong);
     font-size: var(--gws-type-xs);
@@ -168,7 +168,7 @@
     width: 1.55rem;
     height: 1.55rem;
     border-radius: 50%;
-    background: rgba(245,158,11,.12);
+    background: color-mix(in srgb, var(--gws-sidebar-accent) 12%, transparent);
     color: var(--gws-sidebar-accent);
     font-size: var(--gws-type-xs);
     font-weight: 800;

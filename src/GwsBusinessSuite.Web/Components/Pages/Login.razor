@@ -166,8 +166,8 @@
         gap: 2.5rem;
         padding: clamp(2rem, 4vw, 3.25rem);
         background:
-            radial-gradient(circle at 18% 12%, rgba(245, 158, 11, .12), transparent 46%),
-            radial-gradient(circle at 82% 88%, rgba(245, 158, 11, .07), transparent 50%),
+            radial-gradient(circle at 18% 12%, color-mix(in srgb, var(--gws-sidebar-accent) 12%, transparent), transparent 46%),
+            radial-gradient(circle at 82% 88%, color-mix(in srgb, var(--gws-sidebar-accent) 7%, transparent), transparent 50%),
             #100e0c;
         color: #fafaf9;
     }
@@ -175,7 +175,7 @@
     .gws-login-brand-mark { display: flex; align-items: center; gap: .65rem; font-weight: 700; font-size: .92rem; }
     .gws-login-brand-mark img { width: 1.5rem; height: 1.5rem; }
 
-    .gws-login-rule { display: block; width: 2.75rem; height: 2px; margin-bottom: 1.35rem; background: #f59e0b; }
+    .gws-login-rule { display: block; width: 2.75rem; height: 2px; margin-bottom: 1.35rem; background: var(--gws-sidebar-accent); }
     .gws-login-brand-copy h1 {
         margin: 0;
         font: 800 clamp(1.7rem, 2.7vw, 2.5rem)/1.14 var(--gws-font-serif);

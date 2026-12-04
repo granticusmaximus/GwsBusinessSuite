@@ -152,6 +152,13 @@ public static class NativeOverwatchOperations
     public const string ClearPhoto = "clearPhoto";
     // The before/after satellite split (0 = all after, 1 = all before).
     public const string SplitSatelliteScene = "splitSatelliteScene";
+    // OpenStreetMap surveillance cameras and plate readers, the railway overlay, and the shadow
+    // geolocation band (04-12-26). The Mac map keeps the payloads; it draws pins it knows how to.
+    public const string SetSurveillance = "setSurveillance";
+    public const string ClearSurveillance = "clearSurveillance";
+    public const string SetRailways = "setRailways";
+    public const string SetShadowBand = "setShadowBand";
+    public const string ClearShadowBand = "clearShadowBand";
 
     public static IReadOnlyList<string> All { get; } =
     [
@@ -166,7 +173,7 @@ public static class NativeOverwatchOperations
         ClearFireHotspots, SetConflict, ClearConflict, SetHumanitarian, ClearHumanitarian,
         SetHazards, ClearHazards, SetShips, SetCoverageMarkers, ClearCoverageMarkers, SetRoute,
         ClearRoute, SetRouteHighlights, SetRouteConditions, SetStreetViewMarker, ClearStreetViewMarker, FocusLayer,
-        SetPhoto, ClearPhoto, SplitSatelliteScene
+        SetPhoto, ClearPhoto, SplitSatelliteScene, SetSurveillance, ClearSurveillance, SetRailways, SetShadowBand, ClearShadowBand
     ];
 
     /// <summary>

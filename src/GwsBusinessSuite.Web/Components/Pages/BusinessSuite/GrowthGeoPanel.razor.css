@@ -44,8 +44,8 @@
 
 .geo-status.setup {
     color: var(--gws-status-warning-text);
-    border-color: rgba(245, 158, 11, .28);
-    background: rgba(245, 158, 11, .08);
+    border-color: color-mix(in srgb, var(--gws-sidebar-accent) 28%, transparent);
+    background: color-mix(in srgb, var(--gws-sidebar-accent) 8%, transparent);
 }
 
 .geo-empty {
@@ -63,7 +63,7 @@
     flex: none;
     border-radius: var(--gws-radius-md);
     color: var(--growth-accent);
-    background: rgba(245, 158, 11, .1);
+    background: color-mix(in srgb, var(--gws-sidebar-accent) 10%, transparent);
 }
 
 .geo-empty p,
@@ -84,7 +84,7 @@
     padding: .7rem 1rem;
     color: var(--gws-status-warning-text);
     border-bottom: 1px solid var(--growth-line);
-    background: rgba(245, 158, 11, .04);
+    background: color-mix(in srgb, var(--gws-sidebar-accent) 4%, transparent);
 }
 
 .geo-grid {
@@ -166,7 +166,7 @@
     position: absolute;
     inset: -.2rem auto -.2rem -.3rem;
     border-radius: var(--gws-radius-xs);
-    background: rgba(245, 158, 11, .08);
+    background: color-mix(in srgb, var(--gws-sidebar-accent) 8%, transparent);
 }
 
 .geo-grid ::deep .breakdown-row small,

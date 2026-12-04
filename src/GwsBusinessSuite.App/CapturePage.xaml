@@ -17,7 +17,7 @@
         </Grid>
 
         <HorizontalStackLayout Grid.Row="1" Padding="16,10" Spacing="10">
-            <Button Text="Paste screenshot" BackgroundColor="#F59E0B" TextColor="#1C1917" FontAttributes="Bold" CornerRadius="8" Clicked="OnPasteClicked" />
+            <Button Text="Paste screenshot" BackgroundColor="#7FA3D9" TextColor="#1C1917" FontAttributes="Bold" CornerRadius="8" Clicked="OnPasteClicked" />
             <Button Text="Choose image..." BackgroundColor="#292524" TextColor="#E7E5E4" CornerRadius="8" Clicked="OnChooseClicked" />
             <Button Text="Copy text" BackgroundColor="#292524" TextColor="#E7E5E4" CornerRadius="8" Clicked="OnCopyClicked" />
         </HorizontalStackLayout>

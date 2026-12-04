@@ -18,6 +18,7 @@ public static class OverwatchLayerCatalog
         ("convergence", "this app, from the other layers"),
         ("conflict", "GDELT and UCDP"),
         ("travel advice", "US State Department"),
+        ("mapped surveillance", "OpenStreetMap volunteers (Overpass)"),
         ("humanitarian", "IFRC GO"),
         ("hazards", "USGS, NIFC, NOAA, GDACS, NASA EONET"),
         ("power outages", "US DOE ODIN"),

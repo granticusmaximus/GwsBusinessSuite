@@ -201,7 +201,7 @@ public sealed class CmsBuilderService(
         site.CustomCss = editor.CustomCss?.Trim() ?? string.Empty;
         site.NavMenuJson = string.IsNullOrWhiteSpace(editor.NavMenuJson) ? "[]" : editor.NavMenuJson.Trim();
         site.FooterNavMenuJson = string.IsNullOrWhiteSpace(editor.FooterNavMenuJson) ? "[]" : editor.FooterNavMenuJson.Trim();
-        site.AccentColorHex = string.IsNullOrWhiteSpace(editor.AccentColorHex) ? "#f59e0b" : editor.AccentColorHex.Trim();
+        site.AccentColorHex = string.IsNullOrWhiteSpace(editor.AccentColorHex) ? "#4f72a8" : editor.AccentColorHex.Trim();
         site.FontPairingKey = string.IsNullOrWhiteSpace(editor.FontPairingKey) ? CmsFontPairings.Elegant : editor.FontPairingKey.Trim();
         site.LogoUrl = editor.LogoUrl?.Trim() ?? string.Empty;
         site.FaviconUrl = editor.FaviconUrl?.Trim() ?? string.Empty;

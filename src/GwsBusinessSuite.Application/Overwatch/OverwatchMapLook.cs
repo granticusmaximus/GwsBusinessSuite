@@ -7,9 +7,11 @@ namespace GwsBusinessSuite.Application.Overwatch;
 // wash, fading in as the camera comes down. NativeShapesTests keeps the web file equal to this.
 public static class OverwatchMapLook
 {
-    public const string Green = "#59f07a"; // Night Ops green (20-11-26)
-    public const string Bright = "#b8ffd6";
-    public const string Globe = "#04160c";
+    // The accent (slate blue since 04-12-26, Grant's app-wide scheme; it was Night Ops green, hence
+    // the name, kept so the Mac renderer's references stay put), its bright tint and the globe.
+    public const string Green = "#7fa3d9";
+    public const string Bright = "#dbe6f5";
+    public const string Globe = "#040c16";
     public const double LandAlpha = 0.07;
     public const double CoastAlpha = 0.9;
     public const double GridAlpha = 0.14;

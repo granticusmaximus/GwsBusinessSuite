@@ -15,7 +15,7 @@
 }
 
 .annotation-manage:hover { color: var(--growth-ink); border-color: var(--growth-accent); }
-.annotation-manage b { display: grid; place-items: center; min-width: 1.1rem; height: 1.1rem; border-radius: var(--gws-radius-pill); background: rgba(245,158,11,.15); color: var(--growth-accent); font-size: var(--gws-type-xs); }
+.annotation-manage b { display: grid; place-items: center; min-width: 1.1rem; height: 1.1rem; border-radius: var(--gws-radius-pill); background: color-mix(in srgb, var(--gws-sidebar-accent) 15%, transparent); color: var(--growth-accent); font-size: var(--gws-type-xs); }
 
 .annotation-drawer {
     position: fixed;
@@ -46,7 +46,7 @@
 .annotation-drawer header button, .annotation-form-heading button, .annotation-definition button { border: 0; background: transparent; color: var(--growth-muted); }
 .annotation-drawer header > button { font-size: var(--gws-type-2xl); line-height: 1; }
 
-.annotation-message { margin-bottom: .75rem; border: 1px solid rgba(245,158,11,.3); border-radius: var(--gws-radius-sm); background: rgba(245,158,11,.08); padding: .65rem .8rem; font-size: var(--gws-type-xs); }
+.annotation-message { margin-bottom: .75rem; border: 1px solid color-mix(in srgb, var(--gws-sidebar-accent) 30%, transparent); border-radius: var(--gws-radius-sm); background: color-mix(in srgb, var(--gws-sidebar-accent) 8%, transparent); padding: .65rem .8rem; font-size: var(--gws-type-xs); }
 .annotation-message.error { border-color: rgba(239,68,68,.35); background: rgba(239,68,68,.08); }
 .annotation-list { display: grid; gap: .5rem; }
 .annotation-empty { justify-content: flex-start; border: 1px dashed rgba(255,255,255,.1); border-radius: var(--gws-radius-md); padding: .75rem; }

@@ -276,5 +276,26 @@ public sealed class DesignSystemGuardTests
         site.Should().NotContain("-6px -6px 14px var(--neu-highlight)")
             .And.Contain("--neu-raised-shadow: inset 0 1px 0 var(--neu-highlight)");
     }
+
+    // Slate blue scheme (04-12-26, Grant): accents come from tokens (--gws-sidebar-accent,
+    // --gws-highlight, --bs-primary, --ow-accent), never a hard-coded amber, Bootstrap blue,
+    // indigo or Night Ops green. Token definitions and the public site's own --accent are exempt.
+    [Fact]
+    public void Stylesheets_ShouldTakeAccentColoursFromTokens()
+    {
+        var retired = new Regex(@"#(?:f59e0b|fbbf24|d97706|59f07a|30d158|2563eb|0d6efd|818cf8|6366f1|4f46e5|3b82f6|35669e)\b|245,\s*158,\s*11|89[ ,]+240[ ,]+122",
+            RegexOptions.IgnoreCase);
+        var tokenLine = new Regex(@"^\s*--[a-z0-9-]+\s*:");
+        var offenders = Directory.EnumerateFiles(Web, "*.css", SearchOption.AllDirectories)
+            .Concat(Directory.EnumerateFiles(Path.Combine(Web, "Components"), "*.razor", SearchOption.AllDirectories))
+            .Where(path => !new[] { "lib", "assets", "obj", "bin" }.Any(folder => path.Contains($"{Path.DirectorySeparatorChar}{folder}{Path.DirectorySeparatorChar}")))
+            .SelectMany(path => File.ReadLines(path).Select((line, index) => (path, line, index)))
+            .Where(item => retired.IsMatch(item.line) && !tokenLine.IsMatch(item.line)
+                // Colour data (pickers, palettes, cursor colours) and C# string literals are values, not styling.
+                && !item.line.Contains("\"#", StringComparison.Ordinal))
+            .Select(item => $"{Path.GetRelativePath(Web, item.path)}:{item.index + 1}")
+            .ToList();
+        offenders.Should().BeEmpty("accents come from the slate blue scheme's tokens");
+    }
 }
 

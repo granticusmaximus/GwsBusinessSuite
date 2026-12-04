@@ -37,7 +37,7 @@
                 <HorizontalStackLayout Spacing="8" Margin="0,0,0,4">
                     <Label Text="Notes" TextColor="#D6D3D1" FontSize="12" FontAttributes="Bold" VerticalOptions="Center" />
                     <Button x:Name="SummarizeButton" Text="Summarize with local model" FontSize="12" Padding="10,2"
-                            BackgroundColor="#F59E0B" TextColor="#1C1917" CornerRadius="6" Clicked="OnSummarizeClicked" />
+                            BackgroundColor="#7FA3D9" TextColor="#1C1917" CornerRadius="6" Clicked="OnSummarizeClicked" />
                 </HorizontalStackLayout>
                 <Editor Grid.Row="1" x:Name="SummaryEditor" TextColor="#FAFAF9" BackgroundColor="#1C1917" FontSize="14"
                         Placeholder="Summary, decisions and action items appear here - edit before saving." PlaceholderColor="#78716C"

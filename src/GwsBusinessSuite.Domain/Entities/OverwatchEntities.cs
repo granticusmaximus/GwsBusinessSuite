@@ -115,4 +115,9 @@ public sealed class OverwatchMapNote : AuditableEntity
     // [[lat, lon], ...]: one point for a pin, 3 or more for an area.
     public string PointsJson { get; set; } = "[]";
     public string? ShareKey { get; set; }
+    // Urban Explorer-style pin details (04-12-26): status (see MapNoteStatuses), a 0-3 rating and
+    // a free category, for filtering and planning visits.
+    public string Status { get; set; } = string.Empty;
+    public int Rating { get; set; }
+    public string? Category { get; set; }
 }

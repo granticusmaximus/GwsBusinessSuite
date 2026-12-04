@@ -114,7 +114,7 @@ public static class PublicSiteHtmlRenderer
             "https://fonts.googleapis.com/css2?family=Merriweather:wght@700;900&family=Source+Sans+3:wght@300;400;500;600;700&display=swap"),
     };
 
-    private const string DefaultAccentColorHex = "#f59e0b";
+    private const string DefaultAccentColorHex = "#4f72a8"; // slate blue since 04-12-26
 
     // External, synchronous (no defer) so .js-reveal lands before first paint - an inline
     // <script> never runs under the site's CSP. See wwwroot/js/reveal-init.js.

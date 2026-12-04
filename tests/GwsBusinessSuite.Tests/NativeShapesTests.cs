@@ -184,6 +184,7 @@ public sealed class NativeShapesTests
             "setRoadTraffic", "setAircraft", "setAirQuality", "setPowerOutages", "setInternetOutages", "setConvergence", "setAirportStatus",
             "setChokepoints", "setWeatherWarnings", "setSatellites", "setTravelAdvice", "setFireHotspots", "setConflict", "setHumanitarian", "setHazards",
             "setShips", "setCoverageMarkers", "setRoute", "setRouteHighlights", "setRouteConditions", "setStreetViewMarker", "setPhoto",
+            "setSurveillance",
         };
         var sets = NativeOverwatchOperations.All.Where(op => op.StartsWith("set", StringComparison.Ordinal)).ToList();
 
@@ -204,8 +205,8 @@ public sealed class NativeShapesTests
     [Fact]
     public void MacMapPalette_ShouldMatchTheWebGlobe()
     {
-        Assert.Equal("#59f07a", NativeShapes.ToneHex(NativeShapes.MarkerTone.Green));
-        Assert.Equal("#59f07a", NativeShapes.ToneHex(NativeShapes.MarkerTone.Purple));
+        Assert.Equal(OverwatchMapLook.Green, NativeShapes.ToneHex(NativeShapes.MarkerTone.Green));
+        Assert.Equal(OverwatchMapLook.Green, NativeShapes.ToneHex(NativeShapes.MarkerTone.Purple));
         Assert.Equal("#ffb000", NativeShapes.ToneHex(NativeShapes.MarkerTone.Orange));
         Assert.Equal("#ff3b3b", NativeShapes.ToneHex(NativeShapes.MarkerTone.Red));
         Assert.True(NativeShapes.DarkGlyph(NativeShapes.MarkerTone.Green));

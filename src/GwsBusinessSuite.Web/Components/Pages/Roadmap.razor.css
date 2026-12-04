@@ -14,7 +14,7 @@
 }
 
 @media (prefers-color-scheme: dark) {
-    .rm { --rm-bg: #121110; --rm-panel: #1c1a18; --rm-border: #2e2b28; --rm-text: #f4f2ef; --rm-soft: #a8a29e; --rm-accent: #f59e0b; }
+    .rm { --rm-bg: #121110; --rm-panel: #1c1a18; --rm-border: #2e2b28; --rm-text: #f4f2ef; --rm-soft: #a8a29e; --rm-accent: var(--gws-sidebar-accent); }
 }
 
 /* The app's global heading colour follows the admin theme; the roadmap has its own palette. */

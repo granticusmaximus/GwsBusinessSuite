@@ -31,7 +31,7 @@ public sealed class OverwatchNightOpsMarkerTests
         foreach (var tone in Enum.GetValues<NativeShapes.MarkerTone>())
         {
             var hex = NativeShapes.ToneHex(tone);
-            if (hex == "#59f07a") js.Should().NotContain($"{tone}: '#", $"{tone} falls back to the Night Ops green, as on the Mac");
+            if (hex == OverwatchMapLook.Green) js.Should().NotContain($"{tone}: '#", $"{tone} falls back to the accent, as on the Mac");
             else js.Should().Contain($"{tone}: '{hex}'", $"the web's {tone} is the Mac's");
         }
         js.Should().Contain("styleMacCluster(clusteredEntities, cluster);", "groups are the Mac's count discs")

@@ -1,6 +1,6 @@
 .report-manager { display: contents; }
 .report-manage { white-space: nowrap; }
-.report-manage b { display: inline-grid; place-items: center; min-width: 1.15rem; height: 1.15rem; border-radius: var(--gws-radius-pill); background: rgba(245,158,11,.15); color: var(--growth-accent); font-size: var(--gws-type-xs); }
+.report-manage b { display: inline-grid; place-items: center; min-width: 1.15rem; height: 1.15rem; border-radius: var(--gws-radius-pill); background: color-mix(in srgb, var(--gws-sidebar-accent) 15%, transparent); color: var(--growth-accent); font-size: var(--gws-type-xs); }
 .report-drawer { position: fixed; z-index: 25; top: 4.6rem; right: 1rem; bottom: 1rem; width: min(520px, calc(100vw - 2rem)); overflow: auto; border: 1px solid var(--growth-line); border-radius: var(--gws-radius-lg); background: var(--growth-panel); box-shadow: 0 1.5rem 5rem rgba(0,0,0,.55); color: var(--growth-ink); padding: 1rem; }
 .report-drawer header, .report-definition, .report-empty, .delivery-state, .report-form-heading, .report-toggle { display: flex; align-items: flex-start; justify-content: space-between; gap: .75rem; }
 .report-drawer header { margin-bottom: .85rem; }
@@ -11,7 +11,7 @@
 .delivery-state, .report-empty { justify-content: flex-start; border: 1px solid var(--growth-line); border-radius: var(--gws-radius-md); padding: .75rem; }
 .delivery-state.ready > i { color: var(--gws-status-success-text); }
 .delivery-state.setup > i, .report-empty > i { color: var(--growth-accent); }
-.report-message { margin-top: .75rem; border: 1px solid rgba(245,158,11,.3); border-radius: var(--gws-radius-sm); background: rgba(245,158,11,.08); padding: .65rem .8rem; font-size: var(--gws-type-xs); }
+.report-message { margin-top: .75rem; border: 1px solid color-mix(in srgb, var(--gws-sidebar-accent) 30%, transparent); border-radius: var(--gws-radius-sm); background: color-mix(in srgb, var(--gws-sidebar-accent) 8%, transparent); padding: .65rem .8rem; font-size: var(--gws-type-xs); }
 .report-message.error { border-color: rgba(239,68,68,.35); background: rgba(239,68,68,.08); }
 .report-list { display: grid; gap: .5rem; margin-top: .75rem; }
 .report-definition { align-items: center; border: 1px solid var(--growth-line); border-radius: var(--gws-radius-md); padding: .75rem; }

@@ -48,6 +48,8 @@
 @inject GwsBusinessSuite.Application.LiveLayers.ChokepointService ChokepointService
 @inject GwsBusinessSuite.Infrastructure.Services.WmoWarningService WmoWarningService
 @inject GwsBusinessSuite.Application.Overwatch.SatelliteSceneService SatelliteSceneService
+@inject GwsBusinessSuite.Application.Overwatch.WaybackImageryService WaybackImagery
+@inject GwsBusinessSuite.Application.Overwatch.SurveillanceCameraService SurveillanceCameras
 @inject GwsBusinessSuite.Infrastructure.Services.OverwatchViewBriefingPdf ViewBriefingPdf
 @inject GwsBusinessSuite.Application.LiveLayers.SpaceWeatherService SpaceWeatherService
 @inject GwsBusinessSuite.Infrastructure.Services.SatelliteService SatelliteService
@@ -399,6 +401,14 @@
                         title="Every satellite heat detection worldwide in the last day (NASA FIRMS: VIIRS on NOAA-20 and MODIS), grouped into half-degree cells" @onclick="ToggleFiresAsync">
                     <span class="tg-row-name">FIRE HOTSPOTS</span><span class="tg-row-hint">@(_firesOn && _firesThinned ? "ZOOM IN" : "")</span><span class="tg-row-state">@(_firesOn ? "ON" : "OFF")</span><span class="tg-switch" aria-hidden="true"></span>
                 </button>
+                <button type="button" data-tg-toggle="railways" class="tg-toggle tg-layer-row @(_railwaysOn ? "tg-toggle-on" : "")"
+                        title="Railway lines, stations, yards and signals worldwide (OpenRailwayMap, OpenStreetMap data)" @onclick="ToggleRailwaysAsync">
+                    <span class="tg-row-name">RAILWAYS</span><span class="tg-row-state">@(_railwaysOn ? "ON" : "OFF")</span><span class="tg-switch" aria-hidden="true"></span>
+                </button>
+                <button type="button" data-tg-toggle="surveillance" class="tg-toggle tg-layer-row @(_surveillanceOn ? "tg-toggle-on" : "")"
+                        title="CCTV cameras and licence-plate readers mapped by OpenStreetMap volunteers, with who runs them and which way they face. City-sized views and closer." @onclick="ToggleSurveillanceAsync">
+                    <span class="tg-row-name">MAPPED CCTV &amp; PLATE READERS</span><span class="tg-row-hint">@(_surveillanceOn && _surveillanceZoomIn ? "ZOOM IN" : "")</span><span class="tg-row-state">@(_surveillanceOn ? "ON" : "OFF")</span><span class="tg-switch" aria-hidden="true"></span>
+                </button>
                 <button type="button" data-tg-toggle="night-lights" class="tg-toggle tg-layer-row @(_nightLightsOn ? "tg-toggle-on" : "")"
                         title="City lights from space, one night at a time (NASA VIIRS on NOAA-20), against a normal night (Black Marble): dark where it's normally lit can be a blackout. Clouds and moonlight dim a night too." @onclick="ToggleNightLightsAsync">
                     <span class="tg-row-name">NIGHT LIGHTS</span><span class="tg-row-state">@(_nightLightsOn ? "ON" : "OFF")</span><span class="tg-switch" aria-hidden="true"></span>
@@ -513,6 +523,10 @@
                         title="The recent clear-sky Sentinel-2 passes (10 m) over the centre of the view; lay one over the globe, or compare two with a slider" @onclick="ToggleScenesAsync">
                     <span class="tg-row-name">SATELLITE SCENES</span><span class="tg-row-state">@(_scenesOn ? "ON" : "OFF")</span><span class="tg-switch" aria-hidden="true"></span>
                 </button>
+                <button type="button" data-tg-toggle="historical-imagery" class="tg-toggle tg-layer-row @(_waybackOn ? "tg-toggle-on" : "")"
+                        title="Esri's archived satellite imagery back to 2014: see a place as it was on a date, or compare two dates with a slider" @onclick="ToggleWaybackAsync">
+                    <span class="tg-row-name">HISTORICAL IMAGERY</span><span class="tg-row-state">@(_waybackOn ? "ON" : "OFF")</span><span class="tg-switch" aria-hidden="true"></span>
+                </button>
                 <button type="button" data-tg-toggle="measure" class="tg-toggle tg-layer-row @(_measureOn ? "tg-toggle-on" : "")"
                         title="Click points on the map for distances and bearings, and draw range rings around the first point" @onclick="ToggleMeasureAsync">
                     <span class="tg-row-name">MEASURE</span><span class="tg-row-state">@(_measureOn ? "ON" : "OFF")</span><span class="tg-switch" aria-hidden="true"></span>
@@ -580,6 +594,31 @@
                             <input id="tg-scene-split" type="range" min="0" max="100" value="50" @oninput="SplitSceneAsync" />
                         }
                         <div class="tg-favorites-empty">Sentinel-2 (ESA Copernicus) via Microsoft Planetary Computer. Zoom in: 10 m detail.</div>
+                    }
+                </div>
+            }
+            @if (_waybackOn)
+            {
+                <div class="tg-sun-tool">
+                    @if (_waybackReleases is null) { <div class="tg-favorites-empty" role="status">LOADING THE ARCHIVE...</div> }
+                    else if (_waybackReleases.Count == 0) { <div class="tg-favorites-empty">The imagery archive didn't answer just now.</div> }
+                    else
+                    {
+                        <label class="tg-favorites-empty" for="tg-wayback-after">IMAGERY FROM</label>
+                        <select id="tg-wayback-after" class="tg-input" value="@_waybackAfter" @onchange="e => ShowWaybackAsync(Parse(e.Value), _waybackBefore)">
+                            @foreach (var release in _waybackReleases) { <option value="@release.Id">@release.Date.ToGwsDate()</option> }
+                        </select>
+                        <label class="tg-favorites-empty" for="tg-wayback-before">COMPARE WITH (OPTIONAL)</label>
+                        <select id="tg-wayback-before" class="tg-input" value="@(_waybackBefore?.ToString() ?? "")" @onchange="e => ShowWaybackAsync(_waybackAfter, Parse(e.Value))">
+                            <option value="">NONE</option>
+                            @foreach (var release in _waybackReleases.Where(r => r.Id != _waybackAfter)) { <option value="@release.Id">@release.Date.ToGwsDate()</option> }
+                        </select>
+                        @if (_waybackBefore is not null)
+                        {
+                            <label class="tg-favorites-empty" for="tg-wayback-split">BEFORE ◀ SLIDE ▶ AFTER</label>
+                            <input id="tg-wayback-split" type="range" min="0" max="100" value="50" @oninput="SplitSceneAsync" />
+                        }
+                        <div class="tg-favorites-empty">Esri World Imagery Wayback, @_waybackReleases.Count versions since @_waybackReleases[^1].Date.ToGwsDate(). A version is when Esri published it; the photos in it can be older.</div>
                     }
                 </div>
             }
@@ -941,10 +980,15 @@
                     aria-selected="@(_panelTab == "saved" ? "true" : "false")" title="Favorite cameras and saved trips (F)" @onclick='() => SelectPanelTabAsync("saved")'>SAVED</button>
             <button type="button" role="tab" data-tg-toggle="areas" class="tg-tab @(_panelTab == "areas" ? "is-active" : "")"
                     aria-selected="@(_panelTab == "areas" ? "true" : "false")" title="Watched areas and incident captures" @onclick='() => SelectPanelTabAsync("areas")'>AREAS</button>
+            <button type="button" role="tab" class="tg-tab @(_panelTab == "photo" ? "is-active" : "")"
+                    aria-selected="@(_panelTab == "photo" ? "true" : "false")" title="Photo forensics: where a photo was taken from its shadows" @onclick='() => SelectPanelTabAsync("photo")'>PHOTO</button>
         </div>
         <div class="tg-tab-body" role="tabpanel">
             @switch (_panelTab)
             {
+                case "photo":
+                    <OverwatchPhotoPanel />
+                    break;
                 case "explore":
                     @* Cameras in view (19-11-26): the pins in view as a list, so a dense area can be
                        searched without opening every camera. *@
@@ -1443,6 +1487,25 @@
                             <input aria-label="Note title" placeholder="TITLE" maxlength="80" value="@draft.Title" @oninput="e => draft.Title = e.Value?.ToString() ?? string.Empty" />
                             <textarea aria-label="Note" placeholder="NOTE (OPTIONAL)" maxlength="2000" rows="3" class="tg-note-body"
                                       @oninput="e => draft.Body = e.Value?.ToString() ?? string.Empty">@draft.Body</textarea>
+                            <div class="tg-note-meta">
+                                <select aria-label="Status" value="@draft.Status" @onchange="e => draft.Status = e.Value?.ToString() ?? string.Empty">
+                                    <option value="">NO STATUS</option>
+                                    @foreach (var (statusKey, statusLabel) in GwsBusinessSuite.Infrastructure.Services.MapNoteStatuses.All)
+                                    {
+                                        <option value="@statusKey">@statusLabel</option>
+                                    }
+                                </select>
+                                <select aria-label="Rating" value="@draft.Rating" @onchange="e => draft.Rating = int.TryParse(e.Value?.ToString(), out var r) ? r : 0">
+                                    <option value="0">NO RATING</option>
+                                    <option value="1">★</option>
+                                    <option value="2">★★</option>
+                                    <option value="3">★★★</option>
+                                </select>
+                                <input aria-label="Category" placeholder="CATEGORY (OPTIONAL)" maxlength="40" list="tg-note-categories" value="@draft.Category" @oninput="e => draft.Category = e.Value?.ToString() ?? string.Empty" />
+                                <datalist id="tg-note-categories">
+                                    @foreach (var known in NoteCategories) { <option value="@known"></option> }
+                                </datalist>
+                            </div>
                             <div class="tg-note-colors" role="radiogroup" aria-label="Colour">
                                 @foreach (var colour in GwsBusinessSuite.Infrastructure.Services.MapNoteService.Colors)
                                 {
@@ -1462,6 +1525,20 @@
                             <button type="button" @onclick='() => StartNoteAsync(GwsBusinessSuite.Infrastructure.Services.MapNoteKinds.Pin)'>+ PIN</button>
                             <button type="button" @onclick='() => StartNoteAsync(GwsBusinessSuite.Infrastructure.Services.MapNoteKinds.Area)'>+ AREA</button>
                         </div>
+                        <div class="tg-route-row tg-note-files">
+                            <label class="tg-note-import">IMPORT KML/KMZ/GEOJSON
+                                <InputFile accept=".kml,.kmz,.geojson,.json" OnChange="ImportNotesAsync" class="tg-note-import-input" />
+                            </label>
+                            @if (_notes.Count > 0)
+                            {
+                                <button type="button" title="Download the notes shown as KML for Google Earth" @onclick='() => ExportNotesAsync("kml")'>EXPORT KML</button>
+                                <button type="button" title="Download the notes shown as GeoJSON" @onclick='() => ExportNotesAsync("geojson")'>EXPORT GEOJSON</button>
+                            }
+                        </div>
+                        @if (_noteImportMessage is not null)
+                        {
+                            <div class="tg-favorites-empty" role="status">@_noteImportMessage</div>
+                        }
                     }
                     @if (!string.IsNullOrEmpty(_noteMessage))
                     {
@@ -1473,11 +1550,25 @@
                     }
                     else if (_notes.Count > 0)
                     {
+                        <div class="tg-note-filters" role="group" aria-label="Filter notes by status">
+                            @foreach (var (statusKey, statusLabel) in GwsBusinessSuite.Infrastructure.Services.MapNoteStatuses.All)
+                            {
+                                <button type="button" class="tg-toggle @(_noteStatusFilter == statusKey ? "tg-toggle-on" : "")" aria-pressed="@(_noteStatusFilter == statusKey ? "true" : "false")"
+                                        @onclick="() => SetNoteFilterAsync(status: statusKey)">@statusLabel (@_notes.Count(n => n.Status == statusKey))</button>
+                            }
+                            @if (NoteCategories.Count > 0)
+                            {
+                                <select aria-label="Filter notes by category" value="@_noteCategoryFilter" @onchange="e => SetNoteFilterAsync(category: e.Value?.ToString() ?? string.Empty)">
+                                    <option value="">ALL CATEGORIES</option>
+                                    @foreach (var known in NoteCategories) { <option value="@known">@known.ToUpperInvariant()</option> }
+                                </select>
+                            }
+                        </div>
                         <ul class="tg-coverage-list">
-                            @foreach (var note in _notes)
+                            @foreach (var note in FilteredNotes)
                             {
                                 <li class="tg-coverage-item">
-                                    <span><i class="tg-note-dot" style="background:@note.Color" aria-hidden="true"></i>@note.Title<small>@(note.Kind == GwsBusinessSuite.Infrastructure.Services.MapNoteKinds.Area ? "AREA" : "PIN")@(note.IsShared ? " · SHARED" : "") · @note.UpdatedAt.ToLocalGwsDateTime()</small></span>
+                                    <span><i class="tg-note-dot" style="background:@note.Color" aria-hidden="true"></i>@note.Title@(note.Rating > 0 ? " " + new string('★', note.Rating) : "")<small>@(note.Kind == GwsBusinessSuite.Infrastructure.Services.MapNoteKinds.Area ? "AREA" : "PIN")@(note.Status.Length > 0 ? " · " + GwsBusinessSuite.Infrastructure.Services.MapNoteStatuses.Label(note.Status) : "")@(note.Category is { } noteCategory ? " · " + noteCategory.ToUpperInvariant() : "")@(note.IsShared ? " · SHARED" : "") · @note.UpdatedAt.ToLocalGwsDateTime()</small></span>
                                     <span class="tg-area-actions">
                                         <button type="button" @onclick="() => OpenNoteAsync(note)">GO</button>
                                         <button type="button" @onclick="() => EditNoteAsync(note)">EDIT</button>
@@ -2238,6 +2329,7 @@
             _wmoOn ? TimedAsync("world warnings", PushWmoAsync) : Task.CompletedTask,
             _travelOn ? TimedAsync("travel advice", PushTravelAsync) : Task.CompletedTask,
             _firesOn ? TimedAsync("fire hotspots", PushFiresAsync) : Task.CompletedTask,
+            _surveillanceOn ? TimedAsync("mapped surveillance", PushSurveillanceAsync) : Task.CompletedTask,
             _conflictOn ? TimedAsync("conflict", PushConflictAsync) : Task.CompletedTask,
             _humanitarianOn ? TimedAsync("humanitarian", PushHumanitarianAsync) : Task.CompletedTask,
             _auroraOn ? TimedAsync("aurora", PushAuroraAsync) : Task.CompletedTask,
@@ -3626,6 +3718,60 @@
         public string Color { get; set; } = GwsBusinessSuite.Infrastructure.Services.MapNoteService.Colors[0];
         public List<GwsBusinessSuite.Infrastructure.Services.MapNotePoint> Points { get; init; } = new();
         public bool Picking { get; set; }
+        public string Status { get; set; } = string.Empty;
+        public int Rating { get; set; }
+        public string Category { get; set; } = string.Empty;
+    }
+
+    // Pin filters (04-12-26): by status and category, applied to the list and the map.
+    private string _noteStatusFilter = string.Empty;
+    private string _noteCategoryFilter = string.Empty;
+    private string? _noteImportMessage;
+
+    private IEnumerable<GwsBusinessSuite.Infrastructure.Services.MapNoteView> FilteredNotes => _notes
+        .Where(n => _noteStatusFilter.Length == 0 || n.Status == _noteStatusFilter)
+        .Where(n => _noteCategoryFilter.Length == 0 || string.Equals(n.Category, _noteCategoryFilter, StringComparison.OrdinalIgnoreCase));
+
+    private IReadOnlyList<string> NoteCategories => _notes.Select(n => n.Category).OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase).Order().ToList();
+
+    private async Task SetNoteFilterAsync(string? status = null, string? category = null)
+    {
+        if (status is not null) _noteStatusFilter = _noteStatusFilter == status ? string.Empty : status;
+        if (category is not null) _noteCategoryFilter = category;
+        await PushNotesAsync();
+    }
+
+    private async Task ExportNotesAsync(string format)
+    {
+        var notes = FilteredNotes.ToList();
+        if (notes.Count == 0) return;
+        var stamp = DateTime.Now.ToString("dd-MM-yy", System.Globalization.CultureInfo.InvariantCulture);
+        if (format == "kml")
+            await JS.InvokeVoidAsync("gwsDownload.text", $"overwatch-notes-{stamp}.kml", GwsBusinessSuite.Infrastructure.Services.MapNoteFiles.ToKml(notes, "Overwatch map notes"), "application/vnd.google-earth.kml+xml");
+        else
+            await JS.InvokeVoidAsync("gwsDownload.text", $"overwatch-notes-{stamp}.geojson", GwsBusinessSuite.Infrastructure.Services.MapNoteFiles.ToGeoJson(notes), "application/geo+json");
+    }
+
+    private async Task ImportNotesAsync(InputFileChangeEventArgs e)
+    {
+        _noteImportMessage = null;
+        try
+        {
+            if (e.File.Size > GwsBusinessSuite.Infrastructure.Services.MapNoteFiles.MaxFileBytes) { _noteImportMessage = "That file is over 25 MB."; return; }
+            await using var stream = e.File.OpenReadStream(GwsBusinessSuite.Infrastructure.Services.MapNoteFiles.MaxFileBytes);
+            using var buffer = new MemoryStream();
+            await stream.CopyToAsync(buffer);
+            var parsed = GwsBusinessSuite.Infrastructure.Services.MapNoteFiles.Parse(e.File.Name, buffer.ToArray());
+            var saved = await MapNotes.ImportAsync(_username, parsed);
+            _notes = (await MapNotes.ListAsync(_username)).ToList();
+            _noteImportMessage = parsed.Count == 0 ? "No pins or areas found in that file."
+                : $"Imported {saved} of {parsed.Count} pins and areas{(saved < parsed.Count ? " (the rest were over the limit or unusable)" : "")}.";
+            await PushNotesAsync();
+        }
+        catch (Exception ex) when (ex is FormatException or System.Xml.XmlException or System.Text.Json.JsonException or System.IO.InvalidDataException or IOException)
+        {
+            _noteImportMessage = ex is FormatException ? ex.Message : "That file couldn't be read as KML, KMZ or GeoJSON.";
+        }
     }
 
     private List<GwsBusinessSuite.Infrastructure.Services.MapNoteView> _notes = new();
@@ -3637,7 +3783,7 @@
 
     private async Task PushNotesAsync()
     {
-        var shown = _notes.Where(n => _noteDraft?.Id != n.Id).ToList();
+        var shown = FilteredNotes.Where(n => _noteDraft?.Id != n.Id).ToList();
         if (_sharedNote is { } shared && shown.All(n => n.Id != shared.Id)) shown.Add(shared);
         await JS.InvokeVoidAsync("tacticalGlobe.setMapNotes", "tg-viewport",
             shown.Select(n => new { id = n.Id, kind = n.Kind, title = n.Title, color = n.Color, points = n.Points.Select(p => new[] { p.Latitude, p.Longitude }) }),
@@ -3696,7 +3842,8 @@
         if (_noteDraft is not { } draft) return;
         try
         {
-            var saved = await MapNotes.SaveAsync(_username, draft.Id, draft.Kind, draft.Title, draft.Body, draft.Color, draft.Points);
+            var saved = await MapNotes.SaveAsync(_username, draft.Id, draft.Kind, draft.Title, draft.Body, draft.Color, draft.Points,
+                status: draft.Status, rating: draft.Rating, category: draft.Category);
             await JS.InvokeVoidAsync("tacticalGlobe.cancelPickPoint", "tg-viewport");
             _noteDraft = null;
             _notes = (await MapNotes.ListAsync(_username)).ToList();
@@ -3725,7 +3872,8 @@
         _noteMessage = null;
         _noteDraft = new NoteDraft
         {
-            Id = note.Id, Kind = note.Kind, Title = note.Title, Body = note.Body, Color = note.Color, Points = note.Points.ToList()
+            Id = note.Id, Kind = note.Kind, Title = note.Title, Body = note.Body, Color = note.Color, Points = note.Points.ToList(),
+            Status = note.Status, Rating = note.Rating, Category = note.Category ?? string.Empty
         };
         _panelTab = _lastPanelTab = "saved";
         await PushNotesAsync();
@@ -4825,6 +4973,7 @@
     {
         _scenesOn = !_scenesOn;
         _sceneAfter = _sceneBefore = null;
+        if (_scenesOn && _waybackOn) { _waybackOn = false; _waybackAfter = _waybackBefore = null; }
         if (!_scenesOn)
         {
             _scenes = null;
@@ -4849,6 +4998,39 @@
     {
         if (double.TryParse(change.Value?.ToString(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var percent))
             await JS.InvokeVoidAsync("tacticalGlobe.splitSatelliteScene", "tg-viewport", percent / 100);
+    }
+
+    // ---- Historical imagery (04-12-26): Esri World Imagery Wayback, shown with the scenes' split. ----
+    private bool _waybackOn;
+    private IReadOnlyList<GwsBusinessSuite.Application.Overwatch.WaybackRelease>? _waybackReleases;
+    private int? _waybackAfter;
+    private int? _waybackBefore;
+
+    private static int? Parse(object? value) => int.TryParse(value?.ToString(), out var number) ? number : null;
+
+    private async Task ToggleWaybackAsync()
+    {
+        _waybackOn = !_waybackOn;
+        _waybackBefore = null;
+        if (!_waybackOn)
+        {
+            await JS.InvokeVoidAsync("tacticalGlobe.clearSatelliteScene", "tg-viewport");
+            return;
+        }
+        if (_scenesOn) { _scenesOn = false; _sceneAfter = _sceneBefore = null; }
+        _waybackReleases = null;
+        StateHasChanged();
+        _waybackReleases = await WaybackImagery.ReleasesAsync();
+        if (_waybackReleases.Count > 0) await ShowWaybackAsync(_waybackReleases[0].Id, null);
+    }
+
+    private async Task ShowWaybackAsync(int? after, int? before)
+    {
+        _waybackAfter = after;
+        _waybackBefore = before == after ? null : before;
+        string? Template(int? id) => _waybackReleases?.FirstOrDefault(r => r.Id == id)?.TileUrlTemplate;
+        await JS.InvokeVoidAsync("tacticalGlobe.setSatelliteScene", "tg-viewport",
+            new { after = Template(_waybackAfter), before = Template(_waybackBefore), split = 0.5, credit = "Esri World Imagery Wayback" });
     }
 
     // ---- Sun and shadow (13-11-26): at the centre of the view, for a chosen local time. ----
@@ -5063,6 +5245,41 @@
         {
             _fireSummary = null;
             await JS.InvokeVoidAsync("tacticalGlobe.clearFireHotspots");
+        }
+    }
+
+    private bool _railwaysOn;
+
+    private async Task ToggleRailwaysAsync()
+    {
+        _railwaysOn = !_railwaysOn;
+        await JS.InvokeVoidAsync("tacticalGlobe.setRailways", "tg-viewport", _railwaysOn);
+    }
+
+    // ---- Mapped surveillance (04-12-26): OpenStreetMap cameras and plate readers in view. ----
+    private bool _surveillanceOn;
+    private bool _surveillanceZoomIn;
+
+    private async Task ToggleSurveillanceAsync()
+    {
+        _surveillanceOn = !_surveillanceOn;
+        if (_surveillanceOn) await PushSurveillanceAsync();
+        else { _surveillanceZoomIn = false; await JS.InvokeVoidAsync("tacticalGlobe.clearSurveillance", "tg-viewport"); }
+    }
+
+    private async Task PushSurveillanceAsync()
+    {
+        try
+        {
+            var features = await SurveillanceCameras.InViewAsync(_lastBbox.North, _lastBbox.South, _lastBbox.East, _lastBbox.West);
+            if (!_surveillanceOn) return;
+            _surveillanceZoomIn = features is null;
+            await JS.InvokeVoidAsync("tacticalGlobe.setSurveillance", HazardPayload(features ?? []));
+            await InvokeAsync(StateHasChanged);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            Logger.LogWarning(ex, "Overwatch mapped surveillance layer failed"); NoteLayerProblem("mapped surveillance", ex);
         }
     }
 

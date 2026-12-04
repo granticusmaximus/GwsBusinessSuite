@@ -44,6 +44,16 @@ if (window.Cesium && typeof window.Cesium.buildModuleUrl === 'function' && !wind
 // regardless of why the tag re-executed.
 if (!window.tacticalGlobe) {
 window.tacticalGlobe = (function () {
+    // Overwatch's accent (--ow-accent; slate blue since 04-12-26), read when drawing so the look's
+    // own value applies. Status colours (ok/caution/bad) are separate and stay as they are.
+    function owAccent() {
+        const shell = document.querySelector('.tg-shell') || document.documentElement;
+        return getComputedStyle(shell).getPropertyValue('--ow-accent').trim() || '#7fa3d9';
+    }
+    function owAccentRgba(alpha) {
+        const c = Cesium.Color.fromCssColorString(owAccent());
+        return 'rgba(' + Math.round(c.red * 255) + ', ' + Math.round(c.green * 255) + ', ' + Math.round(c.blue * 255) + ', ' + alpha + ')';
+    }
     const viewers = new Map();
     let streamPanel = null;
     let watchWallPanel = null;
@@ -73,8 +83,8 @@ window.tacticalGlobe = (function () {
     // /data/overwatch-land.json, a 15-degree grid, and Esri's dark street map under a green wash
     // fading in as the camera comes down from HOLO.streetsBelowMetres to HOLO.streetsFullMetres.
     const HOLO = {
-        green: '#59f07a',
-        globe: '#04160c',
+        green: '#7fa3d9',
+        globe: '#040c16',
         landAlpha: 0.07,
         coastAlpha: 0.9,
         gridAlpha: 0.14,
@@ -441,8 +451,8 @@ window.tacticalGlobe = (function () {
     // Apple's SF Symbols can't ship on the web, so each maps to its Bootstrap Icons twin (the font
     // App.razor already loads).
     const MAC_TONES = { Red: '#ff3b3b', Orange: '#ffb000', Yellow: '#ffb000', Gray: '#3f8f62' };
-    const MAC_GREEN = '#59f07a';
-    const MAC_BRIGHT = '#b8ffd6';
+    const MAC_GREEN = '#7fa3d9';
+    const MAC_BRIGHT = '#dbe6f5';
     function macToneHex(tone) { return MAC_TONES[tone] || MAC_GREEN; }
     const SF_TO_BI = {
         'airplane': 'airplane-fill', 'airplane.circle.fill': 'airplane-fill', 'airplane.departure': 'airplane-engines-fill',
@@ -1420,6 +1430,8 @@ window.tacticalGlobe = (function () {
         await viewer.dataSources.add(travelDataSource);
         const fireDataSource = new Cesium.CustomDataSource('tg-fires');
         await viewer.dataSources.add(fireDataSource);
+        const surveillanceDataSource = new Cesium.CustomDataSource('tg-surveillance');
+        await viewer.dataSources.add(surveillanceDataSource);
         const conflictDataSource = new Cesium.CustomDataSource('tg-conflict');
         await viewer.dataSources.add(conflictDataSource);
         // Conflict reports crowd (hundreds in one region); the Mac groups them (NativeShapes.Groupable),
@@ -1577,7 +1589,7 @@ window.tacticalGlobe = (function () {
         viewers.set(containerId, {
             containerId, viewer, dotNetRef, cameraDataSource, cameraEntities, alertEntities, incidentDataSource, incidentEntities, worldNewsDataSource,
             hazardDataSource, internetDataSource, convergenceDataSource, airportDataSource, chokepointDataSource, weatherWarningDataSource, auroraLayers: [], satelliteDataSource, signDataSource, roadWeatherDataSource, radar, clickHandler, selectMode: false, selectedCameras: new Map(), currentView: null,
-            travelDataSource, fireDataSource, conflictDataSource, humanitarianDataSource, satelliteImagery: null,
+            travelDataSource, fireDataSource, surveillanceDataSource, conflictDataSource, humanitarianDataSource, satelliteImagery: null,
             ionToken: options && typeof options.ionToken === 'string' && options.ionToken.length > 0 ? options.ionToken : null, threeD: null,
             renderTimer, pulseTimer: null, onRenderError, resizeObserver
         });
@@ -1898,7 +1910,7 @@ window.tacticalGlobe = (function () {
             entry.photoEntities.push(entities.add({
                 polyline: {
                     positions: Cesium.Cartesian3.fromDegreesArray([info.longitude, info.latitude, toLon, toLat]),
-                    width: 3, material: Cesium.Color.fromCssColorString('#59f07a'), clampToGround: true
+                    width: 3, material: Cesium.Color.fromCssColorString(owAccent()), clampToGround: true
                 }
             }));
         }
@@ -2379,7 +2391,7 @@ window.tacticalGlobe = (function () {
         });
     }
 
-    const AIRCRAFT_PATH_COLOUR = '#b8ffd6';
+    const AIRCRAFT_PATH_COLOUR = '#dbe6f5';
 
     // A plane's reported altitude in metres (feet in the feed), or 0 when it has none.
     function aircraftAltitudeMetres(plane) {
@@ -2963,6 +2975,45 @@ window.tacticalGlobe = (function () {
         ], 'SOURCE: <a href="' + escapeHtml(link.sourceUrl) + '" target="_blank" rel="noopener noreferrer">' + escapeHtml(link.source) + '</a>');
     }
 
+    // Shadow geolocation (04-12-26, after Bellingcat's ShadowFinder): the band of places a photo's
+    // shadow could have been cast, as latitude rows of [lat, west, east] cells `step` degrees tall
+    // (worked out by ShadowGeolocation in C#). Drawn as translucent amber strips; replaces any earlier band.
+    function setShadowBand(containerId, rows, step, fly) {
+        const entry = viewers.get(containerId || 'tg-viewport');
+        if (!entry) return;
+        clearShadowBand(containerId);
+        const half = (step || 0.5) / 2;
+        // The theme's warning colour (--ow-warn), so the band follows Night Ops and its light theme.
+        const warn = getComputedStyle(entry.viewer.container).getPropertyValue('--ow-warn').trim() || '#e8ff4d';
+        const colour = Cesium.Color.fromCssColorString(warn);
+        const added = entry.shadowEntities = [];
+        (rows || []).forEach(function (row) {
+            const lat = Number(row.lat), west = Number(row.west), east = Number(row.east);
+            if (!isFinite(lat) || !isFinite(west) || !isFinite(east)) return;
+            added.push(entry.viewer.entities.add({
+                rectangle: {
+                    coordinates: Cesium.Rectangle.fromDegrees(west, Math.max(-90, lat - half), east, Math.min(90, lat + half)),
+                    material: colour.withAlpha(0.32), height: 0
+                }
+            }));
+        });
+        if (fly && rows && rows.length) {
+            const lats = rows.map(function (r) { return Number(r.lat); });
+            const middle = rows[Math.floor(rows.length / 2)];
+            entry.viewer.camera.flyTo({ destination: Cesium.Cartesian3.fromDegrees((Number(middle.west) + Number(middle.east)) / 2,
+                (Math.min.apply(null, lats) + Math.max.apply(null, lats)) / 2, 12000000), duration: 1.2 });
+        }
+        if (entry.viewer.scene) entry.viewer.scene.requestRender();
+    }
+
+    function clearShadowBand(containerId) {
+        const entry = viewers.get(containerId || 'tg-viewport');
+        if (!entry) return;
+        (entry.shadowEntities || []).forEach(function (entity) { entry.viewer.entities.remove(entity); });
+        entry.shadowEntities = [];
+        if (entry.viewer.scene) entry.viewer.scene.requestRender();
+    }
+
     // Map notes: pins and drawn areas, each clickable (OnMapNoteClicked). draft is the area being
     // drawn ({ points: [[lat, lon], ...], color }), shown as a dashed outline with its corners.
     function setMapNotes(containerId, notes, draft) {
@@ -2978,7 +3029,7 @@ window.tacticalGlobe = (function () {
         (notes || []).forEach(function (note) {
             const points = (note.points || []).filter(function (p) { return p && p.length === 2; });
             if (points.length === 0) return;
-            const colour = Cesium.Color.fromCssColorString(note.color || '#d4ffd9');
+            const colour = Cesium.Color.fromCssColorString(note.color || owAccent());
             if (note.kind === 'area' && points.length >= 3) {
                 const ring = Cesium.Cartesian3.fromDegreesArray(points.flatMap(function (p) { return [Number(p[1]), Number(p[0])]; }));
                 const area = entry.viewer.entities.add({
@@ -3002,7 +3053,7 @@ window.tacticalGlobe = (function () {
             added.push(pin);
         });
         if (draft && draft.points && draft.points.length > 0) {
-            const colour = Cesium.Color.fromCssColorString(draft.color || '#b8ffd6');
+            const colour = Cesium.Color.fromCssColorString(draft.color || '#dbe6f5');
             const positions = Cesium.Cartesian3.fromDegreesArray(draft.points.flatMap(function (p) { return [Number(p[1]), Number(p[0])]; }));
             positions.forEach(function (position) {
                 added.push(entry.viewer.entities.add({ position: position,
@@ -3507,8 +3558,8 @@ window.tacticalGlobe = (function () {
         canvas.height = 1;
         const ctx = canvas.getContext('2d');
         const ramp = ctx.createLinearGradient(0, 0, 128, 0);
-        ramp.addColorStop(0, 'rgba(89, 240, 122, 0)');
-        ramp.addColorStop(0.35, 'rgba(89, 240, 122, ' + TERRAIN_SHADING.slopeAlpha * 0.4 + ')');
+        ramp.addColorStop(0, owAccentRgba(0));
+        ramp.addColorStop(0.35, owAccentRgba(TERRAIN_SHADING.slopeAlpha * 0.4));
         ramp.addColorStop(0.6, 'rgba(232, 255, 77, ' + TERRAIN_SHADING.slopeAlpha + ')');
         ramp.addColorStop(1, 'rgba(255, 90, 60, ' + TERRAIN_SHADING.slopeAlpha + ')');
         ctx.fillStyle = ramp;
@@ -4200,7 +4251,7 @@ window.tacticalGlobe = (function () {
             case 'Extreme': return Cesium.Color.fromCssColorString('#ff453a');
             case 'Severe': return Cesium.Color.fromCssColorString('#ff9d3b');
             case 'Moderate': return Cesium.Color.fromCssColorString('#ffd60a');
-            default: return Cesium.Color.fromCssColorString('#59f07a');
+            default: return Cesium.Color.fromCssColorString(owAccent());
         }
     }
 
@@ -4398,7 +4449,7 @@ window.tacticalGlobe = (function () {
                     positions: Cesium.Cartesian3.fromDegreesArray([c.lon, c.lat, signal.lon, signal.lat]),
                     width: Math.min(6, 1 + Math.log2(Math.max(1, c.outlets))),
                     arcType: Cesium.ArcType.GEODESIC,
-                    material: Cesium.Color.fromCssColorString('#59f07a').withAlpha(0.7)
+                    material: Cesium.Color.fromCssColorString(owAccent()).withAlpha(0.7)
                 }
             });
             line._tgNewsLine = true;
@@ -4444,8 +4495,8 @@ window.tacticalGlobe = (function () {
             position: Cesium.Cartesian3.fromDegrees(steps[0].lon, steps[0].lat),
             point: {
                 pixelSize: 14,
-                color: Cesium.Color.fromCssColorString('#b8ffd6'),
-                outlineColor: Cesium.Color.fromCssColorString('#59f07a'),
+                color: Cesium.Color.fromCssColorString('#dbe6f5'),
+                outlineColor: Cesium.Color.fromCssColorString(owAccent()),
                 outlineWidth: 3,
                 disableDepthTestDistance: 0
             }
@@ -4483,7 +4534,7 @@ window.tacticalGlobe = (function () {
 
     // Five steps of one hue, lighter to darker for more outlets; translucent over the imagery.
     const newsShades = [0.12, 0.2, 0.3, 0.42, 0.56].map(function (alpha) {
-        return Cesium.Color.fromCssColorString('#59f07a').withAlpha(alpha);
+        return Cesium.Color.fromCssColorString(owAccent()).withAlpha(alpha);
     });
     let newsOutlines = null;
 
@@ -4807,6 +4858,32 @@ window.tacticalGlobe = (function () {
         if (entry) entry.fireDataSource.entities.removeAll();
     }
 
+    // Railways (04-12-26): OpenRailwayMap's raster tiles (CC BY-SA, OpenStreetMap data) over the globe.
+    function setRailways(containerId, on) {
+        const entry = viewers.get(containerId || 'tg-viewport');
+        if (!entry) return;
+        if (entry.railwayLayer) entry.viewer.imageryLayers.remove(entry.railwayLayer, true);
+        entry.railwayLayer = null;
+        if (on) {
+            entry.railwayLayer = entry.viewer.imageryLayers.addImageryProvider(new Cesium.UrlTemplateImageryProvider({
+                url: 'https://{s}.tiles.openrailwaymap.org/standard/{z}/{x}/{y}.png', subdomains: ['a', 'b', 'c'], maximumLevel: 19,
+                credit: 'Railways \u00a9 OpenRailwayMap, data \u00a9 OpenStreetMap contributors (CC BY-SA)'
+            }));
+        }
+        entry.viewer.scene.requestRender();
+    }
+
+    // Mapped surveillance cameras and plate readers (04-12-26, OpenStreetMap).
+    function setSurveillance(items, containerId) {
+        const entry = viewers.get(containerId || 'tg-viewport');
+        if (entry) drawHazardPins(entry.surveillanceDataSource, items);
+    }
+
+    function clearSurveillance(containerId) {
+        const entry = viewers.get(containerId || 'tg-viewport');
+        if (entry) entry.surveillanceDataSource.entities.removeAll();
+    }
+
     function setConflict(events, containerId) {
         const entry = viewers.get(containerId || 'tg-viewport');
         if (entry) drawHazardPins(entry.conflictDataSource, events);
@@ -4893,7 +4970,7 @@ window.tacticalGlobe = (function () {
     // of data and always named. Drawn at their real height; the ISS carries its next orbit as a line.
     // Holo Wireframe (19-11-26): every satellite is green; the label says what kind it is.
     const satelliteColors = {
-        'space station': '#b8ffd6', 'whole-Earth imagery': '#59f07a', 'land imagery': '#59f07a', 'geostationary weather': '#59f07a'
+        'space station': '#dbe6f5', 'whole-Earth imagery': owAccent(), 'land imagery': owAccent(), 'geostationary weather': owAccent()
     };
 
     function setSatellites(satellites, containerId) {
@@ -4969,8 +5046,8 @@ window.tacticalGlobe = (function () {
 
     // Satellite scenes (13-11-26): a Sentinel-2 scene ("after") over the globe, and optionally an
     // earlier one ("before") on the left of a split the slider moves (Cesium's splitDirection).
-    function sceneLayer(entry, template) {
-        const provider = new Cesium.UrlTemplateImageryProvider({ url: template, maximumLevel: 18, credit: 'Sentinel-2 (ESA Copernicus) via Microsoft Planetary Computer' });
+    function sceneLayer(entry, template, credit) {
+        const provider = new Cesium.UrlTemplateImageryProvider({ url: template, maximumLevel: 18, credit: credit || 'Sentinel-2 (ESA Copernicus) via Microsoft Planetary Computer' });
         return entry.viewer.imageryLayers.addImageryProvider(provider);
     }
 
@@ -4980,10 +5057,10 @@ window.tacticalGlobe = (function () {
         (entry.satelliteScenes || []).forEach(function (layer) { entry.viewer.imageryLayers.remove(layer, true); });
         entry.satelliteScenes = [];
         if (spec && spec.after) {
-            const after = sceneLayer(entry, spec.after);
+            const after = sceneLayer(entry, spec.after, spec.credit);
             entry.satelliteScenes.push(after);
             if (spec.before) {
-                const before = sceneLayer(entry, spec.before);
+                const before = sceneLayer(entry, spec.before, spec.credit);
                 before.splitDirection = Cesium.SplitDirection.LEFT;
                 after.splitDirection = Cesium.SplitDirection.RIGHT;
                 entry.satelliteScenes.push(before);
@@ -5421,7 +5498,7 @@ window.tacticalGlobe = (function () {
             const text = i === 0 ? 'S' : i === all.length - 1 ? 'F' : String(i);
             return entry.viewer.entities.add({
                 position: Cesium.Cartesian3.fromDegrees(Number(stop.lon), Number(stop.lat)),
-                billboard: { image: markerGlyph('dot'), width: 18, height: 18, color: Cesium.Color.fromCssColorString('#59f07a'),
+                billboard: { image: markerGlyph('dot'), width: 18, height: 18, color: Cesium.Color.fromCssColorString(owAccent()),
                     disableDepthTestDistance: 0 },
                 label: { text: text, font: 'bold 11px monospace', fillColor: Cesium.Color.BLACK, disableDepthTestDistance: 0 }
             });
@@ -5432,7 +5509,7 @@ window.tacticalGlobe = (function () {
             polyline: {
                 positions: Cesium.Cartesian3.fromDegreesArray(flat),
                 width: 4,
-                material: Cesium.Color.fromCssColorString('#59f07a').withAlpha(0.85),
+                material: Cesium.Color.fromCssColorString(owAccent()).withAlpha(0.85),
                 clampToGround: true
             }
         });
@@ -6384,6 +6461,11 @@ window.tacticalGlobe = (function () {
         setHumanitarian: setHumanitarian,
         clearHumanitarian: clearHumanitarian,
         placePhoto: placePhoto,
+        setShadowBand: setShadowBand,
+        setSurveillance: setSurveillance,
+        setRailways: setRailways,
+        clearSurveillance: clearSurveillance,
+        clearShadowBand: clearShadowBand,
         clearCoverageMarkers: clearCoverageMarkers,
         setWeatherSnapshot: setWeatherSnapshot,
         reportRenderError: handleShaderFailure,
@@ -6612,7 +6694,7 @@ window.tacticalGlobe = (function () {
             'setSatellites', 'clearSatellites', 'setTravelAdvice', 'clearTravelAdvice',
             'setFireHotspots', 'clearFireHotspots', 'setConflict', 'clearConflict',
             'setHumanitarian', 'clearHumanitarian', 'setWeatherSnapshot', 'focusLayer', 'splitSatelliteScene',
-            'setPhoto', 'clearPhoto'
+            'setPhoto', 'clearPhoto', 'setSurveillance', 'clearSurveillance', 'setRailways', 'setShadowBand', 'clearShadowBand'
         ]);
 
         // Ops that also draw page HTML (not the map) keep running on the page: the weather panel
