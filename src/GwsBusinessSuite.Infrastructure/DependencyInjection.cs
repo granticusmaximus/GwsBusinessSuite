@@ -1169,6 +1169,18 @@ public static class DependencyInjection
             client.Timeout = TimeSpan.FromSeconds(30);
             client.DefaultRequestHeaders.UserAgent.ParseAdd("GwsBusinessSuite-Overwatch/1.0 (+https://www.gwsapp.net)");
         }).AddHttpMessageHandler<RefusedHostPauseHandler>();
+        // Mapped surveillance cameras and plate readers (OpenStreetMap via Overpass, key-less), 04-12-26.
+        services.AddHttpClient<GwsBusinessSuite.Application.Overwatch.SurveillanceCameraService>(client =>
+        {
+            client.Timeout = TimeSpan.FromSeconds(30);
+            client.DefaultRequestHeaders.UserAgent.ParseAdd("GwsBusinessSuite-Overwatch/1.0 (+https://www.gwsapp.net)");
+        }).AddHttpMessageHandler<RefusedHostPauseHandler>();
+        // Historical imagery releases (Esri World Imagery Wayback, key-less), 04-12-26.
+        services.AddHttpClient<GwsBusinessSuite.Application.Overwatch.WaybackImageryService>(client =>
+        {
+            client.Timeout = TimeSpan.FromSeconds(20);
+            client.DefaultRequestHeaders.UserAgent.ParseAdd("GwsBusinessSuite-Overwatch/1.0 (+https://www.gwsapp.net)");
+        }).AddHttpMessageHandler<RefusedHostPauseHandler>();
         // Chokepoints and ports (IMF PortWatch, key-less), 13-11-26.
         services.AddHttpClient<GwsBusinessSuite.Application.LiveLayers.ChokepointService>(client =>
         {

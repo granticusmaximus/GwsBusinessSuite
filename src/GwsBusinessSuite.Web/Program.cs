@@ -4569,7 +4569,7 @@ static async Task EnsureGrantWatsonHomepageAsync(ApplicationDbContext dbContext,
             Name = siteName,
             Slug = GrantWatsonHomepageTemplate.SiteSlug,
             Theme = "Default",
-            AccentColorHex = "#f59e0b",
+            AccentColorHex = "#4f72a8",
             FontPairingKey = CmsFontPairings.Elegant,
             CreatedBy = "system"
         };

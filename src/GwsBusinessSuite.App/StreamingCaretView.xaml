@@ -6,7 +6,7 @@
     <!-- A soft-pulsing block caret trailing the streamed text. Fades rather than hard-blinks:
          a hard blink next to text that is itself appearing reads as flicker, while a fade
          reads as "still writing". -->
-    <BoxView x:Name="Caret" WidthRequest="7" HeightRequest="15" Color="#F59E0B"
+    <BoxView x:Name="Caret" WidthRequest="7" HeightRequest="15" Color="#7FA3D9"
              CornerRadius="1" VerticalOptions="End" Margin="2,0,0,2" Opacity="0.9" />
 
 </ContentView>

@@ -8,7 +8,7 @@ namespace GwsBusinessSuite.App;
 public sealed record ConversationSummary(string Title, string Subtitle, string Path, bool IsPinned = false)
 {
     public string PinLabel => IsPinned ? "Unpin" : "Pin";
-    public ImageSource? PinIconSource => SfSymbolImageSource.Get(IsPinned ? "pin.fill" : "pin", IsPinned ? "#FBBF24" : "#A8A29E", 12);
+    public ImageSource? PinIconSource => SfSymbolImageSource.Get(IsPinned ? "pin.fill" : "pin", IsPinned ? "#9DB9E6" : "#A8A29E", 12);
     public ImageSource? DeleteIconSource => SfSymbolImageSource.Get("xmark", "#78716C", 11);
 }
 

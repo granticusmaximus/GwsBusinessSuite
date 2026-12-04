@@ -24,8 +24,8 @@
 
 .gws-assistant-toggle:hover,
 .gws-assistant-toggle.is-active {
-    color: var(--gws-sidebar-accent, #f59e0b);
-    border-color: var(--gws-sidebar-accent, #f59e0b);
+    color: var(--gws-sidebar-accent, var(--gws-sidebar-accent));
+    border-color: var(--gws-sidebar-accent, var(--gws-sidebar-accent));
 }
 
 /* Docked under the admin bar on the right. On wide screens app.css narrows the content to make
@@ -61,7 +61,7 @@
 }
 
 .gws-assistant-title .bi {
-    color: var(--gws-sidebar-accent, #f59e0b);
+    color: var(--gws-sidebar-accent, var(--gws-sidebar-accent));
 }
 
 .gws-assistant-context {

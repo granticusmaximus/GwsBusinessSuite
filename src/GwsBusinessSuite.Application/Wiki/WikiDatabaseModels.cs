@@ -201,7 +201,8 @@ public static class WikiDatabaseChartPalettes
 {
     public static readonly IReadOnlyDictionary<string, IReadOnlyList<string>> All = new Dictionary<string, IReadOnlyList<string>>
     {
-        ["default"] = ["#f59e0b", "#38bdf8", "#34d399", "#a78bfa", "#fb7185", "#facc15", "#2dd4bf", "#f472b6"],
+        // Slate blue leads since 04-12-26 (the app-wide scheme), with amber second for contrast.
+        ["default"] = ["#7fa3d9", "#f59e0b", "#34d399", "#a78bfa", "#fb7185", "#2dd4bf", "#facc15", "#f472b6"],
         ["cool"] = ["#2563eb", "#0891b2", "#059669", "#7c3aed", "#4f46e5", "#0d9488", "#64748b", "#0284c7"],
         ["warm"] = ["#dc2626", "#ea580c", "#d97706", "#ca8a04", "#db2777", "#b45309", "#e11d48", "#f97316"],
         // Okabe-Ito, safe for the common kinds of colour blindness.
@@ -1508,8 +1509,7 @@ public static class WikiDatabaseViewLogic
     public static decimal ChartTotal(IReadOnlyList<WikiDatabaseRow> rows, WikiDatabaseProperty? valueProperty) =>
         valueProperty is null ? rows.Count : rows.Sum(row => WikiPropertyValues.GetNumber(WikiPropertyValues.ParseObject(row.PropertyValuesJson), valueProperty.Id) ?? 0m);
 
-    public static readonly IReadOnlyList<string> ChartPalette =
-        ["#f59e0b", "#38bdf8", "#34d399", "#a78bfa", "#fb7185", "#facc15", "#2dd4bf", "#f472b6"];
+    public static readonly IReadOnlyList<string> ChartPalette = WikiDatabaseChartPalettes.All["default"];
 
     // A flat 0..100 viewBox regardless of bucket count/values - the consuming <svg>'s own
     // width/height does the scaling, so this never needs to know the rendered pixel size.

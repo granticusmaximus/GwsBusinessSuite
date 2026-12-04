@@ -2,10 +2,11 @@
    tokens, beside the admin's --neu-* ones. Rules elsewhere repeat the value as a var() fallback, so a
    panel still reads right if this sheet hasn't loaded yet. */
 :root {
-    --ow-accent: #59f07a;
-    --ow-accent-rgb: 89 240 122;
-    --ow-ink: #d4ffd9;
-    --ow-muted: #5f9a68;
+    /* Slate blue scheme (04-12-26): the accent follows the admin's slate blue; status colours stay. */
+    --ow-accent: #7fa3d9;
+    --ow-accent-rgb: 127 163 217;
+    --ow-ink: #dbe6f5;
+    --ow-muted: #7a8ca8;
     --ow-warn: #e8ff4d;
     --ow-crit: #ff5a3c;
     --ow-info: #66e0c8;
@@ -14,14 +15,14 @@
     /* Night Ops x Apple, combined (20-11-26): SF Pro for text, SF Mono for figures, glass panels. */
     --ow-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", Inter, system-ui, sans-serif;
     --ow-figures: "SF Mono", ui-monospace, "IBM Plex Mono", Menlo, Consolas, monospace;
-    --ow-glass: rgb(4 14 8 / 0.5);
-    --ow-glass-sheet: rgb(4 14 8 / 0.92); /* phone bottom sheets: text over a busy map */
-    --ow-glass-solid: #06110a;
+    --ow-glass: rgb(6 10 18 / 0.5);
+    --ow-glass-sheet: rgb(6 10 18 / 0.92); /* phone bottom sheets: text over a busy map */
+    --ow-glass-solid: #070b12;
     --ow-glass-blur: blur(18px) saturate(140%);
     --ow-edge: rgb(var(--ow-accent-rgb) / 0.45);
     --ow-cut: 12px;
     --ow-glow: 0 0 6px rgb(var(--ow-accent-rgb) / 0.5);
-    --ow-switch-off: rgb(120 140 125 / 0.32);
+    --ow-switch-off: rgb(120 130 150 / 0.32);
     --ow-knob: var(--ow-ink);
     /* Shadows for the Apple-structure chrome (21-11-26), shared so the design guard's count stays put. */
     --ow-shadow-vignette: inset 0 0 90px rgba(0, 0, 0, 0.35);
@@ -40,10 +41,10 @@
 }
 .tg-shell[data-ow-look="standard"],
 .tg-shell[data-ow-look="satellite"] {
-    --ow-accent: #30d158;
-    --ow-accent-rgb: 48 209 88;
-    --ow-ink: #f2f5f3;
-    --ow-muted: #9aa39d;
+    --ow-accent: #6f9be0;
+    --ow-accent-rgb: 111 155 224;
+    --ow-ink: #f2f4f7;
+    --ow-muted: #9aa3b0;
     --ow-glass: rgb(22 24 23 / 0.55);
     --ow-glass-sheet: rgb(22 24 23 / 0.94);
     --ow-glass-solid: #1c1e1d;
@@ -121,9 +122,9 @@
     display: flex;
     flex-direction: column;
     background: rgba(5, 8, 10, 0.96);
-    border: 1px solid rgb(var(--ow-accent-rgb, 89 240 122) / 0.5);
-    box-shadow: 0 0 12px rgb(var(--ow-accent-rgb, 89 240 122) / 0.15), 0 24px 70px rgba(0, 0, 0, 0.7);
-    color: var(--ow-accent, #59f07a);
+    border: 1px solid rgb(var(--ow-accent-rgb, 127 163 217) / 0.5);
+    box-shadow: 0 0 12px rgb(var(--ow-accent-rgb, 127 163 217) / 0.15), 0 24px 70px rgba(0, 0, 0, 0.7);
+    color: var(--ow-accent, #7fa3d9);
     font-family: var(--ow-mono, "IBM Plex Mono", ui-monospace, Menlo, monospace);
 }
 
@@ -132,7 +133,7 @@
     justify-content: space-between;
     align-items: center;
     padding: 0.5rem 0.7rem;
-    border-bottom: 1px solid rgb(var(--ow-accent-rgb, 89 240 122) / 0.35);
+    border-bottom: 1px solid rgb(var(--ow-accent-rgb, 127 163 217) / 0.35);
     font-size: 0.75rem;
     letter-spacing: 0.05em;
     flex-shrink: 0;
@@ -148,8 +149,8 @@
 
 .tg-stream-panel-close {
     background: none;
-    border: 1px solid rgb(var(--ow-accent-rgb, 89 240 122) / 0.5);
-    color: var(--ow-accent, #59f07a);
+    border: 1px solid rgb(var(--ow-accent-rgb, 127 163 217) / 0.5);
+    color: var(--ow-accent, #7fa3d9);
     cursor: pointer;
     font-size: max(0.7rem, 12px);
     line-height: 1;
@@ -174,8 +175,8 @@
 .tg-stream-panel-analyze,
 .tg-stream-panel-report {
     background: none;
-    border: 1px solid rgb(var(--ow-accent-rgb, 89 240 122) / 0.5);
-    color: var(--ow-accent, #59f07a);
+    border: 1px solid rgb(var(--ow-accent-rgb, 127 163 217) / 0.5);
+    color: var(--ow-accent, #7fa3d9);
     cursor: pointer;
     font-size: max(0.65rem, 12px);
     line-height: 1;
@@ -191,7 +192,7 @@
 .tg-stream-panel-analysis {
     margin-top: 0.4rem;
     padding: 0.4rem 0.5rem;
-    border: 1px solid rgb(var(--ow-accent-rgb, 89 240 122) / 0.25);
+    border: 1px solid rgb(var(--ow-accent-rgb, 127 163 217) / 0.25);
     border-radius: 0.25rem;
     font-size: max(0.7rem, 12px);
     line-height: 1.3;
@@ -215,7 +216,7 @@
     min-height: 0;
     object-fit: contain;
     display: block;
-    border: 1px solid rgb(var(--ow-accent-rgb, 89 240 122) / 0.35);
+    border: 1px solid rgb(var(--ow-accent-rgb, 127 163 217) / 0.35);
     background: #000;
 }
 
@@ -238,14 +239,14 @@
 .tg-stream-panel-health {
     margin-top: 0.4rem;
     padding: 0.25rem 0.5rem;
-    border: 1px solid rgb(var(--ow-accent-rgb, 89 240 122) / 0.35);
+    border: 1px solid rgb(var(--ow-accent-rgb, 127 163 217) / 0.35);
     border-radius: 0.25rem;
     font-size: max(0.65rem, 12px);
     letter-spacing: 0.04em;
     flex-shrink: 0;
 }
 
-.tg-stream-panel-health[data-status="live"] { color: var(--ow-accent, #59f07a); }
+.tg-stream-panel-health[data-status="live"] { color: var(--ow-accent, #7fa3d9); }
 .tg-stream-panel-health[data-status="frozen"],
 .tg-stream-panel-health[data-status="stale"] { color: #ffd166; border-color: rgba(255, 209, 102, 0.5); }
 .tg-stream-panel-health[data-status="offline"] { color: #ff8080; border-color: rgba(255, 128, 128, 0.5); }
@@ -272,9 +273,9 @@
     display: flex;
     flex-direction: column;
     background: rgba(5, 8, 10, 0.92);
-    border: 1px solid rgb(var(--ow-accent-rgb, 89 240 122) / 0.5);
+    border: 1px solid rgb(var(--ow-accent-rgb, 127 163 217) / 0.5);
     box-shadow: 0 0 24px rgba(0, 0, 0, 0.6);
-    color: var(--ow-accent, #59f07a);
+    color: var(--ow-accent, #7fa3d9);
     font-family: var(--ow-mono, "IBM Plex Mono", ui-monospace, Menlo, monospace);
 }
 
@@ -283,7 +284,7 @@
     justify-content: space-between;
     align-items: center;
     padding: 0.5rem 0.7rem;
-    border-bottom: 1px solid rgb(var(--ow-accent-rgb, 89 240 122) / 0.35);
+    border-bottom: 1px solid rgb(var(--ow-accent-rgb, 127 163 217) / 0.35);
     font-size: 0.75rem;
     letter-spacing: 0.05em;
     flex-shrink: 0;
@@ -293,8 +294,8 @@
 
 .tg-watch-wall-close {
     background: none;
-    border: 1px solid rgb(var(--ow-accent-rgb, 89 240 122) / 0.5);
-    color: var(--ow-accent, #59f07a);
+    border: 1px solid rgb(var(--ow-accent-rgb, 127 163 217) / 0.5);
+    color: var(--ow-accent, #7fa3d9);
     cursor: pointer;
     font-size: max(0.7rem, 12px);
     line-height: 1;
@@ -314,7 +315,7 @@
     display: flex;
     flex-direction: column;
     min-height: 0;
-    border: 1px solid rgb(var(--ow-accent-rgb, 89 240 122) / 0.3);
+    border: 1px solid rgb(var(--ow-accent-rgb, 127 163 217) / 0.3);
     background: rgba(0, 0, 0, 0.4);
 }
 
@@ -324,14 +325,14 @@
     align-items: center;
     padding: 0.2rem 0.4rem;
     font-size: max(0.6rem, 12px);
-    border-bottom: 1px solid rgb(var(--ow-accent-rgb, 89 240 122) / 0.25);
+    border-bottom: 1px solid rgb(var(--ow-accent-rgb, 127 163 217) / 0.25);
     flex-shrink: 0;
 }
 
 .tg-watch-wall-tile-close {
     background: none;
     border: none;
-    color: var(--ow-accent, #59f07a);
+    color: var(--ow-accent, #7fa3d9);
     cursor: pointer;
     font-size: max(0.65rem, 12px);
     line-height: 1;
@@ -370,9 +371,9 @@
     bottom: 2.6rem;
     right: 1.1rem;
     padding: 0.4rem 0.7rem;
-    background: rgb(var(--ow-accent-rgb, 89 240 122) / 0.2);
-    border: 1px solid rgb(var(--ow-accent-rgb, 89 240 122) / 0.6);
-    color: var(--ow-accent, #59f07a);
+    background: rgb(var(--ow-accent-rgb, 127 163 217) / 0.2);
+    border: 1px solid rgb(var(--ow-accent-rgb, 127 163 217) / 0.6);
+    color: var(--ow-accent, #7fa3d9);
     font-family: var(--ow-mono, "IBM Plex Mono", ui-monospace, Menlo, monospace);
     font-size: max(0.7rem, 12px);
     letter-spacing: 0.03em;
@@ -381,7 +382,7 @@
 }
 
 .tg-selection-indicator:hover {
-    background: rgb(var(--ow-accent-rgb, 89 240 122) / 0.32);
+    background: rgb(var(--ow-accent-rgb, 127 163 217) / 0.32);
 }
 
 .tg-incident-type {
@@ -393,7 +394,7 @@
 
 /* World News panel: surging note and the outlets' own reports. */
 .tg-world-news-surge {
-    color: #b8ffd6;
+    color: var(--ow-ink);
     font-weight: 700;
     letter-spacing: 0.05em;
     margin-bottom: 0.4rem;
@@ -479,7 +480,7 @@
 .tg-world-news-camera {
     border: 0;
     padding: 0;
-    color: var(--ow-accent, #59f07a);
+    color: var(--ow-accent, #7fa3d9);
     text-decoration: underline;
 }
 
@@ -518,13 +519,13 @@
 .tg-world-news-playback-row input[type="range"] {
     flex: 1 1 auto;
     min-width: 0;
-    accent-color: var(--ow-accent, #59f07a);
+    accent-color: var(--ow-accent, #7fa3d9);
 }
 
 .tg-world-news-play {
     background: transparent;
-    border: 1px solid rgb(var(--ow-accent-rgb, 89 240 122) / 0.6);
-    color: var(--ow-accent, #59f07a);
+    border: 1px solid rgb(var(--ow-accent-rgb, 127 163 217) / 0.6);
+    color: var(--ow-accent, #7fa3d9);
     font: inherit;
     padding: 0.2rem 0.5rem;
     cursor: pointer;
@@ -547,7 +548,7 @@
     width: 14px;
     height: 14px;
     cursor: nwse-resize;
-    background: linear-gradient(135deg, transparent 50%, rgb(var(--ow-accent-rgb, 89 240 122) / 0.6) 50%);
+    background: linear-gradient(135deg, transparent 50%, rgb(var(--ow-accent-rgb, 127 163 217) / 0.6) 50%);
 }
 
 /* Weather-on-zoom - a single fixed HUD panel (not draggable, only one ever exists) that always
@@ -561,8 +562,8 @@
     max-width: 260px;
     padding: 0.5rem 0.7rem;
     background: rgba(5, 8, 10, 0.75);
-    border: 1px solid rgb(var(--ow-accent-rgb, 89 240 122) / 0.4);
-    color: var(--ow-accent, #59f07a);
+    border: 1px solid rgb(var(--ow-accent-rgb, 127 163 217) / 0.4);
+    color: var(--ow-accent, #7fa3d9);
     font-family: var(--ow-mono, "IBM Plex Mono", ui-monospace, Menlo, monospace);
     pointer-events: none;
     display: none;
@@ -590,8 +591,8 @@
     max-width: 260px;
     padding: 0.4rem 0.6rem;
     background: rgba(5, 8, 10, 0.9);
-    border: 1px solid rgb(var(--ow-accent-rgb, 89 240 122) / 0.5);
-    color: var(--ow-accent, #59f07a);
+    border: 1px solid rgb(var(--ow-accent-rgb, 127 163 217) / 0.5);
+    color: var(--ow-accent, #7fa3d9);
     font-family: var(--ow-mono, "IBM Plex Mono", ui-monospace, Menlo, monospace);
     font-size: max(0.7rem, 12px);
     line-height: 1.35;
@@ -615,7 +616,7 @@
 .tg-hover-tooltip-website {
     display: inline-block;
     margin-top: 0.3rem;
-    color: var(--ow-accent, #59f07a);
+    color: var(--ow-accent, #7fa3d9);
     text-decoration: underline;
     pointer-events: auto;
     cursor: pointer;
@@ -633,14 +634,14 @@
     width: 160px;
     height: 90px;
     object-fit: cover;
-    border: 1px solid rgb(var(--ow-accent-rgb, 89 240 122) / 0.4);
+    border: 1px solid rgb(var(--ow-accent-rgb, 127 163 217) / 0.4);
 }
 
 .tg-hover-photo-prev,
 .tg-hover-photo-next {
-    background: rgb(var(--ow-accent-rgb, 89 240 122) / 0.15);
-    border: 1px solid rgb(var(--ow-accent-rgb, 89 240 122) / 0.5);
-    color: var(--ow-accent, #59f07a);
+    background: rgb(var(--ow-accent-rgb, 127 163 217) / 0.15);
+    border: 1px solid rgb(var(--ow-accent-rgb, 127 163 217) / 0.5);
+    color: var(--ow-accent, #7fa3d9);
     font-size: 0.9rem;
     line-height: 1;
     padding: 0.2rem 0.4rem;
@@ -729,7 +730,7 @@
 .tg-coverage-map-toggle {
     min-height: 32px;
     padding: 0.15rem 0.5rem;
-    border: 1px solid rgb(var(--ow-accent-rgb, 89 240 122) / 0.45);
+    border: 1px solid rgb(var(--ow-accent-rgb, 127 163 217) / 0.45);
     border-radius: 0.25rem;
     background: transparent;
     color: inherit;
@@ -743,7 +744,7 @@
     font-size: max(0.6rem, 12px);
 }
 
-.tg-coverage-status.is-ok { color: var(--ow-accent, #59f07a); opacity: 0.85; }
+.tg-coverage-status.is-ok { color: var(--ow-accent, #7fa3d9); opacity: 0.85; }
 
 @media (pointer: coarse) {
     .tg-coverage-map-toggle { min-height: 44px; }
@@ -769,9 +770,9 @@
 .tg-timelapse-play {
     min-height: 32px;
     padding: 0.15rem 0.5rem;
-    border: 1px solid rgb(var(--ow-accent-rgb, 89 240 122) / 0.5);
+    border: 1px solid rgb(var(--ow-accent-rgb, 127 163 217) / 0.5);
     background: none;
-    color: var(--ow-accent, #59f07a);
+    color: var(--ow-accent, #7fa3d9);
     font: inherit;
     cursor: pointer;
 }
@@ -798,8 +799,8 @@
     width: min(640px, calc(100% - 2rem));
     padding: 0.45rem 0.6rem;
     background: rgba(5, 8, 10, 0.82);
-    border: 1px solid rgb(var(--ow-accent-rgb, 89 240 122) / 0.4);
-    color: var(--ow-accent, #59f07a);
+    border: 1px solid rgb(var(--ow-accent-rgb, 127 163 217) / 0.4);
+    color: var(--ow-accent, #7fa3d9);
     font-family: var(--ow-mono, "IBM Plex Mono", ui-monospace, Menlo, monospace);
     display: none;
 }
@@ -816,9 +817,9 @@
     min-height: 32px;
     min-width: 32px;
     padding: 0.15rem 0.45rem;
-    border: 1px solid rgb(var(--ow-accent-rgb, 89 240 122) / 0.5);
+    border: 1px solid rgb(var(--ow-accent-rgb, 127 163 217) / 0.5);
     background: none;
-    color: var(--ow-accent, #59f07a);
+    color: var(--ow-accent, #7fa3d9);
     font: inherit;
     font-size: max(0.7rem, 12px);
     cursor: pointer;
@@ -826,14 +827,14 @@
 }
 
 .tg-radar-btn:hover,
-.tg-radar-btn:focus-visible { background: rgb(var(--ow-accent-rgb, 89 240 122) / 0.15); }
+.tg-radar-btn:focus-visible { background: rgb(var(--ow-accent-rgb, 127 163 217) / 0.15); }
 
 /* The track carries a bright tick at "now" (--tg-radar-now, set per timeline) so the observed
    past and the forecast future read at a glance. */
 .tg-radar-slider {
     flex: 1 1 auto;
     min-width: 0;
-    accent-color: var(--ow-accent, #59f07a);
+    accent-color: var(--ow-accent, #7fa3d9);
     background: linear-gradient(90deg,
         transparent calc(var(--tg-radar-now, 0%) - 1px),
         #ffd166 calc(var(--tg-radar-now, 0%) - 1px),
@@ -923,7 +924,7 @@
 /* "Ask the cameras" results (CameraConditions levels), matching the dots on the globe. */
 .tg-condition-bad { border-left: 3px solid #ff3b3b; }
 .tg-condition-caution { border-left: 3px solid #ffb000; }
-.tg-condition-ok { border-left: 3px solid var(--ow-accent, #59f07a); }
+.tg-condition-ok { border-left: 3px solid var(--ow-accent, #7fa3d9); }
 .tg-condition-unknown { border-left: 3px solid #8a8a8a; }
 .tg-route-form select { min-width: 0; flex: 1 1 auto; }
 
@@ -959,19 +960,19 @@
 }
 .tg-sv-arrow svg { width: 100%; height: 100%; fill: currentColor; }
 .tg-sv-arrow:hover,
-.tg-sv-arrow:focus-visible { background: rgb(var(--ow-accent-rgb, 89 240 122) / 0.55); outline: none; }
+.tg-sv-arrow:focus-visible { background: rgb(var(--ow-accent-rgb, 127 163 217) / 0.55); outline: none; }
 
 /* Incident panel: REPORT (PDF) link (the panel is built by tactical-globe.js, so this lives here). */
 .tg-incident-report {
     display: inline-block;
     margin-top: 0.5rem;
     padding: 0.3rem 0.6rem;
-    border: 1px solid rgb(var(--ow-accent-rgb, 89 240 122) / 0.6);
-    color: var(--ow-accent, #59f07a);
+    border: 1px solid rgb(var(--ow-accent-rgb, 127 163 217) / 0.6);
+    color: var(--ow-accent, #7fa3d9);
     text-decoration: none;
     letter-spacing: 0.05em;
 }
-.tg-incident-report:hover { background: rgb(var(--ow-accent-rgb, 89 240 122) / 0.15); }
+.tg-incident-report:hover { background: rgb(var(--ow-accent-rgb, 127 163 217) / 0.15); }
 @media (pointer: coarse) { .tg-incident-report { min-height: 44px; line-height: 2rem; } }
 
 /* A hazard's summary keeps its lines (19-11-26): what happened, then the totals or the list. */
@@ -1020,24 +1021,24 @@
 .tg-watch-wall-panel::before {
     top: 0;
     right: 0;
-    background: linear-gradient(45deg, transparent calc(66.7% - 0.75px), rgb(var(--ow-accent-rgb, 89 240 122) / 0.6) calc(66.7% - 0.75px), rgb(var(--ow-accent-rgb, 89 240 122) / 0.6) calc(66.7% + 0.75px), transparent calc(66.7% + 0.75px));
+    background: linear-gradient(45deg, transparent calc(66.7% - 0.75px), rgb(var(--ow-accent-rgb, 127 163 217) / 0.6) calc(66.7% - 0.75px), rgb(var(--ow-accent-rgb, 127 163 217) / 0.6) calc(66.7% + 0.75px), transparent calc(66.7% + 0.75px));
 }
 
 .tg-stream-panel::after,
 .tg-watch-wall-panel::after {
     bottom: 0;
     left: 0;
-    background: linear-gradient(45deg, transparent calc(33.3% - 0.75px), rgb(var(--ow-accent-rgb, 89 240 122) / 0.6) calc(33.3% - 0.75px), rgb(var(--ow-accent-rgb, 89 240 122) / 0.6) calc(33.3% + 0.75px), transparent calc(33.3% + 0.75px));
+    background: linear-gradient(45deg, transparent calc(33.3% - 0.75px), rgb(var(--ow-accent-rgb, 127 163 217) / 0.6) calc(33.3% - 0.75px), rgb(var(--ow-accent-rgb, 127 163 217) / 0.6) calc(33.3% + 0.75px), transparent calc(33.3% + 0.75px));
 }
 
 /* Night Ops status line under each panel title (phase 1, 20-11-26; addStatusLine in tactical-globe.js). */
 .tg-status-line {
     padding: 0.15rem 0.75rem 0.3rem;
-    border-bottom: 1px solid rgb(var(--ow-accent-rgb, 89 240 122) / 0.25);
+    border-bottom: 1px solid rgb(var(--ow-accent-rgb, 127 163 217) / 0.25);
     font-family: var(--ow-mono, "IBM Plex Mono", ui-monospace, Menlo, monospace);
     font-size: max(0.68rem, 12px);
     letter-spacing: 0.1em;
-    color: var(--ow-muted, #5f9a68);
+    color: var(--ow-muted, var(--ow-muted));
     font-variant-numeric: tabular-nums;
 }
 
@@ -1055,8 +1056,8 @@
 .tg-los-button,
 .tg-los-clear {
     background: rgba(2, 12, 7, 0.88);
-    border: 1px solid rgb(var(--ow-accent-rgb, 89 240 122) / 0.6);
-    color: var(--ow-accent, #59f07a);
+    border: 1px solid rgb(var(--ow-accent-rgb, 127 163 217) / 0.6);
+    color: var(--ow-accent, #7fa3d9);
     cursor: pointer;
     font-family: var(--ow-mono, "IBM Plex Mono", ui-monospace, Menlo, monospace);
     font-size: max(0.65rem, 12px);
@@ -1091,7 +1092,7 @@
 }
 
 .tg-los-clear:hover,
-.tg-los-button:hover:not(:disabled) { background: rgb(var(--ow-accent-rgb, 89 240 122) / 0.16); }
+.tg-los-button:hover:not(:disabled) { background: rgb(var(--ow-accent-rgb, 127 163 217) / 0.16); }
 
 @container gws-main (max-width: 720px) {
     .tg-los-clear { top: auto; bottom: 4.6rem; }

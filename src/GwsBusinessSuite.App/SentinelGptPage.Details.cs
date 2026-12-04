@@ -145,7 +145,7 @@ public partial class SentinelGptPage
     {
         foreach (var (button, symbol, color) in new[]
                  {
-                     (NewChatButton, "square.and.pencil", "#FBBF24"),
+                     (NewChatButton, "square.and.pencil", "#9DB9E6"),
                      (FolderButton, "folder", "#FAFAF9"),
                      (ModelsButton, "square.stack.3d.up", "#FAFAF9"),
                      (SettingsButton, "gearshape", "#FAFAF9"),

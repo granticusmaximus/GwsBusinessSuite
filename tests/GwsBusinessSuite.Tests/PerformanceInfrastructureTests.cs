@@ -14,7 +14,9 @@ namespace GwsBusinessSuite.Tests;
 public sealed class PerformanceInfrastructureTests
 {
     [Theory]
-    [InlineData("#0C4A6E", "#f59e0b")]
+    // The old blue went amber (01-12-26), and amber went slate blue (04-12-26); a chosen colour stays.
+    [InlineData("#0C4A6E", "#4f72a8")]
+    [InlineData("#f59e0b", "#4f72a8")]
     [InlineData("#123456", "#123456")]
     public async Task PublicAccentMigration_ChangesOnlyTheFormerLiveAccent(string existing, string expected)
     {

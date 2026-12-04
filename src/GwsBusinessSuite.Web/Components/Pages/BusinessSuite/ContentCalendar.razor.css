@@ -57,7 +57,7 @@
 .cc-time { font-variant-numeric: tabular-nums; opacity: 0.75; }
 
 /* One color per kind, shared by the chips and the filter swatches. */
-.cc-post { color: #0d6efd; }
+.cc-post { color: var(--gws-sidebar-accent); }
 .cc-page { color: #6f42c1; }
 .cc-social { color: #d63384; }
 .cc-alert-email { color: #fd7e14; }

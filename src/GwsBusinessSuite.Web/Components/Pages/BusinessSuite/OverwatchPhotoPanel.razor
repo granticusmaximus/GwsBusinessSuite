@@ -1,0 +1,214 @@
+@using System.Globalization
+@using GwsBusinessSuite.Application.Overwatch
+@inject IJSRuntime JS
+@inject ILogger<OverwatchPhotoPanel> Logger
+
+@* Overwatch PHOTO tab (04-12-26): where a photo could have been taken from its shadows, after
+   Bellingcat's ShadowFinder (MIT). Mark an object's base, top and shadow tip on the photo (or type
+   the measurements), give the time, and the band of possible places is drawn on the globe. Up to
+   three shadows of the same place at different times narrow it to where the bands overlap. The
+   photo stays in this browser session; nothing is stored. *@
+<div class="tg-photo-tools">
+    <div class="tg-coverage-panel-header"><span>REVERSE IMAGE SEARCH</span></div>
+    <p class="tg-photo-hint">Where else a picture appears online. Paste the address of a public image; it opens in each search engine's own page.</p>
+    <input class="tg-photo-field" type="url" placeholder="https://example.com/photo.jpg" aria-label="Public image address" value="@_imageUrl" @oninput="e => _imageUrl = e.Value?.ToString() ?? string.Empty" />
+    @if (Uri.TryCreate(_imageUrl.Trim(), UriKind.Absolute, out var imageUri) && imageUri.Scheme is "https" or "http")
+    {
+        var encoded = Uri.EscapeDataString(imageUri.ToString());
+        <div class="tg-photo-actions">
+            <a class="tg-photo-button" href="https://lens.google.com/uploadbyurl?url=@encoded" target="_blank" rel="noopener noreferrer">GOOGLE LENS</a>
+            <a class="tg-photo-button" href="https://www.bing.com/images/search?view=detailv2&iss=sbi&q=imgurl:@encoded" target="_blank" rel="noopener noreferrer">BING</a>
+            <a class="tg-photo-button" href="https://yandex.com/images/search?rpt=imageview&url=@encoded" target="_blank" rel="noopener noreferrer">YANDEX</a>
+            <a class="tg-photo-button" href="https://tineye.com/search?url=@encoded" target="_blank" rel="noopener noreferrer">TINEYE</a>
+        </div>
+    }
+
+    <div class="tg-coverage-panel-header"><span>SHADOW GEOLOCATION</span></div>
+    <p class="tg-photo-hint">A shadow's length and the time narrow where a photo was taken to a band on the globe. The ground must be level.</p>
+
+    <label class="tg-photo-label" for="tg-shadow-photo">PHOTO (OPTIONAL)</label>
+    <InputFile id="tg-shadow-photo" class="tg-photo-input" accept="image/*" OnChange="LoadPhotoAsync" />
+    @if (_photoUrl is not null)
+    {
+        <p class="tg-photo-hint">Click the object's <strong>@NextPointName</strong>.@(_points.Count == 3 ? " Done; click again to start over." : "")</p>
+        <div class="tg-shadow-image" @onclick="MarkPoint">
+            <img src="@_photoUrl" alt="The photo, for marking the object and its shadow" draggable="false" />
+            @foreach (var (point, index) in _points.Select((p, i) => (p, i)))
+            {
+                <span class="tg-shadow-dot is-@index" style="left:@Px(point.X);top:@Px(point.Y)" title="@PointNames[index]"></span>
+            }
+        </div>
+    }
+
+    <div class="tg-photo-grid">
+        <label class="tg-photo-label">OBJECT HEIGHT
+            <input type="number" min="0" step="any" class="tg-photo-field" value="@_height" @oninput="e => _height = Parse(e.Value)" />
+        </label>
+        <label class="tg-photo-label">SHADOW LENGTH
+            <input type="number" min="0" step="any" class="tg-photo-field" value="@_length" @oninput="e => _length = Parse(e.Value)" />
+        </label>
+        <label class="tg-photo-label">TAKEN (LOCAL)
+            <input type="datetime-local" class="tg-photo-field" value="@_takenLocal" @oninput="e => _takenLocal = e.Value?.ToString() ?? string.Empty" />
+        </label>
+        <label class="tg-photo-label">UTC OFFSET (HOURS)
+            <input type="number" step="0.5" min="-12" max="14" class="tg-photo-field" value="@_utcOffset" @oninput="e => _utcOffset = Parse(e.Value) ?? 0" />
+        </label>
+        <label class="tg-photo-label">MEASUREMENT ERROR (%)
+            <input type="number" min="1" max="50" step="1" class="tg-photo-field" value="@_errorPercent" @oninput="e => _errorPercent = Parse(e.Value) ?? 5" />
+        </label>
+    </div>
+    <p class="tg-photo-hint">Height and length in any one unit, or pixels from the marks above. The time is the photo's own clock (read from it when it carries one).</p>
+
+    <div class="tg-photo-actions">
+        <button type="button" class="tg-photo-button" disabled="@(!CanAdd)" @onclick="AddObservation">ADD SHADOW</button>
+        @if (_observations.Count > 0)
+        {
+            <button type="button" class="tg-photo-button" @onclick="ClearAsync">CLEAR</button>
+        }
+    </div>
+    @if (_message is not null)
+    {
+        <p class="tg-photo-hint" role="status">@_message</p>
+    }
+
+    @if (_observations.Count > 0)
+    {
+        <ol class="tg-shadow-list">
+            @foreach (var observation in _observations)
+            {
+                <li>@observation.TakenAtUtc.ToString("dd-MM-yy HH:mm", CultureInfo.InvariantCulture) UTC · sun @observation.SunElevationDegrees.ToString("0.0", CultureInfo.InvariantCulture)° ± @observation.ToleranceDegrees.ToString("0.0", CultureInfo.InvariantCulture)°</li>
+            }
+        </ol>
+        <p class="tg-photo-hint">@(_observations.Count == 1 ? "The amber band is every place the sun stood that high at that moment." : $"The amber area is where all {_observations.Count} bands overlap.") @_rowCount strips drawn.</p>
+
+        <label class="tg-photo-label" for="tg-shadow-check">CHECK COORDINATES</label>
+        <div class="tg-photo-actions">
+            <input id="tg-shadow-check" class="tg-photo-field" placeholder="31.77, 35.21" value="@_checkText" @oninput="e => _checkText = e.Value?.ToString() ?? string.Empty" />
+            <button type="button" class="tg-photo-button" @onclick="CheckCoordinates">CHECK</button>
+        </div>
+        @if (_checkResult is not null)
+        {
+            <p class="tg-photo-hint">@_checkResult</p>
+        }
+    }
+</div>
+
+@code {
+    private static readonly string[] PointNames = ["base", "top", "shadow tip"];
+    private string _imageUrl = string.Empty;
+    private const int MaxObservations = 3;
+
+    private string? _photoUrl;
+    private readonly List<(double X, double Y)> _points = [];
+    private double? _height;
+    private double? _length;
+    private string _takenLocal = string.Empty;
+    private double _utcOffset;
+    private double _errorPercent = 5;
+    private readonly List<ShadowObservation> _observations = [];
+    private int _rowCount;
+    private string? _message;
+    private string _checkText = string.Empty;
+    private string? _checkResult;
+
+    private string NextPointName => PointNames[_points.Count % 3];
+    private bool CanAdd => _observations.Count < MaxObservations && _height > 0 && _length > 0 && TakenUtc is not null;
+
+    private DateTimeOffset? TakenUtc =>
+        DateTime.TryParseExact(_takenLocal, ["yyyy-MM-ddTHH:mm", "yyyy-MM-ddTHH:mm:ss"], CultureInfo.InvariantCulture, DateTimeStyles.None, out var local)
+            ? new DateTimeOffset(DateTime.SpecifyKind(local, DateTimeKind.Unspecified), TimeSpan.FromHours(_utcOffset)).ToUniversalTime()
+            : null;
+
+    private static double? Parse(object? value) =>
+        double.TryParse(value?.ToString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var number) ? number : null;
+
+    private static string Px(double value) => value.ToString("0.#", CultureInfo.InvariantCulture) + "px";
+
+    private async Task LoadPhotoAsync(InputFileChangeEventArgs e)
+    {
+        _points.Clear();
+        _message = null;
+        try
+        {
+            // The photo's own clock, read in the browser by the same EXIF reader "Place a photo" uses.
+            await using (var original = e.File.OpenReadStream(30 * 1024 * 1024))
+            {
+                using var buffer = new MemoryStream();
+                await original.CopyToAsync(buffer);
+                var exif = await JS.InvokeAsync<PhotoExif?>("tacticalGlobe.readPhotoExif", buffer.ToArray());
+                if (exif?.TakenAt is { } taken && DateTime.TryParseExact(taken, "dd-MM-yy HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out var at))
+                {
+                    _takenLocal = at.ToString("yyyy-MM-ddTHH:mm", CultureInfo.InvariantCulture);
+                    _message = "Time read from the photo. Set the UTC offset for where its clock was set.";
+                }
+            }
+            // A smaller copy for marking; lengths are compared as a ratio, so scaling doesn't matter.
+            var preview = await e.File.RequestImageFileAsync("image/jpeg", 1200, 1200);
+            await using var stream = preview.OpenReadStream(8 * 1024 * 1024);
+            using var copy = new MemoryStream();
+            await stream.CopyToAsync(copy);
+            _photoUrl = "data:image/jpeg;base64," + Convert.ToBase64String(copy.ToArray());
+        }
+        catch (Exception ex) when (ex is IOException or InvalidOperationException or JSException)
+        {
+            Logger.LogInformation(ex, "Couldn't load the photo for shadow marking");
+            _message = "That photo couldn't be read. Type the measurements instead.";
+        }
+    }
+
+    // Clicks land on the image (the dots ignore the pointer), so the offsets are image pixels as
+    // shown. Three marks give the object's height and its shadow's length in those pixels.
+    private void MarkPoint(MouseEventArgs e)
+    {
+        if (_points.Count == 3) _points.Clear();
+        _points.Add((e.OffsetX, e.OffsetY));
+        if (_points.Count < 3) return;
+        static double Distance((double X, double Y) a, (double X, double Y) b) => Math.Sqrt(Math.Pow(a.X - b.X, 2) + Math.Pow(a.Y - b.Y, 2));
+        _height = Math.Round(Distance(_points[0], _points[1]), 1);
+        _length = Math.Round(Distance(_points[0], _points[2]), 1);
+    }
+
+    private void AddObservation()
+    {
+        if (!CanAdd || TakenUtc is not { } utc) return;
+        var elevation = ShadowGeolocation.ElevationFromShadow(_height!.Value, _length!.Value);
+        var tolerance = Math.Max(0.2, ShadowGeolocation.ToleranceFor(_height.Value, _length.Value, _errorPercent / 100));
+        _observations.Add(new ShadowObservation(utc, elevation, tolerance));
+        _ = DrawAsync();
+    }
+
+    private async Task DrawAsync()
+    {
+        var rows = ShadowGeolocation.Band(_observations);
+        _rowCount = rows.Count;
+        _message = rows.Count == 0 ? "No place fits every shadow. Check the times and measurements, or raise the error." : null;
+        await JS.InvokeVoidAsync("tacticalGlobe.setShadowBand", "tg-viewport",
+            rows.Select(r => new { lat = r.Lat, west = r.West, east = r.East }), 0.5, _observations.Count == 1);
+        StateHasChanged();
+    }
+
+    private async Task ClearAsync()
+    {
+        _observations.Clear();
+        _checkResult = null;
+        _rowCount = 0;
+        await JS.InvokeVoidAsync("tacticalGlobe.clearShadowBand", "tg-viewport");
+    }
+
+    private void CheckCoordinates()
+    {
+        var parts = _checkText.Split([',', ' '], StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length != 2 || Parse(parts[0]) is not { } lat || Parse(parts[1]) is not { } lon || Math.Abs(lat) > 90 || Math.Abs(lon) > 180)
+        {
+            _checkResult = "Enter latitude and longitude, like 31.77, 35.21.";
+            return;
+        }
+        var misses = _observations.Where(o => !ShadowGeolocation.Matches(o, lat, lon)).ToList();
+        _checkResult = misses.Count == 0
+            ? "That place fits every shadow."
+            : $"That place doesn't fit {misses.Count} of the {_observations.Count} shadow{(_observations.Count == 1 ? "" : "s")}: the sun there was at "
+              + string.Join(", ", misses.Select(o => ShadowGeolocation.SunElevation(lat, lon, o.TakenAtUtc).ToString("0.0", CultureInfo.InvariantCulture) + "°")) + ".";
+    }
+
+    private sealed record PhotoExif(string? TakenAt);
+}

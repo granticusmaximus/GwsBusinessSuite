@@ -23,7 +23,7 @@
     padding: clamp(1rem, 2.5vw, 2.5rem);
     color: var(--civic-ink);
     background:
-        radial-gradient(circle at 95% 0, rgba(245, 158, 11,.10), transparent 24rem),
+        radial-gradient(circle at 95% 0, color-mix(in srgb, var(--gws-sidebar-accent) 10%, transparent), transparent 24rem),
         linear-gradient(180deg, #f7f5f0 0, var(--civic-bg) 22rem);
 }
 

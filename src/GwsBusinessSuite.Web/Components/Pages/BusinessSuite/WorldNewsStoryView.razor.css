@@ -481,7 +481,7 @@
 .story-desk-open { white-space: nowrap; font-size: var(--gws-type-md); }
 
 /* B7: a summary sentence naming something not found in the reports. */
-.story-unsupported { text-decoration: underline dotted; text-decoration-color: var(--bs-warning, #d97706); text-underline-offset: 3px; cursor: help; }
+.story-unsupported { text-decoration: underline dotted; text-decoration-color: var(--bs-warning, var(--gws-sidebar-accent-hover)); text-underline-offset: 3px; cursor: help; }
 
 .story-disputes > li {
     margin-bottom: 0.4rem;

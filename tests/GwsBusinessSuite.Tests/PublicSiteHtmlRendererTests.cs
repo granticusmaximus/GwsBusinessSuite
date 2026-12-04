@@ -102,7 +102,7 @@ public sealed class PublicSiteHtmlRendererTests
     {
         var html = PublicSiteHtmlRenderer.Layout("Title", "Description", null, "<p>body</p>");
 
-        Assert.Contains("--accent: #f59e0b;", html);
+        Assert.Contains("--accent: #4f72a8;", html);
         Assert.Contains("'Playfair Display'", html);
         Assert.Contains("'Inter'", html);
     }

@@ -13,10 +13,23 @@ public static class MapNoteKinds
     public const string Area = "area";
 }
 
+// Pin statuses (04-12-26, after Urban Explorer). Empty means none set.
+public static class MapNoteStatuses
+{
+    public const string WantToVisit = "want-to-visit";
+    public const string Visited = "visited";
+    public const string Watching = "watching";
+    public const string DeadSpot = "dead-spot";
+    public static readonly (string Key, string Label)[] All =
+        [(WantToVisit, "WANT TO VISIT"), (Visited, "VISITED"), (Watching, "KEEP AN EYE ON"), (DeadSpot, "DEAD SPOT")];
+    public static string Label(string? status) => All.FirstOrDefault(s => s.Key == status).Label ?? string.Empty;
+}
+
 public sealed record MapNotePoint(double Latitude, double Longitude);
 
 public sealed record MapNoteView(Guid Id, string Owner, string Kind, string Title, string Body, string Color,
-    IReadOnlyList<MapNotePoint> Points, bool IsShared, DateTimeOffset UpdatedAt);
+    IReadOnlyList<MapNotePoint> Points, bool IsShared, DateTimeOffset UpdatedAt,
+    string Status = "", int Rating = 0, string? Category = null);
 
 // Overwatch map notes: pins and drawn areas with a title and note, per user. Sharing makes a
 // random key; a link with the note's id and that key opens it (read-only) for any signed-in
@@ -35,8 +48,11 @@ public sealed partial class MapNoteService(IAppDbContextFactory dbContextFactory
     }
 
     public async Task<MapNoteView> SaveAsync(string username, Guid? id, string kind, string title, string? body, string? color,
-        IReadOnlyList<MapNotePoint> points, CancellationToken ct = default)
+        IReadOnlyList<MapNotePoint> points, CancellationToken ct = default, string? status = null, int rating = 0, string? category = null)
     {
+        status = MapNoteStatuses.All.Any(s => s.Key == status) ? status! : string.Empty;
+        rating = Math.Clamp(rating, 0, 3);
+        category = string.IsNullOrWhiteSpace(category) ? null : category.Trim()[..Math.Min(category.Trim().Length, 40)];
         title = (title ?? string.Empty).Trim();
         body = (body ?? string.Empty).Trim();
         if (title.Length is 0 or > 80) throw new ArgumentException("Give the note a title (up to 80 characters).");
@@ -70,6 +86,9 @@ public sealed partial class MapNoteService(IAppDbContextFactory dbContextFactory
         note.Body = body;
         note.Color = color;
         note.PointsJson = JsonSerializer.Serialize(points.Select(p => new[] { Math.Round(p.Latitude, 6), Math.Round(p.Longitude, 6) }));
+        note.Status = status;
+        note.Rating = rating;
+        note.Category = category;
         note.UpdatedAt = now;
         note.UpdatedBy = username;
         await db.SaveChangesAsync(ct);
@@ -124,7 +143,30 @@ public sealed partial class MapNoteService(IAppDbContextFactory dbContextFactory
     {
         var points = (JsonSerializer.Deserialize<double[][]>(n.PointsJson) ?? [])
             .Where(p => p.Length == 2).Select(p => new MapNotePoint(p[0], p[1])).ToList();
-        return new MapNoteView(n.Id, n.Username, n.Kind, n.Title, n.Body, n.Color, points, !string.IsNullOrEmpty(n.ShareKey), n.UpdatedAt ?? n.CreatedAt);
+        return new MapNoteView(n.Id, n.Username, n.Kind, n.Title, n.Body, n.Color, points, !string.IsNullOrEmpty(n.ShareKey), n.UpdatedAt ?? n.CreatedAt,
+            n.Status, n.Rating, n.Category);
+    }
+
+    // Imported pins and areas (KML/KMZ/GeoJSON, MapNoteFiles), saved as new notes up to the limit.
+    // Returns how many were saved.
+    public async Task<int> ImportAsync(string username, IReadOnlyList<ImportedMapNote> notes, CancellationToken ct = default)
+    {
+        await using var db = await dbContextFactory.CreateDbContextAsync(ct);
+        var room = MaxNotesPerUser - await db.OverwatchMapNotes.CountAsync(n => n.Username == username, ct);
+        var saved = 0;
+        foreach (var note in notes.Take(Math.Max(0, room)))
+        {
+            try
+            {
+                await SaveAsync(username, null, note.Kind, note.Title, note.Body, note.Color, note.Points, ct, category: note.Category);
+                saved++;
+            }
+            catch (ArgumentException)
+            {
+                // A placemark the notes can't hold (too many corners, off the map) is skipped.
+            }
+        }
+        return saved;
     }
 
     [GeneratedRegex("^#[0-9a-fA-F]{6}$")]

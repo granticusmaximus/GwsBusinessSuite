@@ -78,8 +78,9 @@
     private static string CellStyle(decimal? rate)
     {
         if (!rate.HasValue) return string.Empty;
-        var alpha = .05 + ((double)rate.Value / 100 * .4);
-        return $"background:rgba(245,158,11,{alpha:0.###})";
+        // The accent, stronger for higher retention (slate blue scheme, 04-12-26).
+        var percent = 5 + ((double)rate.Value / 100 * 40);
+        return string.Create(System.Globalization.CultureInfo.InvariantCulture, $"background:color-mix(in srgb, var(--gws-sidebar-accent) {percent:0.#}%, transparent)");
     }
 
     private static string CellTitle(AnalyticsRetentionCell cell) =>

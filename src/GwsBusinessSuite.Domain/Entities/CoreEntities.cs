@@ -1838,7 +1838,7 @@ public sealed class CmsSite : AuditableEntity
     // Global design tokens (Elementor-style "Global Colors/Fonts") applied site-wide via
     // PublicSiteHtmlRenderer.Layout — defaults match the hardcoded values public-site.css
     // already shipped with, so existing sites render identically until an admin changes them.
-    public string AccentColorHex { get; set; } = "#f59e0b";
+    public string AccentColorHex { get; set; } = "#4f72a8"; // slate blue since 04-12-26 (was amber)
     public string FontPairingKey { get; set; } = CmsFontPairings.Elegant;
     public string LogoUrl { get; set; } = string.Empty;
     public string FaviconUrl { get; set; } = string.Empty;

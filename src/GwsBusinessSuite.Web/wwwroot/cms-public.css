@@ -7,7 +7,9 @@
   --cms-text: #0f172a;
   --cms-text-soft: #475569;
   --cms-text-faint: #94a3b8;
-  --cms-accent: #2563eb;
+  --cms-accent: #4f72a8;
+  /* Warnings stay amber: a status colour, not the accent. */
+  --cms-warning: #d97706;
   --cms-border: #e2e8f0;
   --cms-surface: #f8fafc;
   --cms-dark: #0f172a;
@@ -323,12 +325,12 @@ body {
 .gws-callout-text { color: var(--cms-text-soft); }
 .gws-callout-text > :first-child { margin-top: 0; }
 .gws-callout-text > :last-child { margin-bottom: 0; }
-.gws-callout-info    { background: rgba(37, 99, 235, 0.06);  border-left-color: #2563eb; }
-.gws-callout-info    .gws-callout-icon { color: #2563eb; }
+.gws-callout-info    { background: color-mix(in srgb, var(--cms-accent) 6%, transparent);  border-left-color: var(--cms-accent); }
+.gws-callout-info    .gws-callout-icon { color: var(--cms-accent); }
 .gws-callout-success { background: rgba(22, 163, 74, 0.06);  border-left-color: #16a34a; }
 .gws-callout-success .gws-callout-icon { color: #16a34a; }
-.gws-callout-warning { background: rgba(217, 119, 6, 0.08);  border-left-color: #d97706; }
-.gws-callout-warning .gws-callout-icon { color: #d97706; }
+.gws-callout-warning { background: color-mix(in srgb, var(--cms-warning) 8%, transparent);  border-left-color: var(--cms-warning); }
+.gws-callout-warning .gws-callout-icon { color: var(--cms-warning); }
 .gws-callout-danger  { background: rgba(220, 38, 38, 0.06);  border-left-color: #dc2626; }
 .gws-callout-danger  .gws-callout-icon { color: #dc2626; }
 .gws-callout-note    { background: rgba(100, 116, 139, 0.08); border-left-color: #64748b; }
@@ -529,7 +531,7 @@ body {
 .gws-email-signup-form.is-done .gws-email-signup-fields,
 .gws-email-signup-form.is-done .gws-email-signup-verification,
 .gws-email-signup-form.is-done .gws-email-signup-consent { display: none; }
-.gws-email-signup-warning { margin-bottom: .75rem; padding: .6rem .8rem; border: 1px dashed #f59e0b; border-radius: 8px; font-size: .85rem; background: rgba(245, 158, 11, .1); }
+.gws-email-signup-warning { margin-bottom: .75rem; padding: .6rem .8rem; border: 1px dashed var(--cms-warning); border-radius: 8px; font-size: .85rem; background: color-mix(in srgb, var(--cms-warning) 10%, transparent); }
 @media (max-width: 575.98px) { .gws-email-signup-submit { flex-basis: 100%; } }
 
 /* Location map widget (OpenStreetMap embed) */

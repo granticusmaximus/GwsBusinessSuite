@@ -87,7 +87,7 @@ public sealed class OfflineStore(string folder)
         <style>
           body { margin: 0; padding: 24px 32px; background: #141210; color: #e7e5e4; font: 15px/1.6 -apple-system, BlinkMacSystemFont, sans-serif; }
           h1.page-title { font-size: 28px; margin: 0 0 16px; }
-          a { color: #fbbf24; } img { max-width: 100%; } pre, code { background: #1c1917; border-radius: 4px; }
+          a { color: #9DB9E6; } img { max-width: 100%; } pre, code { background: #1c1917; border-radius: 4px; }
           pre { padding: 12px; overflow: auto; } table { border-collapse: collapse; } td, th { border: 1px solid #44403c; padding: 4px 8px; }
           blockquote { border-left: 3px solid #57534e; margin-left: 0; padding-left: 12px; color: #a8a29e; }
           .wiki-canvas-static { border: 1px solid #44403c; border-radius: 8px; }

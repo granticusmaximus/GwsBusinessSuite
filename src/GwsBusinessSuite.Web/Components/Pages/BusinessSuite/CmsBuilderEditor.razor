@@ -1253,7 +1253,7 @@ else
                                     }
                                 </label>
                                 <input type="color" class="form-control form-control-color w-100"
-                                       value="@(string.IsNullOrWhiteSpace(GetProp(selWidget, "color")) ? "#0d6efd" : GetProp(selWidget, "color"))"
+                                       value="@(string.IsNullOrWhiteSpace(GetProp(selWidget, "color")) ? "#4f72a8" : GetProp(selWidget, "color"))"
                                        @oninput='(e) => SetProp(selWidget, "color", e.Value?.ToString() ?? string.Empty)' />
                                 @if (SiteTokens.Colors.Count > 0)
                                 {

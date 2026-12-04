@@ -14,7 +14,7 @@
                 <Label x:Name="StatusLabel" TextColor="#A8A29E" FontSize="12"
                        Text="Pages you mark 'Keep offline in the Mac app' (page menu ⋯ in Sentinel) are copied here to read without a connection." />
             </VerticalStackLayout>
-            <Button Grid.Column="1" x:Name="SyncButton" Text="Sync now" BackgroundColor="#F59E0B" TextColor="#1C1917" FontAttributes="Bold"
+            <Button Grid.Column="1" x:Name="SyncButton" Text="Sync now" BackgroundColor="#7FA3D9" TextColor="#1C1917" FontAttributes="Bold"
                     CornerRadius="8" Clicked="OnSyncClicked" VerticalOptions="Center" />
         </Grid>
 

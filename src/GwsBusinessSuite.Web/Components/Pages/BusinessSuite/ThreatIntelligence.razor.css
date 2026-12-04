@@ -21,7 +21,7 @@
     padding: clamp(1rem, 2.5vw, 2.5rem);
     color: var(--civic-ink);
     background:
-        radial-gradient(circle at 95% 0, rgba(245, 158, 11,.10), transparent 24rem),
+        radial-gradient(circle at 95% 0, color-mix(in srgb, var(--gws-sidebar-accent) 10%, transparent), transparent 24rem),
         linear-gradient(180deg, #f7f5f0 0, var(--civic-bg) 22rem);
 }
 
@@ -133,7 +133,7 @@
     padding: 0 .4rem;
     border-radius: 999px;
     background: var(--civic-accent);
-    color: #1c1917;
+    color: var(--gws-accent-contrast);
     font-size: var(--gws-type-xs);
     font-weight: 700;
     text-align: center;
@@ -220,7 +220,7 @@
 .threat-intel-chip[aria-pressed="true"] {
     border-color: var(--civic-accent);
     background: var(--civic-accent);
-    color: #1c1917;
+    color: var(--gws-accent-contrast);
     font-weight: 700;
 }
 
@@ -460,7 +460,7 @@
     stroke-width: 2;
 }
 
-.threat-intel ::deep .threat-cases-node.is-network circle { stroke: #38bdf8; }
+.threat-intel ::deep .threat-cases-node.is-network circle { stroke: var(--gws-status-info-text); }
 .threat-intel ::deep .threat-cases-node.is-file circle { stroke: var(--gws-status-danger-text); }
 
 .threat-intel ::deep .threat-cases-node text {

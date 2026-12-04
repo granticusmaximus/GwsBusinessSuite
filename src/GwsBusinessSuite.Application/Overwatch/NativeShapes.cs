@@ -24,7 +24,7 @@ public static class NativeShapes
         MarkerTone.Orange => "#ffb000",
         MarkerTone.Yellow => "#ffb000",
         MarkerTone.Gray => "#3f8f62",
-        _ => "#59f07a", // Night Ops green (20-11-26)
+        _ => OverwatchMapLook.Green, // the accent (slate blue since 04-12-26)
     };
 
     // The glyph is near-black on every tone except red, where white reads better.
@@ -38,6 +38,8 @@ public static class NativeShapes
         "setThreeD", "setTerrainShading", "setQuality", "setLook", "setNightLights", "setSatelliteScene", "clearSatelliteScene", "setMeasure", "clearMeasure",
         "setRadarTimeline", "setRadarVisible", "setTimeMachine", "clearTimeMachine", "setAurora", "setTrafficFlow",
         "splitSatelliteScene",
+        // Railway tiles and the shadow-geolocation band (04-12-26): the Apple map fallback doesn't draw these.
+        "setRailways", "setShadowBand",
     };
 
     private static readonly string[] PathKeys = ["path", "points", "positions", "polygon", "ring", "coordinates", "rings", "paths"];
@@ -390,6 +392,7 @@ public static class NativeShapes
             "setWeatherWarnings" => "countries with weather warnings",
             "setTravelAdvice" => "travel advisories",
             "setFireHotspots" => "fire hotspots",
+            "setSurveillance" => "mapped cameras and plate readers",
             "setHumanitarian" => "humanitarian emergencies",
             "setAirportStatus" => "airports with delays",
             "setChokepoints" => "chokepoints",
@@ -453,6 +456,7 @@ public static class NativeShapes
             "setWeatherWarnings" => new("cloud.bolt.rain.fill", severityTone, major),
             "setTravelAdvice" => new("globe.americas.fill", severityTone, major),
             "setFireHotspots" => new("flame.fill", MarkerTone.Red, major),
+            "setSurveillance" => new("video.fill", severityTone, major),
             "setConflict" => new(kind == "conflict-confirmed" ? "target" : "scope", MarkerTone.Red, major),
             "setHumanitarian" => new("cross.fill", MarkerTone.Red, major),
             "setSatellites" => new("antenna.radiowaves.left.and.right.circle.fill", MarkerTone.Cyan),
