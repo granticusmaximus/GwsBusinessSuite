@@ -49,6 +49,14 @@ public sealed class ThreatMonitorBackgroundService(
         await using var scope = scopeFactory.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<IAppDbContext>();
         var settings = await db.ThreatMonitorSettings.AsNoTracking().OrderBy(oneRow => oneRow.Id).FirstOrDefaultAsync(ct);
+        // Identity watch (05-12-26): verified identities are re-checked daily and watched in pastes,
+        // whether or not anyone has set up the rest of My exposure.
+        if (await db.ThreatWatchIdentities.AnyAsync(i => i.VerifiedAt != null, ct))
+        {
+            var watched = await scope.ServiceProvider.GetRequiredService<IIdentityExposureService>().RunWatchAsync(ct);
+            if (watched > 0) logger.LogInformation("Identity watch re-checked {Count} identit(ies).", watched);
+            if (settings is null) await scope.ServiceProvider.GetRequiredService<IThreatMonitorService>().RunChecksAsync(ThreatCheckScope.Pastes, ct);
+        }
         if (settings is null) return;
 
         var now = timeProvider.GetUtcNow();

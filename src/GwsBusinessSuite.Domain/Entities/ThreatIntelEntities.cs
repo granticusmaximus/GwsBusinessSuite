@@ -150,6 +150,35 @@ public sealed class ThreatWatchIdentity : AuditableEntity
     public string? Label { get; set; }
     public DateTimeOffset? LastCheckedAt { get; set; }
     public int? LastScore { get; set; }
+    // Identity watch (05-12-26): checks run only once the owner proved the identity is theirs.
+    public DateTimeOffset? VerifiedAt { get; set; }
+    // How: "mailbox" (a mailbox they connected in Mail), "email-code", or "profile:<url>".
+    public string? VerifiedHow { get; set; }
+    // SHA-256 of the pending one-time code (an emailed code, or the code to put in a profile).
+    public string? VerificationCodeHash { get; set; }
+    // The code to put in a profile is shown again until it's used, so it's kept in plain text;
+    // an emailed code is never kept in plain text.
+    public string? ProfileCode { get; set; }
+    public DateTimeOffset? VerificationExpiresAt { get; set; }
+    public int VerificationAttempts { get; set; }
+}
+
+// Something the identity watch found for a verified identity (05-12-26): a breach, an account,
+// a public profile, a web page or a paste. Private to the identity's owner. ReadAt null means it
+// shows in the bell.
+public sealed class ThreatWatchIdentityHit : AuditableEntity
+{
+    public Guid IdentityId { get; set; }
+    public required string Username { get; set; }
+    // Unique per identity: "<source>:<what>", e.g. "breach:Adobe", "account:Reddit", "web:<url>".
+    public required string Key { get; set; }
+    public required string Source { get; set; }
+    public required string Title { get; set; }
+    public string? Url { get; set; }
+    public string? Detail { get; set; }
+    public DateTimeOffset FirstSeenAt { get; set; }
+    public DateTimeOffset LastSeenAt { get; set; }
+    public DateTimeOffset? ReadAt { get; set; }
 }
 
 // Single row: monitor schedule state and the daily digest settings.

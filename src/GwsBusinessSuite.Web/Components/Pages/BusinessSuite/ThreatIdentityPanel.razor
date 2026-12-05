@@ -14,9 +14,13 @@
         <div class="card-header"><h2 class="threat-intel-card-title"><i class="bi bi-person-badge" aria-hidden="true"></i> Your identities</h2></div>
         <div class="card-body">
             <p class="small text-secondary">
-                Email addresses and usernames that are yours or your staff's: which breaches an address is in (XposedOrNot), a public PGP key or
-                Gravatar profile, and public username matches on GitHub, GitLab, and sites in the archived WhatsMyName catalog (CC BY-SA).
-                A username match is a lead to verify. Only identities added here are checked, and only you see them.
+                Your own email addresses and usernames, as many as you have: which breaches an address is in (XposedOrNot), a public PGP key or
+                Gravatar profile, accounts under a username on GitHub, GitLab and the sites in the WhatsMyName catalog (CC BY-SA), web pages
+                that show it, and public pastes that name it. Once verified, each is watched daily and anything new appears in the bell.
+            </p>
+            <p class="small text-secondary">
+                Verify each one first: an email is verified at once if it's a mailbox you connected in Mail, otherwise by a code sent to it; a
+                username by a code you put in one of your public profiles. Only you see your identities and what's found.
             </p>
             <form class="mb-3" @onsubmit="AddAsync">
                 <div class="d-flex flex-wrap gap-2 mb-2">
@@ -25,11 +29,7 @@
                     <input class="form-control form-control-sm threat-exposure-label" placeholder="Label (optional)" aria-label="Label"
                            value="@_newLabel" @oninput="e => _newLabel = e.Value?.ToString() ?? string.Empty" />
                 </div>
-                <div class="form-check mb-2">
-                    <input class="form-check-input" type="checkbox" id="ti-identity-mine" checked="@_confirmed" @onchange="e => _confirmed = e.Value is true" />
-                    <label class="form-check-label small" for="ti-identity-mine">This is mine, or a staff member's who agreed to the check</label>
-                </div>
-                <button type="submit" class="btn btn-sm btn-outline-primary" disabled="@(!_confirmed || string.IsNullOrWhiteSpace(_newValue) || _savingProfile || _checking is not null)">Add</button>
+                <button type="submit" class="btn btn-sm btn-outline-primary" disabled="@(string.IsNullOrWhiteSpace(_newValue) || _savingProfile || _checking is not null)">Add</button>
                 @if (_addError is not null) { <span class="small text-danger ms-2">@_addError</span> }
             </form>
             @if (_identities.Count == 0)
@@ -44,16 +44,61 @@
                             <div class="min-w-0">
                                 <span class="fw-semibold text-break">@identity.Value</span>
                                 @if (identity.Label is { } label) { <span class="small text-secondary"> · @label</span> }
+                                @if (identity.IsVerified)
+                                {
+                                    <span class="badge bg-success-subtle text-success-emphasis ms-1" title="@VerifiedTitle(identity)">Verified</span>
+                                }
+                                else
+                                {
+                                    <span class="badge bg-secondary-subtle text-secondary-emphasis ms-1">Not verified</span>
+                                }
                                 <div class="small text-secondary">@(identity.Kind == "email" ? "Email address" : "Username")
                                     @(identity.LastScore is { } score ? $" · score {score}/100, checked {identity.LastCheckedAt?.ToLocalGwsDateTime()}" : " · not checked yet")</div>
                             </div>
                             <div class="d-flex gap-1">
-                                <button type="button" class="btn btn-sm btn-outline-primary" disabled="@(_savingProfile || _checking is not null)" @onclick="() => CheckAsync(identity.Id)">
-                                    @(_checking == identity.Id ? "Checking… (up to a minute)" : "Check")
-                                </button>
+                                @if (identity.IsVerified)
+                                {
+                                    <button type="button" class="btn btn-sm btn-outline-primary" disabled="@(_savingProfile || _checking is not null)" @onclick="() => CheckAsync(identity.Id)">
+                                        @(_checking == identity.Id ? "Checking… (up to a minute)" : "Check")
+                                    </button>
+                                }
+                                else
+                                {
+                                    <button type="button" class="btn btn-sm btn-outline-primary" disabled="@(_verifying is not null || _checking is not null)" @onclick="() => StartVerifyAsync(identity)">
+                                        @(_verifying == identity.Id ? "Working…" : "Verify")
+                                    </button>
+                                }
                                 <button type="button" class="btn btn-sm btn-outline-danger" disabled="@(_savingProfile || _checking is not null)" aria-label="Remove @identity.Value" @onclick="() => RemoveAsync(identity.Id)"><i class="bi bi-trash" aria-hidden="true"></i></button>
                             </div>
                         </div>
+                        @if (!identity.IsVerified && (identity.PendingProfileCode is not null || identity.EmailCodePending || _verifyMessages.ContainsKey(identity.Id)))
+                        {
+                            <div class="threat-identity-verify">
+                                @if (_verifyMessages.TryGetValue(identity.Id, out var verifyMessage))
+                                {
+                                    <p class="small mb-2" role="status">@verifyMessage</p>
+                                }
+                                @if (identity.Kind == WatchedIdentityKinds.Email && identity.EmailCodePending)
+                                {
+                                    <form class="d-flex flex-wrap gap-2" @onsubmit="() => ConfirmCodeAsync(identity.Id)">
+                                        <input class="form-control form-control-sm threat-identity-code" inputmode="numeric" autocomplete="one-time-code" maxlength="6"
+                                               placeholder="6-digit code" aria-label="Code sent to @identity.Value"
+                                               value="@CodeFor(identity.Id)" @oninput="e => _codes[identity.Id] = e.Value?.ToString() ?? string.Empty" />
+                                        <button type="submit" class="btn btn-sm btn-primary" disabled="@(_verifying is not null || CodeFor(identity.Id).Trim().Length != 6)">Confirm</button>
+                                    </form>
+                                }
+                                @if (identity.Kind == WatchedIdentityKinds.Username && identity.PendingProfileCode is { } profileCode)
+                                {
+                                    <p class="small mb-1">Code to put in your profile's bio: <code class="threat-identity-profile-code">@profileCode</code></p>
+                                    <form class="d-flex flex-wrap gap-2" @onsubmit="() => ConfirmProfileAsync(identity.Id)">
+                                        <input class="form-control form-control-sm threat-exposure-input" type="url" placeholder="https://github.com/@identity.Value"
+                                               aria-label="Address of your profile named @identity.Value"
+                                               value="@ProfileUrlFor(identity.Id)" @oninput="e => _profileUrls[identity.Id] = e.Value?.ToString() ?? string.Empty" />
+                                        <button type="submit" class="btn btn-sm btn-primary" disabled="@(_verifying is not null || string.IsNullOrWhiteSpace(ProfileUrlFor(identity.Id)))">Check profile</button>
+                                    </form>
+                                }
+                            </div>
+                        }
                         @if (_reports.TryGetValue(identity.Id, out var report))
                         {
                             <div class="threat-identity-report">
@@ -114,6 +159,16 @@
                                 {
                                     <div class="small text-secondary">No match reported by GitHub or @(identity.Kind == WatchedIdentityKinds.Email ? "ORCID" : "GitLab").</div>
                                 }
+                                @if (report.WebMentions is { Count: > 0 } mentions)
+                                {
+                                    <div class="small"><strong>@mentions.Count web page@(mentions.Count == 1 ? "" : "s")</strong> show it:</div>
+                                    <ul class="small mb-1 ps-3">
+                                        @foreach (var mention in mentions)
+                                        {
+                                            <li><a href="@mention.Url" target="_blank" rel="noopener noreferrer">@mention.Title</a></li>
+                                        }
+                                    </ul>
+                                }
                                 @if (report.Errors.Count > 0)
                                 {
                                     <div class="small text-secondary">@string.Join(" ", report.Errors)</div>
@@ -126,6 +181,8 @@
         </div>
     </div>
 </div>
+
+<ThreatIdentityWatch Identities="@_identities" Version="@_hitsVersion" />
 
 <div class="col-lg-6">
     <div class="card mb-4">
@@ -211,7 +268,11 @@
     private readonly Dictionary<Guid, IdentityExposureReport> _reports = [];
     private string _newValue = string.Empty;
     private string _newLabel = string.Empty;
-    private bool _confirmed;
+    private Guid? _verifying;
+    private readonly Dictionary<Guid, string> _verifyMessages = [];
+    private readonly Dictionary<Guid, string> _codes = [];
+    private readonly Dictionary<Guid, string> _profileUrls = [];
+    private int _hitsVersion;
     private string? _addError;
     private Guid? _checking;
     private string _username = string.Empty;
@@ -262,8 +323,48 @@
             return;
         }
         _newValue = _newLabel = string.Empty;
-        _confirmed = false;
         _identities = await Identities.ListIdentitiesAsync(_username);
+        if (!added.IsVerified) await StartVerifyAsync(added);
+    }
+
+    private string CodeFor(Guid id) => _codes.GetValueOrDefault(id) ?? string.Empty;
+    private string ProfileUrlFor(Guid id) => _profileUrls.GetValueOrDefault(id) ?? string.Empty;
+
+    private static string VerifiedTitle(WatchedIdentityView identity) => identity.VerifiedHow switch
+    {
+        "mailbox" => "A mailbox you connected in Mail",
+        "email-code" => "Confirmed with a code sent to it",
+        { } how when how.StartsWith("profile:", StringComparison.Ordinal) => "Code found on " + how["profile:".Length..],
+        _ => "Verified",
+    } + (identity.VerifiedAt is { } at ? $" · {at.ToLocalGwsDateTime()}" : "");
+
+    private Task StartVerifyAsync(WatchedIdentityView identity) =>
+        VerifyStepAsync(identity.Id, () => Identities.StartVerificationAsync(identity.Id, _username));
+
+    private Task ConfirmCodeAsync(Guid id) =>
+        VerifyStepAsync(id, () => Identities.ConfirmEmailCodeAsync(id, CodeFor(id), _username));
+
+    private Task ConfirmProfileAsync(Guid id) =>
+        VerifyStepAsync(id, () => Identities.ConfirmProfileAsync(id, ProfileUrlFor(id), _username));
+
+    private async Task VerifyStepAsync(Guid id, Func<Task<IdentityVerificationStep>> step)
+    {
+        if (_verifying is not null) return;
+        _verifying = id;
+        StateHasChanged();
+        try
+        {
+            var result = await step();
+            _verifyMessages[id] = result.Message;
+            if (result.Verified) { _codes.Remove(id); _profileUrls.Remove(id); }
+            _identities = await Identities.ListIdentitiesAsync(_username);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "Identity verification step failed");
+            _verifyMessages[id] = "That didn't work just now. Try again in a moment.";
+        }
+        finally { _verifying = null; }
     }
 
     private async Task RemoveAsync(Guid id)
@@ -281,6 +382,7 @@
         {
             if (await Identities.CheckIdentityAsync(id, _username) is { } report) _reports[id] = report;
             _identities = await Identities.ListIdentitiesAsync(_username);
+            _hitsVersion++;
         }
         catch (Exception ex) { Logger.LogError(ex, "Identity check failed"); }
         finally { _checking = null; }

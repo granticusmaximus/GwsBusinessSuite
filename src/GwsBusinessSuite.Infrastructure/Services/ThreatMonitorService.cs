@@ -418,12 +418,42 @@ public sealed class ThreatMonitorService(
     private async Task CheckPastesAsync(Tally tally, CancellationToken ct)
     {
         var domains = await dbContext.ThreatWatchAssets.Where(a => a.Kind == ThreatAssetKinds.Domain).Select(a => a.Value).ToListAsync(ct);
-        if (domains.Count == 0) return;
-        foreach (var hit in await pastes.ScanAsync(domains, ct))
+        // Identity watch (05-12-26): verified identities are matched too, and their hits go to the
+        // owner alone, never into the shared findings.
+        var identities = await dbContext.ThreatWatchIdentities.Where(i => i.VerifiedAt != null).ToListAsync(ct);
+        var terms = domains.Concat(identities.Select(i => PasteMatcher.IdentityPrefix + i.Value).Distinct(StringComparer.OrdinalIgnoreCase)).ToList();
+        if (terms.Count == 0) return;
+        foreach (var hit in await pastes.ScanAsync(terms, ct))
+        {
+            if (hit.Domain.StartsWith(PasteMatcher.IdentityPrefix, StringComparison.Ordinal))
+            {
+                var value = hit.Domain[PasteMatcher.IdentityPrefix.Length..];
+                await RecordIdentityPasteAsync(identities.Where(i => string.Equals(i.Value, value, StringComparison.OrdinalIgnoreCase)), hit, ct);
+                continue;
+            }
             await AddEventAsync($"paste:{KeySubject(hit.Domain)}:paste:{hit.Source.Replace(':', '_')}-{hit.PasteId}", ThreatFindingSeverities.High,
                 $"{hit.Domain} named in a public paste ({hit.Source})",
                 $"A public paste posted {hit.Created.ToUniversalTime().ToGwsDateTime()} UTC names {string.Join(", ", hit.Matches)}. Check it for passwords, keys or internal details, and have it taken down if it leaks anything.",
                 tally, ct, hit.Url);
+        }
+    }
+
+    private async Task RecordIdentityPasteAsync(IEnumerable<ThreatWatchIdentity> owners, PasteHit hit, CancellationToken ct)
+    {
+        var now = timeProvider.GetUtcNow();
+        foreach (var identity in owners)
+        {
+            var key = $"paste:{hit.Source}-{hit.PasteId}";
+            if (await dbContext.ThreatWatchIdentityHits.AnyAsync(h => h.IdentityId == identity.Id && h.Key == key, ct)) continue;
+            dbContext.ThreatWatchIdentityHits.Add(new ThreatWatchIdentityHit
+            {
+                IdentityId = identity.Id, Username = identity.CreatedBy ?? string.Empty, Key = key, Source = IdentityHitSources.Paste,
+                Title = $"Named in a public paste ({hit.Source})", Url = hit.Url,
+                Detail = $"Posted {hit.Created.ToUniversalTime().ToGwsDateTime()} UTC. Check it for passwords or personal details and ask the site to take it down if it leaks anything.",
+                FirstSeenAt = now, LastSeenAt = now, CreatedBy = "identity-watch",
+            });
+        }
+        await dbContext.SaveChangesAsync(ct);
     }
 
     private async Task CheckStackAsync(Tally tally, CancellationToken ct)
