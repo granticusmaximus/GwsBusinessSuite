@@ -51,17 +51,29 @@ public sealed class SecurityNewsService(HttpClient httpClient, IMemoryCache cach
         }
     }
 
+    // An untitled post's first 100 characters, cut at a word.
+    internal static string TitleFrom(string plain)
+    {
+        if (plain.Length <= 100) return plain;
+        var cut = plain.LastIndexOf(' ', 99);
+        return plain[..(cut > 40 ? cut : 100)].TrimEnd('.', ',', ';', ':', ' ') + "…";
+    }
+
     internal static IReadOnlyList<SecurityNewsItem> Parse(Feed feed, string xml, DateTimeOffset now)
     {
         var items = new List<SecurityNewsItem>();
         foreach (var item in FeedReader.ReadFromString(xml).Items)
         {
-            if (string.IsNullOrWhiteSpace(item.Title) || !Uri.TryCreate(item.Link?.Trim(), UriKind.Absolute, out var link) || link.Scheme != Uri.UriSchemeHttps) continue;
+            if (!Uri.TryCreate(item.Link?.Trim(), UriKind.Absolute, out var link) || link.Scheme != Uri.UriSchemeHttps) continue;
             DateTimeOffset? published = item.PublishingDate is { } date ? new DateTimeOffset(DateTime.SpecifyKind(date, DateTimeKind.Utc)) : null;
             if (published is { } at && now - at > MaxAge) continue;
             var body = SecurityNewsText.PlainText(string.IsNullOrWhiteSpace(item.Content) ? item.Description : item.Content);
             var summary = SecurityNewsText.Summary(SecurityNewsText.PlainText(item.Description is { Length: > 0 } d ? d : body));
-            items.Add(new SecurityNewsItem(feed.Name, SecurityNewsText.PlainText(item.Title), summary, link.ToString(), published,
+            // Mastodon posts have no title (05-12-26: every one was skipped), so the post's opening words stand in.
+            var title = SecurityNewsText.PlainText(item.Title);
+            if (title.Length == 0) title = TitleFrom(body);
+            if (title.Length == 0) continue;
+            items.Add(new SecurityNewsItem(feed.Name, title, summary, link.ToString(), published,
                 SecurityNewsText.Indicators(body, feed.PlainIps)));
             if (items.Count == PerFeed) break;
         }

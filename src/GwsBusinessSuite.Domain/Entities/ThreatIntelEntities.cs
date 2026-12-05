@@ -130,6 +130,17 @@ public sealed class ThreatCaseLink : AuditableEntity
     public bool Supports { get; set; }
 }
 
+public sealed class ThreatCaseVerdictRevision
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid HypothesisId { get; set; }
+    public required string PreviousVerdict { get; set; }
+    public required string Verdict { get; set; }
+    public string? Rationale { get; set; }
+    public required string ChangedBy { get; set; }
+    public DateTimeOffset ChangedAt { get; set; }
+}
+
 // An email address or username someone registered as their own or a staff member's, for the
 // self-checks under My exposure (04-12-26, phase 4). Private to whoever added it.
 public sealed class ThreatWatchIdentity : AuditableEntity

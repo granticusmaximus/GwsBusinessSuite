@@ -16,6 +16,7 @@ public static class ThreatCaseReports
     {
         var aliases = ThreatCaseAnalysis.Aliases(detail.Entries);
         var csv = new StringBuilder("Kind,Title,Indicator kind,Detail,Verdict,SHA-256,Added\r\n");
+        string Show(string? text) => ThreatCaseAnalysis.Present(text ?? string.Empty, aliases, mask);
         foreach (var entry in detail.Entries.OrderBy(e => e.CreatedAt))
         {
             var title = entry.Kind == "indicator" && mask ? aliases[entry.Title] : ThreatCaseAnalysis.Present(entry.Title, aliases, mask);
@@ -23,6 +24,16 @@ public static class ThreatCaseReports
             {
                 entry.Kind, title, entry.IndicatorKind ?? string.Empty, ThreatCaseAnalysis.Present(entry.Body ?? string.Empty, aliases, mask),
                 entry.Verdict ?? string.Empty, entry.Sha256 ?? string.Empty, entry.CreatedAt.ToGwsDateTime(),
+            }.Select(Field))).Append("\r\n");
+        }
+        var hypotheses = detail.Entries.Where(e => e.Kind == "hypothesis").ToDictionary(e => e.Id);
+        foreach (var change in detail.VerdictChanges)
+        {
+            var actor = mask ? "case owner" : Show(change.ChangedBy);
+            csv.Append(string.Join(',', new[]
+            {
+                "verdict", Show(hypotheses.GetValueOrDefault(change.HypothesisId)?.Title), "",
+                $"{change.PreviousVerdict} → {change.Verdict} · {actor} · {Show(change.Rationale)}", change.Verdict, "", change.ChangedAt.ToGwsDateTime(),
             }.Select(Field))).Append("\r\n");
         }
         return csv.ToString();
@@ -51,6 +62,16 @@ public static class ThreatCaseReports
                 added = e.CreatedAt,
             }),
             hypothesisLinks = detail.Links.Select(l => new { hypothesis = l.HypothesisId, entry = l.EntryId, supports = l.Supports }),
+            connections = detail.Graph.Edges.Select(edge => new
+            {
+                from = edge.From, to = edge.To, relation = Show(edge.Relation),
+                evidence = (edge.Evidence ?? []).Select(item => new { entry = item.EntryId, source = item.Source, observation = Show(item.Observation) }),
+            }),
+            verdictHistory = detail.VerdictChanges.Select(change => new
+            {
+                hypothesis = change.HypothesisId, previous = change.PreviousVerdict, verdict = change.Verdict,
+                rationale = Show(change.Rationale), by = mask ? "case owner" : Show(change.ChangedBy), at = change.ChangedAt,
+            }),
             timeline = detail.Timeline.Select(t => new { at = t.At, title = Show(t.Title), source = t.Source }),
         };
         return JsonSerializer.Serialize(report, new JsonSerializerOptions { WriteIndented = true });

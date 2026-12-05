@@ -29,3 +29,18 @@ GWS provides workflows for authorized investigations. This continuation does not
 unrestricted personal data or credential harvesting, automated account recovery probes,
 random enumeration of paste IDs, or circumvention of access controls. It does not reproduce
 SentVi's Windows interface or claim feature parity with the reference products.
+
+## Authorized investigation continuation (05-12-26)
+
+- [x] Show the locations of exact matches in a locally selected dataset while keeping the file,
+  search identifiers and results in the browser; cover line endings and bounded output.
+- [x] Focused Chromium test passed for dataset match locations.
+- [x] Release verification for the dataset match-location changes passed locally (PARTIAL:
+  deployed checks omitted; `release-20261205T163511Z.md`). The build started before concurrent
+  case changes and does not verify their final state.
+
+### Coordination
+
+- Codex is working on case graph evidence, hypothesis review, and reports. Copilot is handling
+  the local dataset workflow; coordinate any case-saving interface before changing shared code.
+- Claude has been asked to collaborate; its exact work allocation is not yet known.

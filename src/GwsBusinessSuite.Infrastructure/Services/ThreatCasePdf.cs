@@ -19,7 +19,7 @@ public static class ThreatCasePdf
 
     public static byte[] Render(ThreatCaseDetail detail, bool mask, string generatedBy, DateTimeOffset now)
     {
-        var markdown = ThreatCaseAnalysis.BuildMarkdown(detail.Case, detail.Entries, detail.Links, detail.Graph, detail.Timeline, mask);
+        var markdown = ThreatCaseAnalysis.BuildMarkdown(detail.Case, detail.Entries, detail.Links, detail.Graph, detail.Timeline, mask, detail.VerdictChanges);
         return Document.Create(container => container.Page(page =>
         {
             page.Size(PageSizes.A4);

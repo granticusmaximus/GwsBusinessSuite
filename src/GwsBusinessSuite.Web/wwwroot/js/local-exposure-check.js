@@ -1,10 +1,11 @@
 const MaxBytes = 10 * 1024 * 1024;
+const MaxLines = 100;
 
 function normalizePhone(value) {
     return value.replace(/[ .()\t-]/g, '');
 }
 
-export function countMatches(text, { email, username, phone }) {
+export function findMatches(text, { email, username, phone }) {
     const mail = email.trim().toLowerCase();
     const user = username.trim().replace(/^@/, '').toLowerCase();
     const number = normalizePhone(phone.trim());
@@ -13,27 +14,41 @@ export function countMatches(text, { email, username, phone }) {
     if (number && !/^\+[1-9]\d{6,14}$/.test(number)) throw new Error('Enter a phone number with its international calling code.');
     if (!mail && !user && !number) throw new Error('Enter at least one identifier.');
 
-    const counts = { email: 0, username: 0, phone: 0 };
-    const lower = text.toLowerCase();
-    if (mail) {
-        for (const match of lower.matchAll(/[\p{L}\p{N}_.%+-]+@[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)+/gu))
-            if (match[0] === mail) counts.email++;
+    function scan(pattern, matches) {
+        const result = { count: 0, lines: [], truncated: false };
+        const breaks = /\r\n|\r|\n/g;
+        let nextBreak = breaks.exec(text);
+        let line = 1;
+        for (const match of text.matchAll(pattern)) {
+            if (!matches(match[0])) continue;
+            result.count++;
+            if (result.truncated) continue;
+            while (nextBreak && nextBreak.index < match.index) {
+                line++;
+                nextBreak = breaks.exec(text);
+            }
+            if (result.lines.at(-1) === line) continue;
+            if (result.lines.length === MaxLines) result.truncated = true;
+            else result.lines.push(line);
+        }
+        return result;
     }
-    if (user) {
-        for (const match of lower.matchAll(/[\p{L}\p{N}_.@-]+/gu))
-            if (match[0].replace(/^@/, '') === user) counts.username++;
-    }
-    if (number) {
-        for (const match of text.matchAll(/\+[1-9](?:[ .()\t-]{0,4}\d){6,14}(?![ .()\t-]{0,4}\d)/g))
-            if (normalizePhone(match[0]) === number) counts.phone++;
-    }
-    return counts;
+
+    return {
+        email: mail ? scan(/[\p{L}\p{N}_.%+-]+@[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)+/gu,
+            value => value.toLowerCase() === mail) : null,
+        username: user ? scan(/[\p{L}\p{N}_.@-]+/gu,
+            value => value.replace(/^@/, '').toLowerCase() === user) : null,
+        phone: number ? scan(/\+[1-9](?:[ .()\t-]{0,4}\d){6,14}(?![ .()\t-]{0,4}\d)/g,
+            value => normalizePhone(value) === number) : null
+    };
 }
 
 export function attach(form) {
     const fields = form.querySelector('fieldset');
     const output = form.querySelector('[data-result]');
     form.addEventListener('reset', () => { output.textContent = ''; });
+    form.addEventListener('input', () => { output.textContent = ''; });
     form.addEventListener('submit', async event => {
         event.preventDefault();
         if (!form.elements.confirmed.checked) return;
@@ -46,9 +61,12 @@ export function attach(form) {
         fields.disabled = true;
         output.textContent = 'Checking the file…';
         try {
-            const counts = countMatches(await file.text(), identifiers);
-            const result = Object.keys(counts).filter(name => identifiers[name].trim())
-                .map(name => `${name}: ${counts[name]} matching occurrences`).join(' · ');
+            const matches = findMatches(await file.text(), identifiers);
+            const result = Object.entries(matches).filter(([, match]) => match)
+                .map(([name, match]) => {
+                    const locations = match.lines.length ? ` (lines: ${match.lines.join(', ')}${match.truncated ? ', …' : ''})` : '';
+                    return `${name}: ${match.count} matching occurrence${match.count === 1 ? '' : 's'}${locations}`;
+                }).join(' · ');
             output.textContent = result;
         } catch (error) {
             output.textContent = error instanceof Error ? error.message : 'The dataset could not be read.';

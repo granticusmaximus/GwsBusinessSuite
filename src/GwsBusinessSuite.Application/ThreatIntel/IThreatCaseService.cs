@@ -20,10 +20,12 @@ public interface IThreatCaseService
     Task<ThreatCaseEntryView?> AddPublicProfileAsync(Guid caseId, Guid identityId, string source, string url, string username, CancellationToken cancellationToken = default);
     Task<ThreatCaseEntryView?> AddNoteAsync(Guid caseId, string title, string? body, string username, CancellationToken cancellationToken = default);
     Task<ThreatCaseEntryView?> AddHypothesisAsync(Guid caseId, string statement, string username, CancellationToken cancellationToken = default);
+    Task<bool> SetHypothesisQuestionsAsync(Guid caseId, Guid hypothesisId, string? questions, string username, CancellationToken cancellationToken = default);
     Task<ThreatCaseEntryView?> AddEvidenceAsync(Guid caseId, string fileName, Stream content, string username, CancellationToken cancellationToken = default);
     // Asks the Wayback Machine to archive the page now and records the snapshot.
     Task<ThreatCaseEntryView?> ArchiveUrlAsync(Guid caseId, string url, string username, CancellationToken cancellationToken = default);
     Task<bool> SetVerdictAsync(Guid caseId, Guid hypothesisId, string verdict, string username, CancellationToken cancellationToken = default);
+    Task<bool> RecordVerdictAsync(Guid caseId, Guid hypothesisId, string verdict, string? rationale, string username, CancellationToken cancellationToken = default);
     Task<bool> LinkAsync(Guid caseId, Guid hypothesisId, Guid entryId, bool supports, string username, CancellationToken cancellationToken = default);
     Task<bool> UnlinkAsync(Guid caseId, Guid hypothesisId, Guid entryId, string username, CancellationToken cancellationToken = default);
     Task<bool> DeleteEntryAsync(Guid caseId, Guid entryId, string username, CancellationToken cancellationToken = default);
@@ -35,6 +37,8 @@ public interface IThreatCaseService
 public static class ThreatCaseLimits
 {
     public const long MaxEvidenceBytes = 25 * 1024 * 1024;
+    public const int MaxVerdictRationaleLength = 2000;
+    public const int MaxHypothesisQuestionsLength = 2000;
 }
 
 public static class ThreatCaseVerdicts
@@ -59,7 +63,13 @@ public sealed record ThreatCaseDetail(
     IReadOnlyList<ThreatCaseLinkView> Links,
     ThreatCaseGraph Graph,
     IReadOnlyList<ThreatCaseEvent> Timeline,
-    IReadOnlyList<ThreatCaseCountry>? Countries = null);
+    IReadOnlyList<ThreatCaseCountry>? Countries = null)
+{
+    public IReadOnlyList<ThreatCaseVerdictChange> VerdictChanges { get; init; } = [];
+}
+
+public sealed record ThreatCaseVerdictChange(
+    Guid HypothesisId, string PreviousVerdict, string Verdict, string? Rationale, string ChangedBy, DateTimeOffset ChangedAt);
 
 public sealed record ThreatCaseCountry(string Code, string Name, double Latitude, double Longitude, int IndicatorCount);
 

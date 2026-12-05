@@ -149,8 +149,29 @@ public sealed class ThreatCaseTests : IAsyncLifetime
         var detail = await _service.GetAsync(c.Id, "grant");
         detail!.Entries.Should().HaveCount(3);
         detail.Graph.Edges.Select(e => e.Relation).Should().BeEquivalentTo("resolves to", "same network 203.0.113.0/24");
+        detail.Graph.Edges.Single(e => e.Relation == "resolves to").Evidence.Should()
+            .ContainSingle(e => e.Source == "DNS" && e.Observation.Contains("A record"));
+        detail.Graph.Edges.Single(e => e.Relation.StartsWith("same network", StringComparison.Ordinal)).Evidence.Should()
+            .HaveCount(2).And.OnlyContain(e => e.Source == "Network lookup");
         detail.Timeline.Should().Contain(e => e.Title == "evil.example registered" && e.DayOnly);
         detail.Timeline.Select(e => e.At).Should().BeInAscendingOrder();
+    }
+
+    [Fact]
+    public void ShortestPath_UsesVisibleEdgesAndHandlesDisconnectedNodes()
+    {
+        var a = Guid.NewGuid();
+        var b = Guid.NewGuid();
+        var c = Guid.NewGuid();
+        var d = Guid.NewGuid();
+        var ab = new ThreatCaseEdge(a, b, "DNS");
+        var bc = new ThreatCaseEdge(b, c, "DNS");
+        var ac = new ThreatCaseEdge(a, c, "TLS");
+
+        ThreatCaseAnalysis.FindShortestPath([ab, bc, ac], a, c).Should().Equal(ac);
+        ThreatCaseAnalysis.FindShortestPath([ab, bc], c, a).Should().Equal(bc, ab);
+        ThreatCaseAnalysis.FindShortestPath([ab, bc], a, d).Should().BeEmpty();
+        ThreatCaseAnalysis.FindShortestPath([ab], a, a).Should().BeEmpty();
     }
 
     [Fact]
@@ -173,6 +194,40 @@ public sealed class ThreatCaseTests : IAsyncLifetime
 
         await _service.DeleteEntryAsync(c.Id, note.Id, "grant");
         (await _service.GetAsync(c.Id, "grant"))!.Links.Should().ContainSingle("removing an entry removes its links");
+    }
+
+    [Fact]
+    public async Task HypothesisQuestionsAndVerdictHistory_ArePrivateAndPersistWithTheCase()
+    {
+        var c = await _service.CreateAsync("Case", null, "grant");
+        var hypothesis = (await _service.AddHypothesisAsync(c.Id, "Explanation", "grant"))!;
+        var otherHypothesis = (await _service.AddHypothesisAsync(c.Id, "Alternative", "grant"))!;
+        var note = (await _service.AddNoteAsync(c.Id, "Evidence", null, "grant"))!;
+
+        (await _service.SetHypothesisQuestionsAsync(c.Id, hypothesis.Id, "  What changed?  ", "someone-else")).Should().BeFalse();
+        (await _service.RecordVerdictAsync(c.Id, hypothesis.Id, "supported", "reason", "someone-else")).Should().BeFalse();
+        (await _service.SetHypothesisQuestionsAsync(c.Id, note.Id, "wrong kind", "grant")).Should().BeFalse();
+        (await _service.LinkAsync(c.Id, hypothesis.Id, otherHypothesis.Id, true, "grant")).Should().BeFalse();
+        (await _service.SetHypothesisQuestionsAsync(c.Id, hypothesis.Id, new string('x', 2001), "grant")).Should().BeFalse();
+        (await _service.RecordVerdictAsync(c.Id, hypothesis.Id, "supported", new string('x', 2001), "grant")).Should().BeFalse();
+        (await _service.SetHypothesisQuestionsAsync(c.Id, hypothesis.Id, "  What changed?  ", "grant")).Should().BeTrue();
+        (await _service.RecordVerdictAsync(c.Id, hypothesis.Id, "supported", "  Reviewed evidence  ", "grant")).Should().BeTrue();
+        (await _service.RecordVerdictAsync(c.Id, hypothesis.Id, "supported", "repeat", "grant")).Should().BeTrue();
+        (await _service.RecordVerdictAsync(c.Id, hypothesis.Id, "refuted", null, "grant")).Should().BeTrue();
+
+        _db.ChangeTracker.Clear();
+        var detail = (await _service.GetAsync(c.Id, "grant"))!;
+        detail.Entries.Single(e => e.Id == hypothesis.Id).Body.Should().Be("What changed?");
+        detail.VerdictChanges.Should().HaveCount(2);
+        detail.VerdictChanges.Select(v => (v.PreviousVerdict, v.Verdict)).Should()
+            .Equal(("open", "supported"), ("supported", "refuted"));
+        detail.VerdictChanges[0].Rationale.Should().Be("Reviewed evidence");
+        detail.VerdictChanges.Should().OnlyContain(v => v.ChangedBy == "grant");
+        detail.Timeline.Count(e => e.Source == "verdict").Should().Be(2);
+        (await _service.GetAsync(c.Id, "someone-else")).Should().BeNull();
+
+        (await _service.DeleteEntryAsync(c.Id, hypothesis.Id, "grant")).Should().BeTrue();
+        (await _db.ThreatCaseVerdictRevisions.CountAsync()).Should().Be(0);
     }
 
     [Fact]
