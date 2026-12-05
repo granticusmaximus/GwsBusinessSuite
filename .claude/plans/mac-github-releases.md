@@ -55,3 +55,13 @@ release page when the installed version is older. Installation runs through macO
 - [ ] Verify the first Developer ID signed, notarized package on a clean Apple silicon
   Mac. The development Mac currently has an Apple Development signing identity only.
 - [ ] Grant publishes the first downloadable release and verifies the public update flow.
+
+## Automatic updates without GitHub Releases (04-12-26, Grant)
+
+- [x] `scripts/gws-auto-update.sh` + LaunchAgent `net.gwsapp.businesssuite.autoupdate` (set up by
+  install-gws-mac.sh): every 4 minutes it fetches origin/main (public HTTPS, nothing on GitHub to
+  set up) into ~/Library/Caches/gws-business-suite-source and installs every GWS app once none is
+  open (Grant chose install-when-closed; it never quits an app, one notification when it waits).
+  Verified live: installed eba7e8e6 at 19:41 and cebf28f1 at 19:53 with no `open gws`; the Dock
+  restarted for the icon change. Log: ~/Library/Logs/GWS Business Suite/auto-update.log.
+  Signed GitHub Releases (above) remain the route for other Macs.

@@ -4893,7 +4893,8 @@ window.tacticalGlobe = (function () {
     }
 
     // Submarine cables (04-12-26): TeleGeography's cable map, each cable in its own colour.
-    // cables: [{ id, name, color, lines: [[[lon, lat], ...], ...] }]. Clicking one names it.
+    // cables: [{ id, name, color, paths: [[[lon, lat], ...], ...] }] ("paths" so the Mac's Apple map
+    // draws them too, 04-12-26). Clicking one names it.
     function setSubmarineCables(containerId, cables) {
         const entry = viewers.get(containerId || 'tg-viewport');
         if (!entry) return;
@@ -4902,7 +4903,7 @@ window.tacticalGlobe = (function () {
         entities.removeAll();
         (cables || []).forEach(function (cable) {
             const colour = Cesium.Color.fromCssColorString(cable.color || owAccent()).withAlpha(0.85);
-            (cable.lines || []).forEach(function (line) {
+            (cable.paths || cable.lines || []).forEach(function (line) {
                 if (!line || line.length < 2) return;
                 const entity = entities.add({
                     polyline: {

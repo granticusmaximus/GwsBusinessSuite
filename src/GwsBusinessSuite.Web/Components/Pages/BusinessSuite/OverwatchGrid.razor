@@ -5510,7 +5510,7 @@
             var cables = await SubmarineCables.AllAsync();
             if (!_cablesOn) return;
             await JS.InvokeVoidAsync("tacticalGlobe.setSubmarineCables", "tg-viewport",
-                cables.Select(c => new { id = c.Id, name = c.Name, color = c.Color, lines = c.Lines }));
+                cables.Select(c => new { id = c.Id, name = c.Name, color = c.Color, paths = c.Lines }));
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

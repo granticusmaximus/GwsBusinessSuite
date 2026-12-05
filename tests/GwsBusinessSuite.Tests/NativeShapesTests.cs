@@ -184,11 +184,25 @@ public sealed class NativeShapesTests
             "setRoadTraffic", "setAircraft", "setAirQuality", "setPowerOutages", "setInternetOutages", "setConvergence", "setAirportStatus",
             "setChokepoints", "setWeatherWarnings", "setSatellites", "setTravelAdvice", "setFireHotspots", "setConflict", "setHumanitarian", "setHazards",
             "setShips", "setCoverageMarkers", "setRoute", "setRouteHighlights", "setRouteConditions", "setStreetViewMarker", "setPhoto",
-            "setSurveillance", "setC2Servers", "setCaseCountries",
+            "setSurveillance", "setC2Servers", "setSubmarineCables", "setShadowBand", "setCaseCountries",
         };
         var sets = NativeOverwatchOperations.All.Where(op => op.StartsWith("set", StringComparison.Ordinal)).ToList();
 
         Assert.DoesNotContain(sets, op => !NativeShapes.Handled.Contains(op) && !pointsAndPaths.Contains(op));
+    }
+
+    // 04-12-26: Overwatch's new layers draw on the Mac's Apple map too: a cable's paths as lines and
+    // a shadow-geolocation strip as a rectangle (they drew nothing there before).
+    [Fact]
+    public void CablesAndShadowBand_ShouldBeDrawableOnTheAppleMap()
+    {
+        var cable = O(("id", "kt2"), ("name", "KT2"), ("paths", new object?[] { new object?[] { new object?[] { 10d, 63d }, new object?[] { 12d, 65d } }, new object?[] { new object?[] { 12d, 65d }, new object?[] { 17d, 68d } } }));
+        var lines = NativeShapes.Paths(cable).ToList();
+        Assert.Equal(2, lines.Count);
+        Assert.Equal((63d, 10d), lines[0][0]);
+
+        var strip = O(("lat", 30d), ("west", -10d), ("east", 20d), ("south", 29.75), ("north", 30.25));
+        Assert.Single(NativeShapes.Paths(strip));
     }
 
     // 19-11-26: the Mac map's camera pins say what the camera offers, as the web map's shapes do.
