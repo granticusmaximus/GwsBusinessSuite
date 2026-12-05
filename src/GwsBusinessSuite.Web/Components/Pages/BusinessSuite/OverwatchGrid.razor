@@ -51,6 +51,7 @@
 @inject GwsBusinessSuite.Application.Overwatch.WaybackImageryService WaybackImagery
 @inject GwsBusinessSuite.Application.Overwatch.SurveillanceCameraService SurveillanceCameras
 @inject GwsBusinessSuite.Application.Overwatch.SubmarineCableService SubmarineCables
+@inject GwsBusinessSuite.Application.Overwatch.InfrastructureService Infrastructure
 @inject GwsBusinessSuite.Application.ThreatIntel.IMalwareFeedService MalwareFeeds
 @inject GwsBusinessSuite.Application.ThreatIntel.ISanctionsService Sanctions
 @inject IServiceScopeFactory ScopeFactory
@@ -426,6 +427,10 @@
                 <button type="button" data-tg-toggle="cables" class="tg-toggle tg-layer-row @(_cablesOn ? "tg-toggle-on" : "")"
                         title="Every submarine internet and power cable, each in its own colour; click one for its name and details (TeleGeography Submarine Cable Map)" @onclick="ToggleCablesAsync">
                     <span class="tg-row-name">SUBMARINE CABLES</span><span class="tg-row-state">@(_cablesOn ? "ON" : "OFF")</span><span class="tg-switch" aria-hidden="true"></span>
+                </button>
+                <button type="button" data-tg-toggle="infrastructure" class="tg-toggle tg-layer-row @(_infraOn ? "tg-toggle-on" : "")"
+                        title="Power lines, substations, power plants, telecom masts and pipelines mapped in OpenStreetMap. City-sized views and closer." @onclick="ToggleInfrastructureAsync">
+                    <span class="tg-row-name">POWER &amp; TELECOM</span><span class="tg-row-hint">@(_infraOn && _infraZoomIn ? "ZOOM IN" : "")</span><span class="tg-row-state">@(_infraOn ? "ON" : "OFF")</span><span class="tg-switch" aria-hidden="true"></span>
                 </button>
                 <button type="button" data-tg-toggle="surveillance" class="tg-toggle tg-layer-row @(_surveillanceOn ? "tg-toggle-on" : "")"
                         title="CCTV cameras and licence-plate readers mapped by OpenStreetMap volunteers, with who runs them and which way they face. City-sized views and closer." @onclick="ToggleSurveillanceAsync">
@@ -983,6 +988,13 @@
             else if (_streetView is { } view)
             {
                 <div class="tg-streetview-where">@view.Latitude.ToString("0.#####", System.Globalization.CultureInfo.InvariantCulture), @view.Longitude.ToString("0.#####", System.Globalization.CultureInfo.InvariantCulture)</div>
+                <div class="tg-route-row tg-open-in" aria-label="Open this spot in another map">
+                    <span class="tg-favorites-empty">OPEN THIS SPOT IN</span>
+                    @foreach (var link in GwsBusinessSuite.Application.Overwatch.ExternalMapLinks.For(view.Latitude, view.Longitude))
+                    {
+                        <a class="tg-link-btn" href="@link.Url" target="_blank" rel="noopener noreferrer">@link.Name.ToUpperInvariant()</a>
+                    }
+                </div>
                 <div class="tg-favorites-empty">No 360° street view within 250 m of this spot.@(view.Images.Count > 0 ? " The nearest street photos:" : " There are no street photos here either - try a busier street.")</div>
                 @if (view.Images.Count > 0)
                 {
@@ -2391,6 +2403,7 @@
             _travelOn ? TimedAsync("travel advice", PushTravelAsync) : Task.CompletedTask,
             _firesOn ? TimedAsync("fire hotspots", PushFiresAsync) : Task.CompletedTask,
             _surveillanceOn ? TimedAsync("mapped surveillance", PushSurveillanceAsync) : Task.CompletedTask,
+            _infraOn ? TimedAsync("infrastructure", PushInfrastructureAsync) : Task.CompletedTask,
             _conflictOn ? TimedAsync("conflict", PushConflictAsync) : Task.CompletedTask,
             _humanitarianOn ? TimedAsync("humanitarian", PushHumanitarianAsync) : Task.CompletedTask,
             _auroraOn ? TimedAsync("aurora", PushAuroraAsync) : Task.CompletedTask,
@@ -5515,6 +5528,35 @@
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             Logger.LogWarning(ex, "Overwatch submarine cable layer failed"); NoteLayerProblem("submarine cables", ex);
+        }
+    }
+
+    // ---- Infrastructure (04-12-26): OpenStreetMap power and telecom in view. ----
+    private bool _infraOn;
+    private bool _infraZoomIn;
+
+    private async Task ToggleInfrastructureAsync()
+    {
+        _infraOn = !_infraOn;
+        if (_infraOn) await PushInfrastructureAsync();
+        else { _infraZoomIn = false; await JS.InvokeVoidAsync("tacticalGlobe.clearInfrastructure", "tg-viewport"); }
+    }
+
+    private async Task PushInfrastructureAsync()
+    {
+        try
+        {
+            var view = await Infrastructure.InViewAsync(_lastBbox.North, _lastBbox.South, _lastBbox.East, _lastBbox.West);
+            if (!_infraOn) return;
+            _infraZoomIn = view is null;
+            var items = HazardPayload(view?.Sites ?? [])
+                .Concat((view?.Lines ?? []).Select(line => (object)new { id = line.Id, kind = line.Kind, title = line.Title, paths = new[] { line.Path } }));
+            await JS.InvokeVoidAsync("tacticalGlobe.setInfrastructure", items);
+            await InvokeAsync(StateHasChanged);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            Logger.LogWarning(ex, "Overwatch infrastructure layer failed"); NoteLayerProblem("infrastructure", ex);
         }
     }
 

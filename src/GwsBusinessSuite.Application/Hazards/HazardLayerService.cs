@@ -32,6 +32,8 @@ public static class HazardKinds
     public const string Humanitarian = "humanitarian";
     // Botnet command-and-control servers by country (04-12-26), drawn by their own layer.
     public const string C2 = "c2";
+    // OpenStreetMap power and telecom sites (04-12-26), drawn by their own layer.
+    public const string Infrastructure = "infrastructure";
     public const string CaseCountry = "case-country";
 }
 

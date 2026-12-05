@@ -539,3 +539,8 @@
     overflow-y: auto;
     padding-left: 1.1rem;
 }
+
+/* "Explain with AI" (04-12-26): keep the model's line breaks. */
+.threat-intel-explanation-text {
+    white-space: pre-wrap;
+}
