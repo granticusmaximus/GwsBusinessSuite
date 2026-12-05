@@ -39,6 +39,7 @@ public sealed class WorldNewsDeskServiceTests : IAsyncLifetime
             new Dictionary<string, string?> { ["WorldNews:DatabasePath"] = _store.Path }).Build();
         _news = new WorldNewsService(configuration, Options.Create(new ContentStudioOptions()), new UnusedHttp(),
             _services.GetRequiredService<IServiceScopeFactory>(), NullLogger<WorldNewsService>.Instance);
+        _news.WarmUp.Wait(TimeSpan.FromSeconds(30));
         _desk = new WorldNewsDeskService(_db, _news);
     }
 

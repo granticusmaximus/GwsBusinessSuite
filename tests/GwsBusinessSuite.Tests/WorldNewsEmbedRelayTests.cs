@@ -252,6 +252,27 @@ public sealed class WorldNewsEmbedRelayTests : IDisposable
         ], 1));
     }
 
+    // 04-12-26: after a deploy, upkeep held worldnews.db's write lock for two minutes outside the
+    // read's turn, and the read due then failed with "database is locked". Upkeep now takes the turn,
+    // so a scheduled read during it is skipped at once instead.
+    [Fact]
+    public async Task ScheduledRead_DuringUpkeep_IsSkipped_InsteadOfFailingOnALockedDatabase()
+    {
+        var news = NewService();
+        var inUpkeep = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var finishUpkeep = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        news.DuringUpkeep = async () => { inUpkeep.TrySetResult(); await finishUpkeep.Task; };
+        var upkeep = news.RunUpkeepAsync();
+        await inUpkeep.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        var before = news.Status;
+
+        await news.RefreshAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5));
+
+        news.Status.Should().Be(before, "the read is skipped while upkeep has the turn, not run against a locked database");
+        finishUpkeep.SetResult();
+        await upkeep.WaitAsync(TimeSpan.FromSeconds(30));
+    }
+
     private WorldNewsService NewService(Dictionary<string, string?>? settings = null, IOllamaService? ollama = null)
     {
         var values = new Dictionary<string, string?>(settings ?? []) { ["WorldNews:DatabasePath"] = Path.Combine(_folder, "worldnews.db") };
@@ -260,8 +281,11 @@ public sealed class WorldNewsEmbedRelayTests : IDisposable
             .Build();
         var services = new ServiceCollection();
         if (ollama is not null) services.AddSingleton(ollama);
-        return new WorldNewsService(configuration, Options.Create(new ContentStudioOptions()), new PlainHttp(),
+        var news = new WorldNewsService(configuration, Options.Create(new ContentStudioOptions()), new PlainHttp(),
             services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(), NullLogger<WorldNewsService>.Instance);
+        // Startup upkeep takes the read's turn (04-12-26); let it finish so grouping isn't deferred.
+        news.WarmUp.Wait(TimeSpan.FromSeconds(30));
+        return news;
     }
 
     private static WorldArticle Article(string id, string title) =>

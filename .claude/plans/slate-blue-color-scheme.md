@@ -41,3 +41,11 @@ status; Overwatch moves to slate blue too.
   borders (amber-brown) moved to slate; the app icon, splash, Touch ID image and Android colours
   are slate. Toolbar icons are template images macOS tints itself. Amber stays only on the
   awaiting-confirmation border (NativeSessionClient). Guard: MacAppDesignGuardTests.
+- [x] Every app's icon (04-12-26, Grant): SVG sources in branding/icons, rendered by
+  scripts/render-icons.sh (headless Chromium + iconutil) into the four workspace .icns files, the
+  Sentinel menu bar AppIcon set (was the default .NET placeholder), the web clipper icons and the
+  web app/home screen icons and favicon.png. Same designs, slate kit colours: #9DB9E6→#4F72A8 shapes,
+  #DBE6F5 light strokes, #1D2B44→#0F1720 backgrounds, amber #F59E0B only as the small accent.
+  favicon/logo/logo-mark recoloured the same way; the Mac app icon and splash backgrounds and the
+  PWA launch background are #0F1720. Guard: MacAppDesignGuardTests.AppIconSources_ShouldUseTheSlateKit.
+  After `open gws`, `killall Dock` refreshes cached Dock icons.

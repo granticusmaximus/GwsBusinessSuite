@@ -24,6 +24,24 @@ public sealed class MacAppDesignGuardTests
         offenders.Should().BeEmpty("the Mac app's accents are slate blue (#7FA3D9, #9DB9E6, #3D5F8F)");
     }
 
+    // Every app's icon (04-12-26): the main Mac app, the four workspace apps, the Sentinel menu bar
+    // app, the web clipper and the installed web app are drawn from these SVGs in the slate kit
+    // (scripts/render-icons.sh renders the PNGs and .icns files).
+    [Fact]
+    public void AppIconSources_ShouldUseTheSlateKit()
+    {
+        var root = Path.GetFullPath(Path.Combine(App, "..", ".."));
+        var sources = Directory.EnumerateFiles(Path.Combine(root, "branding", "icons"), "*.svg")
+            .Concat(new[] { "favicon.svg", "logo.svg", "logo-mark.svg" }.Select(f => Path.Combine(root, "src", "GwsBusinessSuite.Web", "wwwroot", f)))
+            .Concat(Directory.EnumerateFiles(Path.Combine(App, "Resources"), "*.svg", SearchOption.AllDirectories))
+            .ToList();
+        sources.Should().Contain(path => path.EndsWith("kanban.svg", StringComparison.Ordinal));
+        var retired = new Regex(@"#(?:1e73e8|63b3ff|f7931a|0e2b52|d8ebff|8abeff|fbbf24|d97706|141210)\b", RegexOptions.IgnoreCase);
+        sources.Where(path => retired.IsMatch(File.ReadAllText(path)))
+            .Select(path => Path.GetRelativePath(root, path))
+            .Should().BeEmpty("icons use the slate kit: #9DB9E6/#7FA3D9/#4F72A8 on #1D2B44-#0F1720, amber #F59E0B only as an accent");
+    }
+
     [Fact]
     public void EveryMacButton_ShouldUseTheBezelFreeHandler()
     {

@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!-- The installed web app (PWA) and home-screen icon: the GW mark on dark slate. -->
+<defs><linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1D2B44"/><stop offset="1" stop-color="#0F1720"/></linearGradient>
+<linearGradient id="gw" x1="18" y1="22" x2="78" y2="74" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#9DB9E6"/><stop offset="1" stop-color="#4F72A8"/></linearGradient></defs>
+<rect width="512" height="512" rx="__RX__" fill="url(#bg)"/>
+<g transform="translate(256 256) scale(__SCALE__) translate(-46 -52)"><g fill="none" stroke-linecap="round" stroke-linejoin="round">
+<path d="M73 31v-8H39c-16.7 0-28 12.1-28 29 0 17.2 11.8 29 30 29h28" stroke="url(#gw)" stroke-width="6.5"/>
+<path d="M49 51h24" stroke="url(#gw)" stroke-width="6.5"/>
+<path d="M28 35l8 27 12-17 12 17 8-27" stroke="#DBE6F5" stroke-width="5"/></g>
+<circle cx="73" cy="51" r="5.5" fill="#F59E0B"/></g>
+</svg>

@@ -22,10 +22,16 @@ public sealed partial class DesignContrastTests
                 Ratio(Token(block, text), Token(block, surface)).Should().BeGreaterThanOrEqualTo(4.5, $"{text} on {surface} in {themeSelector}");
     }
 
-    private static string Token(string block, string name) => TokenPattern(name).Match(block) is { Success: true } match
-        ? match.Groups[1].Value : throw new InvalidOperationException($"--{name} isn't a hex colour in this theme.");
+    // A token is a hex colour or, since the neutral greys moved to one scale (04-12-26), a
+    // reference to another token (var(--gws-stone-900)), followed to its hex wherever it's defined.
+    private static string Token(string block, string name)
+    {
+        var match = TokenPattern(name).Match(block);
+        if (!match.Success) throw new InvalidOperationException($"--{name} isn't a colour in this theme.");
+        return match.Groups["hex"].Success ? match.Groups["hex"].Value : Token(Css, match.Groups["ref"].Value);
+    }
 
-    private static Regex TokenPattern(string name) => new($@"--{Regex.Escape(name)}:\s*(#[0-9a-fA-F]{{6}})");
+    private static Regex TokenPattern(string name) => new($@"--{Regex.Escape(name)}:\s*(?:(?<hex>#[0-9a-fA-F]{{6}})|var\(--(?<ref>[a-z0-9-]+)\))");
 
     private static double Ratio(string a, string b)
     {
