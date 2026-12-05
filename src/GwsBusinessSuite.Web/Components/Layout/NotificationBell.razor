@@ -22,6 +22,7 @@
 @inject GwsBusinessSuite.Application.AdminPortal.IUserPreferenceService NotificationPreferences
 @inject GwsBusinessSuite.Web.Services.ToastState Toasts
 @inject NavigationManager Navigation
+@inject Microsoft.Extensions.DependencyInjection.IServiceScopeFactory ScopeFactory
 @inject ILogger<NotificationBell> Logger
 
 @if (IsOpen)
@@ -223,12 +224,13 @@
         var socialAlerts = _isAdmin ? (await SocialPublishingService.ListAlertsAsync(unreadOnly: false)).Select(ToInboxItem) : [];
         var chatAlerts = await LoadChatAlertsAsync();
         var overwatchAlerts = await LoadOverwatchAlertsAsync();
+        var identityAlerts = await LoadIdentityAlertsAsync();
         var worldNewsAlerts = WorldNews.Store.Alerts(_currentUsername).Select(ToInboxItem);
         var boardAlerts = await LoadBoardAlertsAsync();
         var accessRequests = await LoadAccessRequestsAsync();
         var jobAlerts = AgentTurns.FinishedUnwatched(_currentUsername).Select(JobItem);
         var routineRuns = await Routines.RecentRunsAsync(_currentUsername);
-        _items = dockerAlerts.Concat(socialAlerts).Concat(chatAlerts).Concat(overwatchAlerts).Concat(worldNewsAlerts).Concat(boardAlerts).Concat(accessRequests).Concat(jobAlerts)
+        _items = dockerAlerts.Concat(socialAlerts).Concat(chatAlerts).Concat(overwatchAlerts).Concat(identityAlerts).Concat(worldNewsAlerts).Concat(boardAlerts).Concat(accessRequests).Concat(jobAlerts)
             .Concat(routineRuns).ToList();
         await LoadStatesAsync();
         await LoadMutedAsync();
@@ -389,6 +391,29 @@
         }
     }
 
+    // Identity watch finds (05-12-26), per person. Through its own scope: the bell shares the page's DbContext.
+    private async Task<List<InboxItem>> LoadIdentityAlertsAsync()
+    {
+        try
+        {
+            if (string.IsNullOrWhiteSpace(_currentUsername)) return [];
+            await using var scope = ScopeFactory.CreateAsyncScope();
+            var identities = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetRequiredService<GwsBusinessSuite.Application.ThreatIntel.IIdentityExposureService>(scope.ServiceProvider);
+            return (await identities.ListUnreadHitsAsync(_currentUsername)).Select(GwsBusinessSuite.Infrastructure.Services.NotificationInboxItems.From).ToList();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogDebug(ex, "Couldn't load identity watch alerts for the bell.");
+            return [];
+        }
+    }
+
+    private async Task WithIdentitiesAsync(Func<GwsBusinessSuite.Application.ThreatIntel.IIdentityExposureService, Task> action)
+    {
+        await using var scope = ScopeFactory.CreateAsyncScope();
+        await action(Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetRequiredService<GwsBusinessSuite.Application.ThreatIntel.IIdentityExposureService>(scope.ServiceProvider));
+    }
+
     // The conversions are shared with Web Push (NotificationInboxItems), so a push says what the bell says.
     private static InboxItem ToInboxItem(GwsBusinessSuite.Infrastructure.Services.OverwatchAreaAlertView alert) =>
         GwsBusinessSuite.Infrastructure.Services.NotificationInboxItems.From(alert);
@@ -488,6 +513,7 @@
         else if (item.Kind == "overwatch") await OverwatchAreaService.MarkAlertReadAsync(_currentUsername, item.Id);
         else if (item.Kind == "world-news") WorldNews.Store.MarkAlertRead(_currentUsername, item.Id);
         else if (item.Kind == "board") await BoardNotifications.MarkReadAsync(_currentUsername, item.Id);
+        else if (item.Kind == "identity") await WithIdentitiesAsync(service => service.MarkHitReadAsync(_currentUsername, item.Id));
         else await SocialPublishingService.MarkAlertReadAsync(item.Id);
         ReplaceItem(item with { IsRead = true });
     }
@@ -566,6 +592,7 @@
         {
             await OverwatchAreaService.MarkAllAlertsReadAsync(_currentUsername);
             await BoardNotifications.MarkAllReadAsync(_currentUsername);
+            await WithIdentitiesAsync(service => service.MarkAllHitsReadAsync(_currentUsername));
             foreach (var alert in _items.Where(a => a.Kind == "world-news" && !a.IsRead)) WorldNews.Store.MarkAlertRead(_currentUsername, alert.Id);
             foreach (var chat in _items.Where(a => a.Kind == "chat" && !a.IsRead))
             {

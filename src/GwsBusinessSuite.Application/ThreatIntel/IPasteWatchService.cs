@@ -42,6 +42,28 @@ public static class PasteMatcher
         return found;
     }
 
+    // Identity watch (05-12-26): a term "id:<email or username>" matches that identity exactly,
+    // and the hit goes to its owner only. Usernames under 5 characters are too common to match.
+    public const string IdentityPrefix = "id:";
+    public const int MinUsernameLength = 5;
+
+    public static IReadOnlyList<string> FindIdentity(string text, string identity)
+    {
+        var term = identity.Trim();
+        if (string.IsNullOrEmpty(text) || (!term.Contains('@') && term.Length < MinUsernameLength)) return [];
+        var pattern = $@"(?<![A-Za-z0-9._%+@-]){Regex.Escape(term)}(?![A-Za-z0-9_-]|\.[A-Za-z0-9])";
+        try
+        {
+            return Regex.IsMatch(text, pattern, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1))
+                ? [Mask(term.ToLowerInvariant())]
+                : [];
+        }
+        catch (RegexMatchTimeoutException)
+        {
+            return [];
+        }
+    }
+
     private static string Mask(string value)
     {
         var at = value.IndexOf('@');

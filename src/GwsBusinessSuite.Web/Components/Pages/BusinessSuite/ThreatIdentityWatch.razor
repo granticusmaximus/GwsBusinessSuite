@@ -1,0 +1,218 @@
+@using System.Text.Encodings.Web
+@using GwsBusinessSuite.Application.ThreatIntel
+@using Microsoft.Extensions.DependencyInjection
+@inject IServiceScopeFactory ScopeFactory
+@inject ICurrentUserAccessor CurrentUserAccessor
+@inject ILogger<ThreatIdentityWatch> Logger
+
+@* Identity watch (05-12-26): what the daily watch found for your verified identities, and a map of
+   which of them show up on the same sites (where someone could link them together). Loads through
+   its own scope: it renders beside ThreatIdentityPanel, which uses the page's DbContext. *@
+<div class="col-12">
+    <div class="card">
+        <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+            <h2 class="threat-intel-card-title"><i class="bi bi-diagram-3" aria-hidden="true"></i> Identity watch</h2>
+            @if (_hits.Any(h => !h.IsRead))
+            {
+                <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="MarkAllReadAsync">Mark all read</button>
+            }
+        </div>
+        <div class="card-body">
+            @if (_loading)
+            {
+                <LoadingIndicator Label="Loading what the watch found" />
+            }
+            else if (!Identities.Any(i => i.IsVerified))
+            {
+                <p class="small text-secondary mb-0">Verify one of your identities above and the watch starts: it re-checks each one daily, and anything new shows in the bell.</p>
+            }
+            else if (_hits.Count == 0)
+            {
+                <p class="small text-secondary mb-0">Nothing found yet. Run Check on a verified identity, or wait for the daily watch.</p>
+            }
+            else
+            {
+                <p class="small text-secondary">
+                    Where your identities appear. A site linked to more than one of them is where someone could tie them together; that's
+                    the place to tidy up first.
+                </p>
+                <svg class="threat-identity-map" viewBox="0 0 640 @MapHeight" role="img" aria-label="@MapSummary">
+                    @foreach (var edge in _edges)
+                    {
+                        <path class="threat-identity-map-edge @(edge.Shared ? "is-shared" : null)" d="@edge.Path" />
+                    }
+                    @foreach (var node in _identityNodes)
+                    {
+                        <circle class="threat-identity-map-you" cx="@Num(LeftX)" cy="@Num(node.Y)" r="7" />
+                        @Label(LeftX - 14, node.Y, node.Label, "end")
+                    }
+                    @foreach (var node in _placeNodes)
+                    {
+                        <circle class="threat-identity-map-place @(node.Shared ? "is-shared" : null)" cx="@Num(RightX)" cy="@Num(node.Y)" r="@Num(5 + Math.Min(node.Count, 6))" />
+                        @Label(RightX + 16, node.Y, $"{node.Label} ({node.Count})", "start")
+                    }
+                </svg>
+
+                <div class="d-flex flex-wrap gap-2 align-items-center my-2">
+                    <select class="form-select form-select-sm w-auto" aria-label="Identity" value="@(_identityFilter?.ToString() ?? "")" @onchange="e => _identityFilter = Guid.TryParse(e.Value?.ToString(), out var g) ? g : null">
+                        <option value="">All identities</option>
+                        @foreach (var identity in Identities.Where(i => i.IsVerified)) { <option value="@identity.Id">@identity.Value</option> }
+                    </select>
+                    <select class="form-select form-select-sm w-auto" aria-label="Kind of find" value="@(_sourceFilter ?? "")" @onchange="e => _sourceFilter = string.IsNullOrEmpty(e.Value?.ToString()) ? null : e.Value!.ToString()">
+                        <option value="">Everything</option>
+                        @foreach (var source in _hits.Select(h => h.Source).Distinct().OrderBy(IdentityHitSources.Label)) { <option value="@source">@IdentityHitSources.Label(source)</option> }
+                    </select>
+                    @if (_placeFilter is not null)
+                    {
+                        <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => _placeFilter = null">@_placeFilter <i class="bi bi-x" aria-hidden="true"></i><span class="visually-hidden">Clear site filter</span></button>
+                    }
+                </div>
+                <div class="d-flex flex-wrap gap-1 mb-2">
+                    @foreach (var node in _placeNodes.Where(n => n.Shared))
+                    {
+                        <button type="button" class="btn btn-sm btn-outline-warning" @onclick="() => _placeFilter = node.Label">@node.Label: @node.Identities identities</button>
+                    }
+                </div>
+                <ul class="list-group list-group-flush threat-identity-hits">
+                    @foreach (var hit in Shown)
+                    {
+                        <li class="list-group-item px-0 @(hit.IsRead ? null : "is-unread")">
+                            <div class="d-flex flex-wrap justify-content-between gap-2">
+                                <div class="min-w-0">
+                                    <span class="badge bg-secondary-subtle text-secondary-emphasis me-1">@IdentityHitSources.Label(hit.Source)</span>
+                                    @if (hit.Url is { } url)
+                                    {
+                                        <a href="@url" target="_blank" rel="noopener noreferrer" class="text-break">@hit.Title</a>
+                                    }
+                                    else
+                                    {
+                                        <span class="text-break">@hit.Title</span>
+                                    }
+                                    <div class="small text-secondary text-break">@hit.IdentityValue · first seen @hit.FirstSeenAt.ToLocalGwsDateTime()@(hit.Detail is { } detail ? " · " + detail : "")</div>
+                                </div>
+                                @if (!hit.IsRead)
+                                {
+                                    <button type="button" class="btn btn-sm btn-link p-0" @onclick="() => MarkReadAsync(hit.Id)">Mark read</button>
+                                }
+                            </div>
+                        </li>
+                    }
+                </ul>
+            }
+        </div>
+    </div>
+</div>
+
+@code {
+    [Parameter] public IReadOnlyList<WatchedIdentityView> Identities { get; set; } = [];
+    // Bumped by the panel after a check, so the list reloads.
+    [Parameter] public int Version { get; set; }
+
+    private const double LeftX = 200;
+    private const double RightX = 400;
+    private const double RowHeight = 30;
+    private const int MaxPlaces = 14;
+
+    private sealed record IdentityNode(Guid Id, string Label, double Y);
+    private sealed record PlaceNode(string Label, int Count, int Identities, bool Shared, double Y);
+    private sealed record Edge(string Path, bool Shared);
+
+    private string _username = string.Empty;
+    private bool _loading = true;
+    private int _loadedVersion = -1;
+    private IReadOnlyList<IdentityHitView> _hits = [];
+    private IReadOnlyList<IdentityNode> _identityNodes = [];
+    private IReadOnlyList<PlaceNode> _placeNodes = [];
+    private IReadOnlyList<Edge> _edges = [];
+    private Guid? _identityFilter;
+    private string? _sourceFilter;
+    private string? _placeFilter;
+
+    private double MapHeight => Math.Max(_identityNodes.Count, _placeNodes.Count) * RowHeight + 20;
+    private string MapSummary => $"{_identityNodes.Count} identities linked to {_placeNodes.Count} sites; {_placeNodes.Count(p => p.Shared)} sites hold more than one of them.";
+
+    private IEnumerable<IdentityHitView> Shown => _hits
+        .Where(h => _identityFilter is null || h.IdentityId == _identityFilter)
+        .Where(h => _sourceFilter is null || h.Source == _sourceFilter)
+        .Where(h => _placeFilter is null || PlaceOf(h) == _placeFilter)
+        .Take(300);
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (_loadedVersion == Version) return;
+        _loadedVersion = Version;
+        if (_username.Length == 0) _username = await CurrentUserAccessor.GetCurrentUsernameAsync();
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        try
+        {
+            await using var scope = ScopeFactory.CreateAsyncScope();
+            _hits = await scope.ServiceProvider.GetRequiredService<IIdentityExposureService>().ListHitsAsync(_username);
+            BuildMap();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "Loading identity watch hits failed");
+        }
+        finally { _loading = false; }
+    }
+
+    internal static string PlaceOf(IdentityHitView hit)
+    {
+        if (hit.Source == IdentityHitSources.Breach) return "Data breaches";
+        if (hit.Url is null || !Uri.TryCreate(hit.Url, UriKind.Absolute, out var uri)) return "Other";
+        return uri.Host.StartsWith("www.", StringComparison.OrdinalIgnoreCase) ? uri.Host[4..] : uri.Host;
+    }
+
+    private void BuildMap()
+    {
+        var places = _hits.GroupBy(PlaceOf)
+            .Select(g => (Label: g.Key, Count: g.Count(), Identities: g.Select(h => h.IdentityId).Distinct().ToList()))
+            .OrderByDescending(p => p.Identities.Count).ThenByDescending(p => p.Count).ThenBy(p => p.Label)
+            .Take(MaxPlaces).ToList();
+        var identities = _hits.Select(h => (h.IdentityId, h.IdentityValue)).Distinct().OrderBy(i => i.IdentityValue).ToList();
+        var rows = Math.Max(identities.Count, places.Count);
+        double Y(int index, int count) => 10 + RowHeight / 2 + (rows - count) * RowHeight / 2 + index * RowHeight;
+
+        _identityNodes = identities.Select((i, index) => new IdentityNode(i.IdentityId, i.IdentityValue, Y(index, identities.Count))).ToList();
+        _placeNodes = places.Select((p, index) => new PlaceNode(p.Label, p.Count, p.Identities.Count, p.Identities.Count > 1, Y(index, places.Count))).ToList();
+        var identityY = _identityNodes.ToDictionary(n => n.Id, n => n.Y);
+        var edges = new List<Edge>();
+        foreach (var (place, index) in places.Select((p, i) => (p, i)))
+        {
+            var y2 = _placeNodes[index].Y;
+            foreach (var id in place.Identities)
+            {
+                var y1 = identityY[id];
+                edges.Add(new Edge($"M{Num(LeftX)},{Num(y1)} C{Num(LeftX + 100)},{Num(y1)} {Num(RightX - 100)},{Num(y2)} {Num(RightX)},{Num(y2)}", place.Identities.Count > 1));
+            }
+        }
+        _edges = edges;
+    }
+
+    private static string Num(double value) => value.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture);
+
+    // Razor reserves <text>, so SVG labels are written as encoded markup.
+    private static MarkupString Label(double x, double y, string label, string anchor)
+    {
+        var shown = label.Length > 34 ? label[..33] + "…" : label;
+        return new MarkupString($"<text class=\"threat-identity-map-label\" x=\"{Num(x)}\" y=\"{Num(y + 4)}\" text-anchor=\"{anchor}\">{HtmlEncoder.Default.Encode(shown)}</text>");
+    }
+
+    private async Task MarkReadAsync(Guid id)
+    {
+        await using var scope = ScopeFactory.CreateAsyncScope();
+        await scope.ServiceProvider.GetRequiredService<IIdentityExposureService>().MarkHitReadAsync(_username, id);
+        await LoadAsync();
+    }
+
+    private async Task MarkAllReadAsync()
+    {
+        await using var scope = ScopeFactory.CreateAsyncScope();
+        await scope.ServiceProvider.GetRequiredService<IIdentityExposureService>().MarkAllHitsReadAsync(_username);
+        await LoadAsync();
+    }
+}

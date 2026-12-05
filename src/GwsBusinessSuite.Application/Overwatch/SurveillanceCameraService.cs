@@ -8,30 +8,31 @@ namespace GwsBusinessSuite.Application.Overwatch;
 
 // Mapped surveillance (04-12-26): CCTV cameras and licence-plate readers volunteers have mapped in
 // OpenStreetMap (man_made=surveillance; surveillance:type, operator, camera:direction), from the
-// Overpass API, key-less. Only for a city-sized view or smaller, cached by view, so panning
-// doesn't hammer a shared community service.
+// Overpass API, key-less. Only for a metro-sized view or smaller (1.5 degrees since 05-12-26: at
+// 0.35 Grant had to zoom in to street level to see any), cached by view, so panning doesn't hammer
+// a shared community service.
 public sealed class SurveillanceCameraService(HttpClient httpClient, ILogger<SurveillanceCameraService> logger)
 {
-    public const double MaxSpanDegrees = 0.35;
-    private const int MaxNodes = 1500;
+    public const double MaxSpanDegrees = 1.5;
+    private const int MaxNodes = 5000;
     private static readonly ConcurrentDictionary<string, (DateTimeOffset At, IReadOnlyList<HazardFeature> Features)> Cache = new();
 
     // Null when the view is too wide to ask.
     public async Task<IReadOnlyList<HazardFeature>?> InViewAsync(double north, double south, double east, double west, CancellationToken cancellationToken = default)
     {
         if (north - south > MaxSpanDegrees || east - west > MaxSpanDegrees || east < west) return null;
-        // Snap to a 0.05-degree grid so small pans reuse the answer.
-        double Snap(double v, bool up) => (up ? Math.Ceiling(v / 0.05) : Math.Floor(v / 0.05)) * 0.05;
+        // Snap to a 0.1-degree grid so small pans reuse the answer.
+        double Snap(double v, bool up) => (up ? Math.Ceiling(v / 0.1) : Math.Floor(v / 0.1)) * 0.1;
         var (s, w, n, e) = (Snap(south, false), Snap(west, false), Snap(north, true), Snap(east, true));
         var key = string.Create(CultureInfo.InvariantCulture, $"{s:0.00},{w:0.00},{n:0.00},{e:0.00}");
         if (Cache.TryGetValue(key, out var cached) && DateTimeOffset.UtcNow - cached.At < TimeSpan.FromMinutes(30)) return cached.Features;
 
         var query = string.Create(CultureInfo.InvariantCulture,
-            $"[out:json][timeout:20];node[\"man_made\"=\"surveillance\"]({s:0.00},{w:0.00},{n:0.00},{e:0.00});out body {MaxNodes};");
+            $"[out:json][timeout:40];node[\"man_made\"=\"surveillance\"]({s:0.00},{w:0.00},{n:0.00},{e:0.00});out body {MaxNodes};");
         try
         {
             // Several public Overpass servers in turn (04-12-26: the main one was failing).
-            if (await OverpassClient.QueryAsync(httpClient, query, TimeSpan.FromSeconds(25), cancellationToken) is not { } json)
+            if (await OverpassClient.QueryAsync(httpClient, query, TimeSpan.FromSeconds(45), cancellationToken) is not { } json)
             {
                 logger.LogWarning("No Overpass server answered the mapped surveillance query");
                 return cached.Features ?? [];

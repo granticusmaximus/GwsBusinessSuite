@@ -9,6 +9,9 @@ using GwsBusinessSuite.Domain.Entities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+using GwsBusinessSuite.Application.Mail;
+using MimeKit;
 
 namespace GwsBusinessSuite.Infrastructure.Services;
 
@@ -32,7 +35,12 @@ public sealed class IdentityExposureService(
     IBlocklistService blocklists,
     IMemoryCache cache,
     TimeProvider timeProvider,
-    ILogger<IdentityExposureService> logger) : IIdentityExposureService
+    ILogger<IdentityExposureService> logger,
+    IHttpClientFactory? clients = null,
+    IMailTransport? mailTransport = null,
+    IOptions<GrowthReportEmailOptions>? smtpOptions = null,
+    IMailService? mailboxes = null,
+    IOllamaWebSearchService? webSearch = null) : IIdentityExposureService
 {
     private const string WhatsMyName = "https://raw.githubusercontent.com/WebBreacher/WhatsMyName/main/wmn-data.json";
     private static readonly TimeSpan UsernameBudget = TimeSpan.FromSeconds(75);
@@ -68,6 +76,7 @@ public sealed class IdentityExposureService(
     {
         var entity = await dbContext.ThreatWatchIdentities.FirstOrDefaultAsync(i => i.Id == id && i.CreatedBy == username, cancellationToken);
         if (entity is null) return false;
+        dbContext.ThreatWatchIdentityHits.RemoveRange(await dbContext.ThreatWatchIdentityHits.Where(h => h.IdentityId == id).ToListAsync(cancellationToken));
         dbContext.ThreatWatchIdentities.Remove(entity);
         await dbContext.SaveChangesAsync(cancellationToken);
         return true;
@@ -76,8 +85,15 @@ public sealed class IdentityExposureService(
     public async Task<IdentityExposureReport?> CheckIdentityAsync(Guid id, string username, CancellationToken cancellationToken = default)
     {
         var entity = await dbContext.ThreatWatchIdentities.FirstOrDefaultAsync(i => i.Id == id && i.CreatedBy == username, cancellationToken);
-        if (entity is null) return null;
+        if (entity is null || entity.VerifiedAt is null) return null;
+        return await CheckCoreAsync(entity, interactive: true, cancellationToken);
+    }
+
+    private async Task<IdentityExposureReport> CheckCoreAsync(ThreatWatchIdentity entity, bool interactive, CancellationToken cancellationToken)
+    {
+        var firstCheck = entity.LastCheckedAt is null;
         var errors = new ConcurrentBag<string>();
+        var webTask = Safe(() => WebMentionsAsync(entity.Value, cancellationToken), "Web search", errors);
         IReadOnlyList<string> breaches = [];
         bool? pgp = null;
         string? gravatar = null;
@@ -114,12 +130,319 @@ public sealed class IdentityExposureService(
             footprint = [.. await githubTask ?? [], .. await gitLabTask ?? []];
         }
 
+        var web = await webTask ?? [];
         var score = ExposureScore.Compute(breaches.Count, accounts.Count, pgp == true, gravatar is not null);
-        entity.LastCheckedAt = timeProvider.GetUtcNow();
+        var now = timeProvider.GetUtcNow();
+        entity.LastCheckedAt = now;
         entity.LastScore = score;
+        var report = new IdentityExposureReport(ToView(entity), score, breaches, pgp, gravatar, accounts, checkedSites, unknownSites, errors.Distinct().ToList(), footprint, web);
+        // Found by a check you ran, or the first time: you see it on screen, so it's already read.
+        // Found later by the background watch: unread, so the bell shows it.
+        await RecordHitsAsync(entity, HitsFrom(report), markRead: interactive || firstCheck, now, cancellationToken);
         await dbContext.SaveChangesAsync(cancellationToken);
-        return new IdentityExposureReport(ToView(entity), score, breaches, pgp, gravatar, accounts, checkedSites, unknownSites, errors.Distinct().ToList(), footprint);
+        return report;
     }
+
+    // ---- Identity watch (05-12-26) ----
+
+    private static readonly TimeSpan CodeLifetime = TimeSpan.FromMinutes(30);
+    private static readonly TimeSpan ResendAfter = TimeSpan.FromSeconds(60);
+    internal const int MaxCodeAttempts = 5;
+    public static readonly TimeSpan WatchInterval = TimeSpan.FromHours(24);
+    internal const int WatchPerRun = 2;
+
+    public async Task<IdentityVerificationStep> StartVerificationAsync(Guid id, string username, CancellationToken cancellationToken = default)
+    {
+        var entity = await dbContext.ThreatWatchIdentities.FirstOrDefaultAsync(i => i.Id == id && i.CreatedBy == username, cancellationToken);
+        if (entity is null) return new(false, "That identity isn't in your list.");
+        if (entity.VerifiedAt is not null) return new(true, "Already verified.");
+        var now = timeProvider.GetUtcNow();
+
+        if (entity.Kind == WatchedIdentityKinds.Email)
+        {
+            if (mailboxes is not null && await OwnsMailboxAsync(username, entity.Value, cancellationToken))
+            {
+                MarkVerified(entity, "mailbox", now);
+                await dbContext.SaveChangesAsync(cancellationToken);
+                return new(true, "Verified: it's a mailbox you connected in Mail.");
+            }
+            if (entity.ProfileCode is null && entity.VerificationCodeHash is not null && entity.VerificationExpiresAt is { } expires
+                && expires - CodeLifetime + ResendAfter > now)
+                return new(false, "A code was just sent. Wait a minute before asking for another.", EmailCodeSent: true);
+            if (mailTransport is null || smtpOptions is null || !mailTransport.Describe(smtpOptions.Value).CanSend
+                || !MailboxAddress.TryParse(smtpOptions.Value.FromAddress, out var from))
+                return new(false, "This server can't send email yet, so the code can't be sent. Connect this address in Mail to verify it instead.");
+
+            var code = RandomNumberGenerator.GetInt32(0, 1_000_000).ToString("D6", System.Globalization.CultureInfo.InvariantCulture);
+            var message = new MimeMessage();
+            message.From.Add(from);
+            message.To.Add(MailboxAddress.Parse(entity.Value));
+            message.Subject = $"GWS identity watch code: {code}";
+            message.Body = new TextPart("plain")
+            {
+                Text = $"Your code is {code}. Enter it under Threat Intelligence > My exposure to confirm this address is yours. It works for 30 minutes.\n\nIf you didn't ask for this, ignore this email: nothing is checked until the code is entered.",
+            };
+            await mailTransport.SendAsync(message, smtpOptions.Value, "identity-verify", cancellationToken);
+            entity.VerificationCodeHash = HashVerificationCode(entity.Id, code);
+            entity.ProfileCode = null;
+            entity.VerificationExpiresAt = now + CodeLifetime;
+            entity.VerificationAttempts = 0;
+            await dbContext.SaveChangesAsync(cancellationToken);
+            return new(false, $"A 6-digit code was sent to {entity.Value}.", EmailCodeSent: true);
+        }
+
+        // A username: a code to put in the public profile of an account with that name.
+        if (entity.ProfileCode is null || entity.VerificationExpiresAt is not { } until || until <= now)
+        {
+            entity.ProfileCode = NewProfileCode();
+            entity.VerificationCodeHash = HashVerificationCode(entity.Id, entity.ProfileCode);
+            entity.VerificationExpiresAt = now + TimeSpan.FromDays(1);
+            entity.VerificationAttempts = 0;
+            await dbContext.SaveChangesAsync(cancellationToken);
+        }
+        return new(false, $"Put {entity.ProfileCode} in the bio or about text of one of your public profiles named {entity.Value}, then give its address. You can remove it afterwards.",
+            ProfileCode: entity.ProfileCode);
+    }
+
+    public async Task<IdentityVerificationStep> ConfirmEmailCodeAsync(Guid id, string code, string username, CancellationToken cancellationToken = default)
+    {
+        var entity = await dbContext.ThreatWatchIdentities.FirstOrDefaultAsync(i => i.Id == id && i.CreatedBy == username, cancellationToken);
+        if (entity is null || entity.Kind != WatchedIdentityKinds.Email) return new(false, "That address isn't in your list.");
+        if (entity.VerifiedAt is not null) return new(true, "Already verified.");
+        var now = timeProvider.GetUtcNow();
+        if (entity.VerificationCodeHash is null || entity.ProfileCode is not null || entity.VerificationExpiresAt is not { } expires || expires <= now)
+            return new(false, "The code has expired. Send a new one.");
+        if (entity.VerificationAttempts >= MaxCodeAttempts) return new(false, "Too many wrong codes. Send a new one.");
+        var trimmed = (code ?? string.Empty).Trim();
+        if (!CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(HashVerificationCode(entity.Id, trimmed)), Encoding.ASCII.GetBytes(entity.VerificationCodeHash)))
+        {
+            entity.VerificationAttempts++;
+            await dbContext.SaveChangesAsync(cancellationToken);
+            return new(false, "That code isn't right.", EmailCodeSent: true);
+        }
+        MarkVerified(entity, "email-code", now);
+        await dbContext.SaveChangesAsync(cancellationToken);
+        return new(true, "Verified.");
+    }
+
+    public async Task<IdentityVerificationStep> ConfirmProfileAsync(Guid id, string profileUrl, string username, CancellationToken cancellationToken = default)
+    {
+        var entity = await dbContext.ThreatWatchIdentities.FirstOrDefaultAsync(i => i.Id == id && i.CreatedBy == username, cancellationToken);
+        if (entity is null || entity.Kind != WatchedIdentityKinds.Username) return new(false, "That username isn't in your list.");
+        if (entity.VerifiedAt is not null) return new(true, "Already verified.");
+        var now = timeProvider.GetUtcNow();
+        if (entity.ProfileCode is not { } code || entity.VerificationExpiresAt is not { } expires || expires <= now)
+            return new(false, "Start again to get a fresh code.");
+        if (entity.VerificationAttempts >= 20) return new(false, "Too many tries today. Start again tomorrow.");
+        entity.VerificationAttempts++;
+        await dbContext.SaveChangesAsync(cancellationToken);
+
+        // Only a known site's own profile page for this exact name counts, so a page someone made
+        // elsewhere at a URL containing the name can't prove anything.
+        IReadOnlyList<string> patterns = [.. KnownProfilePatterns, .. (await GetSitesAsync(cancellationToken)).SelectMany(site => new[] { site.PrettyUrl, site.CheckUrl }).OfType<string>()];
+        if (!Uri.TryCreate((profileUrl ?? string.Empty).Trim(), UriKind.Absolute, out var url) || MatchProfileUrl(url, entity.Value, patterns) is null)
+            return new(false, $"That isn't a recognised profile page for {entity.Value}. Use the address of your profile on a site like GitHub, GitLab, Reddit or Mastodon.", ProfileCode: code);
+
+        string body;
+        try { body = await FetchProfileAsync(url, cancellationToken); }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidOperationException)
+        {
+            logger.LogInformation(ex, "Couldn't read a profile page for identity verification");
+            return new(false, "That page couldn't be read just now. Try again, or use another profile.", ProfileCode: code);
+        }
+        if (body.IndexOf(code, StringComparison.OrdinalIgnoreCase) < 0)
+            return new(false, $"{code} isn't on that page yet. Some sites take a minute to update.", ProfileCode: code);
+
+        MarkVerified(entity, "profile:" + url.AbsoluteUri, now);
+        await dbContext.SaveChangesAsync(cancellationToken);
+        return new(true, "Verified. You can take the code off your profile now.");
+    }
+
+    // GitHub and GitLab are checked by this service directly, so they count even if a catalog lacks them.
+    private static readonly string[] KnownProfilePatterns = ["https://github.com/{account}", "https://gitlab.com/{account}"];
+
+    // The profile URL in canonical form when it's one of the patterns filled with the name, else null.
+    internal static Uri? MatchProfileUrl(Uri url, string account, IEnumerable<string> patterns)
+    {
+        if (url.Scheme != Uri.UriSchemeHttps || url.UserInfo.Length != 0 || !url.IsDefaultPort || url.Fragment.Length != 0) return null;
+        static string Host(Uri u) => u.Host.StartsWith("www.", StringComparison.OrdinalIgnoreCase) ? u.Host[4..] : u.Host;
+        static string Path(Uri u) => u.AbsolutePath.TrimEnd('/');
+        foreach (var pattern in patterns)
+        {
+            if (!pattern.Contains("{account}", StringComparison.Ordinal)) continue;
+            if (!Uri.TryCreate(pattern.Replace("{account}", Uri.EscapeDataString(account), StringComparison.Ordinal), UriKind.Absolute, out var expected)) continue;
+            if (expected.Query.Length != 0 && expected.Query != url.Query) continue;
+            if (string.Equals(Host(expected), Host(url), StringComparison.OrdinalIgnoreCase)
+                && string.Equals(Path(expected), Path(url), StringComparison.OrdinalIgnoreCase))
+                return url;
+        }
+        return null;
+    }
+
+    private async Task<string> FetchProfileAsync(Uri url, CancellationToken cancellationToken)
+    {
+        // The web-fetch client refuses private addresses on every connection, redirects included.
+        var client = clients?.CreateClient(OllamaWebSearchService.FetchClientName) ?? httpClient;
+        using var request = new HttpRequestMessage(HttpMethod.Get, url);
+        using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+        response.EnsureSuccessStatusCode();
+        await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
+        var buffer = new byte[2_000_000];
+        var read = 0;
+        int n;
+        while (read < buffer.Length && (n = await stream.ReadAsync(buffer.AsMemory(read), cancellationToken)) > 0) read += n;
+        return Encoding.UTF8.GetString(buffer, 0, read);
+    }
+
+    private async Task<bool> OwnsMailboxAsync(string username, string address, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return (await mailboxes!.ListAccountsAsync(username, cancellationToken))
+                .Any(a => string.Equals(a.Address.Trim(), address, StringComparison.OrdinalIgnoreCase));
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogInformation(ex, "Couldn't list mailboxes for identity verification");
+            return false;
+        }
+    }
+
+    private static void MarkVerified(ThreatWatchIdentity entity, string how, DateTimeOffset now)
+    {
+        entity.VerifiedAt = now;
+        entity.VerifiedHow = how.Length > 500 ? how[..500] : how;
+        entity.VerificationCodeHash = null;
+        entity.ProfileCode = null;
+        entity.VerificationExpiresAt = null;
+        entity.VerificationAttempts = 0;
+    }
+
+    internal static string HashVerificationCode(Guid identityId, string code) =>
+        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(identityId.ToString("N") + ":" + code)));
+
+    private static string NewProfileCode()
+    {
+        const string alphabet = "abcdefghjkmnpqrstuvwxyz23456789";
+        return "gws-" + string.Create(10, 0, (span, _) => { for (var i = 0; i < span.Length; i++) span[i] = alphabet[RandomNumberGenerator.GetInt32(alphabet.Length)]; });
+    }
+
+    // Pages that show the identity verbatim (SearXNG, key-less).
+    private async Task<IReadOnlyList<FootprintHit>> WebMentionsAsync(string value, CancellationToken cancellationToken)
+    {
+        if (webSearch is not { IsConfigured: true }) return [];
+        var results = await webSearch.SearchAsync($"\"{value}\"", 15, cancellationToken);
+        return FilterWebMentions(results, value);
+    }
+
+    internal static IReadOnlyList<FootprintHit> FilterWebMentions(IEnumerable<OllamaWebSearchResult> results, string value) =>
+        results
+            .Where(r => Uri.TryCreate(r.Url, UriKind.Absolute, out var u) && (u.Scheme == Uri.UriSchemeHttps || u.Scheme == Uri.UriSchemeHttp))
+            .Where(r => (r.Title + " " + r.Content + " " + r.Url).Contains(value, StringComparison.OrdinalIgnoreCase))
+            .DistinctBy(r => r.Url)
+            .Take(15)
+            .Select(r => new FootprintHit("Web", string.IsNullOrWhiteSpace(r.Title) ? r.Url : r.Title.Trim(), r.Url,
+                r.Content is { Length: > 0 } c ? (c.Length > 180 ? c[..180].TrimEnd() + "…" : c.Trim()) : null))
+            .ToList();
+
+    internal sealed record HitCandidate(string Key, string Source, string Title, string? Url, string? Detail);
+
+    internal static IReadOnlyList<HitCandidate> HitsFrom(IdentityExposureReport report)
+    {
+        var hits = new List<HitCandidate>();
+        foreach (var breach in report.Breaches)
+            hits.Add(new($"breach:{breach}", IdentityHitSources.Breach, $"In the {breach} breach", "https://xposedornot.com/", null));
+        foreach (var account in report.Accounts)
+            hits.Add(new($"account:{account.Site}", IdentityHitSources.Account, $"{account.Site} account", account.Url, account.Category));
+        foreach (var hit in report.Footprint ?? [])
+            hits.Add(new($"profile:{hit.Url}", IdentityHitSources.Profile, $"{hit.Source}: {hit.Title}", hit.Url, hit.Detail));
+        if (report.GravatarProfileUrl is { } gravatar)
+            hits.Add(new("profile:gravatar", IdentityHitSources.Profile, "Public Gravatar profile", gravatar, null));
+        if (report.PgpKeyPublished == true)
+            hits.Add(new("other:pgp", IdentityHitSources.Other, "Public PGP key published", "https://keys.openpgp.org/", null));
+        foreach (var hit in report.WebMentions ?? [])
+            hits.Add(new($"web:{hit.Url}", IdentityHitSources.Web, hit.Title, hit.Url, hit.Detail));
+        return hits;
+    }
+
+    internal async Task RecordHitsAsync(ThreatWatchIdentity identity, IEnumerable<HitCandidate> candidates, bool markRead, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        var existing = (await dbContext.ThreatWatchIdentityHits.Where(h => h.IdentityId == identity.Id).ToListAsync(cancellationToken))
+            .ToDictionary(h => h.Key, StringComparer.Ordinal);
+        foreach (var candidate in candidates.DistinctBy(c => Clip(c.Key, 600)))
+        {
+            var key = Clip(candidate.Key, 600);
+            if (existing.TryGetValue(key, out var hit))
+            {
+                hit.LastSeenAt = now;
+                continue;
+            }
+            var added = new ThreatWatchIdentityHit
+            {
+                IdentityId = identity.Id, Username = identity.CreatedBy ?? string.Empty, Key = key, Source = candidate.Source,
+                Title = Clip(candidate.Title, 300), Url = candidate.Url is null ? null : Clip(candidate.Url, 1000),
+                Detail = candidate.Detail is null ? null : Clip(candidate.Detail, 500),
+                FirstSeenAt = now, LastSeenAt = now, ReadAt = markRead ? now : null, CreatedBy = "identity-watch",
+            };
+            dbContext.ThreatWatchIdentityHits.Add(added);
+            existing[key] = added;
+        }
+    }
+
+    private static string Clip(string value, int max) => value.Length > max ? value[..max] : value;
+
+    public async Task<IReadOnlyList<IdentityHitView>> ListHitsAsync(string username, Guid? identityId = null, CancellationToken cancellationToken = default)
+    {
+        var identities = (await dbContext.ThreatWatchIdentities.AsNoTracking().Where(i => i.CreatedBy == username).ToListAsync(cancellationToken))
+            .ToDictionary(i => i.Id, i => i.Value);
+        var hits = await dbContext.ThreatWatchIdentityHits.AsNoTracking()
+            .Where(h => h.Username == username && (identityId == null || h.IdentityId == identityId)).ToListAsync(cancellationToken);
+        return hits.Where(h => identities.ContainsKey(h.IdentityId))
+            .OrderByDescending(h => h.FirstSeenAt).ThenBy(h => h.Title)
+            .Select(h => ToHitView(h, identities[h.IdentityId])).ToList();
+    }
+
+    public async Task<IReadOnlyList<IdentityHitView>> ListUnreadHitsAsync(string username, CancellationToken cancellationToken = default) =>
+        (await ListHitsAsync(username, null, cancellationToken)).Where(h => !h.IsRead).Take(50).ToList();
+
+    public async Task MarkHitReadAsync(string username, Guid hitId, CancellationToken cancellationToken = default)
+    {
+        var hit = await dbContext.ThreatWatchIdentityHits.FirstOrDefaultAsync(h => h.Id == hitId && h.Username == username, cancellationToken);
+        if (hit is null || hit.ReadAt is not null) return;
+        hit.ReadAt = timeProvider.GetUtcNow();
+        await dbContext.SaveChangesAsync(cancellationToken);
+    }
+
+    public async Task MarkAllHitsReadAsync(string username, CancellationToken cancellationToken = default)
+    {
+        var now = timeProvider.GetUtcNow();
+        foreach (var hit in await dbContext.ThreatWatchIdentityHits.Where(h => h.Username == username && h.ReadAt == null).ToListAsync(cancellationToken))
+            hit.ReadAt = now;
+        await dbContext.SaveChangesAsync(cancellationToken);
+    }
+
+    public async Task<int> RunWatchAsync(CancellationToken cancellationToken = default)
+    {
+        var now = timeProvider.GetUtcNow();
+        // Materialized first: SQLite can't compare DateTimeOffset.
+        var due = (await dbContext.ThreatWatchIdentities.Where(i => i.VerifiedAt != null).ToListAsync(cancellationToken))
+            .Where(i => i.LastCheckedAt is null || now - i.LastCheckedAt.Value >= WatchInterval)
+            .OrderBy(i => i.LastCheckedAt ?? DateTimeOffset.MinValue)
+            .Take(WatchPerRun)
+            .ToList();
+        foreach (var identity in due)
+        {
+            try { await CheckCoreAsync(identity, interactive: false, cancellationToken); }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                logger.LogWarning(ex, "Identity watch check failed for one identity");
+            }
+        }
+        return due.Count;
+    }
+
+    private static IdentityHitView ToHitView(ThreatWatchIdentityHit h, string identityValue) =>
+        new(h.Id, h.IdentityId, identityValue, h.Source, h.Title, h.Url, h.Detail, h.FirstSeenAt, h.LastSeenAt, h.ReadAt is not null);
 
     private async Task<IReadOnlyList<FootprintHit>> GitHubByEmailAsync(string email, CancellationToken cancellationToken)
     {
@@ -421,5 +744,10 @@ public sealed class IdentityExposureService(
         return list;
     }
 
-    private static WatchedIdentityView ToView(ThreatWatchIdentity i) => new(i.Id, i.Value, i.Kind, i.Label, i.LastCheckedAt, i.LastScore);
+    private WatchedIdentityView ToView(ThreatWatchIdentity i)
+    {
+        var pending = i.VerifiedAt is null && i.VerificationExpiresAt is { } expires && expires > timeProvider.GetUtcNow();
+        return new(i.Id, i.Value, i.Kind, i.Label, i.LastCheckedAt, i.LastScore, i.VerifiedAt, i.VerifiedHow,
+            pending ? i.ProfileCode : null, pending && i.ProfileCode is null && i.VerificationCodeHash is not null);
+    }
 }

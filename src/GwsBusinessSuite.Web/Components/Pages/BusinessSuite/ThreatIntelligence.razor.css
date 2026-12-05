@@ -556,6 +556,74 @@
     overflow-wrap: anywhere;
 }
 
+/* Identity watch (05-12-26): verifying an identity, the identity map and what the watch found. */
+.threat-intel ::deep .threat-identity-verify {
+    margin-top: .5rem;
+    padding: .6rem .75rem;
+    border-radius: var(--gws-radius-md);
+    background: var(--gws-neu-well);
+    box-shadow: var(--gws-neu-inset-shadow);
+}
+
+.threat-intel ::deep .threat-identity-code {
+    max-width: 9rem;
+    letter-spacing: .2em;
+}
+
+.threat-intel ::deep .threat-identity-profile-code {
+    user-select: all;
+    color: var(--civic-accent-strong);
+}
+
+.threat-intel ::deep .threat-identity-map {
+    display: block;
+    width: 100%;
+    max-width: 52rem;
+    height: auto;
+    margin: 0 auto .5rem;
+}
+
+.threat-intel ::deep .threat-identity-map-edge {
+    fill: none;
+    stroke: var(--civic-line);
+    stroke-width: 1.5;
+}
+
+.threat-intel ::deep .threat-identity-map-edge.is-shared {
+    stroke: var(--civic-accent);
+    stroke-width: 2.5;
+}
+
+.threat-intel ::deep .threat-identity-map-you {
+    fill: var(--civic-accent-strong);
+}
+
+.threat-intel ::deep .threat-identity-map-place {
+    fill: var(--gws-neu-raised);
+    stroke: var(--civic-muted);
+    stroke-width: 1.5;
+}
+
+.threat-intel ::deep .threat-identity-map-place.is-shared {
+    stroke: var(--civic-accent);
+    stroke-width: 2.5;
+}
+
+.threat-intel ::deep .threat-identity-map-label {
+    fill: var(--civic-ink);
+    font-size: var(--gws-type-xs);
+}
+
+.threat-intel ::deep .threat-identity-hits {
+    max-height: 28rem;
+    overflow-y: auto;
+}
+
+.threat-intel ::deep .threat-identity-hits .is-unread {
+    border-left: 3px solid var(--civic-accent);
+    padding-left: .5rem !important;
+}
+
 .threat-intel ::deep .threat-identity-lookalikes {
     max-height: 18rem;
     overflow-y: auto;

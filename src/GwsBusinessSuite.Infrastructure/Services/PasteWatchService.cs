@@ -102,7 +102,9 @@ public sealed class PasteWatchService(HttpClient httpClient, IMemoryCache cache,
         if (string.IsNullOrEmpty(text)) yield break;
         foreach (var domain in domains)
         {
-            var matches = PasteMatcher.Find(text, domain);
+            var matches = domain.StartsWith(PasteMatcher.IdentityPrefix, StringComparison.Ordinal)
+                ? PasteMatcher.FindIdentity(text, domain[PasteMatcher.IdentityPrefix.Length..])
+                : PasteMatcher.Find(text, domain);
             if (matches.Count > 0) yield return new PasteHit(source, id, url, created, domain, matches);
         }
     }

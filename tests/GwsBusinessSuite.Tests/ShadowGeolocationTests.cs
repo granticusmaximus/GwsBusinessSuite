@@ -84,6 +84,7 @@ public sealed class SurveillanceCameraTests
     public async Task WideViews_AreNotQueried()
     {
         var service = new SurveillanceCameraService(new HttpClient(), Microsoft.Extensions.Logging.Abstractions.NullLogger<SurveillanceCameraService>.Instance);
-        (await service.InViewAsync(40, 30, -80, -90)).Should().BeNull("a view wider than a city isn't sent to Overpass");
+        (await service.InViewAsync(40, 30, -80, -90)).Should().BeNull("a view wider than a metro area isn't sent to Overpass");
+        SurveillanceCameraService.MaxSpanDegrees.Should().BeGreaterThanOrEqualTo(1.5, "a metro area shows without zooming to street level");
     }
 }

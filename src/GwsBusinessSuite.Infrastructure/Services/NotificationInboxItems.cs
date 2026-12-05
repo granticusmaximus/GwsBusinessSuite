@@ -4,6 +4,7 @@ using GwsBusinessSuite.Application.Community;
 using GwsBusinessSuite.Application.DockerHealth;
 using GwsBusinessSuite.Application.Growth;
 using GwsBusinessSuite.Application.SentinelAgent;
+using GwsBusinessSuite.Application.ThreatIntel;
 using GwsBusinessSuite.WorldNewsKit;
 
 namespace GwsBusinessSuite.Infrastructure.Services;
@@ -44,8 +45,12 @@ public static class NotificationInboxItems
         "access", request.Id, $"{request.Requester} asked for access", request.TargetTitle + (string.IsNullOrWhiteSpace(request.Message) ? string.Empty : $" - “{request.Message}”"),
         false, request.CreatedAt, request.Url);
 
+    // Something new the identity watch found for one of your verified identities (05-12-26).
+    public static InboxItem From(IdentityHitView hit) => new(
+        "identity", hit.Id, $"Identity watch: {hit.IdentityValue}", hit.Title, hit.IsRead, hit.FirstSeenAt, "/admin/threat-intel?view=exposure");
+
     // Every kind the bell can show, for the notification settings list.
-    public static readonly IReadOnlyList<string> AllKinds = ["chat", "board", "access", "overwatch", "world-news", "sentinelgpt", "docker", "social"];
+    public static readonly IReadOnlyList<string> AllKinds = ["chat", "board", "access", "overwatch", "world-news", "identity", "sentinelgpt", "docker", "social"];
 
     public static string KindLabel(string kind) => kind switch
     {
@@ -56,6 +61,7 @@ public static class NotificationInboxItems
         "overwatch" => "Overwatch",
         "board" => "Boards",
         "world-news" => "World News",
+        "identity" => "Identity watch",
         "sentinelgpt" => "SentinelGPT",
         _ => kind
     };

@@ -139,6 +139,7 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
     public DbSet<ThreatCaseLink> ThreatCaseLinks => Set<ThreatCaseLink>();
     public DbSet<ThreatCaseVerdictRevision> ThreatCaseVerdictRevisions => Set<ThreatCaseVerdictRevision>();
     public DbSet<ThreatWatchIdentity> ThreatWatchIdentities => Set<ThreatWatchIdentity>();
+    public DbSet<ThreatWatchIdentityHit> ThreatWatchIdentityHits => Set<ThreatWatchIdentityHit>();
     public DbSet<ThreatMonitorSettings> ThreatMonitorSettings => Set<ThreatMonitorSettings>();
     public DbSet<ThreatIntelUserState> ThreatIntelUserStates => Set<ThreatIntelUserState>();
     public DbSet<SentinelDiscussion> SentinelDiscussions => Set<SentinelDiscussion>();
@@ -523,6 +524,9 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
         modelBuilder.Entity<ThreatCaseVerdictRevision>().Property(x => x.Rationale).HasMaxLength(2000);
         modelBuilder.Entity<ThreatWatchIdentity>().HasIndex(x => new { x.CreatedBy, x.Value }).IsUnique();
         modelBuilder.Entity<ThreatWatchIdentity>().Property(x => x.Value).HasMaxLength(320);
+        modelBuilder.Entity<ThreatWatchIdentityHit>().HasIndex(x => new { x.IdentityId, x.Key }).IsUnique();
+        modelBuilder.Entity<ThreatWatchIdentityHit>().HasIndex(x => new { x.Username, x.ReadAt });
+        modelBuilder.Entity<ThreatWatchIdentityHit>().Property(x => x.Key).HasMaxLength(600);
         modelBuilder.Entity<ThreatIntelUserState>().HasIndex(x => x.Username).IsUnique();
         modelBuilder.Entity<SentinelDiscussion>()
             .HasOne(x => x.WikiPage)

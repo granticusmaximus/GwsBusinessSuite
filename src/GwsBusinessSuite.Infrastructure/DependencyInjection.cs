@@ -73,7 +73,11 @@ public static class DependencyInjection
         ("ctroads.org", "CTroads", new(42.4, 40.5, -71.5, -74.1)),
         ("www.511pa.com", "511PA", new(42.6, 39.2, -74.3, -81.0)),
         ("511on.ca", "511 Ontario", new(57.0, 41.6, -74.0, -95.4)),
-        ("511.alberta.ca", "511 Alberta", new(60.1, 48.6, -109.7, -120.3))
+        ("511.alberta.ca", "511 Alberta", new(60.1, 48.6, -109.7, -120.3)),
+        // 05-12-26: the same platform, key-less, confirmed answering that day.
+        ("www.drivenc.gov", "DriveNC", new(36.6, 33.8, -75.4, -84.4)),
+        ("511.idaho.gov", "Idaho 511", new(49.1, 41.9, -111.0, -117.3)),
+        ("511nl.ca", "511 Newfoundland and Labrador", new(60.4, 46.6, -52.6, -67.8))
     ];
 
     public static IServiceCollection AddInfrastructure(this IServiceCollection services, IConfiguration configuration)
@@ -1175,7 +1179,7 @@ public static class DependencyInjection
         // Mapped surveillance cameras and plate readers (OpenStreetMap via Overpass, key-less), 04-12-26.
         services.AddHttpClient<GwsBusinessSuite.Application.Overwatch.SurveillanceCameraService>(client =>
         {
-            client.Timeout = TimeSpan.FromSeconds(30);
+            client.Timeout = TimeSpan.FromSeconds(50);
             client.DefaultRequestHeaders.UserAgent.ParseAdd("GwsBusinessSuite-Overwatch/1.0 (+https://www.gwsapp.net)");
         }).AddHttpMessageHandler<RefusedHostPauseHandler>();
         // Infrastructure: power lines, substations, plants, telecom masts, pipelines (OSM via Overpass), 04-12-26.
@@ -1752,6 +1756,49 @@ public static class DependencyInjection
             client.DefaultRequestHeaders.UserAgent.ParseAdd("GWSuite-Overwatch/1.0 (+https://grantwatson.dev)");
         });
         services.AddScoped<ICameraFeedProvider>(sp => sp.GetRequiredService<CalgaryTrafficCameraProvider>());
+        // 05-12-26: three more key-less public sources (Maryland live video, wildfire cameras, Austin).
+        services.AddHttpClient<MarylandChartCameraProvider>(client =>
+        {
+            client.BaseAddress = new Uri("https://chart.maryland.gov/");
+            client.Timeout = TimeSpan.FromSeconds(30);
+            client.DefaultRequestHeaders.UserAgent.ParseAdd("GWSuite-Overwatch/1.0 (+https://grantwatson.dev)");
+        });
+        services.AddScoped<ICameraFeedProvider>(sp => sp.GetRequiredService<MarylandChartCameraProvider>());
+        services.AddHttpClient<AlertCaliforniaCameraProvider>(client =>
+        {
+            client.BaseAddress = new Uri("https://cameras.alertcalifornia.org/");
+            client.Timeout = TimeSpan.FromSeconds(45);
+            client.DefaultRequestHeaders.UserAgent.ParseAdd("GWSuite-Overwatch/1.0 (+https://grantwatson.dev)");
+        });
+        services.AddScoped<ICameraFeedProvider>(sp => sp.GetRequiredService<AlertCaliforniaCameraProvider>());
+        services.AddHttpClient<AustinTrafficCameraProvider>(client =>
+        {
+            client.BaseAddress = new Uri("https://data.austintexas.gov/");
+            client.Timeout = TimeSpan.FromSeconds(30);
+            client.DefaultRequestHeaders.UserAgent.ParseAdd("GWSuite-Overwatch/1.0 (+https://grantwatson.dev)");
+        });
+        services.AddScoped<ICameraFeedProvider>(sp => sp.GetRequiredService<AustinTrafficCameraProvider>());
+        services.AddHttpClient<SpainDgtCameraProvider>(client =>
+        {
+            client.BaseAddress = new Uri("https://nap.dgt.es/");
+            client.Timeout = TimeSpan.FromSeconds(60);
+            client.DefaultRequestHeaders.UserAgent.ParseAdd("GWSuite-Overwatch/1.0 (+https://grantwatson.dev)");
+        });
+        services.AddScoped<ICameraFeedProvider>(sp => sp.GetRequiredService<SpainDgtCameraProvider>());
+        services.AddHttpClient<LithuaniaRoadCameraProvider>(client =>
+        {
+            client.BaseAddress = new Uri("https://eismoinfo.lt/");
+            client.Timeout = TimeSpan.FromSeconds(30);
+            client.DefaultRequestHeaders.UserAgent.ParseAdd("GWSuite-Overwatch/1.0 (+https://grantwatson.dev)");
+        });
+        services.AddScoped<ICameraFeedProvider>(sp => sp.GetRequiredService<LithuaniaRoadCameraProvider>());
+        services.AddHttpClient<SeattleTrafficCameraProvider>(client =>
+        {
+            client.BaseAddress = new Uri("https://web.seattle.gov/");
+            client.Timeout = TimeSpan.FromSeconds(30);
+            client.DefaultRequestHeaders.UserAgent.ParseAdd("GWSuite-Overwatch/1.0 (+https://grantwatson.dev)");
+        });
+        services.AddScoped<ICameraFeedProvider>(sp => sp.GetRequiredService<SeattleTrafficCameraProvider>());
         services.AddHttpClient<LuxembourgCitaCameraProvider>(client =>
         {
             client.BaseAddress = new Uri("https://www.cita.lu/");
