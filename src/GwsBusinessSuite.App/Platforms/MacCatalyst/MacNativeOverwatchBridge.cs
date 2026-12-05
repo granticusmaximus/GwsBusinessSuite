@@ -330,6 +330,7 @@ internal sealed class MacNativeOverwatchBridge : WKScriptMessageHandler
             case "setTimeMachine": SetTimeMachine(arguments); return;
             case "setAurora": SetAurora(arguments); return;
             case "setTrafficFlow": SetTrafficFlow(arguments); return;
+            case "setRailways": SetRailways(arguments); return;
             case "clearTimeMachine": SetTimeMachine([]); return;
             case "setRadarVisible": _radarVisible = arguments.LastOrDefault() is true; RefreshRadar(); return;
 #if DEBUG
@@ -963,6 +964,18 @@ internal sealed class MacNativeOverwatchBridge : WKScriptMessageHandler
     // under the radar; a null payload removes it.
     private MKTileOverlay? _nightLights;
 
+    // Railways (04-12-26): OpenRailwayMap's tiles, as on the web globe; setRailways(container, on).
+    private MKTileOverlay? _railways;
+
+    private void SetRailways(object?[] arguments)
+    {
+        if (_railways is not null) _map.RemoveOverlay(_railways);
+        _railways = null;
+        if (arguments.LastOrDefault() is not true) return;
+        _railways = new StretchedTileOverlay("https://a.tiles.openrailwaymap.org/standard/{z}/{x}/{y}.png", 19);
+        _map.AddOverlay(_railways, MKOverlayLevel.AboveRoads);
+    }
+
     private void SetNightLights(object?[] arguments)
     {
         if (_nightLights is not null) _map.RemoveOverlay(_nightLights);
@@ -1158,6 +1171,7 @@ internal sealed class MacNativeOverwatchBridge : WKScriptMessageHandler
     {
         foreach (var operation in _annotations.Keys.Concat(_overlays.Keys).Distinct().ToList()) Clear(operation);
         if (_timeMachineRadar is not null) { _map.RemoveOverlay(_timeMachineRadar); _timeMachineRadar = null; }
+        if (_railways is not null) { _map.RemoveOverlay(_railways); _railways = null; }
         if (_trafficFlow is not null) { _map.RemoveOverlay(_trafficFlow); _trafficFlow = null; }
     }
 

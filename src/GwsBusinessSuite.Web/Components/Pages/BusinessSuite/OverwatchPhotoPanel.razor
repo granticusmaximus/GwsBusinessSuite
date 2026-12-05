@@ -234,7 +234,8 @@
         _rowCount = rows.Count;
         _message = rows.Count == 0 ? "No place fits every shadow. Check the times and measurements, or raise the error." : null;
         await JS.InvokeVoidAsync("tacticalGlobe.setShadowBand", "tg-viewport",
-            rows.Select(r => new { lat = r.Lat, west = r.West, east = r.East }), 0.5, _observations.Count == 1);
+            // south/north too, so the Mac's Apple map draws each strip as a rectangle (04-12-26).
+            rows.Select(r => new { lat = r.Lat, west = r.West, east = r.East, south = r.Lat - 0.25, north = r.Lat + 0.25 }), 0.5, _observations.Count == 1);
         StateHasChanged();
     }
 

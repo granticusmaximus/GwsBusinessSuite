@@ -65,11 +65,13 @@ public sealed class OverpassBusinessInfoService(
                 "out body 10;";
 
             using var client = httpClientFactory.CreateClient();
-            using var content = new FormUrlEncodedContent([new KeyValuePair<string, string>("data", query)]);
-            using var response = await client.PostAsync("https://overpass-api.de/api/interpreter", content, cancellationToken);
-            response.EnsureSuccessStatusCode();
+            // Several public Overpass servers in turn (04-12-26), each given a few seconds: it's a hover card.
+            if (await GwsBusinessSuite.Application.Overwatch.OverpassClient.QueryAsync(client, query, TimeSpan.FromSeconds(6), cancellationToken) is not { } json)
+            {
+                return null;
+            }
 
-            var root = JsonNode.Parse(await response.Content.ReadAsStringAsync(cancellationToken));
+            var root = JsonNode.Parse(json);
             var elements = root?["elements"]?.AsArray();
             if (elements is null || elements.Count == 0)
             {

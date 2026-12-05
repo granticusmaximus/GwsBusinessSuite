@@ -30,10 +30,13 @@ public sealed class SurveillanceCameraService(HttpClient httpClient, ILogger<Sur
             $"[out:json][timeout:20];node[\"man_made\"=\"surveillance\"]({s:0.00},{w:0.00},{n:0.00},{e:0.00});out body {MaxNodes};");
         try
         {
-            using var content = new FormUrlEncodedContent([new KeyValuePair<string, string>("data", query)]);
-            using var response = await httpClient.PostAsync("https://overpass-api.de/api/interpreter", content, cancellationToken);
-            response.EnsureSuccessStatusCode();
-            var features = Parse(await response.Content.ReadAsStringAsync(cancellationToken));
+            // Several public Overpass servers in turn (04-12-26: the main one was failing).
+            if (await OverpassClient.QueryAsync(httpClient, query, TimeSpan.FromSeconds(25), cancellationToken) is not { } json)
+            {
+                logger.LogWarning("No Overpass server answered the mapped surveillance query");
+                return cached.Features ?? [];
+            }
+            var features = Parse(json);
             if (Cache.Count > 500) Cache.Clear();
             Cache[key] = (DateTimeOffset.UtcNow, features);
             return features;

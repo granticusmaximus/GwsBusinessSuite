@@ -38,10 +38,8 @@ public static class NativeShapes
         "setThreeD", "setTerrainShading", "setQuality", "setLook", "setNightLights", "setSatelliteScene", "clearSatelliteScene", "setMeasure", "clearMeasure",
         "setRadarTimeline", "setRadarVisible", "setTimeMachine", "clearTimeMachine", "setAurora", "setTrafficFlow",
         "splitSatelliteScene",
-        // Railway tiles and the shadow-geolocation band (04-12-26): the Apple map fallback doesn't draw these.
-        "setRailways", "setShadowBand",
-        // Submarine cables (04-12-26): drawn on the globe only.
-        "setSubmarineCables", "clearSubmarineCables",
+        // Railway tiles (04-12-26): the bridge's own tile overlay (SetRailways), like night lights.
+        "setRailways",
     };
 
     private static readonly string[] PathKeys = ["path", "points", "positions", "polygon", "ring", "coordinates", "rings", "paths"];
