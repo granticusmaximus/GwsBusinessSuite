@@ -98,3 +98,18 @@ Gaps found across the standalone apps (all share one server, so sync and privacy
   an open board follows a rename, trash or revoked share, and the Boards list updates live.
 - [-] Overwatch areas and alerts were already scoped per user; World News is public data.
 - [ ] Watch it on two signed-in apps at once (main + standalone Kanban/Sentinel).
+
+## Detached Sentinel layout and CI follow-up
+
+- [x] Replaced the independent height estimates on the detached Sentinel route with a
+  full-height workspace, independently scrolling panes and a narrow single-column layout.
+- [x] Replaced the generic page load wait in the standalone Blazor test with a check that
+  the navigated document installed its guard.
+- [x] Checked the detached Sentinel route at phone, tablet-landscape and laptop widths on
+  a disposable published GWS build. No overflow, covered controls, or undersized targets
+  were detected in those profiles.
+- [x] Verified `verify-release.sh --with-app`: both Release builds and all 5,414 tests
+  passed. Overall PARTIAL because deployed targets were absent
+  (`release-20261205T030817Z.md`). The browser regressions passed in Chromium and the
+  pane geometry also passed in a WebKit fixture.
+- [ ] Retest with the installed Sentinel app after the hosted update.

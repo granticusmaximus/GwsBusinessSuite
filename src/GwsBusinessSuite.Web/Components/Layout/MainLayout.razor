@@ -97,7 +97,7 @@
                 }
 
                 <div class="gws-body">
-                    <main id="gws-main-content" tabindex="-1" class="gws-content @(IsChromelessRoute ? "gws-content-builder" : "")">
+                    <main id="gws-main-content" tabindex="-1" class="gws-content @(IsChromelessRoute ? "gws-content-builder" : "") @(IsSentinelWindow ? "gws-content-sentinel-window" : "")">
                         @Body
                     </main>
                     @if (_offerCompact && ShowSuiteChrome)
@@ -251,6 +251,9 @@
     private bool IsAdminRoute =>
         Navigation.ToBaseRelativePath(Navigation.Uri).StartsWith("admin", StringComparison.OrdinalIgnoreCase);
 
+    private bool IsSentinelWindow =>
+        Navigation.ToAbsoluteUri(Navigation.Uri).AbsolutePath.TrimEnd('/').Equals("/admin/sentinel/window", StringComparison.OrdinalIgnoreCase);
+
     private bool IsChromelessRoute
     {
         get
@@ -258,7 +261,7 @@
             var path = Navigation.ToBaseRelativePath(Navigation.Uri);
             return path.StartsWith("admin/canvas", StringComparison.OrdinalIgnoreCase)
                 || path.StartsWith("admin/ssh-terminal-window", StringComparison.OrdinalIgnoreCase)
-                || Navigation.ToAbsoluteUri(Navigation.Uri).AbsolutePath.Equals("/admin/sentinel/window", StringComparison.OrdinalIgnoreCase);
+                || IsSentinelWindow;
         }
     }
 

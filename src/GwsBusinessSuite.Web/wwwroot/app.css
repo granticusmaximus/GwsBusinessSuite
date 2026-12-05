@@ -7900,3 +7900,78 @@ html[style*="--sentinel-sidebar-width"] .sentinel-layout.has-context-sidebar.is-
 .sentinel-daily-link.is-done span { text-decoration: line-through; color: var(--sentinel-faint); }
 .sentinel-daily-context, .sentinel-daily-time { font-size: var(--gws-type-xs); color: var(--sentinel-faint); }
 .sentinel-daily-time { font-variant-numeric: tabular-nums; }
+
+/* A detached Sentinel window sizes its panes from the space under its own header. */
+.gws-content.gws-content-sentinel-window {
+    min-block-size: 0;
+    padding: env(safe-area-inset-top) env(safe-area-inset-right)
+             env(safe-area-inset-bottom) env(safe-area-inset-left);
+    overscroll-behavior: none;
+}
+.gws-content-sentinel-window > .sentinel-workspace {
+    display: flex;
+    flex: 1 0 auto;
+    flex-direction: column;
+    width: 100%;
+    padding-bottom: 0;
+    background: var(--sentinel-canvas);
+}
+.gws-content-sentinel-window .sentinel-workspace-header {
+    flex: 0 0 auto;
+    margin-bottom: 0;
+    padding-inline: .75rem;
+}
+.gws-content-sentinel-window .sentinel-layout {
+    flex: 1 0 auto;
+    min-block-size: 0;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+}
+.gws-content-sentinel-window .sentinel-document-canvas {
+    padding-inline: clamp(1rem, 4cqi, 3.75rem);
+}
+.gws-content-sentinel-window .sentinel-workspace.is-focus .sentinel-layout { min-height: 0; }
+
+@container gws-main (min-width: 688px) {
+    .gws-content-sentinel-window > .sentinel-workspace {
+        flex: 1 1 0;
+        min-block-size: 0;
+    }
+    .gws-content-sentinel-window .sentinel-layout {
+        flex: 1 1 0;
+        grid-template-rows: minmax(0, 1fr);
+        align-items: stretch;
+    }
+    .gws-content-sentinel-window .sentinel-local-sidebar,
+    .gws-content-sentinel-window .sentinel-context-sidebar {
+        top: 0;
+        height: 100%;
+        min-block-size: 0;
+    }
+    .gws-content-sentinel-window .sentinel-main {
+        min-block-size: 0;
+        overflow: auto;
+        overscroll-behavior-y: contain;
+    }
+    .gws-content-sentinel-window .sentinel-document { overflow: visible; }
+}
+.gws-content-sentinel-window .sentinel-nav-panel { min-height: 0; }
+.gws-content-sentinel-window .sentinel-quick-navigation,
+.gws-content-sentinel-window .sentinel-tree-scroll { max-height: none; overflow: visible; }
+
+@container gws-main (688px <= width <= 1120px) {
+    .gws-content-sentinel-window .sentinel-layout.has-context-sidebar:not(.is-browser-collapsed) {
+        grid-template-columns: minmax(12rem, min(var(--sentinel-sidebar-width, 255px), 33%)) minmax(0, 1fr);
+    }
+    .gws-content-sentinel-window .sentinel-layout.has-context-sidebar.is-browser-collapsed {
+        grid-template-columns: minmax(0, 1fr);
+    }
+    .gws-content-sentinel-window .sentinel-layout.has-context-sidebar.is-context-collapsed:not(.is-browser-collapsed) {
+        grid-template-columns: minmax(12rem, min(var(--sentinel-sidebar-width, 255px), 33%)) minmax(0, 1fr) 3rem;
+    }
+    .gws-content-sentinel-window .sentinel-layout.has-context-sidebar.is-context-collapsed.is-browser-collapsed {
+        grid-template-columns: minmax(0, 1fr) 3rem;
+    }
+    .gws-content-sentinel-window .sentinel-context-sidebar.is-collapsed { position: relative; }
+}

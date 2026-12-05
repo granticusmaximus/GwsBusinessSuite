@@ -135,8 +135,9 @@ they fit into the phases below:
 
 Done and tested: phases 1, 2a-2c, 3, 4 (minus paste watch). Phase 2 was release-gated with the
 responsive audit against a disposable server; phases 3-4 got a standard release gate at the end.
-Not yet run through the responsive audit: the Cases tab and the new My exposure cards (the audit
-has a Cases interaction; run the full gate with GWS_AUDIT_* set, as in the Phase 1 notes).
+Responsive follow-up (04-12-26): a disposable published build passed the Threat Intelligence
+page and tab interactions, including Cases and My exposure, at 390 × 844, 1024 × 768 and
+1440 × 900. Live production acceptance is separate.
 Remaining, in order: paste watch; Signals sources (ransomware.live with watched-vendor alerts,
 CIRCL MISP OSINT feed, Mastodon infosec chatter, security news RSS with IOC extraction, MITRE
 ATT&CK tagging); Toolbox (CVSS 3.1 calculator, photo check with ELA and metadata, document
