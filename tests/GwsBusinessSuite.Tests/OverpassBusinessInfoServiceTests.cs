@@ -128,7 +128,10 @@ public sealed class OverpassBusinessInfoServiceTests
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
-            var isOverpass = request.RequestUri!.Host.Contains("overpass-api.de");
+            // Any of the Overpass servers OverpassClient tries (04-12-26): which one is asked first
+            // depends on the last one that answered, which other tests change.
+            var isOverpass = GwsBusinessSuite.Application.Overwatch.OverpassClient.Endpoints
+                .Any(endpoint => request.RequestUri!.ToString().StartsWith(endpoint, StringComparison.Ordinal));
             var (json, status) = isOverpass ? (overpassJson, overpassStatus) : (commonsJson, commonsStatus);
             var response = new HttpResponseMessage(status);
             if (status == HttpStatusCode.OK)

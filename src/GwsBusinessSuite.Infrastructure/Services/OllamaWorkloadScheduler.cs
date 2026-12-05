@@ -38,6 +38,9 @@ public sealed class OllamaWorkloadScheduler(TimeProvider? time = null, ILogger<O
     // can stop part-way (World News summaries) links it so someone typing never waits behind it.
     private CancellationTokenSource _interactiveArrived = new();
 
+    // True inside UseBackgroundPriority() on this call path, whichever scheduler set it.
+    public static bool AmbientIsBackground => _ambientPriority.Value == OllamaWorkloadPriority.Background;
+
     public OllamaWorkloadPriority CurrentPriority =>
         _ambientPriority.Value ?? OllamaWorkloadPriority.Interactive;
 

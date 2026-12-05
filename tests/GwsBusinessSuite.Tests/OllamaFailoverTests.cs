@@ -137,6 +137,36 @@ public sealed class OllamaFailoverTests
     }
 
     // 19-11-26: the AI health page's job log says which machine answered and how each job ended.
+    // 04-12-26 (Grant): background work (inside UseBackgroundPriority) goes to the droplet first, so
+    // the Mac's on-demand Ollama only starts for what a person asks; the Mac covers a droplet that
+    // can't answer. A person's own requests still start on the Mac.
+    [Fact]
+    public async Task BackgroundWork_ShouldGoToTheDropletFirst_WithTheMacAsItsBackup()
+    {
+        using var monitor = Monitor();
+        var mac = new Fake("mac");
+        var droplet = new Fake("droplet");
+        var service = Service(mac, droplet, monitor);
+        var scheduler = new OllamaWorkloadScheduler();
+
+        using (scheduler.UseBackgroundPriority())
+        {
+            (await service.GenerateAsync("sentinelgpt", "s", "summarise the news")).Should().Be("droplet");
+            (await service.ChatAsync("sentinelgpt", [new OllamaChatMessage("user", "hot take")])).Content.Should().Be("droplet");
+            (await Collect(service.GenerateStreamAsync("sentinelgpt", "s", "u"))).Should().Equal("droplet");
+        }
+        mac.Calls.Should().Be(0, "background work doesn't wake the Mac");
+
+        (await service.ChatAsync("sentinelgpt", [new OllamaChatMessage("user", "a person asking")])).Content.Should().Be("mac");
+        mac.Calls.Should().Be(1);
+
+        using var monitor2 = Monitor();
+        var backupMac = new Fake("mac");
+        var failing = Service(backupMac, new Fake("droplet", new HttpRequestException("model not found")), monitor2);
+        using (scheduler.UseBackgroundPriority())
+            (await failing.GenerateAsync("moondream", "s", "u")).Should().Be("mac", "the Mac covers what the droplet can't do");
+    }
+
     [Fact]
     public async Task JobLog_ShouldRecordTheMachine_AndAHandOver()
     {
