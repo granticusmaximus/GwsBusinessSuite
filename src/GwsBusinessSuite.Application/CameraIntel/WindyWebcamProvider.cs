@@ -32,6 +32,7 @@ public sealed class WindyWebcamProvider(
     ILogger<WindyWebcamProvider> logger) : ICameraFeedProvider
 {
     private const int PageSize = 50;
+    internal const int MaxPages = 20;
     private static readonly TimeSpan CacheDuration = TimeSpan.FromMinutes(5);
 
     public string SourceName => "Windy";
@@ -65,56 +66,55 @@ public sealed class WindyWebcamProvider(
             return cached;
         }
 
+        // The most-viewed webcams in the view first, up to MaxPages pages of 50: 1,000, the free tier's
+        // offset limit (05-12-26, Grant: was one page, so a view showed only 50). Stops at the first short page; a failed later page
+        // keeps what came before. Cancelled because the view moved on: quiet, not a warning.
+        var results = new List<CameraFeed>();
+        var skipped = 0;
         try
         {
-            // The most-viewed webcams in the view first: with 50 a call, the ones people actually watch.
-            using var request = new HttpRequestMessage(HttpMethod.Get,
-                $"webcams/api/v3/webcams?bbox={box}&include=location,images&limit={PageSize}&sortKey=popularity&sortDirection=desc");
-            request.Headers.Add("x-windy-api-key", apiKey);
-
-            using var response = await httpClient.SendAsync(request, cancellationToken);
-            response.EnsureSuccessStatusCode();
-
-            var root = JsonNode.Parse(await response.Content.ReadAsStringAsync(cancellationToken));
-            var webcams = Get(root, "webcams") as JsonArray;
-            if (webcams is null)
+            for (var page = 0; page < MaxPages; page++)
             {
-                logger.LogWarning("Windy webcams: response had no \"webcams\" array - raw response: {RawResponse}",
-                    Truncate(root?.ToJsonString()));
-                return [];
-            }
+                using var request = new HttpRequestMessage(HttpMethod.Get,
+                    $"webcams/api/v3/webcams?bbox={box}&include=location,images&limit={PageSize}&offset={page * PageSize}&sortKey=popularity&sortDirection=desc");
+                request.Headers.Add("x-windy-api-key", apiKey);
 
-            var results = new List<CameraFeed>();
-            var skipped = 0;
-            foreach (var webcam in webcams)
-            {
-                var feed = TryParse(webcam);
-                if (feed is not null)
+                using var response = await httpClient.SendAsync(request, cancellationToken);
+                response.EnsureSuccessStatusCode();
+
+                var root = JsonNode.Parse(await response.Content.ReadAsStringAsync(cancellationToken));
+                if (Get(root, "webcams") is not JsonArray webcams)
                 {
-                    results.Add(feed);
+                    logger.LogWarning("Windy webcams: response had no \"webcams\" array - raw response: {RawResponse}",
+                        Truncate(root?.ToJsonString()));
+                    break;
                 }
-                else
+
+                foreach (var webcam in webcams)
                 {
-                    skipped++;
+                    if (TryParse(webcam) is { } feed) results.Add(feed);
+                    else skipped++;
                 }
+                if (webcams.Count < PageSize) break;
             }
-
-            // Makes a "why are so few Windy cameras showing up" report diagnosable from the logs.
-            if (skipped > 0)
-            {
-                logger.LogDebug(
-                    "Windy webcams: {Skipped} of {Total} entries were skipped (inactive, or missing id/location/image) - sample raw entry: {SampleEntry}",
-                    skipped, webcams.Count, Truncate(webcams.Count > 0 ? webcams[0]?.ToJsonString() : null));
-            }
-
-            cache.Set(cacheKey, (IReadOnlyList<CameraFeed>)results, CacheDuration);
-            return results;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            return [];
         }
         catch (Exception ex) when (ex is HttpRequestException or JsonException or TaskCanceledException)
         {
             logger.LogWarning(ex, "Failed to fetch Windy webcams.");
-            return [];
+            if (results.Count == 0) return [];
         }
+
+        // Makes a "why are so few Windy cameras showing up" report diagnosable from the logs.
+        if (skipped > 0)
+            logger.LogDebug("Windy webcams: {Skipped} entries were skipped (inactive, or missing id/location/image).", skipped);
+
+        var distinct = results.DistinctBy(camera => camera.Id).ToList();
+        cache.Set(cacheKey, (IReadOnlyList<CameraFeed>)distinct, CacheDuration);
+        return distinct;
     }
 
     private CameraFeed? TryParse(JsonNode? webcam)

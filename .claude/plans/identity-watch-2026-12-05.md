@@ -48,3 +48,4 @@ Camera sources (05-12-26, Grant asked for every accessible public feed): added D
 511 NL (Platform511Sites), Maryland CHART (HLS; *.sha.maryland.gov in connect-src), ALERTCalifornia,
 Austin, Seattle DOT, Spain DGT, Lithuania. Refused/keyed/unsuitable sources are listed in the
 Overwatch guide. Gate failed once on a px font size in the identity map (fixed).
+Second round: OpenTrafficCamMap (IN, OH, TN; *.skyvdn.com in connect-src), Windy paged to 1,000 a view (free-tier max).

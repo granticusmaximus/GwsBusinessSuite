@@ -99,7 +99,7 @@ public sealed class WindyWebcamProviderTests
         await provider.GetCamerasAsync(new BoundingBox(North: 51.12, South: 50.5, East: 4.75, West: 4.0));
 
         requests.Should().ContainSingle("a view the same to two decimals reuses the answer");
-        requests[0].Should().Be("/webcams/api/v3/webcams?bbox=51.12,4.75,50.5,4&include=location,images&limit=50&sortKey=popularity&sortDirection=desc");
+        requests[0].Should().Be("/webcams/api/v3/webcams?bbox=51.12,4.75,50.5,4&include=location,images&limit=50&offset=0&sortKey=popularity&sortDirection=desc");
 
         await provider.GetCamerasAsync(new BoundingBox(North: 95, South: -95, East: -170, West: 170));
         requests[1].Should().StartWith("/webcams/api/v3/webcams?bbox=90,180,-90,-180&", "Windy's box can't wrap the antimeridian or pass the poles");
@@ -129,6 +129,25 @@ public sealed class WindyWebcamProviderTests
         var result = await provider.GetCamerasAsync(EuropeBbox);
 
         result.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task GetCamerasAsync_PagesThroughMoreThan50_AndStopsAtAShortPage()
+    {
+        static string Page(int from, int count) => "{\"webcams\":[" + string.Join(',', Enumerable.Range(from, count).Select(id =>
+            "{\"webcamId\":" + id + ",\"status\":\"active\",\"location\":{\"latitude\":50.8,\"longitude\":4.3},\"images\":{\"current\":{\"preview\":\"https://webcams.windy.com/" + id + "/current/preview.jpg\"}}}")) + "]}";
+        var offsets = new List<string>();
+        var provider = CreateProvider("key", request =>
+        {
+            var offset = System.Web.HttpUtility.ParseQueryString(request.RequestUri!.Query)["offset"] ?? "0";
+            offsets.Add(offset);
+            return JsonResponse(offset == "0" ? Page(1, 50) : Page(51, 20));
+        }, out _);
+
+        var result = await provider.GetCamerasAsync(EuropeBbox);
+
+        result.Should().HaveCount(70);
+        offsets.Should().Equal("0", "50");
     }
 
     private static HttpResponseMessage JsonResponse(string json) => new(HttpStatusCode.OK)
