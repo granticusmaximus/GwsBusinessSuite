@@ -694,7 +694,7 @@ app.Use(async (context, next) =>
             // tilecache.rainviewer.com (12-11-26): the radar for the whole planet under the US layer.
             // gibs.earthdata.nasa.gov (07-11-26): a satellite's imagery laid over the Overwatch globe,
             // which Cesium fetches as tiles.
-            "connect-src 'self' wss: ws: http://localhost:11434 http://127.0.0.1:11434 https://nominatim.openstreetmap.org https://*.azurewebsites.net https://cdn.jsdelivr.net https://server.arcgisonline.com https://tile.openstreetmap.org https://*.tile.openstreetmap.org https://mesonet.agron.iastate.edu https://tilecache.rainviewer.com https://gibs.earthdata.nasa.gov https://api.cesium.com https://assets.ion.cesium.com https://assets.cesium.com https://api.pwnedpasswords.com"
+            "connect-src 'self' wss: ws: http://localhost:11434 http://127.0.0.1:11434 https://nominatim.openstreetmap.org https://*.azurewebsites.net https://cdn.jsdelivr.net https://server.arcgisonline.com https://tile.openstreetmap.org https://*.tile.openstreetmap.org https://mesonet.agron.iastate.edu https://tilecache.rainviewer.com https://wayback.maptiles.arcgis.com https://*.tiles.openrailwaymap.org https://gibs.earthdata.nasa.gov https://api.cesium.com https://assets.ion.cesium.com https://assets.cesium.com https://api.pwnedpasswords.com"
                 + (allowTurnstile ? " https://www.qksrv.net;" : ";"),
             "media-src 'self' blob: https:;",
             // A real incident: script-src trusting cdn.jsdelivr.net does NOT cover Worker
@@ -891,8 +891,9 @@ app.MapGet("/admin/threat-intel/cases/{caseId:guid}/evidence/{entryId:guid}", as
     .RequireAuthorization("AdminOnly")
     .RequireRateLimiting("public-read");
 
-// Map pin photos and videos (04-12-26): only the pin's owner. Shown in the page, so served inline,
-// with nosniff and a locked-down CSP (only raster images and video are ever accepted).
+// Map pin photos and videos (04-12-26): only the pin's owner. Shown in the page, so served inline;
+// safe because only raster images and video are ever accepted (no SVG or HTML) and nosniff stops a
+// browser guessing another type. (The site-wide CSP middleware sets this response's CSP.)
 app.MapGet("/admin/overwatch/notes/{noteId:guid}/media/{mediaId:guid}", async (
     Guid noteId,
     Guid mediaId,
@@ -903,7 +904,6 @@ app.MapGet("/admin/overwatch/notes/{noteId:guid}/media/{mediaId:guid}", async (
     var file = await media.OpenAsync(httpContext.User.Identity?.Name ?? string.Empty, noteId, mediaId, cancellationToken);
     if (file is null) return Results.NotFound();
     httpContext.Response.Headers["X-Content-Type-Options"] = "nosniff";
-    httpContext.Response.Headers["Content-Security-Policy"] = "default-src 'none'; sandbox";
     return Results.File(file.Content, file.ContentType, enableRangeProcessing: true);
 })
     .RequireAuthorization("AdminOnly");

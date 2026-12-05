@@ -8,4 +8,4 @@ public interface IAttackTechniqueService
     Task<IReadOnlyList<AttackTechnique>> SearchAsync(string query, CancellationToken cancellationToken = default);
 }
 
-public sealed record AttackTechnique(string Id, string Name, string Description, IReadOnlyList<string> Tactics, string Url);
+public sealed record AttackTechnique(string Id, string Name, string Description, IReadOnlyList<string> Tactics, string Url, IReadOnlyList<string>? Platforms = null);

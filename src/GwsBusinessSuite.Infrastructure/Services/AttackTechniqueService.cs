@@ -8,7 +8,10 @@ using Microsoft.Extensions.Logging;
 namespace GwsBusinessSuite.Infrastructure.Services;
 
 // MISP galaxy clusters/mitre-attack-pattern.json (confirmed live 04-12-26, 1,414 entries, ~3 MB):
-// "values": [{value: "Name - T1234", description, meta: {external_id, kill_chain: ["mitre-attack:discovery", ...], refs}}].
+// "values": [{value: "Name - T1234", description, meta: {external_id, kill_chain: ["attack-Windows:execution",
+// "attack-Linux:execution", ...], refs}}]. Enterprise kill chains are "attack-<platform>:<tactic>";
+// mobile ones start "mobile-attack-" and the retired PRE-ATT&CK ones "pre-attack". Checked against the
+// live file 05-12-26 (a first version assumed "mitre-attack:<tactic>" and matched nothing).
 public sealed partial class AttackTechniqueService(HttpClient httpClient, IMemoryCache cache, ILogger<AttackTechniqueService> logger) : IAttackTechniqueService
 {
     private const string Source = "https://raw.githubusercontent.com/MISP/misp-galaxy/main/clusters/mitre-attack-pattern.json";
@@ -71,18 +74,20 @@ public sealed partial class AttackTechniqueService(HttpClient httpClient, IMemor
             if (description.StartsWith("This object is deprecated", StringComparison.Ordinal) || description.Contains("has been revoked", StringComparison.Ordinal)) continue;
             if (!v.TryGetProperty("meta", out var meta) || !meta.TryGetProperty("external_id", out var idElement) || idElement.GetString() is not { } id) continue;
             if (!TechniqueId().IsMatch(id)) continue;
-            var tactics = meta.TryGetProperty("kill_chain", out var chain) && chain.ValueKind == JsonValueKind.Array
+            var enterprise = meta.TryGetProperty("kill_chain", out var chain) && chain.ValueKind == JsonValueKind.Array
                 ? chain.EnumerateArray().Select(c => c.GetString()).OfType<string>()
-                    .Where(c => c.StartsWith("mitre-attack:", StringComparison.Ordinal))
-                    .Select(c => CultureInfo.InvariantCulture.TextInfo.ToTitleCase(c["mitre-attack:".Length..].Replace('-', ' ')))
-                    .Distinct().ToList()
+                    .Where(c => c.StartsWith("attack-", StringComparison.Ordinal) && c.Contains(':'))
+                    .Select(c => (Platform: c["attack-".Length..c.IndexOf(':')].Replace('-', ' '), Tactic: c[(c.IndexOf(':') + 1)..]))
+                    .ToList()
                 : [];
+            var tactics = enterprise.Select(e => CultureInfo.InvariantCulture.TextInfo.ToTitleCase(e.Tactic.Replace('-', ' '))).Distinct().ToList();
+            var platforms = enterprise.Select(e => e.Platform).Distinct().ToList();
             if (tactics.Count == 0) continue; // Not an enterprise technique.
             var name = v.TryGetProperty("value", out var value) ? Regex.Replace(value.GetString() ?? id, @"\s+-\s+T\d{4}(\.\d{3})?$", string.Empty) : id;
             // MITRE's descriptions cite sources as "(Citation: ...)" and link with Markdown; plain text reads better.
             var plain = Regex.Replace(Regex.Replace(description, @"\(Citation:[^)]*\)", string.Empty), @"\[([^\]]+)\]\([^)]+\)", "$1").Trim();
             list.Add(new AttackTechnique(id, name, plain.Length > 900 ? plain[..900].TrimEnd() + "…" : plain, tactics,
-                $"https://attack.mitre.org/techniques/{id.Replace('.', '/')}/"));
+                $"https://attack.mitre.org/techniques/{id.Replace('.', '/')}/", platforms));
         }
         return list.DistinctBy(t => t.Id).ToList();
     }
