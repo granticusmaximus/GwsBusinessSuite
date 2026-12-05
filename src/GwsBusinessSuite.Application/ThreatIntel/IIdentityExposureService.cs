@@ -35,7 +35,11 @@ public sealed record IdentityExposureReport(
     IReadOnlyList<UsernameHit> Accounts,
     int SitesChecked,
     int SitesUnknown,
-    IReadOnlyList<string> Errors);
+    IReadOnlyList<string> Errors,
+    // GitHub and ORCID (04-12-26): public profiles and commits that show this identity.
+    IReadOnlyList<FootprintHit>? Footprint = null);
+
+public sealed record FootprintHit(string Source, string Title, string Url, string? Detail);
 
 public sealed record UsernameHit(string Site, string Url, string? Category);
 

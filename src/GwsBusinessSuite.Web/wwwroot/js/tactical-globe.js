@@ -1438,6 +1438,8 @@ window.tacticalGlobe = (function () {
         await viewer.dataSources.add(cableDataSource);
         const c2DataSource = new Cesium.CustomDataSource('tg-c2');
         await viewer.dataSources.add(c2DataSource);
+        const infraDataSource = new Cesium.CustomDataSource('tg-infra');
+        await viewer.dataSources.add(infraDataSource);
         const caseCountryDataSource = new Cesium.CustomDataSource('tg-case-countries');
         await viewer.dataSources.add(caseCountryDataSource);
         const conflictDataSource = new Cesium.CustomDataSource('tg-conflict');
@@ -1599,7 +1601,7 @@ window.tacticalGlobe = (function () {
         viewers.set(containerId, {
             containerId, viewer, dotNetRef, cameraDataSource, cameraEntities, alertEntities, incidentDataSource, incidentEntities, worldNewsDataSource,
             hazardDataSource, internetDataSource, convergenceDataSource, airportDataSource, chokepointDataSource, weatherWarningDataSource, auroraLayers: [], satelliteDataSource, signDataSource, roadWeatherDataSource, radar, clickHandler, selectMode: false, selectedCameras: new Map(), currentView: null,
-            travelDataSource, fireDataSource, surveillanceDataSource, cableDataSource, c2DataSource, caseCountryDataSource, conflictDataSource, humanitarianDataSource, satelliteImagery: null,
+            travelDataSource, fireDataSource, surveillanceDataSource, cableDataSource, c2DataSource, infraDataSource, caseCountryDataSource, conflictDataSource, humanitarianDataSource, satelliteImagery: null,
             ionToken: options && typeof options.ionToken === 'string' && options.ionToken.length > 0 ? options.ionToken : null, threeD: null,
             renderTimer, pulseTimer: null, onRenderError, resizeObserver
         });
@@ -4963,6 +4965,38 @@ window.tacticalGlobe = (function () {
         if (entry) entry.surveillanceDataSource.entities.removeAll();
     }
 
+    // Infrastructure (04-12-26, OpenStreetMap via Overpass): items with a position are sites (pins
+    // that open the hazard window); items with paths are power lines (slate) and pipelines (stone).
+    function setInfrastructure(items, containerId) {
+        const entry = viewers.get(containerId || 'tg-viewport');
+        if (!entry) return;
+        const list = items || [];
+        drawHazardPins(entry.infraDataSource, list.filter(function (item) { return item && !item.paths; }));
+        const entities = entry.infraDataSource.entities;
+        entities.suspendEvents();
+        list.filter(function (item) { return item && item.paths; }).forEach(function (line) {
+            const colour = Cesium.Color.fromCssColorString(line.kind === 'pipeline' ? '#A8A29E' : '#9DB9E6').withAlpha(0.85);
+            line.paths.forEach(function (path) {
+                if (!path || path.length < 2) return;
+                entities.add({ polyline: { positions: Cesium.Cartesian3.fromDegreesArray([].concat.apply([], path)), width: line.kind === 'pipeline' ? 2 : 1.6, material: colour } });
+            });
+        });
+        entities.resumeEvents();
+        if (!entry.infraCredit) {
+            entry.infraCredit = new Cesium.Credit('Infrastructure \u00a9 OpenStreetMap contributors (ODbL)');
+            entry.viewer.creditDisplay.addStaticCredit(entry.infraCredit);
+        }
+        entry.viewer.scene.requestRender();
+    }
+
+    function clearInfrastructure(containerId) {
+        const entry = viewers.get(containerId || 'tg-viewport');
+        if (!entry) return;
+        entry.infraDataSource.entities.removeAll();
+        if (entry.infraCredit) { entry.viewer.creditDisplay.removeStaticCredit(entry.infraCredit); entry.infraCredit = null; }
+        entry.viewer.scene.requestRender();
+    }
+
     // Botnet C2 servers by country (04-12-26, abuse.ch Feodo Tracker).
     function setC2Servers(items, containerId) {
         const entry = viewers.get(containerId || 'tg-viewport');
@@ -5290,7 +5324,7 @@ window.tacticalGlobe = (function () {
         'tg-internet': 'setInternetOutages', 'tg-airports': 'setAirportStatus', 'tg-chokepoints': 'setChokepoints',
         'tg-weather-warnings': 'setWeatherWarnings', 'tg-travel': 'setTravelAdvice', 'tg-fires': 'setFireHotspots',
         'tg-conflict': 'setConflict', 'tg-humanitarian': 'setHumanitarian', 'tg-hazards': 'setHazards',
-        'tg-surveillance': 'setSurveillance', 'tg-c2': 'setC2Servers', 'tg-case-countries': 'setCaseCountries'
+        'tg-surveillance': 'setSurveillance', 'tg-c2': 'setC2Servers', 'tg-infra': 'setInfrastructure', 'tg-case-countries': 'setCaseCountries'
     };
 
     function drawHazardPins(dataSource, hazards) {
@@ -5484,7 +5518,7 @@ window.tacticalGlobe = (function () {
         cyclone: 'TROPICAL CYCLONE', flood: 'FLOOD', volcano: 'VOLCANO', drought: 'DROUGHT', internet: 'INTERNET OUTAGE', airport: 'AIRPORT STATUS',
         landslide: 'LANDSLIDE', dust: 'DUST AND HAZE', ice: 'SEA AND LAKE ICE', travel: 'TRAVEL ADVICE', hotspot: 'FIRE HOTSPOTS',
         conflict: 'CONFLICT (REPORTED)', 'conflict-confirmed': 'CONFLICT (CONFIRMED)', humanitarian: 'HUMANITARIAN',
-        c2: 'BOTNET C2 SERVERS', 'case-country': 'MY CASE COUNTRIES'
+        c2: 'BOTNET C2 SERVERS', infrastructure: 'INFRASTRUCTURE', 'case-country': 'MY CASE COUNTRIES'
     };
 
     // Reuses the incident window (same chrome, same single-instance handling).
@@ -6571,6 +6605,8 @@ window.tacticalGlobe = (function () {
         setRailways: setRailways,
         setSubmarineCables: setSubmarineCables,
         setC2Servers: setC2Servers,
+        setInfrastructure: setInfrastructure,
+        clearInfrastructure: clearInfrastructure,
         clearC2Servers: clearC2Servers,
         setCaseCountries: setCaseCountries,
         clearCaseCountries: clearCaseCountries,
@@ -6807,7 +6843,7 @@ window.tacticalGlobe = (function () {
             'setFireHotspots', 'clearFireHotspots', 'setConflict', 'clearConflict',
             'setHumanitarian', 'clearHumanitarian', 'setWeatherSnapshot', 'focusLayer', 'splitSatelliteScene',
             'setPhoto', 'clearPhoto', 'setSurveillance', 'clearSurveillance', 'setRailways', 'setShadowBand', 'clearShadowBand',
-            'setSubmarineCables', 'clearSubmarineCables', 'setC2Servers', 'clearC2Servers',
+            'setSubmarineCables', 'clearSubmarineCables', 'setC2Servers', 'clearC2Servers', 'setInfrastructure', 'clearInfrastructure',
             'setCaseCountries', 'clearCaseCountries'
         ]);
 

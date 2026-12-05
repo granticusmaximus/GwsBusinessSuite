@@ -16,6 +16,10 @@ namespace GwsBusinessSuite.Infrastructure.Services;
 //   XposedOrNot api.xposedornot.com/v1/check-email/<email>: {"breaches": [[names]]}, 404 when none.
 //   keys.openpgp.org/vks/v1/by-email/<email>: 200 with a key, 404 without.
 //   Gravatar <md5>.json: 200 with a public profile, 404 without.
+//   GitHub (04-12-26, key-less, 10 searches a minute): search/users?q=<email> in:email for accounts
+//     that show the address, search/commits?q=author-email:<email> for public commits carrying it,
+//     users/<name> for a username's public profile.
+//   ORCID pub.orcid.org/v3.0/expanded-search/?q=email:<email>: researcher profiles listing it.
 //   WhatsMyName wmn-data.json (CC BY-SA 4.0, credited on the page): per site a check URL with
 //     {account}, and the status code and text that mean "account exists" (e_code/e_string) or
 //     "doesn't" (m_code/m_string). Checked ten at a time within a time budget; sites that refuse
@@ -78,6 +82,7 @@ public sealed class IdentityExposureService(
         bool? pgp = null;
         string? gravatar = null;
         IReadOnlyList<UsernameHit> accounts = [];
+        IReadOnlyList<FootprintHit> footprint = [];
         int checkedSites = 0, unknownSites = 0;
 
         if (entity.Kind == WatchedIdentityKinds.Email)
@@ -90,22 +95,117 @@ public sealed class IdentityExposureService(
             var usernameTask = System.Text.RegularExpressions.Regex.IsMatch(local, "^[A-Za-z0-9._-]{3,40}$")
                 ? Safe(() => CheckUsernameAsync(local, cancellationToken), "WhatsMyName", errors)
                 : Task.FromResult<UsernameScan?>(null);
-            await Task.WhenAll(breachTask, pgpTask, gravatarTask, usernameTask);
+            var githubTask = Safe(() => GitHubByEmailAsync(entity.Value, cancellationToken), "GitHub", errors);
+            var orcidTask = Safe(() => OrcidByEmailAsync(entity.Value, cancellationToken), "ORCID", errors);
+            await Task.WhenAll(breachTask, pgpTask, gravatarTask, usernameTask, githubTask, orcidTask);
+            footprint = [.. await githubTask ?? [], .. await orcidTask ?? []];
             breaches = await breachTask ?? [];
             pgp = await pgpTask;
             gravatar = await gravatarTask;
             if (await usernameTask is { } scan) (accounts, checkedSites, unknownSites) = (scan.Hits, scan.Checked, scan.Unknown);
         }
-        else if (await Safe(() => CheckUsernameAsync(entity.Value, cancellationToken), "WhatsMyName", errors) is { } scan)
+        else
         {
-            (accounts, checkedSites, unknownSites) = (scan.Hits, scan.Checked, scan.Unknown);
+            var scanTask = Safe(() => CheckUsernameAsync(entity.Value, cancellationToken), "WhatsMyName", errors);
+            var githubTask = Safe(() => GitHubProfileAsync(entity.Value, cancellationToken), "GitHub", errors);
+            await Task.WhenAll(scanTask, githubTask);
+            if (await scanTask is { } scan) (accounts, checkedSites, unknownSites) = (scan.Hits, scan.Checked, scan.Unknown);
+            footprint = await githubTask ?? [];
         }
 
         var score = ExposureScore.Compute(breaches.Count, accounts.Count, pgp == true, gravatar is not null);
         entity.LastCheckedAt = timeProvider.GetUtcNow();
         entity.LastScore = score;
         await dbContext.SaveChangesAsync(cancellationToken);
-        return new IdentityExposureReport(ToView(entity), score, breaches, pgp, gravatar, accounts, checkedSites, unknownSites, errors.Distinct().ToList());
+        return new IdentityExposureReport(ToView(entity), score, breaches, pgp, gravatar, accounts, checkedSites, unknownSites, errors.Distinct().ToList(), footprint);
+    }
+
+    private async Task<IReadOnlyList<FootprintHit>> GitHubByEmailAsync(string email, CancellationToken cancellationToken)
+    {
+        var hits = new List<FootprintHit>();
+        var users = await GitHubJsonAsync($"https://api.github.com/search/users?q={Uri.EscapeDataString(email + " in:email")}&per_page=5", cancellationToken);
+        if (users is not null) hits.AddRange(ParseGitHubUsers(users));
+        var commits = await GitHubJsonAsync($"https://api.github.com/search/commits?q={Uri.EscapeDataString("author-email:" + email)}&per_page=1", cancellationToken);
+        if (commits is not null && ParseCommitCount(commits) is { } count and > 0)
+            hits.Add(new FootprintHit("GitHub", $"In {count:N0} public commit{(count == 1 ? "" : "s")}", $"https://github.com/search?q={Uri.EscapeDataString("author-email:" + email)}&type=commits",
+                "Anyone can read the address in these commits' history"));
+        return hits;
+    }
+
+    private async Task<IReadOnlyList<FootprintHit>> GitHubProfileAsync(string username, CancellationToken cancellationToken)
+    {
+        if (!System.Text.RegularExpressions.Regex.IsMatch(username, "^[A-Za-z0-9-]{1,39}$")) return [];
+        var json = await GitHubJsonAsync($"https://api.github.com/users/{username}", cancellationToken);
+        return json is null ? [] : ParseGitHubProfile(json);
+    }
+
+    private async Task<string?> GitHubJsonAsync(string url, CancellationToken cancellationToken)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, url);
+        request.Headers.Accept.ParseAdd("application/vnd.github+json");
+        using var response = await httpClient.SendAsync(request, cancellationToken);
+        if (response.StatusCode == System.Net.HttpStatusCode.NotFound) return null;
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadAsStringAsync(cancellationToken);
+    }
+
+    private async Task<IReadOnlyList<FootprintHit>> OrcidByEmailAsync(string email, CancellationToken cancellationToken)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, $"https://pub.orcid.org/v3.0/expanded-search/?q={Uri.EscapeDataString("email:" + email)}&rows=5");
+        request.Headers.Accept.ParseAdd("application/json");
+        using var response = await httpClient.SendAsync(request, cancellationToken);
+        response.EnsureSuccessStatusCode();
+        return ParseOrcid(await response.Content.ReadAsStringAsync(cancellationToken));
+    }
+
+    internal static IReadOnlyList<FootprintHit> ParseGitHubUsers(string json)
+    {
+        using var doc = System.Text.Json.JsonDocument.Parse(json);
+        if (!doc.RootElement.TryGetProperty("items", out var items) || items.ValueKind != System.Text.Json.JsonValueKind.Array) return [];
+        return items.EnumerateArray()
+            .Where(u => u.TryGetProperty("login", out _) && u.TryGetProperty("html_url", out _))
+            .Select(u => new FootprintHit("GitHub", $"Account {u.GetProperty("login").GetString()} shows this address", u.GetProperty("html_url").GetString()!, "Public profile email"))
+            .ToList();
+    }
+
+    internal static int? ParseCommitCount(string json)
+    {
+        using var doc = System.Text.Json.JsonDocument.Parse(json);
+        return doc.RootElement.TryGetProperty("total_count", out var count) && count.TryGetInt32(out var n) ? n : null;
+    }
+
+    internal static IReadOnlyList<FootprintHit> ParseGitHubProfile(string json)
+    {
+        using var doc = System.Text.Json.JsonDocument.Parse(json);
+        var root = doc.RootElement;
+        string? Text(string name) => root.TryGetProperty(name, out var v) && v.ValueKind == System.Text.Json.JsonValueKind.String && !string.IsNullOrWhiteSpace(v.GetString()) ? v.GetString() : null;
+        if (Text("html_url") is not { } url) return [];
+        var details = new List<string>();
+        if (Text("name") is { } name) details.Add(name);
+        if (Text("company") is { } company) details.Add(company);
+        if (Text("location") is { } location) details.Add(location);
+        if (Text("email") is { } mail) details.Add($"shows {mail}");
+        if (Text("blog") is { } blog) details.Add(blog);
+        if (root.TryGetProperty("public_repos", out var repos) && repos.TryGetInt32(out var r)) details.Add($"{r} public repositories");
+        return [new FootprintHit("GitHub", $"Public profile {Text("login")}", url, details.Count > 0 ? string.Join(" · ", details) : null)];
+    }
+
+    internal static IReadOnlyList<FootprintHit> ParseOrcid(string json)
+    {
+        using var doc = System.Text.Json.JsonDocument.Parse(json);
+        if (!doc.RootElement.TryGetProperty("expanded-result", out var results) || results.ValueKind != System.Text.Json.JsonValueKind.Array) return [];
+        var hits = new List<FootprintHit>();
+        foreach (var r in results.EnumerateArray())
+        {
+            string? Text(string name) => r.TryGetProperty(name, out var v) && v.ValueKind == System.Text.Json.JsonValueKind.String ? v.GetString() : null;
+            if (Text("orcid-id") is not { } id) continue;
+            var who = string.Join(' ', new[] { Text("given-names"), Text("family-names") }.Where(p => !string.IsNullOrWhiteSpace(p)));
+            var institution = r.TryGetProperty("institution-name", out var inst) && inst.ValueKind == System.Text.Json.JsonValueKind.Array
+                ? string.Join(", ", inst.EnumerateArray().Select(i => i.GetString()).OfType<string>().Take(2)) : null;
+            hits.Add(new FootprintHit("ORCID", $"Researcher profile{(who.Length > 0 ? $" of {who}" : "")} lists this address", $"https://orcid.org/{id}",
+                string.IsNullOrWhiteSpace(institution) ? null : institution));
+        }
+        return hits;
     }
 
     public async Task<LookalikeReport> FindLookalikesAsync(string domain, CancellationToken cancellationToken = default)

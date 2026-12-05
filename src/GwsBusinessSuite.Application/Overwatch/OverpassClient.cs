@@ -31,7 +31,7 @@ public static class OverpassClient
                 using var response = await http.PostAsync(Endpoints[index], content, attempt.Token);
                 if (!response.IsSuccessStatusCode) continue;
                 var body = await response.Content.ReadAsStringAsync(attempt.Token);
-                if (!IsJson(body)) continue;
+                if (!IsJson(body) || ReportsError(body)) continue;
                 Volatile.Write(ref _preferred, index);
                 return body;
             }
@@ -41,6 +41,22 @@ public static class OverpassClient
             }
         }
         return null;
+    }
+
+    // Overpass answers a timeout or memory limit as JSON with no elements and a "remark" naming the
+    // error ("runtime error: Query timed out ..."); that's a failure, not an empty area.
+    public static bool ReportsError(string body)
+    {
+        try
+        {
+            using var doc = System.Text.Json.JsonDocument.Parse(body);
+            return doc.RootElement.TryGetProperty("remark", out var remark) && remark.ValueKind == System.Text.Json.JsonValueKind.String
+                && remark.GetString() is { } text && text.Contains("error", StringComparison.OrdinalIgnoreCase);
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            return true;
+        }
     }
 
     public static bool IsJson(string body)

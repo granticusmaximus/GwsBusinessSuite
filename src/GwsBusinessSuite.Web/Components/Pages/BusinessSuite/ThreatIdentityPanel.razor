@@ -76,6 +76,19 @@
                                         <div class="small text-break">@foreach (var (account, index) in report.Accounts.Select((a, i) => (a, i))) { @(index > 0 ? ", " : "")<a href="@account.Url" target="_blank" rel="noopener noreferrer">@account.Site</a> }</div>
                                     }
                                 }
+                                @if (report.Footprint is { Count: > 0 } footprint)
+                                {
+                                    <ul class="small mb-1 ps-3">
+                                        @foreach (var hit in footprint)
+                                        {
+                                            <li><strong>@hit.Source:</strong> <a href="@hit.Url" target="_blank" rel="noopener noreferrer">@hit.Title</a>@if (hit.Detail is { } detail) { <span class="text-secondary"> · @detail</span> }</li>
+                                        }
+                                    </ul>
+                                }
+                                else if (report.Footprint is not null)
+                                {
+                                    <div class="small text-secondary">Not found on GitHub@(report.Identity.Kind == "email" ? " or ORCID" : "").</div>
+                                }
                                 @if (report.Errors.Count > 0)
                                 {
                                     <div class="small text-secondary">@string.Join(" ", report.Errors)</div>

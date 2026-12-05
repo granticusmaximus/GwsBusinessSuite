@@ -1177,6 +1177,12 @@ public static class DependencyInjection
             client.Timeout = TimeSpan.FromSeconds(30);
             client.DefaultRequestHeaders.UserAgent.ParseAdd("GwsBusinessSuite-Overwatch/1.0 (+https://www.gwsapp.net)");
         }).AddHttpMessageHandler<RefusedHostPauseHandler>();
+        // Infrastructure: power lines, substations, plants, telecom masts, pipelines (OSM via Overpass), 04-12-26.
+        services.AddHttpClient<GwsBusinessSuite.Application.Overwatch.InfrastructureService>(client =>
+        {
+            client.Timeout = TimeSpan.FromSeconds(30);
+            client.DefaultRequestHeaders.UserAgent.ParseAdd("GwsBusinessSuite-Overwatch/1.0 (+https://www.gwsapp.net)");
+        }).AddHttpMessageHandler<RefusedHostPauseHandler>();
         // Submarine cables (TeleGeography's public cable map GeoJSON, key-less), 04-12-26.
         services.AddHttpClient<GwsBusinessSuite.Application.Overwatch.SubmarineCableService>(client =>
         {

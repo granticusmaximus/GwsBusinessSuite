@@ -165,6 +165,9 @@ public static class NativeOverwatchOperations
     // Botnet C2 servers by country (04-12-26).
     public const string SetC2Servers = "setC2Servers";
     public const string ClearC2Servers = "clearC2Servers";
+    // Infrastructure (04-12-26): sites as pins and lines as paths.
+    public const string SetInfrastructure = "setInfrastructure";
+    public const string ClearInfrastructure = "clearInfrastructure";
     public const string SetCaseCountries = "setCaseCountries";
     public const string ClearCaseCountries = "clearCaseCountries";
 
@@ -182,7 +185,7 @@ public static class NativeOverwatchOperations
         SetHazards, ClearHazards, SetShips, SetCoverageMarkers, ClearCoverageMarkers, SetRoute,
         ClearRoute, SetRouteHighlights, SetRouteConditions, SetStreetViewMarker, ClearStreetViewMarker, FocusLayer,
         SetPhoto, ClearPhoto, SplitSatelliteScene, SetSurveillance, ClearSurveillance, SetRailways, SetShadowBand, ClearShadowBand,
-        SetSubmarineCables, ClearSubmarineCables, SetC2Servers, ClearC2Servers, SetCaseCountries, ClearCaseCountries
+        SetSubmarineCables, ClearSubmarineCables, SetC2Servers, ClearC2Servers, SetInfrastructure, ClearInfrastructure, SetCaseCountries, ClearCaseCountries
     ];
 
     /// <summary>

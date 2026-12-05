@@ -21,6 +21,7 @@ public static class OverwatchLayerCatalog
         ("mapped surveillance", "OpenStreetMap volunteers (Overpass)"),
         ("submarine cables", "TeleGeography Submarine Cable Map (CC BY-NC-SA)"),
         ("botnet c2", "abuse.ch Feodo Tracker"),
+        ("infrastructure", "OpenStreetMap volunteers (Overpass)"),
         ("my case countries", "saved IP lookups in your Threat Intelligence cases"),
         ("humanitarian", "IFRC GO"),
         ("hazards", "USGS, NIFC, NOAA, GDACS, NASA EONET"),

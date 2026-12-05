@@ -38,6 +38,12 @@ public sealed class OverpassClientTests
     }
 
     [Theory]
+    [InlineData("""{"elements":[],"remark":"runtime error: Query timed out in \"query\" at line 1 after 26 seconds."}""", true)]
+    [InlineData("""{"elements":[{"type":"node"}]}""", false)]
+    [InlineData("""{"elements":[],"remark":"Note: results are limited"}""", false)]
+    public void ReportsError_CatchesAnErrorRemark(string body, bool expected) => OverpassClient.ReportsError(body).Should().Be(expected);
+
+    [Theory]
     [InlineData("  {\"elements\":[]}", true)]
     [InlineData("<?xml version=\"1.0\"?><html/>", false)]
     [InlineData("", false)]

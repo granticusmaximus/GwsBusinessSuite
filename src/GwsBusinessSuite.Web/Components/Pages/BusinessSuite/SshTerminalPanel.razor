@@ -6,6 +6,7 @@
 @inject ICurrentUserAccessor CurrentUserAccessor
 @inject IJSRuntime JS
 @inject ILogger<SshTerminalPanel> Logger
+@inject GwsBusinessSuite.Application.ThreatIntel.IThreatCaseService CaseService
 
 @if (ShowThreatTools)
 {
@@ -24,6 +25,32 @@
         }
         <span role="status" class="small">@_commandStatus</span>
     </div>
+    @* Passive lookups of a domain or IP from the web droplet (04-12-26): run in the open session,
+       or copied when none is open; the output since the last run can be saved to a case. *@
+    <div class="d-flex flex-wrap gap-2 align-items-center mb-2">
+        <input class="form-control form-control-sm w-auto" placeholder="example.com or 203.0.113.9" aria-label="Domain or IP to look up"
+               value="@_lookupTarget" @oninput="e => _lookupTarget = e.Value?.ToString() ?? string.Empty" />
+        @foreach (var command in GwsBusinessSuite.Application.ThreatIntel.TerminalCommands.For(_lookupTarget))
+        {
+            <button type="button" class="btn btn-sm btn-outline-primary" title="@command.Text" @onclick="() => RunLookupAsync(command)">@(_session is null ? "Copy" : "Run") @command.Label</button>
+        }
+        @if (!string.IsNullOrWhiteSpace(_lookupTarget) && GwsBusinessSuite.Application.ThreatIntel.TerminalCommands.For(_lookupTarget).Count == 0)
+        {
+            <span class="small text-secondary">Enter a plain domain or IP address.</span>
+        }
+    </div>
+    @if (_lastLookup is not null && _openCases.Count > 0)
+    {
+        <div class="d-flex flex-wrap gap-2 align-items-center mb-2">
+            <select class="form-select form-select-sm w-auto" aria-label="Case to save the output to" @bind="_caseChoice">
+                @foreach (var openCase in _openCases)
+                {
+                    <option value="@openCase.Id">@openCase.Title</option>
+                }
+            </select>
+            <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="SaveOutputToCaseAsync">Save "@_lastLookup.Label" output to case</button>
+        </div>
+    }
 }
 
 @if (FullScreen)
@@ -185,6 +212,55 @@ else
 
     [Parameter]
     public bool ShowThreatTools { get; set; }
+
+    private string _lookupTarget = string.Empty;
+    private GwsBusinessSuite.Application.ThreatIntel.TerminalCommands.Command? _lastLookup;
+    private readonly System.Text.StringBuilder _lookupOutput = new();
+    private IReadOnlyList<GwsBusinessSuite.Application.ThreatIntel.ThreatCaseSummary> _openCases = [];
+    private string _caseChoice = string.Empty;
+    private const int MaxCapturedOutput = 64 * 1024;
+
+    private async Task RunLookupAsync(GwsBusinessSuite.Application.ThreatIntel.TerminalCommands.Command command)
+    {
+        if (_session is null)
+        {
+            await CopyPassiveCommandAsync(command.Text);
+            return;
+        }
+        lock (_lookupOutput) _lookupOutput.Clear();
+        _lastLookup = command;
+        await _session.WriteAsync(System.Text.Encoding.UTF8.GetBytes(command.Text + "\n"));
+        _commandStatus = $"Running {command.Label}…";
+        await LoadOpenCasesAsync();
+    }
+
+    private async Task LoadOpenCasesAsync()
+    {
+        try
+        {
+            _openCases = (await CaseService.ListAsync(await CurrentUserNameAsync())).Where(c => c.Status == "open").ToList();
+            if (!_openCases.Any(c => c.Id.ToString() == _caseChoice)) _caseChoice = _openCases.FirstOrDefault()?.Id.ToString() ?? string.Empty;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            Logger.LogInformation(ex, "Couldn't list cases for the terminal");
+        }
+    }
+
+    // The output since the last run, without terminal colour and cursor codes, as a case note.
+    private async Task SaveOutputToCaseAsync()
+    {
+        if (_lastLookup is not { } lookup || !Guid.TryParse(_caseChoice, out var caseId)) return;
+        string text;
+        lock (_lookupOutput) text = System.Text.RegularExpressions.Regex.Replace(_lookupOutput.ToString(), @"\x1B\[[0-9;?]*[ -/]*[@-~]|\x1B\][^\x07]*\x07|\r", string.Empty).Trim();
+        if (text.Length == 0)
+        {
+            _commandStatus = "No output yet to save.";
+            return;
+        }
+        var saved = await CaseService.AddNoteAsync(caseId, $"Terminal: {lookup.Label} ({_lookupTarget.Trim()})", $"$ {lookup.Text}\n\n{text}", await CurrentUserNameAsync());
+        _commandStatus = saved is null ? "Couldn't save to that case." : "Saved to the case.";
+    }
 
     private static readonly (string Label, string Value)[] PassiveCommands =
         [("uptime", "uptime"), ("disk usage", "df -h"), ("failed services", "systemctl --no-pager --failed")];
@@ -348,6 +424,13 @@ else
 
     private void OnOutputReceived(byte[] data)
     {
+        if (_lastLookup is not null)
+        {
+            lock (_lookupOutput)
+            {
+                if (_lookupOutput.Length < MaxCapturedOutput) _lookupOutput.Append(System.Text.Encoding.UTF8.GetString(data));
+            }
+        }
         Logger.LogDebug("SSH output received: {ByteCount} bytes for {ElementId}.", data.Length, _terminalElementId);
         _ = InvokeAsync(async () =>
         {

@@ -29,6 +29,7 @@
 @inject ICurrentUserAccessor CurrentUserAccessor
 @inject NavigationManager Navigation
 @inject ILogger<ThreatIntelligence> Logger
+@inject GwsBusinessSuite.Application.Abstractions.IOllamaService Ollama
 
 <PageTitle>Threat Intelligence</PageTitle>
 
@@ -741,6 +742,9 @@
                                     <i class="bi bi-window" aria-hidden="true"></i> @(_websiteLoading ? "Checking the site…" : "Website report")
                                 </button>
                             }
+                            <button type="button" class="btn btn-sm btn-outline-secondary" disabled="@_explaining" @onclick="ExplainResultAsync">
+                                <i class="bi bi-stars" aria-hidden="true"></i> @(_explaining ? "Explaining…" : "Explain with AI")
+                            </button>
                             @if (current.ExportedWikiPageId is { } exportedId)
                             {
                                 <a class="btn btn-sm btn-outline-secondary" href="/admin/sentinel?page=@exportedId"><i class="bi bi-journal-text"></i> Open in Sentinel</a>
@@ -773,6 +777,19 @@
                     }
                 }
 
+                @if (_explaining)
+                {
+                    <LoadingIndicator Message="SentinelGPT is reading the result…" />
+                }
+                else if (_explanation is not null)
+                {
+                    <div class="card mb-2"><div class="card-body small threat-intel-explanation" role="status">
+                        <div class="d-flex justify-content-between align-items-baseline mb-1"><strong><i class="bi bi-stars" aria-hidden="true"></i> SentinelGPT's reading</strong>
+                            <button type="button" class="btn btn-link btn-sm p-0" @onclick="() => _explanation = null">Close</button></div>
+                        <div class="threat-intel-explanation-text">@_explanation</div>
+                        <div class="text-secondary mt-1">A model's reading of the sources above; check what it says against them.</div>
+                    </div></div>
+                }
                 @if (_caseMessage is not null && _currentInvestigation is not null)
                 {
                     <p class="small mb-2"><i class="bi bi-folder-check" aria-hidden="true"></i> @_caseMessage
@@ -1326,6 +1343,44 @@
     private DomainIntelResult? _investigateResult;
     private string? _investigationError;
     private ThreatInvestigationView? _currentInvestigation;
+    private bool _explaining;
+    private string? _explanation;
+
+    // "Explain with AI" (04-12-26, after OSINT Toolkit): the investigation as the Sentinel export
+    // writes it, read by SentinelGPT. A person's request, so it goes to the Mac first.
+    private const string ExplainSystem = """
+        You are a threat intelligence analyst. Explain this lookup to a small-business owner in plain
+        English, with these headings: What it is; How worried to be (none/low/medium/high, and why);
+        What to do next. Use only the evidence given. Say when sources disagree or didn't answer, and
+        never invent a verdict the sources don't support.
+        """;
+
+    private async Task ExplainResultAsync()
+    {
+        if (_currentInvestigation is not { } current) return;
+        _explaining = true;
+        _explanation = null;
+        StateHasChanged();
+        try
+        {
+            var snapshot = new ThreatInvestigationSnapshot(_investigateResult, _exposureResult, _investigatedCve, _matches, _network,
+                _investigatedExploits, _knownFile, _activity, _asn, _crypto, _website, _emailSecurity);
+            var markdown = ThreatInvestigationMarkdown.Build(current.Query, current.Summary, current.CreatedAt, current.CreatedBy, snapshot);
+            using var limit = new CancellationTokenSource(TimeSpan.FromMinutes(4));
+            _explanation = (await Ollama.GenerateAsync("sentinelgpt", ExplainSystem, markdown[..Math.Min(markdown.Length, 20_000)], limit.Token)).Trim();
+        }
+        catch (Exception ex) when (ex is not JSDisconnectedException)
+        {
+            Logger.LogInformation(ex, "Explaining a Threat Intelligence result failed");
+            _explanation = ex is OperationCanceledException
+                ? "SentinelGPT took too long (over 4 minutes). Try again."
+                : $"SentinelGPT couldn't answer: {ex.Message}";
+        }
+        finally
+        {
+            _explaining = false;
+        }
+    }
     private IReadOnlyList<IndicatorMatch> _matches = [];
     private bool _matchesChecked;
     private CveDetail? _investigatedCve;
