@@ -105,4 +105,24 @@ public sealed class MoreCameraSourcesTests
         SeattleTrafficCameraProvider.Parse(json, "Seattle DOT").Should().ContainSingle().Which.StreamUrl
             .Should().Be("https://www.seattle.gov/trafficcams/images/Fauntleroy_SW_Cloverdale_NS.jpg");
     }
+
+    [Fact]
+    public void OpenTrafficCamMap_TakesOnlyTheGapStates_FromAgencyServers()
+    {
+        const string json = """
+            {
+              "Ohio":{"Lucas":[{"description":"SR-2 at S Lightner Rd","latitude":41.50557,"longitude":-82.84921,"url":"https://itscameras.dot.state.oh.us:443/images/toledo/SR2-EB-WestSign.jpg","format":"IMAGE_STREAM"},
+                               {"description":"Elsewhere","latitude":41.5,"longitude":-82.8,"url":"https://evil.example/cam.jpg","format":"IMAGE_STREAM"}]},
+              "Tennessee":{"Knox":[{"description":"I-40/75 @ West Hills","latitude":35.928889,"longitude":-84.039167,"url":"https://mcleansfs1.us-east-1.skyvdn.com/rtplive/R1_010/playlist.m3u8","format":"M3U8"}]},
+              "Washington":{"King":[{"description":"Covered by WSDOT","latitude":47.6,"longitude":-122.3,"url":"https://images.wsdot.wa.gov/x.jpg","format":"IMAGE_STREAM"}]}
+            }
+            """;
+
+        var cameras = OpenTrafficCamMapProvider.Parse(json, "OpenTrafficCamMap");
+
+        cameras.Should().HaveCount(2);
+        cameras.Should().ContainSingle(c => c.Name == "Ohio: SR-2 at S Lightner Rd" && c.StreamUrl == "https://itscameras.dot.state.oh.us/images/toledo/SR2-EB-WestSign.jpg"
+            && c.StreamKind == CameraStreamKind.Snapshot);
+        cameras.Should().ContainSingle(c => c.Name.StartsWith("Tennessee:") && c.StreamKind == CameraStreamKind.Hls);
+    }
 }

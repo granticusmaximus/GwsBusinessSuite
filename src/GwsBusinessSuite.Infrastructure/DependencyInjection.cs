@@ -1799,6 +1799,13 @@ public static class DependencyInjection
             client.DefaultRequestHeaders.UserAgent.ParseAdd("GWSuite-Overwatch/1.0 (+https://grantwatson.dev)");
         });
         services.AddScoped<ICameraFeedProvider>(sp => sp.GetRequiredService<SeattleTrafficCameraProvider>());
+        services.AddHttpClient<OpenTrafficCamMapProvider>(client =>
+        {
+            client.BaseAddress = new Uri("https://raw.githubusercontent.com/");
+            client.Timeout = TimeSpan.FromSeconds(60);
+            client.DefaultRequestHeaders.UserAgent.ParseAdd("GWSuite-Overwatch/1.0 (+https://grantwatson.dev)");
+        });
+        services.AddScoped<ICameraFeedProvider>(sp => sp.GetRequiredService<OpenTrafficCamMapProvider>());
         services.AddHttpClient<LuxembourgCitaCameraProvider>(client =>
         {
             client.BaseAddress = new Uri("https://www.cita.lu/");
