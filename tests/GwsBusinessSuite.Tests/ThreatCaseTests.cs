@@ -63,6 +63,37 @@ public sealed class ThreatCaseTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task PublicProfile_RequiresAnOwnedIdentityAndCaseAndUsesExistingAnalysis()
+    {
+        var mine = await _service.CreateAsync("Mine", null, "grant");
+        var other = await _service.CreateAsync("Other", null, "someone-else");
+        var identity = new ThreatWatchIdentity
+        {
+            Value = "test-handle", Kind = WatchedIdentityKinds.Username, CreatedBy = "grant",
+            LastCheckedAt = new DateTimeOffset(2026, 12, 5, 10, 30, 0, TimeSpan.Zero),
+        };
+        _db.ThreatWatchIdentities.Add(identity);
+        await _db.SaveChangesAsync();
+
+        const string url = "https://gitlab.com/test-handle";
+        (await _service.AddPublicProfileAsync(other.Id, identity.Id, "GitLab", url, "grant")).Should().BeNull();
+        (await _service.AddPublicProfileAsync(other.Id, identity.Id, "GitLab", url, "someone-else")).Should().BeNull();
+        (await _service.AddPublicProfileAsync(mine.Id, identity.Id, "GitHub", url, "grant")).Should().BeNull();
+        (await _service.AddPublicProfileAsync(mine.Id, identity.Id, "GitLab", "https://gitlab.com/other-handle", "grant")).Should().BeNull();
+        (await _service.AddPublicProfileAsync(mine.Id, identity.Id, "GitLab", url + "?token=synthetic", "grant")).Should().BeNull();
+        var saved = await _service.AddPublicProfileAsync(mine.Id, identity.Id, "GitLab", url, "grant");
+        saved.Should().NotBeNull();
+        saved!.Body.Should().Contain("GitLab on 05-12-26 10:30 UTC");
+        (await _service.AddPublicProfileAsync(mine.Id, identity.Id, "GitLab", url, "grant")).Should().Be(saved);
+
+        var detail = (await _service.GetAsync(mine.Id, "grant"))!;
+        detail.Graph.Nodes.Should().ContainSingle(node => node.Label == url);
+        detail.Timeline.Should().ContainSingle(item => item.Title.Contains(url, StringComparison.Ordinal));
+        ThreatCaseAnalysis.BuildMarkdown(detail.Case, detail.Entries, detail.Links, detail.Graph, detail.Timeline, mask: true)
+            .Should().NotContain(url).And.Contain("IND-1");
+    }
+
+    [Fact]
     public async Task CaseCountryPins_CountEachOwnedCaseOnceAndExposeOnlyCountryHints()
     {
         var mine = await _service.CreateAsync("Private case title", null, "grant");
@@ -89,6 +120,9 @@ public sealed class ThreatCaseTests : IAsyncLifetime
         (await _service.ListCountryPinsAsync("someone-else")).Should().ContainSingle(p => p.Id == "case-country-CA");
         (await _service.ListCountryPinsAsync("admin")).Should().BeEmpty();
         (await _service.ListCountryPinsAsync("")).Should().BeEmpty();
+        var detail = await _service.GetAsync(mine.Id, "grant");
+        detail!.Countries.Should().ContainSingle(place => place.Code == "US" && place.IndicatorCount == 2);
+        (await _service.GetAsync(mine.Id, "someone-else")).Should().BeNull();
     }
 
     private Task<Guid> SaveIpWithCountryAsync(string address, string country) =>
