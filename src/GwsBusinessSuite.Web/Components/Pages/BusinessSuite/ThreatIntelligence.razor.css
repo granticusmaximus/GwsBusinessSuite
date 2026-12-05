@@ -318,7 +318,8 @@
     align-items: start;
 }
 
-.threat-intel-cve-input {
+.threat-intel-cve-input,
+.threat-intel ::deep .threat-intel-cve-input {
     flex: 1 1 12rem;
     max-width: 18rem;
 }
@@ -515,12 +516,15 @@
     }
 }
 
-.threat-intel-actor {
+/* ThreatAttackCard (a child component) uses these too. */
+.threat-intel-actor,
+.threat-intel ::deep .threat-intel-actor {
     padding: .5rem 0;
     border-top: 1px solid var(--civic-line);
 }
 
-.threat-intel-actor summary {
+.threat-intel-actor summary,
+.threat-intel ::deep .threat-intel-actor summary {
     min-height: 2.75rem;
     cursor: pointer;
 }

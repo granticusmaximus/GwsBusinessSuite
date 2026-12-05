@@ -89,18 +89,30 @@ public static class ThreatCaseAnalysis
         return events.OrderBy(e => e.At).ToList();
     }
 
-    public static string BuildMarkdown(ThreatCaseSummary @case, IReadOnlyList<ThreatCaseEntryView> entries, IReadOnlyList<ThreatCaseLinkView> links,
-        ThreatCaseGraph graph, IReadOnlyList<ThreatCaseEvent> timeline, bool mask)
+    // Each indicator's alias in a masked report, IND-1, IND-2... in the order they were added. Shared
+    // by every export (Sentinel, PDF, CSV, JSON, 04-12-26) so they mask the same way.
+    public static IReadOnlyDictionary<string, string> Aliases(IReadOnlyList<ThreatCaseEntryView> entries)
     {
         var aliases = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var indicatorEntries = entries.Where(e => e.Kind == "indicator").ToList();
         for (var i = 0; i < indicatorEntries.Count; i++) aliases[indicatorEntries[i].Title] = $"IND-{i + 1}";
-        string Show(string text)
-        {
-            if (!mask) return ThreatInvestigationMarkdown.Defang(text);
-            foreach (var (value, alias) in aliases.OrderByDescending(a => a.Key.Length)) text = text.Replace(value, alias, StringComparison.OrdinalIgnoreCase);
-            return text;
-        }
+        return aliases;
+    }
+
+    // Masked: every indicator replaced by its alias. Otherwise defanged, so nothing is clickable.
+    public static string Present(string text, IReadOnlyDictionary<string, string> aliases, bool mask)
+    {
+        if (!mask) return ThreatInvestigationMarkdown.Defang(text);
+        foreach (var (value, alias) in aliases.OrderByDescending(a => a.Key.Length)) text = text.Replace(value, alias, StringComparison.OrdinalIgnoreCase);
+        return text;
+    }
+
+    public static string BuildMarkdown(ThreatCaseSummary @case, IReadOnlyList<ThreatCaseEntryView> entries, IReadOnlyList<ThreatCaseLinkView> links,
+        ThreatCaseGraph graph, IReadOnlyList<ThreatCaseEvent> timeline, bool mask)
+    {
+        var aliases = Aliases(entries);
+        var indicatorEntries = entries.Where(e => e.Kind == "indicator").ToList();
+        string Show(string text) => Present(text, aliases, mask);
         var byId = entries.ToDictionary(e => e.Id);
 
         var md = new StringBuilder();

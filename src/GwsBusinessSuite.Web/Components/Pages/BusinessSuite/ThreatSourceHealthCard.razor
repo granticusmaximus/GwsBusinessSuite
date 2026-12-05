@@ -1,0 +1,47 @@
+@using GwsBusinessSuite.Application.ThreatIntel
+@inject ISourceHealthService SourceHealthService
+
+@* Threat Intelligence Toolbox: which sources answer right now (04-12-26). *@
+<div class="card">
+    <div class="card-header"><h2 class="threat-intel-card-title"><i class="bi bi-activity" aria-hidden="true"></i> Source health</h2></div>
+    <div class="card-body">
+        <button type="button" class="btn btn-sm btn-primary mb-2" disabled="@_checking" @onclick="CheckAsync">@(_checking ? "Checking…" : "Check now")</button>
+        @if (_checking)
+        {
+            <LoadingIndicator Message="Asking every source…" />
+        }
+        else if (_results is { } results)
+        {
+            <p class="small mb-1">@results.Count(r => r.Up) of @results.Count answering · checked @_checkedAt</p>
+            <ul class="list-unstyled small mb-0">
+                @foreach (var source in results.OrderBy(r => r.Up).ThenBy(r => r.Name))
+                {
+                    <li><i class="bi @(source.Up ? "bi-check-circle text-success" : "bi-x-circle text-danger")" aria-hidden="true"></i>
+                        <strong>@source.Name</strong> <span class="text-secondary">· @source.Used</span>
+                        @if (source.Up) { <span class="text-secondary"> · @source.Milliseconds ms</span> } else { <span> · @source.Problem</span> }</li>
+                }
+            </ul>
+        }
+        else
+        {
+            <p class="small text-secondary mb-0">Whether each public source answers now, so a missing result can be told from an outage.</p>
+        }
+    </div>
+</div>
+
+@code {
+    private bool _checking;
+    private IReadOnlyList<SourceHealth>? _results;
+    private string? _checkedAt;
+
+    private async Task CheckAsync()
+    {
+        _checking = true;
+        try
+        {
+            _results = await SourceHealthService.CheckAsync();
+            _checkedAt = DateTimeOffset.Now.ToGwsTime();
+        }
+        finally { _checking = false; }
+    }
+}

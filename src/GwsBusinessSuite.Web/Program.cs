@@ -891,6 +891,49 @@ app.MapGet("/admin/threat-intel/cases/{caseId:guid}/evidence/{entryId:guid}", as
     .RequireAuthorization("AdminOnly")
     .RequireRateLimiting("public-read");
 
+// Map pin photos and videos (04-12-26): only the pin's owner. Shown in the page, so served inline,
+// with nosniff and a locked-down CSP (only raster images and video are ever accepted).
+app.MapGet("/admin/overwatch/notes/{noteId:guid}/media/{mediaId:guid}", async (
+    Guid noteId,
+    Guid mediaId,
+    GwsBusinessSuite.Infrastructure.Services.MapNoteMediaService media,
+    HttpContext httpContext,
+    CancellationToken cancellationToken) =>
+{
+    var file = await media.OpenAsync(httpContext.User.Identity?.Name ?? string.Empty, noteId, mediaId, cancellationToken);
+    if (file is null) return Results.NotFound();
+    httpContext.Response.Headers["X-Content-Type-Options"] = "nosniff";
+    httpContext.Response.Headers["Content-Security-Policy"] = "default-src 'none'; sandbox";
+    return Results.File(file.Content, file.ContentType, enableRangeProcessing: true);
+})
+    .RequireAuthorization("AdminOnly");
+
+// Case report downloads (04-12-26): PDF, CSV or JSON, masked on request; only the case's owner.
+app.MapGet("/admin/threat-intel/cases/{caseId:guid}/report.{format}", async (
+    Guid caseId,
+    string format,
+    bool? masked,
+    GwsBusinessSuite.Application.ThreatIntel.IThreatCaseService cases,
+    HttpContext httpContext,
+    TimeProvider timeProvider,
+    CancellationToken cancellationToken) =>
+{
+    var username = httpContext.User.Identity?.Name ?? string.Empty;
+    if (format is not ("pdf" or "csv" or "json")) return Results.NotFound();
+    var detail = await cases.GetAsync(caseId, username, cancellationToken);
+    if (detail is null) return Results.NotFound();
+    var mask = masked ?? true;
+    var name = GwsBusinessSuite.Application.ThreatIntel.ThreatCaseReports.FileName(detail.Case, format);
+    return format switch
+    {
+        "pdf" => Results.File(GwsBusinessSuite.Infrastructure.Services.ThreatCasePdf.Render(detail, mask, username, timeProvider.GetUtcNow()), "application/pdf", name),
+        "csv" => Results.File(System.Text.Encoding.UTF8.GetPreamble().Concat(System.Text.Encoding.UTF8.GetBytes(GwsBusinessSuite.Application.ThreatIntel.ThreatCaseReports.Csv(detail, mask))).ToArray(), "text/csv", name),
+        _ => Results.File(System.Text.Encoding.UTF8.GetBytes(GwsBusinessSuite.Application.ThreatIntel.ThreatCaseReports.Json(detail, mask)), "application/json", name),
+    };
+})
+    .RequireAuthorization("AdminOnly")
+    .RequireRateLimiting("public-read");
+
 app.MapGet("/admin/sentinel/files/{id:guid}", async (
     Guid id,
     IAppDbContext dbContext,

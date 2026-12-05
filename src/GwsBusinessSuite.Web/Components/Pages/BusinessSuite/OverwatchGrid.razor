@@ -34,6 +34,7 @@
 @inject GwsBusinessSuite.Infrastructure.Services.WorldNewsService WorldNewsReads
 @inject GwsBusinessSuite.Infrastructure.Services.WorldNewsContextService NewsContext
 @inject GwsBusinessSuite.Infrastructure.Services.MapNoteService MapNotes
+@inject GwsBusinessSuite.Infrastructure.Services.MapNoteMediaService NoteMedia
 @inject GwsBusinessSuite.Application.LiveLayers.AircraftService AircraftService
 @inject GwsBusinessSuite.Application.RoadTraffic.HpmsRoadTrafficService RoadTrafficService
 @inject GwsBusinessSuite.Application.RoadTraffic.LiveRoadSpeedService LiveRoadSpeedService
@@ -932,6 +933,10 @@
             {
                 <div class="tg-briefing-text">@openNote.Body</div>
             }
+            @if (openNote.Owner == _username)
+            {
+                <OverwatchNoteMedia NoteId="openNote.Id" Username="@_username" CanEdit="false" />
+            }
             <div class="tg-favorites-empty">
                 @(openNote.Kind == GwsBusinessSuite.Infrastructure.Services.MapNoteKinds.Area ? "Area" : "Pin") · updated @openNote.UpdatedAt.ToLocalGwsDateTime()@(openNote.Owner != _username ? $" · shared by {openNote.Owner}" : "")
             </div>
@@ -1572,6 +1577,14 @@
                                     @foreach (var known in NoteCategories) { <option value="@known"></option> }
                                 </datalist>
                             </div>
+                            @if (draft.Id is { } savedNoteId)
+                            {
+                                <OverwatchNoteMedia NoteId="savedNoteId" Username="@_username" CanEdit="true" />
+                            }
+                            else
+                            {
+                                <div class="tg-favorites-empty">Save the note to add photos and videos.</div>
+                            }
                             <div class="tg-note-colors" role="radiogroup" aria-label="Colour">
                                 @foreach (var colour in GwsBusinessSuite.Infrastructure.Services.MapNoteService.Colors)
                                 {
@@ -3959,6 +3972,7 @@
     private async Task DeleteNoteAsync(GwsBusinessSuite.Infrastructure.Services.MapNoteView note)
     {
         await MapNotes.DeleteAsync(_username, note.Id);
+        await NoteMedia.DeleteAllAsync(_username, note.Id);
         _notes = (await MapNotes.ListAsync(_username)).ToList();
         if (_openNote?.Id == note.Id) _openNote = null;
         _noteMessage = $"Deleted \"{note.Title}\".";

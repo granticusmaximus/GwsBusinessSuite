@@ -1640,6 +1640,14 @@ html.gws-native-overwatch .tg-viewport::after {
 .tg-layer-row[data-tg-toggle="healthy"]::before { content: "\2713"; }
 .tg-layer-row[data-tg-toggle="live-video"]::before { content: "\25B6\FE0E"; }
 .tg-layer-row[data-tg-toggle="select"]::before { content: "\2B1A"; }
+/* The 04-12-26 layers. */
+.tg-layer-row[data-tg-toggle="cables"]::before { content: "\223F"; }
+.tg-layer-row[data-tg-toggle="c2"]::before { content: "\2316"; }
+.tg-layer-row[data-tg-toggle="case-countries"]::before { content: "\25A3"; }
+.tg-layer-row[data-tg-toggle="historical-imagery"]::before { content: "\29D6"; }
+.tg-layer-row[data-tg-toggle="infrastructure"]::before { content: "\23DA"; }
+.tg-layer-row[data-tg-toggle="railways"]::before { content: "\2263"; }
+.tg-layer-row[data-tg-toggle="surveillance"]::before { content: "\29BF"; }
 
 /* Floating bits keep to the free map area. Map controls sit bottom-right of it, as in Apple Maps. */
 .tg-stage,
