@@ -36,6 +36,15 @@ public sealed class RouteWatchServiceTests
         trip.Meters.Should().Be(761234.5);
     }
 
+    // BEST ORDER's as-typed length comes from a route asked for without its shape (live answer, 05-12-26).
+    [Fact]
+    public void ParseOsrmDistance_ReadsARouteWithoutGeometry()
+    {
+        RouteWatchService.ParseOsrmDistance("""{"code":"Ok","routes":[{"legs":[{"steps":[],"distance":221362}],"weight_name":"routability","distance":613317.9,"duration":29918.6}]}""")
+            .Should().Be(613317.9);
+        RouteWatchService.ParseOsrmDistance("""{"code":"NoRoute","routes":[]}""").Should().BeNull();
+    }
+
     [Theory]
     [InlineData("""{"code":"NoTrips"}""")]
     [InlineData("""{"code":"Ok","trips":[{"distance":1}],"waypoints":[{"waypoint_index":0},{"waypoint_index":0},{"waypoint_index":2}]}""")]

@@ -180,3 +180,25 @@ Phase 5 Overwatch (all items listed above). JARM is out (needs hand-built TLS Cl
   - [ ] Vision-model photo location: needs the vision model set in Settings → SentinelGPT;
     no local model answered to test it.
   - [ ] Installed MapKit interactions: on screen in the Mac app after `open gws`.
+
+## Gaps closed and end-to-end check (05-12-26, Claude)
+
+Gaps from the inventory, all built: Explain with AI (investigation results); case report PDF/CSV/JSON
+(ThreatCaseReports, ThreatCasePdf, /admin/threat-intel/cases/{id}/report.{format}); GitHub and ORCID
+footprint (IdentityExposureService); pin photos and videos (OverwatchMapNoteMedia, migration
+AddMapNoteMedia, MapNoteMediaService, Overwatch:NoteMediaPath, in backups); "open this spot in"
+(ExternalMapLinks); power & telecom layer from OSM via Overpass (InfrastructureService; OpenInfraMap's
+own tiles have no terms for other apps); terminal OSINT lookups with save-to-case (TerminalCommands,
+RDAP over curl since the droplet has no whois); ATT&CK technique lookup (AttackTechniqueService from
+the MISP galaxy); source health card (SourceHealthService). Overwatch layer rows all have glyphs
+(OverwatchLayerGlyphTests). Overpass failover also treats an error "remark" as a failure.
+
+Walked in a real browser against a disposable server with live data: CVSS, ATT&CK, source health
+(23/23), sanctions, threat actors, email analyzer, file metadata, Signals (news 53, MISP 25,
+ransomware 100), terminal lookups, Investigate + Explain with AI, GitHub footprint, case reports
+(PDF/CSV/JSON 200), pin photo upload and serving, open-in links; Overwatch cables (1,952), C2,
+mapped CCTV (802), power & telecom (769), railways, case countries, historical imagery, glyphs.
+Bugs it found and fixed: railways and Esri Wayback tiles blocked by CSP connect-src; ATT&CK parser
+expected "mitre-attack:" (real kill chains are "attack-<platform>:<tactic>"); BEST ORDER threw on the
+geometry-less as-typed route (ParseOsrmDistance). BEST ORDER's OSRM call fails TLS only under .NET on
+macOS (curl and the Linux droplet are fine; production has never logged an OSRM failure).

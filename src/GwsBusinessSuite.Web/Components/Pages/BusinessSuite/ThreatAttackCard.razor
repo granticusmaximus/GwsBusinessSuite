@@ -29,6 +29,10 @@
                 <details class="threat-intel-actor" open="@(results.Count == 1)">
                     <summary><span class="fw-semibold">@technique.Id @technique.Name</span>
                         <span class="small text-secondary">@string.Join(", ", technique.Tactics)</span></summary>
+                    @if (technique.Platforms is { Count: > 0 } platforms)
+                    {
+                        <p class="small text-secondary mb-1">Platforms: @string.Join(", ", platforms)</p>
+                    }
                     <p class="small mb-1">@technique.Description</p>
                     <a class="small" href="@technique.Url" target="_blank" rel="noopener noreferrer">On attack.mitre.org</a>
                 </details>

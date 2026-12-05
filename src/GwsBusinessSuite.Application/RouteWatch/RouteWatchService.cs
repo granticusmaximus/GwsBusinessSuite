@@ -185,15 +185,27 @@ public sealed class RouteWatchService(
         {
             var tripJson = await httpClient.GetStringAsync($"{OsrmTripUrl}{coordinates}?source=first&destination=last&roundtrip=false&overview=false", cancellationToken);
             var routeJson = await httpClient.GetStringAsync($"{OsrmRouteOnlyUrl}{coordinates}?overview=false", cancellationToken);
-            if (ParseOsrmTripOrder(tripJson, names.Count) is not { } trip || ParseOsrmRoute(routeJson) is not { } asTyped)
+            // overview=false: the as-typed route only needs its length, not its shape (05-12-26: the
+            // full route parser needs a geometry and threw here, so BEST ORDER always failed).
+            if (ParseOsrmTripOrder(tripJson, names.Count) is not { } trip || ParseOsrmDistance(routeJson) is not { } asTypedMeters)
                 return StopOrderResult.Failed(names, "No drivable order was found for those stops.");
-            return new StopOrderResult(trip.Order.Select(i => names[i]).ToList(), asTyped.Meters / 1609.344, trip.Meters / 1609.344, null);
+            return new StopOrderResult(trip.Order.Select(i => names[i]).ToList(), asTypedMeters / 1609.344, trip.Meters / 1609.344, null);
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException && !cancellationToken.IsCancellationRequested)
         {
             logger.LogWarning(ex, "Route watch: OSRM trip ordering failed");
             return StopOrderResult.Failed(names, "The routing service didn't answer. Try again in a moment.");
         }
+    }
+
+    // An OSRM route's length in metres (routes[0].distance), or null when there's no route.
+    public static double? ParseOsrmDistance(string json)
+    {
+        using var doc = JsonDocument.Parse(json);
+        var root = doc.RootElement;
+        if (!root.TryGetProperty("code", out var code) || code.GetString() != "Ok") return null;
+        if (!root.TryGetProperty("routes", out var routes) || routes.ValueKind != JsonValueKind.Array || routes.GetArrayLength() == 0) return null;
+        return routes[0].TryGetProperty("distance", out var distance) && distance.TryGetDouble(out var meters) ? meters : null;
     }
 
     // OSRM trip: waypoints[i].waypoint_index is input i's place in the trip. Returns the input
