@@ -348,12 +348,26 @@ public sealed class FailoverOllamaService(
         IReadOnlyList<OllamaToolDefinition>? tools = null, CancellationToken ct = default) =>
         MacFirstAsync("chat", model, (ollama, token) => ollama.ChatAsync(model, messages, tools, token), ct);
 
-    // The Mac does the work and the droplet is only the backup (Grant, 19-11-26). Every request
-    // but embeddings starts on the Mac while it's up. From 15-11 small requests, SentinelGPT's first
-    // chat round and Trend Research started on the droplet instead; a busy droplet doesn't fail, it
-    // crawls (3 tokens/s) while the Mac sat idle. There's no way left to ask for the droplet first.
+    // The Mac does the work and the droplet is only the backup (Grant, 19-11-26) for what a person
+    // asks for. Background work (inside OllamaWorkloadScheduler.UseBackgroundPriority(): news and
+    // World News summaries, Civic Watch, automations, indexing) goes to the droplet first since
+    // 04-12-26 (Grant), so the Mac's Ollama only starts when someone uses it (it's on demand and
+    // stops when idle, scripts/ollama-power-gate.py). If the droplet can't answer (a model it lacks,
+    // say), the Mac does it. Embeddings always run on the droplet.
     private async Task<T> MacFirstAsync<T>(string operation, string model, Func<IOllamaService, CancellationToken, Task<T>> call, CancellationToken ct)
     {
+        if (OllamaWorkloadScheduler.AmbientIsBackground)
+        {
+            try
+            {
+                return await TimedAsync(operation, model, OllamaMachines.Droplet, () => call(secondary, ct), ct);
+            }
+            catch (Exception ex) when (!ct.IsCancellationRequested && monitor.PrimaryUp && ex is not NotSupportedException)
+            {
+                logger.LogInformation(ex, "The droplet couldn't do background {Operation} with {Model}; the Mac does it", operation, model);
+                return await TimedAsync(operation, model, OllamaMachines.Mac, () => call(primary, ct), ct);
+            }
+        }
         if (monitor.PrimaryUp)
         {
             using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, monitor.PrimaryLostToken);
@@ -404,7 +418,8 @@ public sealed class FailoverOllamaService(
         Func<IOllamaService, CancellationToken, IAsyncEnumerable<string>> call,
         [EnumeratorCancellation] CancellationToken ct = default)
     {
-        if (monitor.PrimaryUp)
+        // Background streams go to the droplet as MacFirstAsync does (04-12-26).
+        if (monitor.PrimaryUp && !OllamaWorkloadScheduler.AmbientIsBackground)
         {
             using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, monitor.PrimaryLostToken);
             linked.CancelAfter(_primaryResponseTimeout);

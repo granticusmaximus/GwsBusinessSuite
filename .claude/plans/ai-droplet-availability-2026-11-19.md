@@ -99,3 +99,18 @@ Grant: "build a way to work the Ollama droplet to do better and be available", a
 - [x] Focused tests pass (23/23). `./scripts/verify-release.sh` is `PARTIAL`: all local checks
       passed, including the Release build and full automated suite; deployed and responsive
       targets were not supplied.
+
+## 04-12-26 (Grant): background work on the droplet, the Mac on demand
+
+- Cause of the droplet's hangs: Ollama was OOM-killed 171 times in 26 days (systemd
+  `Failed with result 'oom-kill'`; the watchdog logged no restarts). The production default model
+  (SiteSettings.OllamaModelOverride) was `llama3.2` while SentinelGPT uses `sentinelgpt`, so both
+  chat models (~3.5 GB each at 8K context) loaded under KEEP_ALIVE=-1 and passed MemoryMax=7G.
+  Fixed: OllamaModelOverride set to `sentinelgpt` in production; llama3.2 unloaded (3.8 GB now).
+- Routing (FailoverOllamaService): work inside OllamaWorkloadScheduler.UseBackgroundPriority()
+  goes to the droplet first (the Mac covers it if the droplet can't answer); a person's requests
+  stay Mac first. Test: OllamaFailoverTests.BackgroundWork_ShouldGoToTheDropletFirst_WithTheMacAsItsBackup.
+- Mac gate (scripts/ollama-power-gate.py): battery no longer pauses it (Low Power Mode still does);
+  Ollama starts on a real request and stops after 3 idle minutes; health checks don't start it.
+  Log: ~/Library/Logs/GWS Business Suite/ollama-gate.log. Camera Watch (moondream, every 10 min)
+  is the one recurring job left on the Mac.
