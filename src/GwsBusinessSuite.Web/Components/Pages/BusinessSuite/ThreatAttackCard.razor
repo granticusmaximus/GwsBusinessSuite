@@ -1,0 +1,58 @@
+@using GwsBusinessSuite.Application.ThreatIntel
+@inject IAttackTechniqueService Techniques
+
+@* Threat Intelligence Toolbox: MITRE ATT&CK technique lookup (04-12-26). *@
+<div class="card">
+    <div class="card-header"><h2 class="threat-intel-card-title"><i class="bi bi-diagram-3" aria-hidden="true"></i> ATT&amp;CK technique lookup</h2></div>
+    <div class="card-body">
+        <form class="d-flex flex-wrap gap-2 mb-2" @onsubmit="SearchAsync">
+            <input class="form-control threat-intel-cve-input" placeholder="T1059, phishing, credential dumping…" aria-label="ATT&amp;CK technique ID or name"
+                   value="@_query" @oninput="e => _query = e.Value?.ToString() ?? string.Empty" />
+            <button type="submit" class="btn btn-primary" disabled="@(_loading || string.IsNullOrWhiteSpace(_query))">Look up</button>
+        </form>
+        @if (_loading)
+        {
+            <LoadingIndicator Message="Searching MITRE ATT&CK…" />
+        }
+        else if (_error is not null)
+        {
+            <p class="small text-secondary mb-0">@_error</p>
+        }
+        else if (_results is { Count: 0 })
+        {
+            <p class="small text-secondary mb-0">No enterprise technique by that ID or name.</p>
+        }
+        else if (_results is { } results)
+        {
+            @foreach (var technique in results)
+            {
+                <details class="threat-intel-actor" open="@(results.Count == 1)">
+                    <summary><span class="fw-semibold">@technique.Id @technique.Name</span>
+                        <span class="small text-secondary">@string.Join(", ", technique.Tactics)</span></summary>
+                    <p class="small mb-1">@technique.Description</p>
+                    <a class="small" href="@technique.Url" target="_blank" rel="noopener noreferrer">On attack.mitre.org</a>
+                </details>
+            }
+        }
+        else
+        {
+            <p class="small text-secondary mb-0">What a technique is, which tactics it serves, and MITRE's page for detection and mitigation.</p>
+        }
+    </div>
+</div>
+
+@code {
+    private string _query = string.Empty;
+    private bool _loading;
+    private string? _error;
+    private IReadOnlyList<AttackTechnique>? _results;
+
+    private async Task SearchAsync()
+    {
+        _loading = true;
+        _error = null;
+        try { _results = await Techniques.SearchAsync(_query); }
+        catch (HttpRequestException ex) { _error = ex.Message; _results = null; }
+        finally { _loading = false; }
+    }
+}

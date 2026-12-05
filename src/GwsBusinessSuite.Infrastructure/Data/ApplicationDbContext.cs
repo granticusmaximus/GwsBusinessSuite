@@ -170,6 +170,7 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
     public DbSet<OverwatchIncidentSighting> OverwatchIncidentSightings => Set<OverwatchIncidentSighting>();
     public DbSet<OverwatchBriefingSubscription> OverwatchBriefingSubscriptions => Set<OverwatchBriefingSubscription>();
     public DbSet<OverwatchMapNote> OverwatchMapNotes => Set<OverwatchMapNote>();
+    public DbSet<OverwatchMapNoteMedia> OverwatchMapNoteMedia => Set<OverwatchMapNoteMedia>();
     public DbSet<UserShortcut> UserShortcuts => Set<UserShortcut>();
     public DbSet<AdminListView> AdminListViews => Set<AdminListView>();
     public DbSet<UserPreference> UserPreferences => Set<UserPreference>();
@@ -598,6 +599,10 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
         modelBuilder.Entity<SentinelQuestion>().Property(x => x.Question).HasMaxLength(500);
         modelBuilder.Entity<SentinelQuestion>().Property(x => x.Terms).HasMaxLength(300);
         modelBuilder.Entity<OverwatchMapNote>().HasIndex(x => x.Username);
+        modelBuilder.Entity<OverwatchMapNoteMedia>().HasIndex(x => new { x.NoteId, x.Username });
+        modelBuilder.Entity<OverwatchMapNoteMedia>().Property(x => x.FileName).HasMaxLength(255);
+        modelBuilder.Entity<OverwatchMapNoteMedia>().Property(x => x.ContentType).HasMaxLength(100);
+        modelBuilder.Entity<OverwatchMapNoteMedia>().Property(x => x.Sha256).HasMaxLength(64);
         modelBuilder.Entity<UserShortcut>().HasIndex(x => new { x.Username, x.Kind, x.Url }).IsUnique();
         modelBuilder.Entity<UserShortcut>().Property(x => x.Url).HasMaxLength(500);
         modelBuilder.Entity<UserShortcut>().Property(x => x.Title).HasMaxLength(200);

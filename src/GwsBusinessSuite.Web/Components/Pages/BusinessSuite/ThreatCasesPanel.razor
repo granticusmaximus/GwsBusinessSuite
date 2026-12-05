@@ -58,6 +58,10 @@
                             <label class="form-check-label small" for="ti-case-mask">Mask indicators</label>
                         </div>
                         <button type="button" class="btn btn-sm btn-outline-primary" disabled="@_busy" @onclick="ExportAsync"><i class="bi bi-journal-plus" aria-hidden="true"></i> Export to Sentinel</button>
+                        @foreach (var format in new[] { "pdf", "csv", "json" })
+                        {
+                            <a class="btn btn-sm btn-outline-secondary" href="admin/threat-intel/cases/@detail.Case.Id/report.@format?masked=@(_mask ? "true" : "false")" download>@format.ToUpperInvariant()</a>
+                        }
                         @if (detail.Case.ExportedWikiPageId is { } pageId)
                         {
                             <a class="btn btn-sm btn-outline-secondary" href="admin/sentinel?page=@pageId">Open in Sentinel</a>

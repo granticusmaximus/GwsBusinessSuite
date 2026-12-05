@@ -1035,6 +1035,7 @@ public static class DependencyInjection
         services.AddScoped<OverwatchBriefingService>();
         services.AddHostedService<OverwatchBriefingBackgroundService>();
         services.AddScoped<MapNoteService>();
+        services.AddScoped<MapNoteMediaService>();
         // Overwatch incident report PDF (QuestPDF); its own client fetches Esri's key-less static map export.
         services.AddHttpClient<IncidentReportService>(client =>
         {
@@ -1353,6 +1354,12 @@ public static class DependencyInjection
         services.AddHttpClient<ICryptoAddressService, CryptoAddressService>(client => ThreatIntelClient(client, TimeSpan.FromSeconds(20)))
             .AddHttpMessageHandler<RefusedHostPauseHandler>();
         services.AddHttpClient<IOrganisationIntelService, OrganisationIntelService>(client => ThreatIntelClient(client, TimeSpan.FromSeconds(20)))
+            .AddHttpMessageHandler<RefusedHostPauseHandler>();
+        // Source health: one small request to each key-less Threat Intel source, 04-12-26.
+        services.AddHttpClient<ISourceHealthService, SourceHealthService>(client => ThreatIntelClient(client, TimeSpan.FromSeconds(15)))
+            .AddHttpMessageHandler<RefusedHostPauseHandler>();
+        // MITRE ATT&CK techniques from the MISP galaxy (key-less), 04-12-26.
+        services.AddHttpClient<IAttackTechniqueService, AttackTechniqueService>(client => ThreatIntelClient(client, TimeSpan.FromSeconds(30)))
             .AddHttpMessageHandler<RefusedHostPauseHandler>();
         services.AddHttpClient<IThreatActorService, ThreatActorService>(client => ThreatIntelClient(client, TimeSpan.FromSeconds(30)))
             .AddHttpMessageHandler<RefusedHostPauseHandler>();

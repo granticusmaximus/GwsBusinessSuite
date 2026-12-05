@@ -100,6 +100,7 @@ public interface IAppDbContext : IAsyncDisposable
     DbSet<OverwatchIncidentSighting> OverwatchIncidentSightings { get; }
     DbSet<OverwatchBriefingSubscription> OverwatchBriefingSubscriptions { get; }
     DbSet<OverwatchMapNote> OverwatchMapNotes { get; }
+    DbSet<OverwatchMapNoteMedia> OverwatchMapNoteMedia { get; }
     DbSet<UserShortcut> UserShortcuts { get; }
     DbSet<AdminListView> AdminListViews { get; }
     DbSet<UserPreference> UserPreferences { get; }

@@ -1,0 +1,89 @@
+@using GwsBusinessSuite.Infrastructure.Services
+@inject MapNoteMediaService Media
+@inject ILogger<OverwatchNoteMedia> Logger
+
+@* Photos and videos on a map pin (04-12-26, after Urban Explorer). Only the pin's owner sees them. *@
+<div class="note-media">
+    @if (_items.Count > 0)
+    {
+        <div class="note-media-grid">
+            @foreach (var item in _items)
+            {
+                var url = $"admin/overwatch/notes/{NoteId}/media/{item.Id}";
+                <figure class="note-media-item">
+                    @if (item.IsVideo)
+                    {
+                        <video src="@url" controls preload="metadata" aria-label="@item.FileName"></video>
+                    }
+                    else
+                    {
+                        <a href="@url" target="_blank" rel="noopener"><img src="@url" alt="@item.FileName" loading="lazy" /></a>
+                    }
+                    @if (CanEdit)
+                    {
+                        <button type="button" class="note-media-remove" aria-label="@($"Remove {item.FileName}")" @onclick="() => RemoveAsync(item)">&times;</button>
+                    }
+                </figure>
+            }
+        </div>
+    }
+    @if (CanEdit)
+    {
+        <label class="note-media-add">@(_busy ? "ADDING…" : $"+ PHOTO OR VIDEO ({_items.Count}/{MapNoteMediaService.MaxPerNote})")
+            <InputFile accept="image/jpeg,image/png,image/webp,image/gif,image/heic,video/mp4,video/quicktime,video/webm" multiple OnChange="AddAsync" disabled="@(_busy || _items.Count >= MapNoteMediaService.MaxPerNote)" class="note-media-input" />
+        </label>
+    }
+    @if (_message is not null)
+    {
+        <div class="note-media-message" role="status">@_message</div>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public Guid NoteId { get; set; }
+    [Parameter, EditorRequired] public string Username { get; set; } = string.Empty;
+    [Parameter] public bool CanEdit { get; set; }
+
+    private IReadOnlyList<MapNoteMediaView> _items = [];
+    private Guid _loadedFor;
+    private bool _busy;
+    private string? _message;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (_loadedFor == NoteId) return;
+        _loadedFor = NoteId;
+        _message = null;
+        _items = await Media.ListAsync(Username, NoteId);
+    }
+
+    private async Task AddAsync(InputFileChangeEventArgs e)
+    {
+        _busy = true;
+        _message = null;
+        try
+        {
+            foreach (var file in e.GetMultipleFiles(MapNoteMediaService.MaxPerNote))
+            {
+                await using var stream = file.OpenReadStream(MapNoteMediaService.MaxBytes);
+                await Media.AddAsync(Username, NoteId, file.Name, stream);
+            }
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or IOException)
+        {
+            _message = ex.Message.Contains("exceeds the maximum", StringComparison.OrdinalIgnoreCase)
+                ? $"Photos and videos are limited to {MapNoteMediaService.MaxBytes / 1024 / 1024} MB each." : ex.Message;
+        }
+        finally
+        {
+            _items = await Media.ListAsync(Username, NoteId);
+            _busy = false;
+        }
+    }
+
+    private async Task RemoveAsync(MapNoteMediaView item)
+    {
+        await Media.DeleteAsync(Username, NoteId, item.Id);
+        _items = await Media.ListAsync(Username, NoteId);
+    }
+}

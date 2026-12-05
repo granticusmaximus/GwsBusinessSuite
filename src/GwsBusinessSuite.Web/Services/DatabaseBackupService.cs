@@ -101,6 +101,10 @@ public sealed class DatabaseBackupService(
             var evidencePath = configuration["ThreatIntel:EvidencePath"] ?? "/app/data/threat-evidence";
             if (Directory.Exists(evidencePath))
                 CopyDirectory(evidencePath, System.IO.Path.Combine(workingDirectory, "threat-evidence"));
+            // Map pin photos and videos (04-12-26): files only, like case evidence.
+            var noteMediaPath = configuration["Overwatch:NoteMediaPath"] ?? "/app/data/note-media";
+            if (Directory.Exists(noteMediaPath))
+                CopyDirectory(noteMediaPath, System.IO.Path.Combine(workingDirectory, "note-media"));
             foreach (var mediaFolder in new[] { "originals", "thumbs" })
             {
                 var source = System.IO.Path.Combine(_options.MediaPath, mediaFolder);

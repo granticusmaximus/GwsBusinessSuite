@@ -104,6 +104,19 @@ public sealed class OverwatchBriefingSubscription : AuditableEntity
 // Overwatch map notes (MapNoteService): a pin or a drawn area with a title and note, saved per
 // user. ShareKey is set only once the owner shares it; the link carries it, so other signed-in
 // admins can open that one note read-only without seeing the rest.
+// A photo or video attached to a map pin (04-12-26, after Urban Explorer). The file is kept outside
+// the public folders (Overwatch:NoteMediaPath) and only the pin's owner can open it.
+public sealed class OverwatchMapNoteMedia : AuditableEntity
+{
+    public Guid NoteId { get; set; }
+    public required string Username { get; set; }
+    public required string FileName { get; set; }
+    public required string ContentType { get; set; }
+    public long SizeBytes { get; set; }
+    public required string Sha256 { get; set; }
+    public required string StoragePath { get; set; }
+}
+
 public sealed class OverwatchMapNote : AuditableEntity
 {
     public required string Username { get; set; }
