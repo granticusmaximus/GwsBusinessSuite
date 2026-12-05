@@ -40,7 +40,14 @@ public sealed class StandaloneNavigationBrowserTests(PlaywrightBrowserFixture fi
                 await route.FulfillAsync(new()
                 {
                     ContentType = "application/javascript",
-                    Body = "window.Blazor = { navigateTo: target => location.assign(target) };"
+                    Body = """
+                        const probeNavigateTo = target => location.assign(target);
+                        window.Blazor = { navigateTo: probeNavigateTo };
+                        document.addEventListener('DOMContentLoaded', () => {
+                            if (window.Blazor.navigateTo !== probeNavigateTo)
+                                document.body.dataset.blazorGuardReady = location.pathname;
+                        }, { once: true });
+                        """
                 });
                 return;
             }
@@ -100,13 +107,14 @@ public sealed class StandaloneNavigationBrowserTests(PlaywrightBrowserFixture fi
     public async Task Standalone_BlazorBrowserApiFiltersRoutesBeforeDelegating(string workspace, string allowed, string blocked)
     {
         await using var page = await OpenAsync(workspace);
+        await Expect(page.Locator("body")).ToHaveAttributeAsync("data-blazor-guard-ready", new Uri(page.Url).AbsolutePath);
         var original = page.Url;
         await page.EvaluateAsync("target => window.Blazor.navigateTo(target)", blocked);
         await Expect(page.Locator("#gws-standalone-notice")).ToBeVisibleAsync();
         page.Url.Should().Be(original);
         await page.EvaluateAsync("target => window.Blazor.navigateTo(target)", allowed);
         await Expect(page).ToHaveURLAsync($"http://localhost{allowed}");
-        await page.WaitForLoadStateAsync(LoadState.DOMContentLoaded);
+        await Expect(page.Locator("body")).ToHaveAttributeAsync("data-blazor-guard-ready", allowed.Split('?', 2)[0]);
         await page.EvaluateAsync("() => window.Blazor.navigateTo('/admin/login')");
         await Expect(page).ToHaveURLAsync("http://localhost/admin/login");
     }
