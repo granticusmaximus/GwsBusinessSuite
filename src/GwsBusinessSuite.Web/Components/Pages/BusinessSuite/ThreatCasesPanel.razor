@@ -88,43 +88,7 @@
                         <p class="small">@detail.Case.Description</p>
                     }
 
-                    <h3 class="h6">Connections</h3>
-                    @if (detail.Graph.Nodes.Count == 0)
-                    {
-                        <p class="small text-secondary">Add lookups from Investigate ("Add to case") and their connections appear here.</p>
-                    }
-                    else
-                    {
-                        <svg class="threat-cases-graph" viewBox="0 0 640 @GraphHeight" role="img" aria-label="Link graph of @detail.Graph.Nodes.Count indicators and @detail.Graph.Edges.Count connections">
-                            @foreach (var edge in detail.Graph.Edges)
-                            {
-                                var (x1, y1) = Position(detail.Graph, edge.From);
-                                var (x2, y2) = Position(detail.Graph, edge.To);
-                                <line x1="@F(x1)" y1="@F(y1)" x2="@F(x2)" y2="@F(y2)" class="threat-cases-edge"><title>@edge.Relation</title></line>
-                            }
-                            @foreach (var node in detail.Graph.Nodes)
-                            {
-                                var (x, y) = Position(detail.Graph, node.EntryId);
-                                <g class="threat-cases-node is-@KindClass(node.Kind)">
-                                    <circle cx="@F(x)" cy="@F(y)" r="9"><title>@node.Label (@node.Kind)</title></circle>
-                                    @SvgLabel(x, y + 24, Shorten(node.Label))
-                                </g>
-                            }
-                        </svg>
-                        @if (detail.Graph.Edges.Count > 0)
-                        {
-                            <ul class="small threat-cases-relations">
-                                @foreach (var edge in detail.Graph.Edges)
-                                {
-                                    <li>@Label(detail, edge.From) <span class="text-secondary">@edge.Relation</span> @Label(detail, edge.To)</li>
-                                }
-                            </ul>
-                        }
-                        else
-                        {
-                            <p class="small text-secondary">No connections found between these indicators yet.</p>
-                        }
-                    }
+                    <ThreatCaseConnections @key="detail.Case.Id" Detail="@detail" Busy="@_busy" Link="LinkFromGraphAsync" />
 
                     <h3 class="h6 mt-3">Indicators</h3>
                     @{ var indicators = detail.Entries.Where(e => e.Kind == "indicator").ToList(); }
@@ -161,25 +125,36 @@
                     @foreach (var hypothesis in hypotheses)
                     {
                         var hypothesisLinks = detail.Links.Where(l => l.HypothesisId == hypothesis.Id).ToList();
-                        <div class="threat-cases-hypothesis">
-                            <div class="d-flex flex-wrap justify-content-between gap-2 align-items-center">
-                                <span class="fw-semibold">@hypothesis.Title</span>
-                                <select class="form-select form-select-sm w-auto" aria-label="Verdict for @hypothesis.Title" value="@(hypothesis.Verdict ?? "open")"
-                                        @onchange='e => SetVerdictAsync(hypothesis.Id, e.Value?.ToString() ?? "open")'>
-                                    <option value="open">Open</option>
-                                    <option value="supported">Supported</option>
-                                    <option value="refuted">Refuted</option>
-                                </select>
-                            </div>
-                            <div class="small text-secondary">@hypothesisLinks.Count(l => l.Supports) for · @hypothesisLinks.Count(l => !l.Supports) against</div>
-                            <ul class="small mb-1">
-                                @foreach (var link in hypothesisLinks)
+                        var verdict = hypothesis.Verdict ?? ThreatCaseVerdicts.Open;
+                        var draft = GetVerdictDraft(hypothesis.Id, verdict, hypothesis.Body);
+                        <section class="threat-cases-hypothesis" @key="hypothesis.Id">
+                            <h4 class="h6 text-break">@hypothesis.Title</h4>
+                            <p class="small text-secondary">Current verdict · @verdict</p>
+                            <div class="threat-cases-evidence-columns">
+                                @foreach (var supports in new[] { true, false })
                                 {
-                                    <li><span class="badge @(link.Supports ? "bg-success-subtle text-success-emphasis" : "bg-danger-subtle text-danger-emphasis")">@(link.Supports ? "For" : "Against")</span>
-                                        @Label(detail, link.EntryId)
-                                        <button type="button" class="btn btn-link btn-sm p-0 ms-1" @onclick="() => UnlinkAsync(hypothesis.Id, link.EntryId)">unlink</button></li>
+                                    var evidence = hypothesisLinks.Where(link => link.Supports == supports).ToList();
+                                    <div>
+                                        <h5 class="h6 small">@(supports ? "Supporting evidence" : "Contradicting evidence")</h5>
+                                        @if (evidence.Count == 0)
+                                        {
+                                            <p class="small text-secondary mb-1">No evidence linked.</p>
+                                        }
+                                        else
+                                        {
+                                            <ul class="small mb-1">
+                                                @foreach (var link in evidence)
+                                                {
+                                                    <li class="text-break">
+                                                        @Label(detail, link.EntryId)
+                                                        <button type="button" class="btn btn-link btn-sm p-0 ms-1" disabled="@_busy" @onclick="() => UnlinkAsync(hypothesis.Id, link.EntryId)">Unlink</button>
+                                                    </li>
+                                                }
+                                            </ul>
+                                        }
+                                    </div>
                                 }
-                            </ul>
+                            </div>
                             @if (linkable.Count > 0)
                             {
                                 <div class="d-flex flex-wrap gap-2">
@@ -190,11 +165,53 @@
                                             <option value="@item.Id">@Shorten(item.Title, 60)</option>
                                         }
                                     </select>
-                                    <button type="button" class="btn btn-sm btn-outline-success" @onclick="() => LinkAsync(hypothesis.Id, true)">For</button>
-                                    <button type="button" class="btn btn-sm btn-outline-danger" @onclick="() => LinkAsync(hypothesis.Id, false)">Against</button>
+                                    <button type="button" class="btn btn-sm btn-outline-success" disabled="@_busy" @onclick="() => LinkAsync(hypothesis.Id, true)">Link for</button>
+                                    <button type="button" class="btn btn-sm btn-outline-danger" disabled="@_busy" @onclick="() => LinkAsync(hypothesis.Id, false)">Link against</button>
                                 </div>
                             }
-                        </div>
+                            <form class="mt-2" @onsubmit="() => SaveQuestionsAsync(hypothesis.Id, draft)">
+                                <label class="small w-100">Open questions
+                                    <textarea class="form-control form-control-sm" rows="2" maxlength="@ThreatCaseLimits.MaxHypothesisQuestionsLength"
+                                              @bind="draft.Questions" @bind:event="oninput" disabled="@_busy"></textarea>
+                                </label>
+                                <button type="submit" class="btn btn-sm btn-outline-secondary mt-1"
+                                        disabled="@(_busy || (draft.Questions?.Trim() ?? "") == (hypothesis.Body ?? ""))">Save questions</button>
+                            </form>
+                            <form class="mt-2" @onsubmit="() => SaveVerdictAsync(hypothesis.Id, draft)">
+                                <div class="d-flex flex-wrap gap-2 align-items-end">
+                                    <label class="small">Verdict
+                                        <select class="form-select form-select-sm" @bind="draft.Verdict" disabled="@_busy">
+                                            <option value="open">Open</option>
+                                            <option value="supported">Supported</option>
+                                            <option value="refuted">Refuted</option>
+                                        </select>
+                                    </label>
+                                    <label class="small flex-grow-1">Rationale
+                                        <textarea class="form-control form-control-sm" rows="1" maxlength="@ThreatCaseLimits.MaxVerdictRationaleLength"
+                                                  @bind="draft.Rationale" @bind:event="oninput" disabled="@_busy"></textarea>
+                                    </label>
+                                    <button type="submit" class="btn btn-sm btn-outline-primary" disabled="@(_busy || draft.Verdict == verdict)">Record verdict</button>
+                                </div>
+                            </form>
+                            @if (detail.VerdictChanges.Any(change => change.HypothesisId == hypothesis.Id))
+                            {
+                                <details class="mt-2 small">
+                                    <summary>Verdict history</summary>
+                                    <ul class="mb-1 mt-1">
+                                        @foreach (var change in detail.VerdictChanges.Where(change => change.HypothesisId == hypothesis.Id).Reverse())
+                                        {
+                                            <li class="text-break">
+                                                <span>@change.ChangedAt.ToLocalGwsDateTime() · @change.ChangedBy · @change.PreviousVerdict → @change.Verdict</span>
+                                                @if (change.Rationale is { } rationale)
+                                                {
+                                                    <div>@rationale</div>
+                                                }
+                                            </li>
+                                        }
+                                    </ul>
+                                </details>
+                            }
+                        </section>
                     }
 
                     <h3 class="h6 mt-3">Notes</h3>
@@ -303,6 +320,7 @@
     private string _noteBody = string.Empty;
     private string _archiveUrl = string.Empty;
     private readonly Dictionary<Guid, string> _linkChoice = [];
+    private readonly Dictionary<Guid, VerdictDraft> _verdictDrafts = [];
     private string _username = string.Empty;
     private DateOnly? _timelineFrom;
     private DateOnly? _timelineThrough;
@@ -327,11 +345,14 @@
 
     private async Task OpenAsync(Guid id)
     {
+        if (_busy || _loading) return;
         _timelineFrom = _timelineThrough = null;
         _timelineSource = string.Empty;
         _loading = true;
         _message = null;
         _confirmDelete = false;
+        _linkChoice.Clear();
+        _verdictDrafts.Clear();
         StateHasChanged();
         try { _detail = await Cases.GetAsync(id, _username); }
         finally { _loading = false; }
@@ -355,7 +376,7 @@
 
     private async Task RunAsync(Func<Guid, Task> action)
     {
-        if (_detail is null) return;
+        if (_detail is null || _busy || _loading) return;
         _busy = true;
         _message = null;
         try
@@ -381,7 +402,32 @@
     private Task AddHypothesisAsync() => RunAsync(async id => { await Cases.AddHypothesisAsync(id, _hypothesis, _username); _hypothesis = string.Empty; });
     private Task AddNoteAsync() => RunAsync(async id => { await Cases.AddNoteAsync(id, _noteTitle, _noteBody, _username); _noteTitle = _noteBody = string.Empty; });
     private Task ArchiveAsync() => RunAsync(async id => { await Cases.ArchiveUrlAsync(id, _archiveUrl, _username); _archiveUrl = string.Empty; _message = "Archived."; });
-    private Task SetVerdictAsync(Guid hypothesisId, string verdict) => RunAsync(id => Cases.SetVerdictAsync(id, hypothesisId, verdict, _username));
+    private VerdictDraft GetVerdictDraft(Guid hypothesisId, string verdict, string? questions)
+    {
+        if (!_verdictDrafts.TryGetValue(hypothesisId, out var draft))
+            _verdictDrafts[hypothesisId] = draft = new VerdictDraft { Verdict = verdict, Questions = questions };
+        return draft;
+    }
+
+    private Task SaveVerdictAsync(Guid hypothesisId, VerdictDraft draft) => RunAsync(async id =>
+    {
+        if (await Cases.RecordVerdictAsync(id, hypothesisId, draft.Verdict, draft.Rationale, _username))
+            draft.Rationale = null;
+        else
+            _message = "The verdict could not be saved. Review the current verdict and try again.";
+    });
+
+    private Task SaveQuestionsAsync(Guid hypothesisId, VerdictDraft draft) => RunAsync(async id =>
+    {
+        if (!await Cases.SetHypothesisQuestionsAsync(id, hypothesisId, draft.Questions, _username))
+            _message = "The questions could not be saved.";
+    });
+
+    private Task LinkFromGraphAsync((Guid HypothesisId, Guid EntryId, bool Supports) link) => RunAsync(async id =>
+    {
+        _message = await Cases.LinkAsync(id, link.HypothesisId, link.EntryId, link.Supports, _username)
+            ? "Lookup linked to the hypothesis." : "The lookup could not be linked.";
+    });
     private Task UnlinkAsync(Guid hypothesisId, Guid entryId) => RunAsync(id => Cases.UnlinkAsync(id, hypothesisId, entryId, _username));
     private Task DeleteEntryAsync(Guid entryId) => RunAsync(id => Cases.DeleteEntryAsync(id, entryId, _username));
 
@@ -422,35 +468,15 @@
         _message = added is null ? null : $"Added {added.Title}, SHA-256 {added.Sha256}.";
     });
 
-    // Nodes on a circle (one in the middle when alone), sized to the viewBox.
-    private int GraphHeight => _detail?.Graph.Nodes.Count > 6 ? 420 : 320;
-
-    private (double X, double Y) Position(ThreatCaseGraph graph, Guid id)
-    {
-        var index = graph.Nodes.ToList().FindIndex(n => n.EntryId == id);
-        var count = graph.Nodes.Count;
-        if (count == 1 || index < 0) return (320, GraphHeight / 2.0 - 10);
-        var angle = 2 * Math.PI * index / count - Math.PI / 2;
-        var radiusY = GraphHeight / 2.0 - 50;
-        return (Math.Round(320 + 240 * Math.Cos(angle), 1), Math.Round(GraphHeight / 2.0 - 10 + radiusY * Math.Sin(angle), 1));
-    }
-
-    private static string F(double value) => value.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture);
-
-    // Razor reserves <text>, so SVG labels are written as encoded markup.
-    private static MarkupString SvgLabel(double x, double y, string label) =>
-        new($"<text x=\"{F(x)}\" y=\"{F(y)}\" text-anchor=\"middle\">{System.Net.WebUtility.HtmlEncode(label)}</text>");
-
-    private static string KindClass(string kind) => kind switch
-    {
-        "IpAddress" or "Cidr" or "Asn" => "network",
-        "Domain" or "Url" or "Email" => "name",
-        "Md5" or "Sha1" or "Sha256" => "file",
-        _ => "other"
-    };
-
     private static string Shorten(string value, int max = 26) => value.Length <= max ? value : value[..(max - 1)] + "…";
 
     private static string Label(ThreatCaseDetail detail, Guid id) =>
         detail.Entries.FirstOrDefault(e => e.Id == id) is { } entry ? Shorten(ThreatInvestigationMarkdown.Defang(entry.Title), 60) : "a removed item";
+
+    private sealed class VerdictDraft
+    {
+        public required string Verdict { get; set; }
+        public string? Rationale { get; set; }
+        public string? Questions { get; set; }
+    }
 }

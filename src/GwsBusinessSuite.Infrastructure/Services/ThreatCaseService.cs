@@ -1,11 +1,11 @@
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text.Json;
-using GwsBusinessSuite.Application.Abstractions;
 using GwsBusinessSuite.Application.Hazards;
 using GwsBusinessSuite.Application.ThreatIntel;
 using GwsBusinessSuite.Application.Wiki;
 using GwsBusinessSuite.Domain.Entities;
+using GwsBusinessSuite.Infrastructure.Data;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -15,7 +15,7 @@ namespace GwsBusinessSuite.Infrastructure.Services;
 // Investigation cases (04-12-26, OSINT expansion phase 3). Every query filters on CreatedBy, so a
 // case is only ever read or changed by the person who opened it.
 public sealed class ThreatCaseService(
-    IAppDbContext dbContext,
+    ApplicationDbContext dbContext,
     IWikiService wikiService,
     HttpClient httpClient,
     IOptions<ThreatIntelOptions> options,
@@ -103,8 +103,19 @@ public sealed class ThreatCaseService(
             .Select(group => new ThreatCaseCountry(group.Key.Code, group.Key.Name, group.Key.Latitude,
                 group.Key.Longitude, group.Count())).ToList();
 
-        return new ThreatCaseDetail(ToSummary(entity, entries.Count), entries, links,
-            ThreatCaseAnalysis.BuildGraph(indicators), ThreatCaseAnalysis.BuildTimeline(entries, indicators), countries);
+        var hypothesisIds = entries.Where(e => e.Kind == ThreatCaseEntryKinds.Hypothesis).Select(e => e.Id).ToList();
+        var revisions = await dbContext.ThreatCaseVerdictRevisions.AsNoTracking()
+            .Where(v => hypothesisIds.Contains(v.HypothesisId))
+            .Select(v => new ThreatCaseVerdictChange(v.HypothesisId, v.PreviousVerdict, v.Verdict, v.Rationale, v.ChangedBy, v.ChangedAt))
+            .ToListAsync(cancellationToken);
+        var timeline = ThreatCaseAnalysis.BuildTimeline(entries, indicators)
+            .Concat(revisions.Select(revision => new ThreatCaseEvent(revision.ChangedAt,
+                $"Verdict changed to {revision.Verdict}: {entries.First(e => e.Id == revision.HypothesisId).Title}", "verdict", false)))
+            .OrderBy(e => e.At).ToList();
+        return new ThreatCaseDetail(ToSummary(entity, entries.Count), entries, links, ThreatCaseAnalysis.BuildGraph(indicators), timeline, countries)
+        {
+            VerdictChanges = revisions.OrderBy(v => v.ChangedAt).ToList(),
+        };
     }
 
     private static WorldNewsCountry? ResolveCountry(ThreatInvestigationSnapshot? snapshot) =>
@@ -263,14 +274,49 @@ public sealed class ThreatCaseService(
         }, username, cancellationToken);
     }
 
-    public async Task<bool> SetVerdictAsync(Guid caseId, Guid hypothesisId, string verdict, string username, CancellationToken cancellationToken = default)
+    public Task<bool> SetVerdictAsync(Guid caseId, Guid hypothesisId, string verdict, string username, CancellationToken cancellationToken = default) =>
+        RecordVerdictAsync(caseId, hypothesisId, verdict, null, username, cancellationToken);
+
+    public async Task<bool> RecordVerdictAsync(Guid caseId, Guid hypothesisId, string verdict, string? rationale, string username, CancellationToken cancellationToken = default)
     {
-        if (!ThreatCaseVerdicts.All.Contains(verdict)) return false;
+        rationale = rationale?.Trim();
+        if (!ThreatCaseVerdicts.All.Contains(verdict) || rationale?.Length > ThreatCaseLimits.MaxVerdictRationaleLength) return false;
         var entity = await FindTrackedAsync(caseId, username, cancellationToken);
         if (entity is null) return false;
         var hypothesis = await dbContext.ThreatCaseEntries.FirstOrDefaultAsync(e => e.Id == hypothesisId && e.CaseId == caseId && e.Kind == ThreatCaseEntryKinds.Hypothesis, cancellationToken);
         if (hypothesis is null) return false;
+        var previousVerdict = hypothesis.Verdict ?? ThreatCaseVerdicts.Open;
+        if (previousVerdict == verdict) return true;
+
+        var revision = new ThreatCaseVerdictRevision
+        {
+            HypothesisId = hypothesisId, PreviousVerdict = previousVerdict, Verdict = verdict,
+            Rationale = string.IsNullOrEmpty(rationale) ? null : rationale,
+            ChangedBy = username, ChangedAt = timeProvider.GetUtcNow(),
+        };
         hypothesis.Verdict = verdict;
+        dbContext.ThreatCaseVerdictRevisions.Add(revision);
+        try { await TouchAsync(entity, username, cancellationToken); }
+        catch (DbUpdateConcurrencyException)
+        {
+            dbContext.Entry(revision).State = EntityState.Detached;
+            await dbContext.Entry(hypothesis).ReloadAsync(cancellationToken);
+            await dbContext.Entry(entity).ReloadAsync(cancellationToken);
+            return false;
+        }
+        return true;
+    }
+
+    public async Task<bool> SetHypothesisQuestionsAsync(Guid caseId, Guid hypothesisId, string? questions, string username, CancellationToken cancellationToken = default)
+    {
+        questions = questions?.Trim();
+        if (questions?.Length > ThreatCaseLimits.MaxHypothesisQuestionsLength) return false;
+        var entity = await FindTrackedAsync(caseId, username, cancellationToken);
+        if (entity is null) return false;
+        var hypothesis = await dbContext.ThreatCaseEntries.FirstOrDefaultAsync(
+            entry => entry.Id == hypothesisId && entry.CaseId == caseId && entry.Kind == ThreatCaseEntryKinds.Hypothesis, cancellationToken);
+        if (hypothesis is null) return false;
+        hypothesis.Body = string.IsNullOrEmpty(questions) ? null : questions;
         await TouchAsync(entity, username, cancellationToken);
         return true;
     }
@@ -281,7 +327,8 @@ public sealed class ThreatCaseService(
         if (entity is null || hypothesisId == entryId) return false;
         var ids = await dbContext.ThreatCaseEntries.AsNoTracking().Where(e => e.CaseId == caseId && (e.Id == hypothesisId || e.Id == entryId))
             .Select(e => new { e.Id, e.Kind }).ToListAsync(cancellationToken);
-        if (ids.Count != 2 || ids.First(i => i.Id == hypothesisId).Kind != ThreatCaseEntryKinds.Hypothesis) return false;
+        if (ids.Count != 2 || ids.First(i => i.Id == hypothesisId).Kind != ThreatCaseEntryKinds.Hypothesis
+            || ids.First(i => i.Id == entryId).Kind == ThreatCaseEntryKinds.Hypothesis) return false;
         var link = await dbContext.ThreatCaseLinks.FirstOrDefaultAsync(l => l.HypothesisId == hypothesisId && l.EntryId == entryId, cancellationToken);
         if (link is null) dbContext.ThreatCaseLinks.Add(new ThreatCaseLink { CaseId = caseId, HypothesisId = hypothesisId, EntryId = entryId, Supports = supports, CreatedBy = username });
         else link.Supports = supports;
@@ -328,7 +375,7 @@ public sealed class ThreatCaseService(
         var detail = await GetAsync(caseId, username, cancellationToken);
         var entity = await FindTrackedAsync(caseId, username, cancellationToken);
         if (detail is null || entity is null) return null;
-        var markdown = ThreatCaseAnalysis.BuildMarkdown(detail.Case, detail.Entries, detail.Links, detail.Graph, detail.Timeline, maskIndicators);
+        var markdown = ThreatCaseAnalysis.BuildMarkdown(detail.Case, detail.Entries, detail.Links, detail.Graph, detail.Timeline, maskIndicators, detail.VerdictChanges);
         var page = await wikiService.SavePageAsync(new WikiPageEditorModel
         {
             Title = Truncate($"Case: {entity.Title}{(maskIndicators ? " (masked)" : "")}", 200),

@@ -468,6 +468,24 @@
 .threat-intel ::deep .threat-cases-edge {
     stroke: var(--civic-muted);
     stroke-width: 1.5;
+    cursor: pointer;
+}
+
+.threat-intel ::deep .threat-cases-edge.is-path {
+    stroke: var(--gws-status-info-text);
+    stroke-width: 3;
+}
+
+.threat-intel ::deep .threat-cases-edge.is-selected {
+    stroke: var(--civic-accent);
+    stroke-width: 4;
+}
+
+.threat-intel ::deep .threat-cases-evidence-columns {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+    gap: .75rem;
+    margin-bottom: .75rem;
 }
 
 .threat-intel ::deep .threat-cases-node circle {

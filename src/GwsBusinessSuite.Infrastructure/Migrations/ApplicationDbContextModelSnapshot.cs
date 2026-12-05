@@ -10100,6 +10100,7 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                         .HasColumnType("TEXT");
 
                     b.Property<string>("Verdict")
+                        .IsConcurrencyToken()
                         .HasColumnType("TEXT");
 
                     b.HasKey("Id");
@@ -10148,6 +10149,41 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                         .IsUnique();
 
                     b.ToTable("ThreatCaseLinks");
+                });
+
+            modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.ThreatCaseVerdictRevision", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset>("ChangedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ChangedBy")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("HypothesisId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("PreviousVerdict")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Rationale")
+                        .HasMaxLength(2000)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Verdict")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("HypothesisId");
+
+                    b.ToTable("ThreatCaseVerdictRevisions");
                 });
 
             modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.ThreatFinding", b =>
@@ -12242,6 +12278,15 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                         .IsRequired();
 
                     b.Navigation("Ticket");
+                });
+
+            modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.ThreatCaseVerdictRevision", b =>
+                {
+                    b.HasOne("GwsBusinessSuite.Domain.Entities.ThreatCaseEntry", null)
+                        .WithMany()
+                        .HasForeignKey("HypothesisId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.WikiDatabaseProperty", b =>

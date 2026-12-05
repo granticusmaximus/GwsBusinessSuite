@@ -1,0 +1,186 @@
+@using GwsBusinessSuite.Application.ThreatIntel
+
+<h3 class="h6">Connections</h3>
+@if (Detail.Graph.Nodes.Count == 0)
+{
+    <p class="small text-secondary">Add lookups from Investigate to see their connections here.</p>
+}
+else
+{
+    var visibleEdges = Detail.Graph.Edges.Where(edge => _relation.Length == 0 || edge.Relation == _relation).ToList();
+    var selected = visibleEdges.FirstOrDefault(IsSelected);
+    var positions = Positions();
+    var pathRequested = _pathFrom is { } fromId && _pathTo is { } toId && fromId != toId;
+    var path = pathRequested ? ThreatCaseAnalysis.FindShortestPath(visibleEdges, _pathFrom!.Value, _pathTo!.Value) : [];
+
+    <div class="d-flex flex-wrap gap-2 mb-2">
+        <label class="small">Layout
+            <select class="form-select form-select-sm" @bind="_layout">
+                <option value="circle">Circle</option>
+                <option value="grid">Grid</option>
+            </select>
+        </label>
+        @if (Detail.Graph.Edges.Count > 0)
+        {
+            <label class="small">Relationship
+                <select class="form-select form-select-sm" @bind="_relation">
+                    <option value="">All relationships</option>
+                    @foreach (var relation in Detail.Graph.Edges.Select(edge => edge.Relation).Distinct().Order(StringComparer.Ordinal))
+                    {
+                        <option value="@relation">@relation</option>
+                    }
+                </select>
+            </label>
+            <label class="small">Path from
+                <select class="form-select form-select-sm" @bind="_pathFrom">
+                    <option value="">Select an indicator</option>
+                    @foreach (var node in Detail.Graph.Nodes)
+                    {
+                        <option value="@node.EntryId">@Label(node.EntryId)</option>
+                    }
+                </select>
+            </label>
+            <label class="small">Path to
+                <select class="form-select form-select-sm" @bind="_pathTo">
+                    <option value="">Select an indicator</option>
+                    @foreach (var node in Detail.Graph.Nodes)
+                    {
+                        <option value="@node.EntryId">@Label(node.EntryId)</option>
+                    }
+                </select>
+            </label>
+        }
+    </div>
+    @if (pathRequested)
+    {
+        <p class="small" role="status">@(path.Count > 0 ? $"Shortest path uses {path.Count} connection(s)." : "No path through the visible relationships.")</p>
+    }
+    <svg class="threat-cases-graph" viewBox="0 0 640 @GraphHeight" role="img" aria-label="Link graph of @Detail.Graph.Nodes.Count indicators and @visibleEdges.Count visible connections">
+        @foreach (var edge in visibleEdges)
+        {
+            var (x1, y1) = positions[edge.From];
+            var (x2, y2) = positions[edge.To];
+            <line x1="@F(x1)" y1="@F(y1)" x2="@F(x2)" y2="@F(y2)" class="threat-cases-edge @(IsSelected(edge) ? "is-selected" : "") @(path.Contains(edge) ? "is-path" : "")"
+                  @onclick="() => Select(edge)"><title>@edge.Relation</title></line>
+        }
+        @foreach (var node in Detail.Graph.Nodes)
+        {
+            var (x, y) = positions[node.EntryId];
+            <g class="threat-cases-node is-@KindClass(node.Kind)">
+                <circle cx="@F(x)" cy="@F(y)" r="9"><title>@Label(node.EntryId) (@node.Kind)</title></circle>
+                @SvgLabel(x, y + 24, Shorten(Label(node.EntryId), 26))
+            </g>
+        }
+    </svg>
+    @if (visibleEdges.Count == 0)
+    {
+        <p class="small text-secondary">No connections match the current view.</p>
+    }
+    else
+    {
+        <ul class="small threat-cases-relations">
+            @foreach (var edge in visibleEdges)
+            {
+                <li>
+                    <button type="button" class="btn btn-sm btn-link text-start p-0 text-break" aria-pressed="@(IsSelected(edge) ? "true" : "false")" @onclick="() => Select(edge)">
+                        @Label(edge.From) <span class="text-secondary">@edge.Relation</span> @Label(edge.To)
+                    </button>
+                    @if (path.Contains(edge))
+                    {
+                        <span class="small text-secondary"> · on shortest path</span>
+                    }
+                </li>
+            }
+        </ul>
+    }
+    @if (selected is not null)
+    {
+        var hypotheses = Detail.Entries.Where(e => e.Kind == "hypothesis").ToList();
+        <section class="threat-cases-hypothesis mt-2" aria-label="Connection evidence">
+            <h4 class="h6">Connection evidence</h4>
+            <p class="small text-break">@Label(selected.From) · @selected.Relation · @Label(selected.To)</p>
+            @if (hypotheses.Count > 0)
+            {
+                <label class="small mb-2">Hypothesis
+                    <select class="form-select form-select-sm" @bind="_hypothesis">
+                        <option value="">Select a hypothesis</option>
+                        @foreach (var hypothesis in hypotheses)
+                        {
+                            <option value="@hypothesis.Id">@hypothesis.Title</option>
+                        }
+                    </select>
+                </label>
+            }
+            <ul class="threat-cases-entries small mb-0">
+                @foreach (var evidence in selected.Evidence ?? [])
+                {
+                    var entry = Detail.Entries.First(e => e.Id == evidence.EntryId);
+                    <li>
+                        <strong>@evidence.Source</strong> · @evidence.Observation
+                        <div class="text-secondary text-break">@Label(entry.Id) · Added @entry.CreatedAt.ToLocalGwsDateTime()</div>
+                        @if (entry.InvestigationId is { } investigation)
+                        {
+                            <a href="admin/threat-intel?investigation=@investigation">Reopen the saved lookup</a>
+                        }
+                        @if (_hypothesis is { } hypothesisId && hypotheses.Any(item => item.Id == hypothesisId))
+                        {
+                            <div class="d-flex flex-wrap gap-2 mt-1">
+                                <button type="button" class="btn btn-sm btn-outline-success" disabled="@Busy" @onclick="() => Link.InvokeAsync((hypothesisId, entry.Id, true))">Link lookup for</button>
+                                <button type="button" class="btn btn-sm btn-outline-danger" disabled="@Busy" @onclick="() => Link.InvokeAsync((hypothesisId, entry.Id, false))">Link lookup against</button>
+                            </div>
+                        }
+                    </li>
+                }
+            </ul>
+        </section>
+    }
+}
+
+@code {
+    [Parameter, EditorRequired] public ThreatCaseDetail Detail { get; set; } = null!;
+    [Parameter] public bool Busy { get; set; }
+    [Parameter] public EventCallback<(Guid HypothesisId, Guid EntryId, bool Supports)> Link { get; set; }
+
+    private string _layout = "circle";
+    private string _relation = string.Empty;
+    private Guid? _pathFrom;
+    private Guid? _pathTo;
+    private Guid? _hypothesis;
+    private (Guid From, Guid To, string Relation)? _selected;
+    private int GraphHeight => _layout == "grid"
+        ? Math.Max(160, ((Detail.Graph.Nodes.Count + 3) / 4) * 65 + 40)
+        : Detail.Graph.Nodes.Count > 6 ? 420 : 320;
+
+    private void Select(ThreatCaseEdge edge) => _selected = IsSelected(edge) ? null : (edge.From, edge.To, edge.Relation);
+    private bool IsSelected(ThreatCaseEdge edge) => _selected == (edge.From, edge.To, edge.Relation);
+
+    private Dictionary<Guid, (double X, double Y)> Positions()
+    {
+        var nodes = Detail.Graph.Nodes;
+        var height = GraphHeight;
+        var positions = new Dictionary<Guid, (double X, double Y)>(nodes.Count);
+        for (var index = 0; index < nodes.Count; index++)
+        {
+            var angle = 2 * Math.PI * index / nodes.Count - Math.PI / 2;
+            positions[nodes[index].EntryId] = nodes.Count == 1 ? (320, height / 2.0 - 10)
+                : _layout == "grid" ? (80 + 160 * (index % 4), 40 + 65 * (index / 4))
+                : (320 + 240 * Math.Cos(angle), height / 2.0 - 10 + (height / 2.0 - 50) * Math.Sin(angle));
+        }
+        return positions;
+    }
+
+    private static string F(double value) => value.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture);
+    private static MarkupString SvgLabel(double x, double y, string label) =>
+        new($"<text x=\"{F(x)}\" y=\"{F(y)}\" text-anchor=\"middle\">{System.Net.WebUtility.HtmlEncode(label)}</text>");
+
+    private static string KindClass(string kind) => kind switch
+    {
+        "IpAddress" or "Cidr" or "Asn" => "network",
+        "Domain" or "Url" or "Email" => "name",
+        "Md5" or "Sha1" or "Sha256" => "file",
+        _ => "other",
+    };
+
+    private string Label(Guid id) => ThreatInvestigationMarkdown.Defang(Detail.Entries.First(entry => entry.Id == id).Title);
+    private static string Shorten(string value, int max) => value.Length <= max ? value : value[..(max - 1)] + "…";
+}

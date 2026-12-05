@@ -137,6 +137,7 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
     public DbSet<ThreatCase> ThreatCases => Set<ThreatCase>();
     public DbSet<ThreatCaseEntry> ThreatCaseEntries => Set<ThreatCaseEntry>();
     public DbSet<ThreatCaseLink> ThreatCaseLinks => Set<ThreatCaseLink>();
+    public DbSet<ThreatCaseVerdictRevision> ThreatCaseVerdictRevisions => Set<ThreatCaseVerdictRevision>();
     public DbSet<ThreatWatchIdentity> ThreatWatchIdentities => Set<ThreatWatchIdentity>();
     public DbSet<ThreatMonitorSettings> ThreatMonitorSettings => Set<ThreatMonitorSettings>();
     public DbSet<ThreatIntelUserState> ThreatIntelUserStates => Set<ThreatIntelUserState>();
@@ -514,8 +515,12 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
         modelBuilder.Entity<ThreatCase>().Property(x => x.Title).HasMaxLength(200);
         modelBuilder.Entity<ThreatCaseEntry>().HasIndex(x => x.CaseId);
         modelBuilder.Entity<ThreatCaseEntry>().Property(x => x.Title).HasMaxLength(500);
+        modelBuilder.Entity<ThreatCaseEntry>().Property(x => x.Verdict).IsConcurrencyToken();
         modelBuilder.Entity<ThreatCaseLink>().HasIndex(x => x.CaseId);
         modelBuilder.Entity<ThreatCaseLink>().HasIndex(x => new { x.HypothesisId, x.EntryId }).IsUnique();
+        modelBuilder.Entity<ThreatCaseVerdictRevision>().HasOne<ThreatCaseEntry>()
+            .WithMany().HasForeignKey(x => x.HypothesisId).OnDelete(DeleteBehavior.Cascade);
+        modelBuilder.Entity<ThreatCaseVerdictRevision>().Property(x => x.Rationale).HasMaxLength(2000);
         modelBuilder.Entity<ThreatWatchIdentity>().HasIndex(x => new { x.CreatedBy, x.Value }).IsUnique();
         modelBuilder.Entity<ThreatWatchIdentity>().Property(x => x.Value).HasMaxLength(320);
         modelBuilder.Entity<ThreatIntelUserState>().HasIndex(x => x.Username).IsUnique();

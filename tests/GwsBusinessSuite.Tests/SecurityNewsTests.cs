@@ -64,6 +64,23 @@ public sealed class SecurityNewsTests
         item.HasActionableIndicators.Should().BeTrue();
     }
 
+    // Mastodon's tag RSS has no <title> on its posts (live, 05-12-26); every post had been dropped.
+    [Fact]
+    public void Parse_AnUntitledPost_TakesItsOpeningWordsAsTheTitle()
+    {
+        var now = new DateTimeOffset(2026, 12, 5, 17, 0, 0, TimeSpan.Zero);
+        const string xml = """
+            <?xml version="1.0"?><rss version="2.0"><channel><title>#infosec</title>
+            <item><guid>https://mastodon.example/@ninja/1</guid><link>https://mastodon.example/@ninja/1</link><pubDate>Sat, 05 Dec 2026 16:40:02 +0000</pubDate>
+            <description>&lt;p&gt;American Bar Association: ‘AI-powered malicious activity’ has kept website down for 10 days, says the group, and more words follow here&lt;/p&gt;</description></item>
+            </channel></rss>
+            """;
+        var item = SecurityNewsService.Parse(new SecurityNewsService.Feed("Mastodon · #infosec", "https://mastodon.example/tags/infosec.rss", false), xml, now)
+            .Should().ContainSingle().Subject;
+        item.Title.Should().StartWith("American Bar Association").And.EndWith("…");
+        item.Title.Length.Should().BeLessThanOrEqualTo(101);
+    }
+
     [Fact]
     public void Stream_ShowsNewsWithIndicatorsInAll_AndTheRestUnderItsChip()
     {

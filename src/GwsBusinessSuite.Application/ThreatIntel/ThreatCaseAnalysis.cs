@@ -7,7 +7,9 @@ namespace GwsBusinessSuite.Application.ThreatIntel;
 // replaced by an alias (IND-1, IND-2...) so it can be shared without the values.
 public sealed record ThreatCaseNode(Guid EntryId, string Label, string Kind);
 
-public sealed record ThreatCaseEdge(Guid From, Guid To, string Relation);
+public sealed record ThreatCaseEdgeEvidence(Guid EntryId, string Source, string Observation);
+
+public sealed record ThreatCaseEdge(Guid From, Guid To, string Relation, IReadOnlyList<ThreatCaseEdgeEvidence>? Evidence = null);
 
 public sealed record ThreatCaseGraph(IReadOnlyList<ThreatCaseNode> Nodes, IReadOnlyList<ThreatCaseEdge> Edges);
 
@@ -20,11 +22,14 @@ public static class ThreatCaseAnalysis
     public static ThreatCaseGraph BuildGraph(IReadOnlyList<ThreatCaseIndicator> indicators)
     {
         var nodes = indicators.Select(i => new ThreatCaseNode(i.Entry.Id, i.Entry.Title, i.Entry.IndicatorKind ?? "Unknown")).ToList();
-        var edges = new List<ThreatCaseEdge>();
-        void Add(Guid a, Guid b, string relation)
+        var edges = new Dictionary<(Guid Low, Guid High, string Relation), (Guid From, Guid To, List<ThreatCaseEdgeEvidence> Evidence)>();
+        void Add(Guid a, Guid b, string relation, params ThreatCaseEdgeEvidence[] evidence)
         {
-            if (a == b || edges.Any(e => (e.From == a && e.To == b || e.From == b && e.To == a) && e.Relation == relation)) return;
-            edges.Add(new ThreatCaseEdge(a, b, relation));
+            if (a == b) return;
+            var key = a.CompareTo(b) < 0 ? (a, b, relation) : (b, a, relation);
+            if (!edges.TryGetValue(key, out var edge))
+                edges[key] = edge = (a, b, []);
+            edge.Evidence.AddRange(evidence.Where(item => !edge.Evidence.Contains(item)));
         }
 
         var byValue = indicators.GroupBy(i => i.Entry.Title.ToLowerInvariant()).ToDictionary(g => g.Key, g => g.First().Entry.Id);
@@ -34,17 +39,23 @@ public static class ThreatCaseAnalysis
             var classified = ThreatIndicatorClassifier.Classify(item.Entry.Title);
             // A URL or email to its domain.
             if (classified.Kind is IndicatorKind.Url or IndicatorKind.Email && classified.Host is { } host && byValue.TryGetValue(host, out var hostId))
-                Add(item.Entry.Id, hostId, classified.Kind == IndicatorKind.Url ? "hosted on" : "address at");
+                Add(item.Entry.Id, hostId, classified.Kind == IndicatorKind.Url ? "hosted on" : "address at",
+                    new ThreatCaseEdgeEvidence(item.Entry.Id, "Indicator", "The domain is part of the saved indicator."));
             if (snapshot is null) continue;
             // A domain to the addresses it resolves to.
             foreach (var record in snapshot.Domain?.DnsRecords ?? [])
                 if (record.RecordType is "A" or "AAAA" && byValue.TryGetValue(record.Value.ToLowerInvariant(), out var ipId))
-                    Add(item.Entry.Id, ipId, "resolves to");
+                    Add(item.Entry.Id, ipId, "resolves to",
+                        new ThreatCaseEdgeEvidence(item.Entry.Id, "DNS", $"The saved {record.RecordType} record returns this address."));
             // Names on the same certificate, or in its certificate-log history.
-            var certNames = (snapshot.Domain?.TlsCertificate?.SubjectAlternativeNames ?? []).Concat(snapshot.Exposure?.CertificateHostnames ?? []);
-            foreach (var name in certNames)
+            foreach (var name in snapshot.Domain?.TlsCertificate?.SubjectAlternativeNames ?? [])
                 if (byValue.TryGetValue(name.TrimStart('*', '.').ToLowerInvariant(), out var nameId))
-                    Add(item.Entry.Id, nameId, "shares a certificate");
+                    Add(item.Entry.Id, nameId, "shares a certificate",
+                        new ThreatCaseEdgeEvidence(item.Entry.Id, "TLS", "The saved certificate lists the related name."));
+            foreach (var name in snapshot.Exposure?.CertificateHostnames ?? [])
+                if (byValue.TryGetValue(name.TrimStart('*', '.').ToLowerInvariant(), out var nameId))
+                    Add(item.Entry.Id, nameId, "shares a certificate",
+                        new ThreatCaseEdgeEvidence(item.Entry.Id, "Certificate transparency", "The saved certificate history includes the related name."));
         }
 
         // Addresses in the same routed prefix or the same AS.
@@ -53,10 +64,49 @@ public static class ThreatCaseAnalysis
             for (var b = a + 1; b < networks.Count; b++)
             {
                 var (left, right) = (networks[a], networks[b]);
-                if (left.Network.Prefix is { } prefix && prefix == right.Network.Prefix) Add(left.Id, right.Id, $"same network {prefix}");
-                else if (left.Network.Asn is { } asn && asn == right.Network.Asn) Add(left.Id, right.Id, $"same AS{asn}");
+                if (left.Network.Prefix is { } prefix && prefix == right.Network.Prefix)
+                    Add(left.Id, right.Id, $"same network {prefix}", RoutingEvidence(left.Id, "The saved lookups report the same routed prefix."),
+                        RoutingEvidence(right.Id, "The saved lookups report the same routed prefix."));
+                else if (left.Network.Asn is { } asn && asn == right.Network.Asn)
+                    Add(left.Id, right.Id, $"same AS{asn}", RoutingEvidence(left.Id, "The saved lookups report the same autonomous system."),
+                        RoutingEvidence(right.Id, "The saved lookups report the same autonomous system."));
             }
-        return new ThreatCaseGraph(nodes, edges);
+        return new ThreatCaseGraph(nodes, edges.Select(e => new ThreatCaseEdge(e.Value.From, e.Value.To, e.Key.Relation, e.Value.Evidence)).ToList());
+
+        static ThreatCaseEdgeEvidence RoutingEvidence(Guid id, string observation) => new(id, "Network lookup", observation);
+    }
+
+    public static IReadOnlyList<ThreatCaseEdge> FindShortestPath(IReadOnlyList<ThreatCaseEdge> edges, Guid from, Guid to)
+    {
+        if (from == to) return [];
+        var neighbours = edges.SelectMany(e => new[] { (Node: e.From, Edge: e), (Node: e.To, Edge: e) })
+            .ToLookup(pair => pair.Node, pair => pair.Edge);
+        var visited = new HashSet<Guid> { from };
+        var previous = new Dictionary<Guid, (Guid Node, ThreatCaseEdge Edge)>();
+        var queue = new Queue<Guid>();
+        queue.Enqueue(from);
+        while (queue.TryDequeue(out var node))
+        {
+            foreach (var edge in neighbours[node])
+            {
+                var next = edge.From == node ? edge.To : edge.From;
+                if (!visited.Add(next)) continue;
+                previous[next] = (node, edge);
+                if (next == to)
+                {
+                    var path = new List<ThreatCaseEdge>();
+                    while (previous.TryGetValue(next, out var step))
+                    {
+                        path.Add(step.Edge);
+                        next = step.Node;
+                    }
+                    path.Reverse();
+                    return path;
+                }
+                queue.Enqueue(next);
+            }
+        }
+        return [];
     }
 
     public static IReadOnlyList<ThreatCaseEvent> BuildTimeline(IReadOnlyList<ThreatCaseEntryView> entries, IReadOnlyList<ThreatCaseIndicator> indicators)
@@ -108,7 +158,7 @@ public static class ThreatCaseAnalysis
     }
 
     public static string BuildMarkdown(ThreatCaseSummary @case, IReadOnlyList<ThreatCaseEntryView> entries, IReadOnlyList<ThreatCaseLinkView> links,
-        ThreatCaseGraph graph, IReadOnlyList<ThreatCaseEvent> timeline, bool mask)
+        ThreatCaseGraph graph, IReadOnlyList<ThreatCaseEvent> timeline, bool mask, IReadOnlyList<ThreatCaseVerdictChange>? verdictChanges = null)
     {
         var aliases = Aliases(entries);
         var indicatorEntries = entries.Where(e => e.Kind == "indicator").ToList();
@@ -131,15 +181,27 @@ public static class ThreatCaseAnalysis
         {
             md.AppendLine("## Connections");
             foreach (var edge in graph.Edges)
-                md.AppendLine($"- {Show(byId.GetValueOrDefault(edge.From)?.Title ?? "?")} {edge.Relation} {Show(byId.GetValueOrDefault(edge.To)?.Title ?? "?")}");
+            {
+                md.AppendLine($"- {Show(byId.GetValueOrDefault(edge.From)?.Title ?? "?")} {Show(edge.Relation)} {Show(byId.GetValueOrDefault(edge.To)?.Title ?? "?")}");
+                foreach (var evidence in edge.Evidence ?? [])
+                    md.AppendLine($"  - {evidence.Source} ({Show(byId.GetValueOrDefault(evidence.EntryId)?.Title ?? "?")}): {Show(evidence.Observation)}");
+            }
             md.AppendLine();
         }
         foreach (var hypothesis in entries.Where(e => e.Kind == "hypothesis"))
         {
             md.AppendLine($"## Hypothesis: {Show(hypothesis.Title)} ({hypothesis.Verdict ?? ThreatCaseVerdicts.Open})");
+            if (hypothesis.Body is { Length: > 0 } questions)
+                md.AppendLine($"**Open questions**\n\n{Show(questions)}\n");
             foreach (var link in links.Where(l => l.HypothesisId == hypothesis.Id))
                 if (byId.TryGetValue(link.EntryId, out var evidence))
                     md.AppendLine($"- {(link.Supports ? "For" : "Against")}: {Show(evidence.Title)}");
+            foreach (var change in (verdictChanges ?? []).Where(v => v.HypothesisId == hypothesis.Id))
+            {
+                var actor = mask ? "case owner" : Show(change.ChangedBy);
+                var rationale = string.IsNullOrWhiteSpace(change.Rationale) ? "" : $" · {Show(change.Rationale)}";
+                md.AppendLine($"- {change.ChangedAt:dd-MM-yy HH:mm} UTC · {actor} · {change.PreviousVerdict} → {change.Verdict}{rationale}");
+            }
             md.AppendLine();
         }
         var notes = entries.Where(e => e.Kind == "note").ToList();
