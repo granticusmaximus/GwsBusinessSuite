@@ -17,6 +17,7 @@ public interface IThreatCaseService
 
     // Adds a saved investigation (from Recent) to the case; adding the same one twice is a no-op.
     Task<ThreatCaseEntryView?> AddInvestigationAsync(Guid caseId, Guid investigationId, string username, CancellationToken cancellationToken = default);
+    Task<ThreatCaseEntryView?> AddPublicProfileAsync(Guid caseId, Guid identityId, string source, string url, string username, CancellationToken cancellationToken = default);
     Task<ThreatCaseEntryView?> AddNoteAsync(Guid caseId, string title, string? body, string username, CancellationToken cancellationToken = default);
     Task<ThreatCaseEntryView?> AddHypothesisAsync(Guid caseId, string statement, string username, CancellationToken cancellationToken = default);
     Task<ThreatCaseEntryView?> AddEvidenceAsync(Guid caseId, string fileName, Stream content, string username, CancellationToken cancellationToken = default);
@@ -57,6 +58,9 @@ public sealed record ThreatCaseDetail(
     IReadOnlyList<ThreatCaseEntryView> Entries,
     IReadOnlyList<ThreatCaseLinkView> Links,
     ThreatCaseGraph Graph,
-    IReadOnlyList<ThreatCaseEvent> Timeline);
+    IReadOnlyList<ThreatCaseEvent> Timeline,
+    IReadOnlyList<ThreatCaseCountry>? Countries = null);
+
+public sealed record ThreatCaseCountry(string Code, string Name, double Latitude, double Longitude, int IndicatorCount);
 
 public sealed record EvidenceFile(string FileName, string ContentType, Stream Content);

@@ -1,5 +1,6 @@
 @using GwsBusinessSuite.Application.ThreatIntel
 @inject IIdentityExposureService Identities
+@inject IThreatCaseService Cases
 @inject ICurrentUserAccessor CurrentUserAccessor
 @inject IJSRuntime JS
 @inject ILogger<ThreatIdentityPanel> Logger
@@ -14,8 +15,8 @@
         <div class="card-body">
             <p class="small text-secondary">
                 Email addresses and usernames that are yours or your staff's: which breaches an address is in (XposedOrNot), a public PGP key or
-                Gravatar profile, and which of about 600 sites have an account under the username (WhatsMyName, CC BY-SA). Only identities added
-                here are checked, and only you see them.
+                Gravatar profile, and public username matches on GitHub, GitLab, and sites in the archived WhatsMyName catalog (CC BY-SA).
+                A username match is a lead to verify. Only identities added here are checked, and only you see them.
             </p>
             <form class="mb-3" @onsubmit="AddAsync">
                 <div class="d-flex flex-wrap gap-2 mb-2">
@@ -28,7 +29,7 @@
                     <input class="form-check-input" type="checkbox" id="ti-identity-mine" checked="@_confirmed" @onchange="e => _confirmed = e.Value is true" />
                     <label class="form-check-label small" for="ti-identity-mine">This is mine, or a staff member's who agreed to the check</label>
                 </div>
-                <button type="submit" class="btn btn-sm btn-outline-primary" disabled="@(!_confirmed || string.IsNullOrWhiteSpace(_newValue))">Add</button>
+                <button type="submit" class="btn btn-sm btn-outline-primary" disabled="@(!_confirmed || string.IsNullOrWhiteSpace(_newValue) || _savingProfile || _checking is not null)">Add</button>
                 @if (_addError is not null) { <span class="small text-danger ms-2">@_addError</span> }
             </form>
             @if (_identities.Count == 0)
@@ -47,10 +48,10 @@
                                     @(identity.LastScore is { } score ? $" · score {score}/100, checked {identity.LastCheckedAt?.ToLocalGwsDateTime()}" : " · not checked yet")</div>
                             </div>
                             <div class="d-flex gap-1">
-                                <button type="button" class="btn btn-sm btn-outline-primary" disabled="@(_checking == identity.Id)" @onclick="() => CheckAsync(identity.Id)">
+                                <button type="button" class="btn btn-sm btn-outline-primary" disabled="@(_savingProfile || _checking is not null)" @onclick="() => CheckAsync(identity.Id)">
                                     @(_checking == identity.Id ? "Checking… (up to a minute)" : "Check")
                                 </button>
-                                <button type="button" class="btn btn-sm btn-outline-danger" aria-label="Remove @identity.Value" @onclick="() => RemoveAsync(identity.Id)"><i class="bi bi-trash" aria-hidden="true"></i></button>
+                                <button type="button" class="btn btn-sm btn-outline-danger" disabled="@(_savingProfile || _checking is not null)" aria-label="Remove @identity.Value" @onclick="() => RemoveAsync(identity.Id)"><i class="bi bi-trash" aria-hidden="true"></i></button>
                             </div>
                         </div>
                         @if (_reports.TryGetValue(identity.Id, out var report))
@@ -78,16 +79,40 @@
                                 }
                                 @if (report.Footprint is { Count: > 0 } footprint)
                                 {
+                                    @if (identity.Kind == WatchedIdentityKinds.Username && _cases.Count > 0)
+                                    {
+                                        <label class="small mb-1">
+                                            Save public profiles to
+                                            <select class="form-select form-select-sm" @bind="_caseId" disabled="@_savingProfile">
+                                                <option value="">Select a case</option>
+                                                @foreach (var item in _cases)
+                                                {
+                                                    <option value="@item.Id">@item.Title</option>
+                                                }
+                                            </select>
+                                        </label>
+                                    }
                                     <ul class="small mb-1 ps-3">
                                         @foreach (var hit in footprint)
                                         {
-                                            <li><strong>@hit.Source:</strong> <a href="@hit.Url" target="_blank" rel="noopener noreferrer">@hit.Title</a>@if (hit.Detail is { } detail) { <span class="text-secondary"> · @detail</span> }</li>
+                                            <li>
+                                                <strong>@hit.Source:</strong> <a href="@hit.Url" target="_blank" rel="noopener noreferrer">@hit.Title</a>@if (hit.Detail is { } detail) { <span class="text-secondary"> · @detail</span> }
+                                                @if (identity.Kind == WatchedIdentityKinds.Username && _cases.Count > 0)
+                                                {
+                                                    <button type="button" class="btn btn-link btn-sm ms-1 p-0" disabled="@(_caseId is null || _savingProfile || _checking is not null)"
+                                                            @onclick="() => SaveProfileAsync(identity.Id, hit)">Save to case</button>
+                                                }
+                                            </li>
                                         }
                                     </ul>
+                                    @if (_profileStatus is { } status && status.IdentityId == identity.Id)
+                                    {
+                                        <p class="small mb-1" role="status">@status.Message</p>
+                                    }
                                 }
                                 else if (report.Footprint is not null)
                                 {
-                                    <div class="small text-secondary">Not found on GitHub@(report.Identity.Kind == "email" ? " or ORCID" : "").</div>
+                                    <div class="small text-secondary">No match reported by GitHub or @(identity.Kind == WatchedIdentityKinds.Email ? "ORCID" : "GitLab").</div>
                                 }
                                 @if (report.Errors.Count > 0)
                                 {
@@ -179,6 +204,10 @@
     [Parameter] public IReadOnlyList<string> Domains { get; set; } = [];
 
     private IReadOnlyList<WatchedIdentityView> _identities = [];
+    private IReadOnlyList<ThreatCaseSummary> _cases = [];
+    private Guid? _caseId;
+    private bool _savingProfile;
+    private (Guid IdentityId, string Message)? _profileStatus;
     private readonly Dictionary<Guid, IdentityExposureReport> _reports = [];
     private string _newValue = string.Empty;
     private string _newLabel = string.Empty;
@@ -203,6 +232,24 @@
     {
         _username = await CurrentUserAccessor.GetCurrentUsernameAsync();
         _identities = await Identities.ListIdentitiesAsync(_username);
+        _cases = await Cases.ListAsync(_username);
+    }
+
+    private async Task SaveProfileAsync(Guid identityId, FootprintHit hit)
+    {
+        if (_caseId is not { } caseId || _savingProfile || _checking is not null) return;
+        _savingProfile = true;
+        try
+        {
+            var saved = await Cases.AddPublicProfileAsync(caseId, identityId, hit.Source, hit.Url, _username);
+            _profileStatus = (identityId, saved is null ? "The profile could not be saved to this case." : "Profile saved to the case.");
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Saving a public profile to a threat case failed");
+            _profileStatus = (identityId, "The profile could not be saved to this case.");
+        }
+        finally { _savingProfile = false; }
     }
 
     private async Task AddAsync()

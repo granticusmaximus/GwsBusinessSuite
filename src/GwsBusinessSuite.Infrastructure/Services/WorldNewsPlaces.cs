@@ -47,6 +47,7 @@ public sealed class WorldNewsPlaces
 
     // The outlines as GeoJSON, for the browser's country shading.
     public static string OutlinesJson => SharedOutlines.Value;
+    public static IEnumerable<double[][]> CountryOutlineRings => Outlines.Value.SelectMany(shape => shape.Rings);
     private static readonly Lazy<string> SharedOutlines = new(() => ReadResource("countries.geojson"));
 
     private static readonly Regex Word = new(@"[\p{L}\p{M}\p{N}]+(?:['’.\-][\p{L}\p{M}\p{N}]+)*",

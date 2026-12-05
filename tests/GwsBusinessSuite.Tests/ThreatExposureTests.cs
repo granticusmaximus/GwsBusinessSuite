@@ -16,6 +16,17 @@ namespace GwsBusinessSuite.Tests;
 
 public sealed class ThreatExposureTests
 {
+    [Fact]
+    public void GitLabProfile_UsesAnExactUsernameAndKeepsOnlyThePublicProfileLink()
+    {
+        const string response = """
+            [{"username":"someone-else"},{"username":"Test-Handle","web_url":"https://unrelated.example/","email":"test@example.com"}]
+            """;
+        var match = IdentityExposureService.ParseGitLabProfile(response, "test-handle").Should().ContainSingle().Subject;
+        match.Should().Be(new FootprintHit("GitLab", "Public username match", "https://gitlab.com/test-handle", null));
+        IdentityExposureService.ParseGitLabProfile(response, "test").Should().BeEmpty();
+    }
+
     // ---- Indicator classification ---------------------------------------------------------
 
     [Theory]

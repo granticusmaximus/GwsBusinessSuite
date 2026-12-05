@@ -1,0 +1,53 @@
+@inject IJSRuntime JS
+@implements IAsyncDisposable
+
+<div class="col-lg-6">
+    <section class="card h-100">
+        <div class="card-header"><h2 class="threat-intel-card-title">Check an authorized dataset</h2></div>
+        <div class="card-body">
+            <p class="small text-secondary">Check specific identifiers against a text, CSV, or JSON file you are authorized to review. The file and identifiers stay in this browser.</p>
+            <form @ref="_form">
+                <fieldset disabled>
+                    <label class="form-label d-block">Dataset (up to 10 MB)
+                        <input class="form-control" type="file" accept=".txt,.csv,.json,.jsonl" name="dataset" required />
+                    </label>
+                    <label class="form-label d-block">Email
+                        <input class="form-control" type="email" name="email" maxlength="254" autocomplete="off" />
+                    </label>
+                    <label class="form-label d-block">Username
+                        <input class="form-control" name="username" maxlength="64" autocomplete="off" />
+                    </label>
+                    <label class="form-label d-block">International phone number
+                        <input class="form-control" type="tel" name="phone" placeholder="+1 202 555 0147" maxlength="35" autocomplete="off" />
+                    </label>
+                    <label class="form-check-label d-block mb-2">
+                        <input class="form-check-input me-1" type="checkbox" name="confirmed" required />
+                        I’m authorized to check these identifiers against this file.
+                    </label>
+                    <button class="btn btn-outline-primary btn-sm" type="submit">Check file</button>
+                    <button class="btn btn-outline-secondary btn-sm" type="reset">Clear</button>
+                </fieldset>
+                <p data-result class="small mt-2 mb-0" role="status" aria-live="polite"></p>
+            </form>
+        </div>
+    </section>
+</div>
+
+@code {
+    private ElementReference _form;
+    private IJSObjectReference? _module;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        _module = await JS.InvokeAsync<IJSObjectReference>("import", "./js/local-exposure-check.js");
+        await _module.InvokeVoidAsync("attach", _form);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_module is null) return;
+        try { await _module.DisposeAsync(); }
+        catch (JSDisconnectedException) { }
+    }
+}

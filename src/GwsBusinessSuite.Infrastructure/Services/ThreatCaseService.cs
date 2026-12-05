@@ -42,9 +42,7 @@ public sealed class ThreatCaseService(
         return snapshots.Select(row =>
             {
                 var snapshot = Deserialize(row.ResultJson);
-                var places = WorldNewsPlaces.Instance;
-                var country = places.Country(snapshot?.Domain?.IpReputation?.CountryCode?.Trim())
-                    ?? places.Country(snapshot?.Network?.Country?.Trim());
+                var country = ResolveCountry(snapshot);
                 return (CaseId: row.Id, Country: country);
             })
             .Where(row => row.Country is not null)
@@ -100,9 +98,18 @@ public sealed class ThreatCaseService(
         var indicators = entries.Where(e => e.Kind == ThreatCaseEntryKinds.Indicator)
             .Select(e => new ThreatCaseIndicator(e, e.InvestigationId is { } id ? snapshots.GetValueOrDefault(id) : null)).ToList();
 
+        var countries = indicators.Select(indicator => ResolveCountry(indicator.Snapshot)).OfType<WorldNewsCountry>()
+            .GroupBy(country => country).OrderBy(group => group.Key.Name, StringComparer.Ordinal)
+            .Select(group => new ThreatCaseCountry(group.Key.Code, group.Key.Name, group.Key.Latitude,
+                group.Key.Longitude, group.Count())).ToList();
+
         return new ThreatCaseDetail(ToSummary(entity, entries.Count), entries, links,
-            ThreatCaseAnalysis.BuildGraph(indicators), ThreatCaseAnalysis.BuildTimeline(entries, indicators));
+            ThreatCaseAnalysis.BuildGraph(indicators), ThreatCaseAnalysis.BuildTimeline(entries, indicators), countries);
     }
+
+    private static WorldNewsCountry? ResolveCountry(ThreatInvestigationSnapshot? snapshot) =>
+        WorldNewsPlaces.Instance.Country(snapshot?.Domain?.IpReputation?.CountryCode?.Trim())
+        ?? WorldNewsPlaces.Instance.Country(snapshot?.Network?.Country?.Trim());
 
     public async Task<bool> SetStatusAsync(Guid caseId, string status, string username, CancellationToken cancellationToken = default)
     {
@@ -140,6 +147,38 @@ public sealed class ThreatCaseService(
         {
             CaseId = caseId, Kind = ThreatCaseEntryKinds.Indicator, Title = Truncate(investigation.Query, 500), Body = investigation.Summary,
             IndicatorKind = investigation.Kind, InvestigationId = investigation.Id, CreatedBy = username,
+        }, username, cancellationToken);
+    }
+
+    public async Task<ThreatCaseEntryView?> AddPublicProfileAsync(Guid caseId, Guid identityId, string source, string url, string username, CancellationToken cancellationToken = default)
+    {
+        var host = source switch { "GitHub" => "github.com", "GitLab" => "gitlab.com", _ => null };
+        if (host is null || url.Length > 500 || !Uri.TryCreate(url, UriKind.Absolute, out var profile)
+            || profile.Scheme != Uri.UriSchemeHttps || profile.Host != host || !profile.IsDefaultPort || profile.UserInfo.Length != 0
+            || profile.Query.Length != 0 || profile.Fragment.Length != 0)
+            return null;
+
+        var entity = await FindTrackedAsync(caseId, username, cancellationToken);
+        if (entity is null) return null;
+        var identity = await dbContext.ThreatWatchIdentities.AsNoTracking()
+            .FirstOrDefaultAsync(i => i.Id == identityId && i.CreatedBy == username, cancellationToken);
+        if (identity is null || identity.Kind != WatchedIdentityKinds.Username || identity.LastCheckedAt is not { } checkedAt)
+            return null;
+        if (!string.Equals(profile.AbsolutePath, "/" + Uri.EscapeDataString(identity.Value), StringComparison.OrdinalIgnoreCase))
+            return null;
+
+        url = profile.AbsoluteUri;
+
+        var existing = await dbContext.ThreatCaseEntries.AsNoTracking()
+            .Where(e => e.CaseId == caseId && e.Kind == ThreatCaseEntryKinds.Indicator && e.Title == url)
+            .OrderBy(e => e.Id).FirstOrDefaultAsync(cancellationToken);
+        if (existing is not null) return ToView(existing);
+
+        return await AddEntryAsync(entity, new ThreatCaseEntry
+        {
+            CaseId = caseId, Kind = ThreatCaseEntryKinds.Indicator, Title = url,
+            Body = $"Username match reported by {source} on {checkedAt.UtcDateTime:dd-MM-yy HH:mm} UTC. Verify who owns the account.",
+            IndicatorKind = "Public profile", CreatedBy = username,
         }, username, cancellationToken);
     }
 

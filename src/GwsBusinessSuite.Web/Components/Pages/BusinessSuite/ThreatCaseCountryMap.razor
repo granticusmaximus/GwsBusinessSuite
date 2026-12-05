@@ -1,0 +1,40 @@
+@using System.Globalization
+@using GwsBusinessSuite.Application.ThreatIntel
+@using GwsBusinessSuite.Infrastructure.Services
+
+<h3 class="h6 mt-3">Country hints</h3>
+@if (Countries.Count == 0)
+{
+    <p class="small text-secondary">Country hints appear when a saved lookup includes IP reputation or registry geography.</p>
+}
+else
+{
+    <svg class="w-100 border rounded mb-2" viewBox="0 0 720 360" role="img" aria-label="Country centres associated with saved indicators in this case">
+        <path d="@Outline.Value" fill="var(--gws-panel-bg-2)" stroke="var(--gws-panel-border)" stroke-width="0.6" />
+        @foreach (var country in Countries)
+        {
+            <circle cx="@Number((country.Longitude + 180) * 2)" cy="@Number((90 - country.Latitude) * 2)"
+                    r="5" fill="var(--gws-sidebar-accent)">
+                <title>@country.Name · @country.IndicatorCount indicators</title>
+            </circle>
+        }
+    </svg>
+    <p class="small text-secondary">Markers show country centres. Saved lookups can reflect a network's registration rather than a device's physical location.</p>
+    <ul class="small">
+        @foreach (var country in Countries)
+        {
+            <li>@country.Name · @country.IndicatorCount @(country.IndicatorCount == 1 ? "indicator" : "indicators")</li>
+        }
+    </ul>
+}
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<ThreatCaseCountry> Countries { get; set; } = [];
+
+    private static readonly Lazy<string> Outline = new(() => string.Join(' ', WorldNewsPlaces.CountryOutlineRings
+        .Where(ring => ring.Length > 2)
+        .Select(ring => "M" + string.Join(" L", ring.Select(point =>
+            Number((point[0] + 180) * 2) + "," + Number((90 - point[1]) * 2))) + " Z")));
+
+    private static string Number(double value) => value.ToString("0.##", CultureInfo.InvariantCulture);
+}

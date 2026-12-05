@@ -108,9 +108,10 @@ public sealed class IdentityExposureService(
         {
             var scanTask = Safe(() => CheckUsernameAsync(entity.Value, cancellationToken), "WhatsMyName", errors);
             var githubTask = Safe(() => GitHubProfileAsync(entity.Value, cancellationToken), "GitHub", errors);
-            await Task.WhenAll(scanTask, githubTask);
+            var gitLabTask = Safe(() => GitLabProfileAsync(entity.Value, cancellationToken), "GitLab", errors);
+            await Task.WhenAll(scanTask, githubTask, gitLabTask);
             if (await scanTask is { } scan) (accounts, checkedSites, unknownSites) = (scan.Hits, scan.Checked, scan.Unknown);
-            footprint = await githubTask ?? [];
+            footprint = [.. await githubTask ?? [], .. await gitLabTask ?? []];
         }
 
         var score = ExposureScore.Compute(breaches.Count, accounts.Count, pgp == true, gravatar is not null);
@@ -137,6 +138,26 @@ public sealed class IdentityExposureService(
         if (!System.Text.RegularExpressions.Regex.IsMatch(username, "^[A-Za-z0-9-]{1,39}$")) return [];
         var json = await GitHubJsonAsync($"https://api.github.com/users/{username}", cancellationToken);
         return json is null ? [] : ParseGitHubProfile(json);
+    }
+
+    private async Task<IReadOnlyList<FootprintHit>> GitLabProfileAsync(string username, CancellationToken cancellationToken)
+    {
+        var json = await httpClient.GetStringAsync(
+            $"https://gitlab.com/api/v4/users?username={Uri.EscapeDataString(username)}", cancellationToken);
+        return ParseGitLabProfile(json, username);
+    }
+
+    internal static IReadOnlyList<FootprintHit> ParseGitLabProfile(string json, string username)
+    {
+        using var doc = JsonDocument.Parse(json);
+        foreach (var user in doc.RootElement.EnumerateArray())
+        {
+            if (user.TryGetProperty("username", out var name)
+                && name.ValueKind == JsonValueKind.String
+                && string.Equals(name.GetString(), username, StringComparison.OrdinalIgnoreCase))
+                return [new("GitLab", "Public username match", $"https://gitlab.com/{Uri.EscapeDataString(username)}", null)];
+        }
+        return [];
     }
 
     private async Task<string?> GitHubJsonAsync(string url, CancellationToken cancellationToken)

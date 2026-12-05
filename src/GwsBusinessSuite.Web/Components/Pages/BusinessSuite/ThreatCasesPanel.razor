@@ -241,6 +241,7 @@
                         }
                     </ul>
 
+                    <ThreatCaseCountryMap Countries="@(detail.Countries ?? [])" />
                     <h3 class="h6 mt-3">Timeline</h3>
                     @if (detail.Timeline.Count == 0)
                     {
@@ -248,8 +249,26 @@
                     }
                     else
                     {
+                        <div class="d-flex flex-wrap gap-2 mb-2">
+                            <label class="small">From <input class="form-control form-control-sm" type="date" @bind="_timelineFrom" /></label>
+                            <label class="small">Through <input class="form-control form-control-sm" type="date" @bind="_timelineThrough" /></label>
+                            <label class="small">Source
+                                <select class="form-select form-select-sm" @bind="_timelineSource">
+                                    <option value="">All sources</option>
+                                    @foreach (var source in detail.Timeline.Select(item => item.Source).Distinct().Order(StringComparer.Ordinal))
+                                    {
+                                        <option value="@source">@source</option>
+                                    }
+                                </select>
+                            </label>
+                        </div>
+                        var timeline = FilteredTimeline(detail.Timeline).ToList();
+                        @if (timeline.Count == 0)
+                        {
+                            <p class="small text-secondary" role="status">No events match these filters.</p>
+                        }
                         <ol class="threat-cases-timeline small">
-                            @foreach (var e in detail.Timeline)
+                            @foreach (var e in timeline)
                             {
                                 <li><span class="threat-cases-when">@(e.DayOnly ? e.At.ToGwsDate() : e.At.ToLocalGwsDateTime())</span> @e.Title <span class="text-secondary">· @e.Source</span></li>
                             }
@@ -285,6 +304,17 @@
     private string _archiveUrl = string.Empty;
     private readonly Dictionary<Guid, string> _linkChoice = [];
     private string _username = string.Empty;
+    private DateOnly? _timelineFrom;
+    private DateOnly? _timelineThrough;
+    private string _timelineSource = string.Empty;
+
+    private IEnumerable<ThreatCaseEvent> FilteredTimeline(IEnumerable<ThreatCaseEvent> events) => events.Where(item =>
+    {
+        var date = DateOnly.FromDateTime(item.DayOnly ? item.At.UtcDateTime : item.At.LocalDateTime);
+        return (_timelineFrom is null || date >= _timelineFrom)
+            && (_timelineThrough is null || date <= _timelineThrough)
+            && (_timelineSource.Length == 0 || item.Source == _timelineSource);
+    });
 
     protected override async Task OnInitializedAsync()
     {
@@ -297,6 +327,8 @@
 
     private async Task OpenAsync(Guid id)
     {
+        _timelineFrom = _timelineThrough = null;
+        _timelineSource = string.Empty;
         _loading = true;
         _message = null;
         _confirmDelete = false;
