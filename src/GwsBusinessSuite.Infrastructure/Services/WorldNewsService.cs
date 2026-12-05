@@ -175,35 +175,52 @@ public sealed partial class WorldNewsService : IDisposable
 
     private const int CompactAfterReleasing = 10_000;
 
-    private void WarmEventLists() => _ = Task.Run(async () =>
+    // The startup list build and upkeep; tests wait for it so they start from a settled service.
+    internal Task WarmUp { get; private set; } = Task.CompletedTask;
+
+    private void WarmEventLists() => WarmUp = Task.Run(async () =>
     {
         try { _eventLists.Get(24); }
         catch (Exception ex) { _logger.LogWarning(ex, "Building the world news event list failed"); }
+        try { await RunUpkeepAsync(); }
+        catch (Exception ex) { _logger.LogWarning(ex, "World News upkeep failed; it's tried again at the next start"); }
+    });
+
+    // Called inside upkeep's turn, after the read's lock is taken; tests pause here.
+    internal Func<Task>? DuringUpkeep { get; set; }
+
+    // All of upkeep's writing takes the read's turn (04-12-26). The indexes and the batched
+    // embedding releases held the write lock for up to two minutes after a deploy, outside the turn,
+    // and a read due meanwhile failed with "SQLite Error 5: database is locked" (the page then said
+    // "Not updating" until the next read). A scheduled read due during upkeep is skipped instead,
+    // and a person's Pull latest waits for it.
+    internal async Task RunUpkeepAsync(CancellationToken ct = default)
+    {
+        await _running.WaitAsync(ct);
+        bool changed;
         try
         {
+            if (DuringUpkeep is { } pause) await pause();
             var started = System.Diagnostics.Stopwatch.StartNew();
             var indexed = Store.EnsureCoveringIndex();
             // The full-text index too (World News trust plan 1.10), off the startup path.
             if (Store.EnsureFullTextIndex()) _logger.LogInformation("World News: full-text index built.");
             var released = Store.ReleaseGroupedEmbeddings(betweenBatches: () => Thread.Sleep(50))
                 + Store.ReleaseStaleVectors(DateTimeOffset.UtcNow, betweenBatches: () => Thread.Sleep(50));
-            // Compacting holds off writers for minutes, so it takes the read's turn: a read due
-            // meanwhile is skipped rather than failing on a locked database.
             var compacted = released >= CompactAfterReleasing;
-            if (compacted)
-            {
-                await _running.WaitAsync();
-                try { Store.Compact(); }
-                finally { _running.Release(); }
-            }
-            if (!indexed && released == 0 && !compacted) return;
-            _logger.LogInformation(
-                "World News upkeep done in {Seconds:N0} s: covering index {Indexed}, {Released:N0} grouped reports' embeddings dropped, compacted {Compacted}",
-                started.Elapsed.TotalSeconds, indexed, released, compacted);
-            ClearLists();
+            if (compacted) Store.Compact();
+            changed = indexed || released > 0 || compacted;
+            if (changed)
+                _logger.LogInformation(
+                    "World News upkeep done in {Seconds:N0} s: covering index {Indexed}, {Released:N0} grouped reports' embeddings dropped, compacted {Compacted}",
+                    started.Elapsed.TotalSeconds, indexed, released, compacted);
         }
-        catch (Exception ex) { _logger.LogWarning(ex, "World News upkeep failed; it's tried again at the next start"); }
-    });
+        finally
+        {
+            _running.Release();
+        }
+        if (changed) ClearLists();
+    }
 
     private void ClearLists(bool rebuild = true)
     {

@@ -197,6 +197,43 @@ else
   echo "$APP_NAME is already up to date in $INSTALL_DIR."
 fi
 
+# Automatic updates (04-12-26, Grant): a LaunchAgent runs gws-auto-update.sh every few minutes,
+# installing what origin/main has once no GWS app is open (see that script). Its copy lives in
+# SUPPORT_DIR with the main repo's path filled in. Run by the agent itself (GWS_AUTO_UPDATE=1), only
+# the script is refreshed: reloading the agent would stop the very job running this install.
+install_auto_update() {
+  local label="net.gwsapp.businesssuite.autoupdate" main_repo script plist work
+  main_repo="$(dirname "$(git -C "$REPO_ROOT" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)")"
+  [ -d "$main_repo/.git" ] || return 0
+  script="$SUPPORT_DIR/gws-auto-update.sh"
+  plist="$HOME/Library/LaunchAgents/$label.plist"
+  work="$(mktemp)"
+  MAIN="$main_repo" /usr/bin/awk '{ i = index($0, "__MAIN_REPO__"); if (i > 0) $0 = substr($0, 1, i - 1) ENVIRON["MAIN"] substr($0, i + 13); print }' \
+    "$REPO_ROOT/scripts/gws-auto-update.sh" > "$work"
+  mkdir -p "$SUPPORT_DIR" "$HOME/Library/LaunchAgents"
+  cmp -s "$work" "$script" || { mv "$work" "$script"; chmod +x "$script"; }
+  rm -f "$work"
+  [ "${GWS_AUTO_UPDATE:-}" = "1" ] && return 0
+  cat > "$plist.new" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>Label</key><string>$label</string>
+  <key>ProgramArguments</key><array><string>/bin/bash</string><string>$script</string></array>
+  <key>StartInterval</key><integer>240</integer>
+  <key>RunAtLoad</key><true/>
+  <key>ProcessType</key><string>Background</string>
+  <key>LowPriorityIO</key><true/>
+  <key>Nice</key><integer>10</integer>
+</dict></plist>
+PLIST
+  if cmp -s "$plist.new" "$plist" && launchctl print "gui/$(id -u)/$label" >/dev/null 2>&1; then rm -f "$plist.new"; return 0; fi
+  mv "$plist.new" "$plist"
+  launchctl bootout "gui/$(id -u)/$label" >/dev/null 2>&1 || true
+  launchctl bootstrap "gui/$(id -u)" "$plist" && echo "Automatic updates are on (every 4 minutes, installed when the GWS apps are closed)."
+}
+install_auto_update
+
 # Each copy has its own sandbox and web session, but uses the same server and account.
 bash "$REPO_ROOT/scripts/install-gws-workspaces.sh" "$INSTALLED_APP" "$INSTALL_DIR"
 
