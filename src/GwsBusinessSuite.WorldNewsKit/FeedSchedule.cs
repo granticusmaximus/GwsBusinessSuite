@@ -43,6 +43,17 @@ public static class FeedSchedule
     public static bool IsDueAfter(DateTimeOffset? lastRead, TimeSpan gap, DateTimeOffset now) =>
         gap <= TimeSpan.Zero || lastRead is not { } last || now - last >= gap;
 
+    // A feed that has said "not found" (404/410) for this long, with no good read since, is gone: it's
+    // paused by itself (06-12-26: eight dead feeds were retried every read for weeks). The Sources page
+    // shows it paused, and un-pausing it there (after fixing its address) brings it back.
+    public static readonly TimeSpan GoneAfter = TimeSpan.FromDays(3);
+
+    // A feed that never read well has no last success; failing reads are at most an hour apart (the
+    // failure backoff's cap), so 72 failures in a row is at least three days.
+    public static bool IsGone(FeedHealth health, DateTimeOffset now) =>
+        health.LastStatus is 404 or 410 && health.Failures >= 3
+        && (health.LastSuccess is { } success ? now - success >= GoneAfter : health.Failures >= 72);
+
     public static FeedHealth AfterFailure(FeedHealth health, int? status, string error, DateTimeOffset now)
     {
         var failures = health.Failures + 1;

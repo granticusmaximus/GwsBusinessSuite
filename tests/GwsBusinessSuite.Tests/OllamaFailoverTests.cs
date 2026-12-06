@@ -19,10 +19,11 @@ public sealed class OllamaFailoverTests
         new(mac, droplet, monitor, NullLogger<FailoverOllamaService>.Instance, primaryResponseTimeout: primaryTimeout);
 
     [Fact]
-    public void Circuit_ShouldGoDownAfterTwoMisses_AndComeBackAfterThreeAnswers()
+    public void Circuit_ShouldGoDownAfterThreeMisses_AndComeBackAfterThreeAnswers()
     {
         var state = OllamaFailoverMonitor.CircuitState.Initial;
         state = state.After(false, At); state.Up.Should().BeTrue("one miss is a blip");
+        state = state.After(false, At); state.Up.Should().BeTrue("two misses can be a busy Mac (06-12-26)");
         state = state.After(false, At); state.Up.Should().BeFalse();
         state = state.After(true, At).After(true, At); state.Up.Should().BeFalse("not yet steady");
         state = state.After(false, At).After(true, At).After(true, At); state.Up.Should().BeFalse("a miss restarts the count");
@@ -266,8 +267,7 @@ public sealed class OllamaFailoverTests
             ? throw new HttpRequestException("timeout")
             : new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new StringContent("{\"models\":[]}") });
 
-        await monitor.ProbeOnceAsync(CancellationToken.None);
-        await monitor.ProbeOnceAsync(CancellationToken.None);
+        for (var i = 0; i < OllamaFailoverMonitor.DownAfterMisses; i++) await monitor.ProbeOnceAsync(CancellationToken.None);
         monitor.PrimaryUp.Should().BeFalse();
         macAnswers = true;
         for (var i = 0; i < OllamaFailoverMonitor.UpAfterAnswers; i++) await monitor.ProbeOnceAsync(CancellationToken.None);

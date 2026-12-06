@@ -27,7 +27,10 @@ public sealed class OllamaFailoverMonitor : BackgroundService
     public const string ProbeClient = "ollama-probe";
 
     public static readonly TimeSpan ProbeInterval = TimeSpan.FromSeconds(5);
-    public const int DownAfterMisses = 2;
+    // 06-12-26: was 2 misses of a 3 s probe, and a busy Mac (a build running) missed two and was marked
+    // down 632 times in three days. A request that can't connect still marks it down at once.
+    public const int DownAfterMisses = 3;
+    public static readonly TimeSpan ProbeTimeout = TimeSpan.FromSeconds(8);
     public const int UpAfterAnswers = 3;
     // Model lists (with digests) are re-read this often, and on every change of state.
     private const int TagsEveryProbes = 12;
@@ -201,7 +204,7 @@ public sealed class OllamaFailoverMonitor : BackgroundService
     private async Task<bool> AnswersAsync(string client, CancellationToken ct)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        timeout.CancelAfter(TimeSpan.FromSeconds(3));
+        timeout.CancelAfter(ProbeTimeout);
         try
         {
             using var response = await _clients.CreateClient(client).GetAsync("api/version", timeout.Token);
@@ -362,7 +365,7 @@ public sealed class FailoverOllamaService(
             {
                 return await TimedAsync(operation, model, OllamaMachines.Droplet, () => call(secondary, ct), ct);
             }
-            catch (Exception ex) when (!ct.IsCancellationRequested && monitor.PrimaryUp && ex is not NotSupportedException)
+            catch (Exception ex) when (!ct.IsCancellationRequested && monitor.PrimaryUp && ex is not NotSupportedException and not GwsBusinessSuite.Application.Abstractions.AiBusyException)
             {
                 logger.LogInformation(ex, "The droplet couldn't do background {Operation} with {Model}; the Mac does it", operation, model);
                 return await TimedAsync(operation, model, OllamaMachines.Mac, () => call(primary, ct), ct);
@@ -380,7 +383,7 @@ public sealed class FailoverOllamaService(
                 NoteAnswer(operation, OllamaMachines.Mac);
                 return answer;
             }
-            catch (Exception ex) when (!ct.IsCancellationRequested && ex is not NotSupportedException)
+            catch (Exception ex) when (!ct.IsCancellationRequested && ex is not NotSupportedException and not GwsBusinessSuite.Application.Abstractions.AiBusyException)
             {
                 jobs?.Record(operation, model, OllamaMachines.Mac, Stopwatch.GetElapsedTime(started), OllamaJobOutcomes.HandedOver, ex);
                 Fallback(ex);
@@ -437,7 +440,7 @@ public sealed class FailoverOllamaService(
                     {
                         more = await stream.MoveNextAsync();
                     }
-                    catch (Exception ex) when (!ct.IsCancellationRequested && ex is not NotSupportedException)
+                    catch (Exception ex) when (!ct.IsCancellationRequested && ex is not NotSupportedException and not GwsBusinessSuite.Application.Abstractions.AiBusyException)
                     {
                         Fallback(ex);
                         jobs?.Record(operation, model, OllamaMachines.Mac, Stopwatch.GetElapsedTime(started),

@@ -111,6 +111,13 @@ public sealed class OllamaService(
                 workloadPriority, recordInteractiveChatPerformance: false);
             return result?.Response ?? string.Empty;
         }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            // The caller gave up (its own time limit, or it stood aside for someone's request) and says so
+            // itself; logging it here too was 18,000 warnings in three days (06-12-26).
+            logger.LogDebug("Ollama generate request for model '{Model}' was cancelled by its caller.", model);
+            throw;
+        }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException)
         {
             logger.LogWarning(ex, "Ollama generate request failed for model '{Model}'.", model);

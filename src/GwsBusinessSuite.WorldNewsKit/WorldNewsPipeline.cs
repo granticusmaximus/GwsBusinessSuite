@@ -17,6 +17,8 @@ public sealed record WorldNewsOptions
     // Mac that slept catches up, up to GDELT's one-day lookback).
     public TimeSpan FirstLookback { get; init; } = TimeSpan.FromHours(6);
     public IReadOnlyList<NewsEdition> Editions { get; init; } = GoogleNewsFeed.Editions;
+    public const string GoogleNewsPausedKey = "google-news:paused";
+    public static readonly TimeSpan GoogleNewsPause = TimeSpan.FromMinutes(30);
     public IReadOnlyList<NewsOutlet> Outlets { get; init; } = OutletFeeds.Outlets;
     // Feeds added on the sources page and feeds paused there (13-11-26), asked for each read.
     public Func<IReadOnlyList<NewsOutlet>>? AddedOutlets { get; init; }
@@ -84,7 +86,11 @@ public sealed class WorldNewsPipeline(WorldNewsStore store, HttpClient http, Gde
         var sourcesAttempted = 0;
         var sourcesSucceeded = 0;
 
-        foreach (var edition in options.Editions)
+        // Google News asking us to slow down (429) pauses every edition for a while (06-12-26): the read
+        // carried on asking the other editions and asked them all again next read, so it stayed limited.
+        var googlePausedAt = store.LastFetched(WorldNewsOptions.GoogleNewsPausedKey);
+        var googlePaused = !force && googlePausedAt is { } pausedAt && time.GetUtcNow() - pausedAt < WorldNewsOptions.GoogleNewsPause;
+        foreach (var edition in googlePaused ? [] : options.Editions)
         {
             var editionKey = "google-news:" + edition.Url;
             var editionAt = time.GetUtcNow();
@@ -97,6 +103,12 @@ public sealed class WorldNewsPipeline(WorldNewsStore store, HttpClient http, Gde
                 fetched += articles.Count;
                 added += store.AddArticles(articles);
                 store.SetLastFetched(editionKey, editionAt);
+            }
+            catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.TooManyRequests)
+            {
+                store.SetLastFetched(WorldNewsOptions.GoogleNewsPausedKey, time.GetUtcNow());
+                notes.Add($"Google News asked to slow down (429); its editions wait {WorldNewsOptions.GoogleNewsPause.TotalMinutes:0} minutes.");
+                break;
             }
             catch (Exception ex) when (ex is HttpRequestException or XmlException or TaskCanceledException && !ct.IsCancellationRequested)
             {
@@ -146,6 +158,11 @@ public sealed class WorldNewsPipeline(WorldNewsStore store, HttpClient http, Gde
             healthAfter.Add(FeedSchedule.AfterSuccess(state, status, newHere, etag, modified, readAt));
         }
         store.SaveFeedHealth(healthAfter);
+        foreach (var gone in healthAfter.Where(h => FeedSchedule.IsGone(h, readAt)))
+        {
+            store.SetFeedPaused(gone.Url, true);
+            notes.Add($"Paused a feed that has answered \"not found\" for {FeedSchedule.GoneAfter.TotalDays:0} days: {gone.Url}");
+        }
         if (due.Count < outlets.Count) notes.Add($"{outlets.Count - due.Count} quiet or paused feeds skipped this read.");
 
         if (options.ReadWhoOutbreakNews)

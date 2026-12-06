@@ -359,7 +359,23 @@ public sealed class AffiliateSuggestionServiceTests
     private static AffiliateSuggestionService CreateService(ApplicationDbContext db, GwsBusinessSuite.Application.Abstractions.IOllamaService ollama) =>
         new(db, ollama, Options.Create(new ContentStudioOptions { Model = "llama3.2" }), NullLogger<AffiliateSuggestionService>.Instance);
 
-    private static async Task<Article> CreateArticleAsync(ApplicationDbContext db, string title, string body = "Some body content.")
+    // The default body shares words with the test offers, since offers with no word in common with an
+    // article are never sent to the AI (06-12-26).
+    [Fact]
+    public void Offers_SharingNoWordWithTheArticle_AreNeverSentToTheAi()
+    {
+        var article = new Article { Slug = "a", Title = "Best Standing Desks for a Home Office", BodyMarkdown = "Ergonomics for long days." };
+        var desk = new AffiliateOffer { Network = "CJ", AdvertiserId = "1", AdvertiserName = "Acme Desks", LinkName = "Standing Desk Pro", TrackingUrl = "https://x" };
+        var socks = new AffiliateOffer { Network = "CJ", AdvertiserId = "1", AdvertiserName = "Sock Co", LinkName = "Warm Socks Sale", TrackingUrl = "https://y" };
+        var generic = new AffiliateOffer { Network = "CJ", AdvertiserId = "1", AdvertiserName = "Shop", LinkName = "Best Deals Online Today", TrackingUrl = "https://z" };
+
+        AffiliateSuggestionService.RelevantOffers(article, [socks, desk, generic]).Should().Equal([desk],
+            "socks share nothing, and words like best/deals/online don't count");
+        AffiliateSuggestionService.RelevantOffers(new Article { Slug = "b", Title = "Gardening in Winter", BodyMarkdown = "Mulch." }, [desk, socks])
+            .Should().BeEmpty("no offer fits, so the AI isn't asked at all");
+    }
+
+    private static async Task<Article> CreateArticleAsync(ApplicationDbContext db, string title, string body = "Some body content about standing desks from an active advertiser.")
     {
         var article = new Article { Slug = Guid.NewGuid().ToString("N"), Title = title, BodyMarkdown = body };
         db.Articles.Add(article);
