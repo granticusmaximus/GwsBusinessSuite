@@ -245,6 +245,10 @@ public sealed class IdentityExposureService(
 
         string body;
         try { body = await FetchProfileAsync(url, cancellationToken); }
+        catch (HttpRequestException ex) when (ex.StatusCode == HttpStatusCode.NotFound)
+        {
+            return new(false, $"There's no profile at {url.AbsoluteUri}. Check the address, or use another site where you're {entity.Value}.", ProfileCode: code);
+        }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidOperationException)
         {
             logger.LogInformation(ex, "Couldn't read a profile page for identity verification");

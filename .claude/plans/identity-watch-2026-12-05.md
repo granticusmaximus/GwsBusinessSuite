@@ -39,7 +39,7 @@ WhatsMyName username scan, GitHub/GitLab/ORCID), `PasteWatchService` (gists, pas
 - [x] 5 Pastes (PasteMatcher.FindIdentity, ThreatMonitorService.RecordIdentityPasteAsync)
 - [x] 6 Identity map (ThreatIdentityWatch.razor)
 - [x] Tests (IdentityWatchTests), user guide
-- [ ] Full gate; walk it in a browser
+- [x] Full gate; walked in a browser 05-12-26 (verify flow, map, shared-site filter, bell; layout fix: watch card below both columns; 404 profile message)
 - Phones: waiting on Grant's choice of SMS provider.
 
 Same round: mapped CCTV & plate readers load up to 1.5 degrees (was 0.35), 5,000 nodes.
@@ -49,3 +49,7 @@ Camera sources (05-12-26, Grant asked for every accessible public feed): added D
 Austin, Seattle DOT, Spain DGT, Lithuania. Refused/keyed/unsuitable sources are listed in the
 Overwatch guide. Gate failed once on a px font size in the identity map (fixed).
 Second round: OpenTrafficCamMap (IN, OH, TN; *.skyvdn.com in connect-src), Windy paged to 1,000 a view (free-tier max).
+
+Third round (05-12-26): every new camera source checked live (counts and sampled images/streams);
+Seattle falls back to live HLS where its image is missing; connect-src lists every HLS camera host.
+Not covered and why: MA/KS (Castle Rock registered feeds), NY State (bot check), OK/WY/AR/MS (no feed).
