@@ -908,6 +908,7 @@ public sealed partial class WorldNewsStore
         command.Parameters.AddWithValue("$limit", limit);
         using var reader = command.ExecuteReader();
         while (reader.Read())
-            hits.Add(new MorgueHit("report", reader.GetString(0), reader.GetString(1), reader.GetString(2), null, At(reader, 3)));
+            if (reader.GetString(1) != HeadlineTranslator.Pending)
+                hits.Add(new MorgueHit("report", reader.GetString(0), reader.GetString(1), reader.GetString(2), null, At(reader, 3)));
     }
 }

@@ -15,6 +15,8 @@ public sealed partial class WorldNewsService
     private DateTimeOffset _lastEnglishListInvalidation;
     private bool _englishListsDirty;
 
+    internal const int MachineHeadlinesPerPass = 100;
+
     public string EnglishStatus { get; private set; } = "English translations and report summaries are queued.";
 
     public async Task<bool> ProcessEnglishAsync(CancellationToken cancellationToken)
@@ -24,8 +26,47 @@ public sealed partial class WorldNewsService
         try
         {
             Store.EnsureEnglishQueueIndex();
-            // Reserve part of every pass for old reports so a busy feed cannot starve the archive.
             var now = DateTimeOffset.UtcNow;
+            // Headlines first (05-12-26): 40 short lines a call, biggest stories first, so stories in other
+            // languages can be shown in English quickly. Summaries only once no headline is waiting.
+            await using var translatorScope = _scopes.CreateAsyncScope();
+            var machine = translatorScope.ServiceProvider.GetService<IMachineTranslator>();
+            var machineReady = machine is { IsConfigured: true };
+            var headlines = Store.HeadlinesDueEnglish(now, machineReady ? MachineHeadlinesPerPass : HeadlineTranslator.MaxPerCall);
+            // Machine translation first (05-12-26, LibreTranslate on the AI droplet): a fraction of a second a
+            // headline. What it can't do (a language it doesn't have, or it's down) goes to the language model.
+            if (headlines.Count > 0 && machineReady
+                && await machine!.ToEnglishAsync(headlines.Select(a => new MachineTranslationItem(a.Id, a.Language, a.Title)).ToList(), cancellationToken) is { Count: > 0 } machineEnglish)
+            {
+                var savedMachine = Store.SaveEnglishHeadlines(machineEnglish, headlines, DateTimeOffset.UtcNow);
+                EnglishStatus = $"Translated {savedMachine} headlines into English this pass (machine translation).";
+                if (savedMachine > 0) _englishListsDirty = true;
+                return savedMachine > 0;
+            }
+            headlines = headlines.Take(HeadlineTranslator.MaxPerCall).ToList();
+            if (headlines.Count > 0)
+            {
+                EnglishStatus = $"Translating {headlines.Count} headlines into English.";
+                Store.DeferEnglishReports(headlines.Select(article => article.Id), now.AddMinutes(10));
+                using var headlineTimeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                headlineTimeout.CancelAfter(TimeSpan.FromMinutes(3));
+                using var headlineStandAside = _workloads is null ? CancellationTokenSource.CreateLinkedTokenSource(headlineTimeout.Token)
+                    : CancellationTokenSource.CreateLinkedTokenSource(headlineTimeout.Token, _workloads.InteractiveArrivedToken);
+                using var headlineBackground = _workloads?.UseBackgroundPriority();
+                using var headlineShared = MacRelayScope.ForSharedWork();
+                await using var headlineScope = _scopes.CreateAsyncScope();
+                var answer = await headlineScope.ServiceProvider.GetRequiredService<IOllamaService>().GenerateAsync(
+                    _model, HeadlineTranslator.SystemPrompt, HeadlineTranslator.Prompt(headlines), 4_096, headlineStandAside.Token);
+                var english = HeadlineTranslator.Parse(answer, headlines);
+                var savedHeadlines = Store.SaveEnglishHeadlines(english, headlines, DateTimeOffset.UtcNow);
+                if (english.Count < headlines.Count)
+                    _logger.LogInformation("World News headline pass returned {Returned} of {Expected}; the rest retry in 10 minutes",
+                        english.Count, headlines.Count);
+                EnglishStatus = $"Translated {savedHeadlines} headlines into English this pass.";
+                if (savedHeadlines > 0) _englishListsDirty = true;
+                return savedHeadlines > 0;
+            }
+            // Reserve part of every pass for old reports so a busy feed cannot starve the archive.
             var pending = Store.ReportsDueEnglish(now, HeadlineTranslator.ReportsPerCall - 2)
                 .Concat(Store.ReportsDueEnglish(now, 2, oldestFirst: true))
                 .DistinctBy(article => article.Id).ToList();

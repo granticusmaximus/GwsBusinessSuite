@@ -7,7 +7,11 @@ namespace GwsBusinessSuite.WorldNewsKit;
 // Headline is the English headline from its latest summary that has one.
 public sealed record EventOverview(string Id, string Title, int ArticleCount, int OutletCount,
     IReadOnlyList<string> Countries, IReadOnlyList<string> Languages, DateTimeOffset FirstSeen, DateTimeOffset LastSeen,
-    string? Headline = null);
+    string? Headline = null)
+{
+    // False while the only headline is in another language (05-12-26: such stories stay hidden).
+    public bool IsReadable => Headline != HeadlineTranslator.Pending;
+}
 
 // A situation as the feed shows it: Title is from its biggest event (an English headline when
 // one has one), Latest is its newest event's.

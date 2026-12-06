@@ -26,7 +26,10 @@ public sealed record WorldArticle(
     // FetchedAt - SeenAt is how late the source was seen after publishing (19-11-26).
     public DateTimeOffset? FetchedAt { get; init; }
     public string DisplayTitle => English?.Headline ??
-        (HeadlineTranslator.IsEnglish(Language) ? Title : "English translation pending");
+        (HeadlineTranslator.IsEnglish(Language) ? Title : HeadlineTranslator.Pending);
+    // English to read (05-12-26, Grant reads English only): an English report, or one with an English
+    // headline. Anything else stays off the page until it's translated.
+    public bool IsReadable => English is not null || HeadlineTranslator.IsEnglish(Language);
     public string? DisplayDescription => English?.Description ??
         (HeadlineTranslator.IsEnglish(Language) ? Snippet : null);
 }

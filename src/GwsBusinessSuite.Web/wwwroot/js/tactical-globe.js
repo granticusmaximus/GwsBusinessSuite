@@ -4367,9 +4367,11 @@ window.tacticalGlobe = (function () {
 
     function openWorldNewsPanel(signal) {
         closeIncidentPanel();
-        const sources = (signal.sources || []).map(function (source) {
-            const headline = source.englishTitle || (String(source.language).toLowerCase() === 'english'
-                ? source.title : 'English translation pending');
+        // English only (05-12-26): a source without an English headline isn't listed.
+        const sources = (signal.sources || []).filter(function (source) {
+            return source.englishTitle || String(source.language).toLowerCase() === 'english';
+        }).map(function (source) {
+            const headline = source.englishTitle || source.title;
             return '<li><a target="_blank" rel="noopener" href="' + escapeHtml(source.url) + '">' +
                 escapeHtml(source.outlet + ': ' + headline) + '</a>' +
                 (source.englishDescription ? '<p>' + escapeHtml(source.englishDescription) + '</p>' : '') +

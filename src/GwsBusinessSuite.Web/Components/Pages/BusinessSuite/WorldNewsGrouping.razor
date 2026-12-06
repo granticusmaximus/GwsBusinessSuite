@@ -60,7 +60,7 @@
         <div class="story-grouping-editor">
             <p class="story-quiet">Pick the reports that aren't about this story.</p>
             <ul class="story-grouping-reports">
-                @foreach (var report in _reports)
+                @foreach (var report in _reports.Where(r => r.IsReadable))
                 {
                     var id = report.Id;
                     <li>

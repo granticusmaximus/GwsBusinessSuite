@@ -333,6 +333,7 @@ public sealed class WorldNewsMapService(WorldNewsStore store, WorldNewsMapCache?
         var independent = SourceIndependence.Assess(events.SelectMany(e => store.ArticlesForEvent(e.Id)).ToList()).Independent;
         var summary = latestEvent is null ? null : store.LatestSummary(latestEvent.Id)?.Text;
         var sources = latestEvent is null ? [] : store.ArticlesForEvent(latestEvent.Id)
+            .Where(a => a.IsReadable)
             .DistinctBy(a => a.Outlet, StringComparer.OrdinalIgnoreCase)
             .OrderByDescending(a => a.SeenAt)
             .Take(4)
