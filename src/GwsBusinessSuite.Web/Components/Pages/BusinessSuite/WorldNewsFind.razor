@@ -186,7 +186,7 @@ else if (_result is { } result && (_source == "all" || _source == "world"))
                 @if (worldwide.Note is { } gdeltNote) { <p class="small text-secondary">@gdeltNote</p> }
                 @if (worldwide.Reports.Count == 0 && worldwide.Note is null) { <p class="small text-secondary">No worldwide reports for these words.</p> }
                 <ul class="find-wide-list">
-                    @foreach (var hit in worldwide.Reports.Take(_worldwideShown))
+                    @foreach (var hit in worldwide.Reports.Where(h => h.Report.IsReadable).Take(_worldwideShown))
                     {
                         <li @key="hit.Report.Id">
                             <a href="@hit.Report.Url" target="_blank" rel="noopener noreferrer nofollow">@hit.Report.DisplayTitle</a>

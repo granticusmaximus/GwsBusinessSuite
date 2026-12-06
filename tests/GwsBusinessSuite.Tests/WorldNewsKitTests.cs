@@ -1378,17 +1378,27 @@ public sealed class WorldNewsKitTests : IDisposable
     }
 
     [Fact]
-    public void EnglishBacklog_ShouldIncludeUngroupedEnglishAndArchivedReports_AndPersistRetries()
+    public void Summaries_AreOnlyForReportsInAStory_ByDefault()
     {
         var store = new WorldNewsStore(_dbPath);
-        var old = Article("old", "Hochwasser in Berlin", "German", Now.AddDays(-20));
+        store.AddArticles([Article("stray", "Roads reopen", "English", Now)]);
+        store.ReportsDueEnglish(Now, 8).Should().BeEmpty("a stray report shows its headline; summaries go to stories (05-12-26)");
+    }
+
+    [Fact]
+    public void EnglishBacklog_ShouldIncludeUngroupedEnglishAndArchivedReports_AndPersistRetries()
+    {
+        var store = new WorldNewsStore(_dbPath) { StorySummariesOnly = false }; // ungrouped reports, to test the cache
+        var old = Article("old", "Hochwasser in Berlin", "German", Now.AddHours(-60));
         var recent = Article("recent", "Roads reopen", "English", Now);
-        store.AddArticles([old, recent]);
-        store.ReportsDueEnglish(Now, 8).Select(report => report.Id).Should().Equal("old", "recent");
+        var stale = Article("stale", "Sturm in Hamburg", "German", Now.AddDays(-20));
+        store.AddArticles([old, recent, stale]);
+        store.ReportsDueEnglish(Now, 8).Select(report => report.Id).Should().BeEquivalentTo(["old", "recent"],
+            "reports older than the English window aren't queued (05-12-26)");
         store.ReportsDueEnglish(Now, 1, oldestFirst: true).Single().Id.Should().Be("old");
         store.DeferEnglishReports(["recent"], Now.AddMinutes(15));
 
-        var reopened = new WorldNewsStore(_dbPath);
+        var reopened = new WorldNewsStore(_dbPath) { StorySummariesOnly = false };
         reopened.ReportsDueEnglish(Now, 8).Single().Id.Should().Be("old");
         reopened.ReportsDueEnglish(Now.AddMinutes(15), 8).Select(report => report.Id).Should().Contain("recent");
         reopened.Translations(["recent"]).Should().BeEmpty("retry placeholders are not English headlines");
@@ -1397,7 +1407,7 @@ public sealed class WorldNewsKitTests : IDisposable
     [Fact]
     public void EnglishCache_ShouldPreserveOriginalsAndLegacyWrites_AndSearchEnglishWithoutReplacingOriginalFts()
     {
-        var store = new WorldNewsStore(_dbPath);
+        var store = new WorldNewsStore(_dbPath) { StorySummariesOnly = false }; // ungrouped reports, to test the cache
         var report = Article("de", "Hochwasser in Berlin", "German", Now) with { Snippet = "Schulen bleiben geschlossen." };
         var seed = Event("event", report.Title, [1f, 0f], 1);
         seed.TitleLanguage = "German";
@@ -1450,7 +1460,7 @@ public sealed class WorldNewsKitTests : IDisposable
     [Fact]
     public void EnglishCache_ShouldRejectChangedSourceVersions_AndNeverSearchStaleEnglish()
     {
-        var store = new WorldNewsStore(_dbPath);
+        var store = new WorldNewsStore(_dbPath) { StorySummariesOnly = false }; // ungrouped reports, to test the cache
         var report = Article("de", "Hochwasser in Berlin", "German", Now);
         store.AddArticles([report]);
         var english = new ReportTranslation(report.Id, report.Title, null, "Flooding in Berlin", null,

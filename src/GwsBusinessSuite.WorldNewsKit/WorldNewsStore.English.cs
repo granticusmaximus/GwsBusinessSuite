@@ -130,14 +130,87 @@ public sealed partial class WorldNewsStore
         return reader.Read() ? ReadEnglishReport(reader) : null;
     }
 
+    // How far back translation and summaries reach (05-12-26): 26,000 reports a day came in and the AI
+    // droplet managed a few dozen, so a backlog of 550,000 never shrank. Older reports that were never
+    // translated stay hidden rather than queue forever.
+    public static readonly TimeSpan EnglishWindow = TimeSpan.FromHours(72);
+
+    // Summaries (and full translations) for the biggest stories first, within the window, and only for
+    // reports in a story with at least two reports (05-12-26): a summary of every stray report kept the AI
+    // droplet busy all day, ahead of the story analysis people read. Stray reports show their headline.
+    public bool StorySummariesOnly { get; set; } = true;
+
     public IReadOnlyList<WorldArticle> ReportsDueEnglish(DateTimeOffset now, int limit, bool oldestFirst = false) =>
         QueryArticles($"""
-            WHERE english_pending = 1
+            WHERE english_pending = 1 AND seen_at >= $since
+              {(StorySummariesOnly ? "AND event_id IN (SELECT id FROM events WHERE article_count >= 2 AND last_seen >= $since)" : "")}
               AND NOT EXISTS (SELECT 1 FROM article_translations t
                               WHERE t.article_id = articles.id AND t.retry_after > $now)
-            ORDER BY CASE WHEN lower(language) <> 'english' THEN 0 ELSE 1 END,
+            ORDER BY COALESCE((SELECT e.article_count FROM events e WHERE e.id = articles.event_id), 1) DESC,
                      seen_at {(oldestFirst ? "ASC" : "DESC")}, id LIMIT $limit
-            """, ("$now", now.ToUnixTimeSeconds()), ("$limit", Math.Clamp(limit, 1, HeadlineTranslator.ReportsPerCall)));
+            """, ("$now", now.ToUnixTimeSeconds()), ("$since", (now - EnglishWindow).ToUnixTimeSeconds()),
+            ("$limit", Math.Clamp(limit, 1, HeadlineTranslator.ReportsPerCall)));
+
+    // Reports in other languages with no English headline yet, within the window: the biggest
+    // stories' first, newest first (05-12-26). Headlines only, 40 a call, so a story can be shown.
+    public IReadOnlyList<WorldArticle> HeadlinesDueEnglish(DateTimeOffset now, int limit)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT a.id FROM articles a
+            LEFT JOIN events e ON e.id = a.event_id
+            WHERE a.english_pending = 1 AND a.seen_at >= $since AND lower(a.language) <> 'english'
+              AND NOT EXISTS (SELECT 1 FROM article_translations t
+                              WHERE t.article_id = a.id AND (t.english <> '' OR t.retry_after > $now))
+            ORDER BY COALESCE(e.article_count, 1) DESC, a.seen_at DESC, a.id
+            LIMIT $limit
+            """;
+        command.Parameters.AddWithValue("$since", (now - EnglishWindow).ToUnixTimeSeconds());
+        command.Parameters.AddWithValue("$now", now.ToUnixTimeSeconds());
+        command.Parameters.AddWithValue("$limit", Math.Clamp(limit, 1, 200));
+        var ids = new List<string>();
+        using (var reader = command.ExecuteReader())
+            while (reader.Read()) ids.Add(reader.GetString(0));
+        if (ids.Count == 0) return [];
+        var parameters = ids.Select((id, i) => ($"$id{i}", (object)id)).ToArray();
+        var order = ids.Select((id, i) => (id, i)).ToDictionary(p => p.id, p => p.i, StringComparer.Ordinal);
+        return QueryArticles($"WHERE id IN ({string.Join(',', parameters.Select(p => p.Item1))})", parameters)
+            .OrderBy(article => order[article.Id]).ToList();
+    }
+
+    // English headlines (no description or summary yet). A report that already has a full English
+    // report keeps it. The summary pass can still add one later.
+    public int SaveEnglishHeadlines(IReadOnlyDictionary<string, string> headlines, IReadOnlyList<WorldArticle> batch, DateTimeOffset at)
+    {
+        using var connection = Open();
+        using var transaction = connection.BeginTransaction();
+        var saved = 0;
+        foreach (var article in batch)
+        {
+            if (!headlines.TryGetValue(article.Id, out var english) || string.IsNullOrWhiteSpace(english)) continue;
+            using var command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = """
+                INSERT INTO article_translations(article_id, english, created_at, source_title, source_snippet, description, summary, retry_after)
+                SELECT id, $english, $at, title, snippet, NULL, NULL, 0 FROM articles
+                WHERE id = $id AND title = $sourceTitle
+                ON CONFLICT(article_id) DO UPDATE SET
+                    english = excluded.english, created_at = excluded.created_at, source_title = excluded.source_title,
+                    source_snippet = excluded.source_snippet, retry_after = 0
+                WHERE article_translations.summary IS NULL
+                """;
+            command.Parameters.AddWithValue("$id", article.Id);
+            command.Parameters.AddWithValue("$sourceTitle", article.Title);
+            command.Parameters.AddWithValue("$english", english.Trim());
+            command.Parameters.AddWithValue("$at", at.ToUnixTimeSeconds());
+            var written = command.ExecuteNonQuery();
+            saved += written;
+            if (written > 0) UpdateEnglishEvent(connection, transaction, article.Id);
+        }
+        transaction.Commit();
+        return saved;
+    }
 
     public void DeferEnglishReports(IEnumerable<string> articleIds, DateTimeOffset retryAt)
     {

@@ -273,7 +273,7 @@
     else
     {
         <ol class="world-news-archive-list" aria-label="News reports">
-            @foreach (var report in _reports)
+            @foreach (var report in _reports.Where(r => r.IsReadable))
             {
                 <li>
                     <div class="world-news-archive-report">
@@ -845,7 +845,7 @@ else
                     <dt>Reported from</dt>
                     <dd>@string.Join(", ", _selected.Countries.Order())</dd>
                 </dl>
-                @foreach (var language in _articles.GroupBy(a => a.Language).OrderByDescending(g => g.Count()).ThenBy(g => g.Key))
+                @foreach (var language in _articles.Where(a => a.IsReadable).GroupBy(a => a.Language).OrderByDescending(g => g.Count()).ThenBy(g => g.Key))
                 {
                     <h3 class="world-news-language world-news-language-sticky">@language.Key <span>(@language.Count())</span></h3>
                     <ul class="world-news-reports">

@@ -1379,6 +1379,8 @@ public static class DependencyInjection
         services.AddHttpClient<IMispFeedService, MispFeedService>(client => ThreatIntelClient(client, TimeSpan.FromSeconds(60)))
             .AddHttpMessageHandler<RefusedHostPauseHandler>();
         // Paste watch: new public gists and paste.gg pastes naming a watched domain (key-less), 04-12-26.
+        // World News headlines by machine translation on the AI droplet (05-12-26, LibreTranslate).
+        services.AddHttpClient<IMachineTranslator, LibreTranslateClient>(client => client.Timeout = TimeSpan.FromSeconds(60));
         services.AddHttpClient<IPasteWatchService, PasteWatchService>(client => ThreatIntelClient(client, TimeSpan.FromSeconds(30)))
             .AddHttpMessageHandler<RefusedHostPauseHandler>();
         // Phase 4 (04-12-26): self-checks of registered identities, lookalike domains, mail blocklists.

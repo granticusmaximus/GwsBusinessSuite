@@ -2,6 +2,11 @@
 @using GwsBusinessSuite.WorldNewsKit
 @using GwsBusinessSuite.Infrastructure.Services
 
+@* English only (05-12-26): a report with no English headline yet isn't shown. *@
+@if (!Report.IsReadable)
+{
+    return;
+}
 @if (Href is { } href)
 {
     <a class="news-report-title" href="@href" target="_blank" rel="noopener noreferrer">@Report.DisplayTitle</a>
@@ -18,10 +23,6 @@ else
 {
     <p class="news-report-summary"><strong>English summary:</strong> @summary</p>
     <p class="news-report-note">AI-written from this report's headline and any feed description, not independent verification.</p>
-}
-else
-{
-    <p class="news-report-note">English translation or summary pending. Processing continues in the background; reload for updates.</p>
 }
 @if (Href is not null)
 {

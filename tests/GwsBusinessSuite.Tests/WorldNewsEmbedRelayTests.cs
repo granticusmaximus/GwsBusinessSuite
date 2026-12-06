@@ -98,13 +98,69 @@ public sealed class WorldNewsEmbedRelayTests : IDisposable
     }
 
     [Fact]
+    public async Task EnglishPass_UsesMachineTranslationFirst_AndTheModelOnlyForWhatItCantDo()
+    {
+        var model = new EnglishAi();
+        var machine = new FakeMachine();
+        using var news = NewService(ollama: model, translator: machine);
+        news.Store.AddArticles([
+            Article("es", "Inundaciones en Madrid") with { Language = "Spanish" },
+            Article("th", "น้ำท่วมกรุงเทพ") with { Language = "Thai" }]);
+
+        (await news.ProcessEnglishAsync(CancellationToken.None)).Should().BeTrue();
+        model.HeadlineCalls.Should().Be(0, "the machine translator did what it could; the model wasn't needed this pass");
+        news.Store.RecentReports(DateTimeOffset.UtcNow.AddDays(-1)).Single(r => r.Id == "es").DisplayTitle.Should().Be("Floods in Madrid");
+
+        // Next pass: only the Thai report is left, which the translator doesn't have, so the model does it.
+        (await news.ProcessEnglishAsync(CancellationToken.None)).Should().BeTrue();
+        model.HeadlineCalls.Should().Be(1);
+        news.Store.RecentReports(DateTimeOffset.UtcNow.AddDays(-1)).Single(r => r.Id == "th").IsReadable.Should().BeTrue();
+
+        machine.Down = true;
+        news.Store.AddArticles([Article("es2", "Lluvia en Sevilla") with { Language = "Spanish" }]);
+        (await news.ProcessEnglishAsync(CancellationToken.None)).Should().BeTrue("a translator that's down falls back to the model");
+        model.HeadlineCalls.Should().Be(2);
+    }
+
+    private sealed class FakeMachine : IMachineTranslator
+    {
+        public bool Down { get; set; }
+        public bool IsConfigured => true;
+        public Task<IReadOnlyDictionary<string, string>?> ToEnglishAsync(IReadOnlyList<MachineTranslationItem> items, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyDictionary<string, string>?>(Down ? null : items
+                .Where(i => i.Language == "Spanish")
+                .ToDictionary(i => i.Id, i => i.Text.Replace("Inundaciones en", "Floods in").Replace("Lluvia en", "Rain in")));
+    }
+
+    [Fact]
+    public async Task EnglishPass_TranslatesOtherLanguagesHeadlinesFirst_SoTheyCanBeShown()
+    {
+        var model = new EnglishAi();
+        using var news = NewService(ollama: model);
+        news.Store.AddArticles([
+            Article("jp", "東京で洪水") with { Language = "Japanese", SeenAt = DateTimeOffset.UtcNow },
+            Article("jp-old", "古い洪水") with { Language = "Japanese", SeenAt = DateTimeOffset.UtcNow.AddDays(-10) },
+            Article("en", "City roads reopen") with { SeenAt = DateTimeOffset.UtcNow }]);
+        news.Store.RecentReports(DateTimeOffset.UtcNow.AddDays(-30)).Single(r => r.Id == "jp").IsReadable.Should().BeFalse("it isn't shown before it's in English");
+
+        (await news.ProcessEnglishAsync(CancellationToken.None)).Should().BeTrue();
+
+        model.HeadlineCalls.Should().Be(1, "headlines go first, before any summary");
+        var reports = news.Store.RecentReports(DateTimeOffset.UtcNow.AddDays(-30));
+        reports.Single(r => r.Id == "jp").Should().Match<WorldArticle>(r => r.IsReadable && r.DisplayTitle == "Translated flood headline");
+        reports.Single(r => r.Id == "jp-old").IsReadable.Should().BeFalse("reports older than the English window aren't translated or shown");
+        reports.Single(r => r.Id == "en").IsReadable.Should().BeTrue("English reports show straight away");
+    }
+
+    [Fact]
     public async Task EnglishPass_ShouldProcessBoundedUngroupedReports_WithoutOpeningAnAnalysis()
     {
         var model = new EnglishAi();
         using var news = NewService(ollama: model);
+        news.Store.StorySummariesOnly = false; // ungrouped reports, to test the pass itself
         var reports = Enumerable.Range(0, 12).Select(i =>
             Article($"report-{i}", $"City roads reopen after flooding {i}") with
-            { SeenAt = DateTimeOffset.UtcNow.AddDays(-i) }).ToArray();
+            { SeenAt = DateTimeOffset.UtcNow.AddHours(-5 * i) }).ToArray();
         news.Store.AddArticles(reports);
 
         (await news.ProcessEnglishAsync(CancellationToken.None)).Should().BeTrue();
@@ -122,6 +178,7 @@ public sealed class WorldNewsEmbedRelayTests : IDisposable
     {
         var model = new EnglishAi { Available = false };
         using var news = NewService(ollama: model);
+        news.Store.StorySummariesOnly = false; // ungrouped reports, to test the pass itself
         news.Store.AddArticles([Article("waiting", "City roads reopen after flooding")]);
 
         (await news.ProcessEnglishAsync(CancellationToken.None)).Should().BeFalse();
@@ -273,7 +330,7 @@ public sealed class WorldNewsEmbedRelayTests : IDisposable
         await upkeep.WaitAsync(TimeSpan.FromSeconds(30));
     }
 
-    private WorldNewsService NewService(Dictionary<string, string?>? settings = null, IOllamaService? ollama = null)
+    private WorldNewsService NewService(Dictionary<string, string?>? settings = null, IOllamaService? ollama = null, IMachineTranslator? translator = null)
     {
         var values = new Dictionary<string, string?>(settings ?? []) { ["WorldNews:DatabasePath"] = Path.Combine(_folder, "worldnews.db") };
         var configuration = new ConfigurationBuilder()
@@ -281,6 +338,7 @@ public sealed class WorldNewsEmbedRelayTests : IDisposable
             .Build();
         var services = new ServiceCollection();
         if (ollama is not null) services.AddSingleton(ollama);
+        if (translator is not null) services.AddSingleton(translator);
         var news = new WorldNewsService(configuration, Options.Create(new ContentStudioOptions()), new PlainHttp(),
             services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(), NullLogger<WorldNewsService>.Instance);
         // Startup upkeep takes the read's turn (04-12-26); let it finish so grouping isn't deferred.
@@ -309,12 +367,19 @@ public sealed class WorldNewsEmbedRelayTests : IDisposable
         public bool TranslateForeign { get; init; }
         public bool OmitForeign { get; init; }
         public int Calls { get; private set; }
+        public int HeadlineCalls { get; private set; }
 
         public Task<string> GenerateAsync(string model, string systemPrompt, string userPrompt, CancellationToken ct = default)
         {
             ct.ThrowIfCancellationRequested();
             Calls++;
             if (!Available) throw new ServerAiUnavailableException("Test AI", "Wait for a model.");
+            if (!userPrompt.TrimStart().StartsWith('['))
+            {
+                // The headline pass (05-12-26): numbered lines in, numbered English lines out.
+                HeadlineCalls++;
+                return Task.FromResult(string.Join('\n', userPrompt.Split('\n').Select(line => line.Split('.')[0] + ". Translated flood headline")));
+            }
             using var input = JsonDocument.Parse(userPrompt);
             return Task.FromResult(JsonSerializer.Serialize(input.RootElement.EnumerateArray()
                 .Where(report => !OmitForeign || report.GetProperty("language").GetString() != "Japanese")

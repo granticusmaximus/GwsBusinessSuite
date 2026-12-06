@@ -10,7 +10,7 @@ public sealed partial class WorldNewsService
 {
     public async Task<SharedWorldNewsPdf> SharePdfAsync(string eventId, CancellationToken cancellationToken = default)
     {
-        var story = Story(eventId, null) ?? throw new InvalidOperationException("This story is no longer available.");
+        var story = Story(eventId, null, readableOnly: false) ?? throw new InvalidOperationException("This story is no longer available.");
         if (story.Sources.Count == 0) throw new InvalidOperationException("This story has no source reports to share.");
 
         var sources = story.Sources.Select(source => source.Report).ToList();
@@ -40,7 +40,7 @@ public sealed partial class WorldNewsService
         var completeSources = story.Sources.Select(source => translated.TryGetValue(source.Report.Id, out var translation)
             ? source with { Report = source.Report with { English = translation } } : source).ToList();
         var title = story.Event.Headline;
-        if (string.IsNullOrWhiteSpace(title) || title == "English translation pending")
+        if (string.IsNullOrWhiteSpace(title) || title == HeadlineTranslator.Pending)
             title = completeSources.OrderByDescending(source => source.Report.SeenAt).First().Report.DisplayTitle;
         story = story with { Event = story.Event with { Headline = title }, Sources = completeSources };
         var markdown = EventDocument.ToMarkdown(story, at => at.ToLocalGwsDateTime());

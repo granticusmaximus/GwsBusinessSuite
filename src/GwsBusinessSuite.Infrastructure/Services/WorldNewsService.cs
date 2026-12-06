@@ -153,12 +153,20 @@ public sealed partial class WorldNewsService : IDisposable
     }
 
     // The busiest events in the last rangeHours, from memory unless a read has changed them.
-    public IReadOnlyList<EventOverview> TopEvents(int rangeHours) => _eventLists.Get(rangeHours);
+    // Only stories with an English headline (05-12-26: Grant reads English only; the rest appear once translated).
+    public IReadOnlyList<EventOverview> TopEvents(int rangeHours) => _eventLists.Get(rangeHours).Where(e => e.IsReadable).ToList();
 
     // Developing stories with news in the last rangeHours, likewise kept in memory between reads.
-    public IReadOnlyList<SituationOverview> TopSituations(int rangeHours) => _situationLists.Get(rangeHours);
+    public IReadOnlyList<SituationOverview> TopSituations(int rangeHours) =>
+        _situationLists.Get(rangeHours).Where(s => s.Title != HeadlineTranslator.Pending).ToList();
 
-    public WorldSnapshot World(int rangeHours) => _worldSnapshots.Get(rangeHours)[0];
+    public WorldSnapshot World(int rangeHours) => ReadableOnly(_worldSnapshots.Get(rangeHours)[0]);
+
+    public static WorldSnapshot ReadableOnly(WorldSnapshot world) => world with
+    {
+        Countries = world.Countries.Select(c => c with { TopStories = c.TopStories.Where(s => s.Event.IsReadable).ToList() }).ToList(),
+        BiggestStories = world.BiggestStories.Where(s => s.Event.IsReadable).ToList(),
+    };
 
     // The list first, so the page has it soon after a deploy; then the upkeep a database from
     // before 30-10-26 needs, once (each step does nothing after that): the covering index, dropping
@@ -783,7 +791,8 @@ public sealed partial class WorldNewsService : IDisposable
 
     // The story as its document shows it, or null when the event is gone. With a username, it says
     // what changed since that reader last read it (the analysis they saw then against this one).
-    public StoryDocument? Story(string eventId, string? username)
+    // readableOnly false: every source, for the shared PDF, which translates them all first.
+    public StoryDocument? Story(string eventId, string? username, bool readableOnly = true)
     {
         if (Store.Event(eventId) is not { } e) return null;
         var articles = Store.ArticlesForEvent(eventId);
@@ -792,7 +801,8 @@ public sealed partial class WorldNewsService : IDisposable
         if (username is not null && analysis is not null && Store.StoryRead(username, eventId) is { } read
             && read.AnalysisAt.ToUnixTimeSeconds() < analysis.CreatedAt.ToUnixTimeSeconds())
             changes = StoryChangesFinder.Find(analysis, Store.AnalysisAt(eventId, read.AnalysisAt), read.ReadAt, articles);
-        return EventDocument.Build(e, articles, Store.LatestSummary(eventId), analysis, Store.TranslationsForEvent(eventId),
+        // Sources shown are the ones in English or translated (05-12-26); the analysis still reads them all.
+        return EventDocument.Build(e, readableOnly ? articles.Where(article => article.IsReadable).ToList() : articles, Store.LatestSummary(eventId), analysis, Store.TranslationsForEvent(eventId),
             Store.ReadInFull(eventId), changes, Store.Edits(articles.Select(article => article.Id).ToList()));
     }
 
@@ -1419,7 +1429,9 @@ public sealed class WorldNewsBackgroundService(
     private async Task<TimeSpan> EnglishOnceAsync(CancellationToken cancellationToken)
     {
         var madeProgress = await news.ProcessEnglishAsync(cancellationToken);
-        return TimeSpan.FromSeconds(madeProgress ? 30 : 60);
+        // Straight on while there is work (05-12-26: was 30 s, on top of slow passes); a short gap leaves the
+        // AI machine free for story analysis between passes.
+        return TimeSpan.FromSeconds(madeProgress ? 5 : 60);
     }
 
     internal static async Task RunResilientLoopAsync(
