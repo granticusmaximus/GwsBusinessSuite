@@ -182,8 +182,6 @@
     </div>
 </div>
 
-<ThreatIdentityWatch Identities="@_identities" Version="@_hitsVersion" />
-
 <div class="col-lg-6">
     <div class="card mb-4">
         <div class="card-header"><h2 class="threat-intel-card-title"><i class="bi bi-key" aria-hidden="true"></i> Password check</h2></div>
@@ -256,6 +254,8 @@
         </div>
     </div>
 </div>
+
+<ThreatIdentityWatch Identities="@_identities" Version="@_hitsVersion" />
 
 @code {
     [Parameter] public IReadOnlyList<string> Domains { get; set; } = [];

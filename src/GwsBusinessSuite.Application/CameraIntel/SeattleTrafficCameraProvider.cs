@@ -7,7 +7,12 @@ namespace GwsBusinessSuite.Application.CameraIntel;
 
 // The City of Seattle's own traffic cameras (05-12-26), key-less, from the map data behind
 // seattle.gov/travelers: 314 sites that day. Only SDOT's are taken (Type "sdot"); the state's
-// cameras on that map are already shown through WSDOT. Images are seattle.gov/trafficcams/images/<file>.
+// cameras on that map are already shown through WSDOT. Many still images are missing on the city's
+// side (39 of 395 that day: seattle.gov/trafficcams/images/<file> redirects to an error page). Each
+// refresh checks the images, and a camera whose image is missing plays live instead, as the city's
+// own player does: api/Map/WowsaUrl names the streaming server
+// (https://<id>.streamlock.net/live/{stream}/playlist.m3u8, CORS-open), {stream} being the image
+// name with .stream for .jpg. Images stay the default: 356 answered that day, streams only 289.
 public sealed class SeattleTrafficCameraProvider(
     HttpClient httpClient,
     IMemoryCache cache,
@@ -34,7 +39,23 @@ public sealed class SeattleTrafficCameraProvider(
     {
         try
         {
-            return Parse(await httpClient.GetStringAsync("Travelers/api/Map/Data?zoomId=13&type=2", cancellationToken), SourceName);
+            string? streamPattern = null;
+            try { streamPattern = await httpClient.GetStringAsync("Travelers/api/Map/WowsaUrl", cancellationToken); }
+            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException) { logger.LogInformation(ex, "Seattle's stream server address didn't answer; using still images."); }
+            var cameras = Parse(await httpClient.GetStringAsync("Travelers/api/Map/Data?zoomId=13&type=2", cancellationToken), SourceName);
+            if (StreamPattern(streamPattern) is not { } pattern) return cameras;
+            var missing = new System.Collections.Concurrent.ConcurrentDictionary<string, bool>();
+            await Parallel.ForEachAsync(cameras, new ParallelOptions { MaxDegreeOfParallelism = 8, CancellationToken = cancellationToken }, async (camera, ct) =>
+            {
+                try
+                {
+                    using var response = await httpClient.GetAsync(camera.StreamUrl, HttpCompletionOption.ResponseHeadersRead, ct);
+                    if (!response.IsSuccessStatusCode || response.Content.Headers.ContentType?.MediaType?.StartsWith("image/", StringComparison.OrdinalIgnoreCase) != true)
+                        missing[camera.Id] = true;
+                }
+                catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException) { missing[camera.Id] = true; }
+            });
+            return cameras.Select(camera => missing.ContainsKey(camera.Id) ? ToStream(camera, pattern) : camera).ToList();
         }
         catch (Exception ex) when (ex is HttpRequestException or JsonException or TaskCanceledException)
         {
@@ -72,6 +93,24 @@ public sealed class SeattleTrafficCameraProvider(
             }
         }
         return cameras.DistinctBy(camera => camera.Id).ToList();
+    }
+
+    // The same camera, played live from the streaming server.
+    public static CameraFeed ToStream(CameraFeed camera, string pattern) => camera with
+    {
+        StreamUrl = pattern.Replace("{stream}", Path.GetFileNameWithoutExtension(new Uri(camera.StreamUrl).AbsolutePath) + ".stream", StringComparison.Ordinal),
+        StreamKind = CameraStreamKind.Hls,
+    };
+
+    // The stream address pattern, only when it's an https streamlock.net HLS URL with {stream}.
+    public static string? StreamPattern(string? answer)
+    {
+        var value = answer?.Trim().Trim('"');
+        if (string.IsNullOrEmpty(value) || !value.Contains("{stream}", StringComparison.Ordinal)) return null;
+        if (!Uri.TryCreate(value.Replace("{stream}", "x", StringComparison.Ordinal), UriKind.Absolute, out var uri)
+            || uri.Scheme != Uri.UriSchemeHttps || !uri.Host.EndsWith(".streamlock.net", StringComparison.OrdinalIgnoreCase)
+            || !uri.AbsolutePath.EndsWith(".m3u8", StringComparison.OrdinalIgnoreCase)) return null;
+        return value.Replace(":443/", "/", StringComparison.Ordinal);
     }
 
     private static double? Number(JsonNode? node) => node is JsonValue value && value.TryGetValue(out double number) && double.IsFinite(number) ? number : null;

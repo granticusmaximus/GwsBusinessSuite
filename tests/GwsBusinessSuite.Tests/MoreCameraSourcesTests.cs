@@ -104,6 +104,12 @@ public sealed class MoreCameraSourcesTests
 
         SeattleTrafficCameraProvider.Parse(json, "Seattle DOT").Should().ContainSingle().Which.StreamUrl
             .Should().Be("https://www.seattle.gov/trafficcams/images/Fauntleroy_SW_Cloverdale_NS.jpg");
+
+        var pattern = SeattleTrafficCameraProvider.StreamPattern("\"https://61e0c5d388c2e.streamlock.net:443/live/{stream}/playlist.m3u8\"");
+        var live = SeattleTrafficCameraProvider.ToStream(SeattleTrafficCameraProvider.Parse(json, "Seattle DOT").Single(), pattern!);
+        live.StreamKind.Should().Be(CameraStreamKind.Hls);
+        live.StreamUrl.Should().Be("https://61e0c5d388c2e.streamlock.net/live/Fauntleroy_SW_Cloverdale_NS.stream/playlist.m3u8");
+        SeattleTrafficCameraProvider.StreamPattern("https://evil.example/live/{stream}/playlist.m3u8").Should().BeNull("only the city's streaming host is trusted");
     }
 
     [Fact]

@@ -692,11 +692,12 @@ app.Use(async (context, next) =>
             // api.cesium.com / assets(.ion).cesium.com: Overwatch 3D cities (Cesium ion terrain
             // and OSM buildings), only requested when Overwatch:CesiumIonToken is set.
             // tilecache.rainviewer.com (12-11-26): the radar for the whole planet under the US layer.
-            // *.sha.maryland.gov, *.skyvdn.com (05-12-26): Maryland CHART and Tennessee SmartWay camera
-            // video, which hls.js fetches in Chromium.
+            // Live camera video hosts (05-12-26), which hls.js fetches in Chromium (Safari and the Mac app play
+            // HLS natively under media-src): Maryland CHART, Tennessee SmartWay, Delaware, Norway,
+            // West Virginia (roadsummary.com), Missouri (modot / Ozarks Traffic) and Seattle (streamlock.net).
             // gibs.earthdata.nasa.gov (07-11-26): a satellite's imagery laid over the Overwatch globe,
             // which Cesium fetches as tiles.
-            "connect-src 'self' wss: ws: http://localhost:11434 http://127.0.0.1:11434 https://nominatim.openstreetmap.org https://*.azurewebsites.net https://cdn.jsdelivr.net https://server.arcgisonline.com https://tile.openstreetmap.org https://*.tile.openstreetmap.org https://mesonet.agron.iastate.edu https://tilecache.rainviewer.com https://wayback.maptiles.arcgis.com https://*.tiles.openrailwaymap.org https://gibs.earthdata.nasa.gov https://api.cesium.com https://assets.ion.cesium.com https://assets.cesium.com https://api.pwnedpasswords.com https://*.sha.maryland.gov https://*.skyvdn.com"
+            "connect-src 'self' wss: ws: http://localhost:11434 http://127.0.0.1:11434 https://nominatim.openstreetmap.org https://*.azurewebsites.net https://cdn.jsdelivr.net https://server.arcgisonline.com https://tile.openstreetmap.org https://*.tile.openstreetmap.org https://mesonet.agron.iastate.edu https://tilecache.rainviewer.com https://wayback.maptiles.arcgis.com https://*.tiles.openrailwaymap.org https://gibs.earthdata.nasa.gov https://api.cesium.com https://assets.ion.cesium.com https://assets.cesium.com https://api.pwnedpasswords.com https://*.sha.maryland.gov https://*.skyvdn.com https://video.deldot.gov https://kamera.vegvesen.no https://*.roadsummary.com https://*.ozarkstrafficoneview.com https://*.modot.mo.gov https://traveler.modot.org https://*.streamlock.net"
                 + (allowTurnstile ? " https://www.qksrv.net;" : ";"),
             "media-src 'self' blob: https:;",
             // A real incident: script-src trusting cdn.jsdelivr.net does NOT cover Worker
