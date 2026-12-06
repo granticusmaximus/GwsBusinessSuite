@@ -23,8 +23,13 @@ public sealed class GovernmentIntelligenceService(
     IFederalCivicFeedService federalCivicFeed,
     IOllamaService ollama,
     OllamaWorkloadScheduler ollamaWorkloads,
-    IOptions<ContentStudioOptions> studioOptions) : IGovernmentIntelligenceService
+    IOptions<ContentStudioOptions> studioOptions,
+    AiRetryBackoff? aiBackoff = null) : IGovernmentIntelligenceService
 {
+    // Failed overviews and notes wait before they're tried again (06-12-26, see AiRetryBackoff).
+    private static readonly AiRetryBackoff SharedBackoff = new();
+    private readonly AiRetryBackoff _backoff = aiBackoff ?? SharedBackoff;
+
     private string OllamaModel => studioOptions.Value.Model;
     private static readonly TimeSpan AiOverviewCacheDuration = TimeSpan.FromDays(7);
     // Was 25s - measured production Ollama latency under real contention (single-slot
@@ -323,6 +328,7 @@ public sealed class GovernmentIntelligenceService(
         var snapshot = await GetSnapshotAsync(forceRefresh: false, ct);
         var briefs = AllLegislationBriefs(snapshot)
             .Where(brief => !cache.TryGetValue(AiOverviewCacheKey(brief.OfficialUrl), out string? existing) || string.IsNullOrWhiteSpace(existing))
+            .Where(brief => _backoff.IsDue(BackoffKey(brief.OfficialUrl)))
             .ToList();
 
         if (briefs.Count == 0)
@@ -333,15 +339,22 @@ public sealed class GovernmentIntelligenceService(
         // Background priority so this never jumps ahead of an actual interactive AI request
         // (chat, Content Studio) queued on the same shared scheduler. Bill text is public, so with
         // server AI off it may run on an Admin's Mac (MacRelayScope).
-        using var priorityScope = ollamaWorkloads.UseBackgroundPriority();
+        // Optional work (06-12-26, one AI budget): runs only when the AI is free, else waits for a later sweep.
+        using var priorityScope = ollamaWorkloads.UseOptionalPriority();
         using var sharedWork = MacRelayScope.ForSharedWork();
         try
         {
             foreach (var brief in briefs)
             {
                 ct.ThrowIfCancellationRequested();
-                await GenerateAndCacheOverviewAsync(brief, ct);
+                // A timeout means the AI is busy: the rest wait for the next sweep rather than each
+                // waiting two minutes to time out too (06-12-26).
+                if (await GenerateAndCacheOverviewAsync(brief, ct) is null && !_backoff.IsDue(BackoffKey(brief.OfficialUrl))) break;
             }
+        }
+        catch (AiBusyException)
+        {
+            return;
         }
         catch (ServerAiUnavailableException)
         {
@@ -355,15 +368,20 @@ public sealed class GovernmentIntelligenceService(
         try
         {
             foreach (var notice in snapshot.Community.Announcements.Where(a => !string.IsNullOrWhiteSpace(a.Url)
-                         && (!cache.TryGetValue(AiOverviewCacheKey(a.Url), out string? existing) || string.IsNullOrWhiteSpace(existing))))
+                         && (!cache.TryGetValue(AiOverviewCacheKey(a.Url), out string? existing) || string.IsNullOrWhiteSpace(existing))
+                         && _backoff.IsDue(BackoffKey(a.Url))))
             {
                 ct.ThrowIfCancellationRequested();
-                await GenerateNoticeOverviewAsync(notice, ct);
+                if (!await GenerateNoticeOverviewAsync(notice, ct)) break;
             }
         }
         catch (ServerAiUnavailableException)
         {
             logger.LogDebug("SentinelGPT notes on county notices wait for the AI model");
+        }
+        catch (AiBusyException)
+        {
+            // The AI is busy with more important work; the notes wait for a later sweep.
         }
     }
 
@@ -372,7 +390,10 @@ public sealed class GovernmentIntelligenceService(
         "sentences (under 45 words) on what it means for a resident and anything they need to do or know by when. " +
         "Use only the notice. No intro, no markdown.";
 
-    private async Task GenerateNoticeOverviewAsync(CivicUpdate notice, CancellationToken ct)
+    private static string BackoffKey(string url) => "civic-ai:" + url;
+
+    // False when the AI failed or timed out (the notice then waits, see AiRetryBackoff).
+    private async Task<bool> GenerateNoticeOverviewAsync(CivicUpdate notice, CancellationToken ct)
     {
         try
         {
@@ -381,14 +402,18 @@ public sealed class GovernmentIntelligenceService(
             var note = (await ollama.GenerateAsync(OllamaModel, NoticeOverviewPrompt,
                 $"Title: {notice.Title}\nPublished: {notice.PublishedAt?.ToString("dd-MM-yy", CultureInfo.InvariantCulture) ?? "unknown"}\nNotice: {notice.Summary}", timeoutCts.Token)).Trim();
             if (!string.IsNullOrWhiteSpace(note)) cache.Set(AiOverviewCacheKey(notice.Url), note, AiOverviewCacheDuration);
+            _backoff.Succeeded(BackoffKey(notice.Url));
+            return true;
         }
-        catch (ServerAiUnavailableException)
+        catch (Exception ex) when (ex is ServerAiUnavailableException or AiBusyException)
         {
             throw;
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
-            logger.LogWarning(ex, "SentinelGPT note skipped for county notice {Url}", notice.Url);
+            var wait = _backoff.Failed(BackoffKey(notice.Url));
+            logger.LogInformation(ex, "SentinelGPT note skipped for county notice {Url}; tried again in {Wait}", notice.Url, wait);
+            return false;
         }
     }
 
@@ -453,16 +478,20 @@ public sealed class GovernmentIntelligenceService(
             }
 
             cache.Set(AiOverviewCacheKey(brief.OfficialUrl), overview, AiOverviewCacheDuration);
+            _backoff.Succeeded(BackoffKey(brief.OfficialUrl));
             return overview;
         }
-        catch (ServerAiUnavailableException)
+        catch (Exception ex) when (ex is ServerAiUnavailableException or AiBusyException)
         {
             // Nowhere to run it right now - the caller stops asking rather than logging each one.
             throw;
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
-            logger.LogWarning(ex, "SentinelGPT overview skipped ({Model} unavailable or timed out) for {Url}", OllamaModel, brief.OfficialUrl);
+            // Information, not a warning: a busy AI is expected and the item waits (06-12-26: 4,500 of these a
+            // day filled the issue list).
+            var wait = _backoff.Failed(BackoffKey(brief.OfficialUrl));
+            logger.LogInformation(ex, "SentinelGPT overview skipped ({Model} unavailable or timed out) for {Url}; tried again in {Wait}", OllamaModel, brief.OfficialUrl, wait);
             return null;
         }
     }

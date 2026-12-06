@@ -5,7 +5,10 @@ namespace GwsBusinessSuite.Infrastructure.Services;
 public enum OllamaWorkloadPriority
 {
     Interactive,
-    Background
+    Background,
+    // Extras nobody is waiting for (06-12-26, one AI budget): runs only when nothing else is queued, and
+    // is skipped with AiBusyException rather than queuing behind other work.
+    Optional
 }
 
 /// <summary>
@@ -30,6 +33,9 @@ public sealed class OllamaWorkloadScheduler(TimeProvider? time = null, ILogger<O
     private readonly object _gate = new();
     private readonly LinkedList<Waiter> _interactiveWaiters = [];
     private readonly LinkedList<Waiter> _backgroundWaiters = [];
+    // Optional work skipped because the AI was busy, for the status page.
+    private long _optionalSkipped;
+    public long OptionalSkipped => Interlocked.Read(ref _optionalSkipped);
     private static readonly AsyncLocal<OllamaWorkloadPriority?> _ambientPriority = new();
     private bool _held;
     // When the current holder got the slot (OllamaWatchdogBackgroundService spots a stuck one).
@@ -39,7 +45,7 @@ public sealed class OllamaWorkloadScheduler(TimeProvider? time = null, ILogger<O
     private CancellationTokenSource _interactiveArrived = new();
 
     // True inside UseBackgroundPriority() on this call path, whichever scheduler set it.
-    public static bool AmbientIsBackground => _ambientPriority.Value == OllamaWorkloadPriority.Background;
+    public static bool AmbientIsBackground => _ambientPriority.Value is OllamaWorkloadPriority.Background or OllamaWorkloadPriority.Optional;
 
     public OllamaWorkloadPriority CurrentPriority =>
         _ambientPriority.Value ?? OllamaWorkloadPriority.Interactive;
@@ -93,6 +99,13 @@ public sealed class OllamaWorkloadScheduler(TimeProvider? time = null, ILogger<O
         arrived.Cancel();
     }
 
+    public IDisposable UseOptionalPriority()
+    {
+        var previous = _ambientPriority.Value;
+        _ambientPriority.Value = OllamaWorkloadPriority.Optional;
+        return new PriorityScope(previous);
+    }
+
     public IDisposable UseBackgroundPriority()
     {
         var previous = _ambientPriority.Value;
@@ -119,6 +132,11 @@ public sealed class OllamaWorkloadScheduler(TimeProvider? time = null, ILogger<O
                 return ValueTask.FromResult<IAsyncDisposable>(new Lease(this));
             }
 
+            if (priority == OllamaWorkloadPriority.Optional)
+            {
+                Interlocked.Increment(ref _optionalSkipped);
+                throw new GwsBusinessSuite.Application.Abstractions.AiBusyException();
+            }
             waiter = new Waiter();
             waiter.Node = (priority == OllamaWorkloadPriority.Interactive
                 ? _interactiveWaiters

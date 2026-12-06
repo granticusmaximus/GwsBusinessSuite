@@ -62,7 +62,7 @@ public sealed partial class WorldNewsService : IDisposable
     public WorldNewsService(IConfiguration configuration, IOptions<ContentStudioOptions> ollamaOptions,
         IHttpClientFactory httpClientFactory, IServiceScopeFactory scopes, ILogger<WorldNewsService> logger,
         OllamaWorkloadScheduler? workloads = null, WorldNewsMapCache? mapCache = null, WorldNewsArticleReader? articleReader = null,
-        WebCrawler? webCrawler = null)
+        WebCrawler? webCrawler = null, OllamaFailoverMonitor? failover = null)
     {
         _scopes = scopes;
         _workloads = workloads;
@@ -96,7 +96,11 @@ public sealed partial class WorldNewsService : IDisposable
             FollowUpQueries = FollowUpSearches,
             AddedOutlets = () => Store.CustomFeeds(),
             PausedFeeds = () => Store.PausedFeeds(),
-            EmbedSlot = workloads is null ? null : ct => workloads.AcquireAsync(OllamaWorkloadPriority.Background, ct).AsTask(),
+            // Embeddings run on the AI droplet, so they take the droplet's turn (06-12-26): they took the Mac's
+            // queue before, which let them run alongside SentinelGPT on the droplet's CPU (both crawled) and
+            // could hold up someone's request on the Mac.
+            EmbedSlot = (failover?.SecondaryLane ?? workloads) is { } embedLane
+                ? ct => embedLane.AcquireAsync(OllamaWorkloadPriority.Background, ct).AsTask() : null,
             // Outlet feeds are read every few minutes now (ReadInterval); Google News and GDELT keep their 15.
             SlowSourceGap = TimeSpan.FromMinutes(Math.Clamp(configuration.GetValue("WorldNews:SlowSourceMinutes", 15), 0, 120)),
             Grouping = configuration.GetValue("WorldNews:Grouping:Enabled", true)

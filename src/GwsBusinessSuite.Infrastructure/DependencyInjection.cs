@@ -168,9 +168,11 @@ public static class DependencyInjection
         {
             // Was previously unconfigured (silently inheriting HttpClient's 100s default)
             // rather than the ~20s bound used elsewhere in this file for third-party calls.
-            client.Timeout = TimeSpan.FromSeconds(20);
+            client.Timeout = TimeSpan.FromSeconds(60); // 06-12-26: CJ link searches for one advertiser often take over 20 s (3,000 timeouts in 3 days).
         });
         services.AddSingleton<OllamaWorkloadScheduler>();
+        // Failed background AI items wait before they are retried (06-12-26).
+        services.AddSingleton(sp => new GwsBusinessSuite.Application.Abstractions.AiRetryBackoff(sp.GetService<TimeProvider>()));
         // Sites that refuse this server are left alone for a day (RefusedHostPause).
         services.AddSingleton<RefusedHostPause>();
         services.AddTransient<RefusedHostPauseHandler>();

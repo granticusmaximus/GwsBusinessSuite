@@ -82,7 +82,8 @@ public sealed partial class WorldNewsService
             timeout.CancelAfter(TimeSpan.FromMinutes(3));
             using var standAside = _workloads is null ? CancellationTokenSource.CreateLinkedTokenSource(timeout.Token)
                 : CancellationTokenSource.CreateLinkedTokenSource(timeout.Token, _workloads.InteractiveArrivedToken);
-            using var background = _workloads?.UseBackgroundPriority();
+            // Per-report summaries are optional AI work (06-12-26, one AI budget): only while the AI is free.
+            using var background = _workloads?.UseOptionalPriority();
             using var shared = MacRelayScope.ForSharedWork();
             await using var scope = _scopes.CreateAsyncScope();
             var raw = await scope.ServiceProvider.GetRequiredService<IOllamaService>().GenerateAsync(
@@ -102,6 +103,11 @@ public sealed partial class WorldNewsService
         catch (ServerAiUnavailableException)
         {
             EnglishStatus = "English processing is waiting for the configured AI service or an available admin Mac.";
+            return false;
+        }
+        catch (AiBusyException)
+        {
+            EnglishStatus = "Report summaries wait while the AI does more important work; headlines keep being translated.";
             return false;
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)

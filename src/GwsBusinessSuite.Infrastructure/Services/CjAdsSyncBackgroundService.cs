@@ -51,7 +51,10 @@ public sealed class CjAdsSyncBackgroundService(
                 linkResult.AdvertisersProcessed, linkResult.AdvertisersProcessed + linkResult.AdvertisersFailed, linkResult.TotalLinksImported);
 
             var suggestions = scope.ServiceProvider.GetRequiredService<IAffiliateSuggestionService>();
-            var suggestionResult = await suggestions.GenerateForUnmatchedArticlesAsync(ct);
+            // Affiliate picks are optional AI work (06-12-26, one AI budget): only while the AI is free.
+            GwsBusinessSuite.Application.AffiliateSuggestions.GenerateSuggestionsResult suggestionResult;
+            using (ollamaWorkloads.UseOptionalPriority())
+                suggestionResult = await suggestions.GenerateForUnmatchedArticlesAsync(ct);
             logger.LogInformation(
                 "CJ Ads: affiliate suggestion sweep complete ({Processed} article(s), {Created} suggestion(s) created)",
                 suggestionResult.ArticlesProcessed, suggestionResult.SuggestionsCreated);

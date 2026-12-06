@@ -12,8 +12,14 @@ public sealed class AffiliateSuggestionService(
     IAppDbContext db,
     IOllamaService ollama,
     IOptions<ContentStudioOptions> options,
-    ILogger<AffiliateSuggestionService> logger) : IAffiliateSuggestionService
+    ILogger<AffiliateSuggestionService> logger,
+    GwsBusinessSuite.Application.Abstractions.AiRetryBackoff? aiBackoff = null) : IAffiliateSuggestionService
 {
+    // An article whose pick timed out waits before the scheduled run tries it again (06-12-26).
+    private static readonly GwsBusinessSuite.Application.Abstractions.AiRetryBackoff SharedBackoff = new();
+    private readonly GwsBusinessSuite.Application.Abstractions.AiRetryBackoff _backoff = aiBackoff ?? SharedBackoff;
+    private static string BackoffKey(Guid articleId) => "affiliate-ai:" + articleId;
+
     private const int MaxSuggestionsPerArticle = 3;
     private const int MaxCandidateOffers = 40;
     private const int MaxArticleBodyChars = 3000;
@@ -103,8 +109,9 @@ public sealed class AffiliateSuggestionService(
     // catches newly published articles that have never been matched at all.
     public async Task<GenerateSuggestionsResult> GenerateForUnmatchedArticlesAsync(CancellationToken cancellationToken = default)
     {
-        var articleIds = await LoadOrderedArticleIdsAsync(excludeAlreadyMatched: true, cancellationToken);
-        return await GenerateForArticlesAsync(articleIds, cancellationToken);
+        var articleIds = (await LoadOrderedArticleIdsAsync(excludeAlreadyMatched: true, cancellationToken))
+            .Where(id => _backoff.IsDue(BackoffKey(id))).ToList();
+        return await GenerateForArticlesAsync(articleIds, cancellationToken, stopWhenAiBusy: true);
     }
 
     private async Task<List<Guid>> LoadOrderedArticleIdsAsync(bool excludeAlreadyMatched, CancellationToken cancellationToken)
@@ -131,7 +138,8 @@ public sealed class AffiliateSuggestionService(
             .ToList();
     }
 
-    private async Task<GenerateSuggestionsResult> GenerateForArticlesAsync(List<Guid> articleIds, CancellationToken cancellationToken)
+    // stopWhenAiBusy: the scheduled run stops at the first AI timeout; the rest wait for the next run.
+    private async Task<GenerateSuggestionsResult> GenerateForArticlesAsync(List<Guid> articleIds, CancellationToken cancellationToken, bool stopWhenAiBusy = false)
     {
         var processed = 0;
         var failed = 0;
@@ -144,7 +152,10 @@ public sealed class AffiliateSuggestionService(
 
             try
             {
-                var result = await GenerateForArticleAsync(articleId, cancellationToken);
+                GenerateSuggestionsResult result;
+                try { result = await GenerateForArticleAsync(articleId, cancellationToken); }
+                catch (GwsBusinessSuite.Application.Abstractions.AiBusyException) when (stopWhenAiBusy) { break; }
+                if (stopWhenAiBusy && !_backoff.IsDue(BackoffKey(articleId))) break;
                 if (result.IsSuccess)
                 {
                     processed += 1;
@@ -367,6 +378,11 @@ public sealed class AffiliateSuggestionService(
     {
         var model = string.IsNullOrWhiteSpace(options.Value.Model) ? ContentStudioOptions.DefaultModel : options.Value.Model;
 
+        // Cheap first (06-12-26): offers that share no meaningful word with the article can't be "genuinely,
+        // topically relevant", so they aren't sent, and an article no offer matches skips the AI entirely.
+        candidates = RelevantOffers(article, candidates);
+        if (candidates.Count == 0) return [];
+
         var candidateLines = candidates
             .Select((offer, index) => $"[{index + 1}] {offer.AdvertiserName} - {offer.LinkName} (category: {(string.IsNullOrWhiteSpace(offer.Category) ? "General" : offer.Category)})");
 
@@ -402,6 +418,7 @@ public sealed class AffiliateSuggestionService(
         try
         {
             var raw = (await ollama.GenerateAsync(model, string.Empty, prompt, timeoutCts.Token)).Trim();
+            _backoff.Succeeded(BackoffKey(article.Id));
             return ParsePicks(raw, candidates);
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
@@ -409,10 +426,42 @@ public sealed class AffiliateSuggestionService(
             // Only our own bound fired, not the caller's token - degrade gracefully (no
             // picks for this article) rather than surface this as a hard failure, mirroring
             // NewsIntelligenceService.BatchSummarizeAsync's Ollama-unavailable handling.
-            logger.LogWarning("Affiliate offer selection skipped (Ollama unavailable or timed out) for article {ArticleId}", article.Id);
+            var wait = _backoff.Failed(BackoffKey(article.Id));
+            logger.LogInformation("Affiliate offer selection skipped (Ollama unavailable or timed out) for article {ArticleId}; tried again in {Wait}", article.Id, wait);
             return [];
         }
     }
+
+    private const int MaxRelevantOffers = 15;
+
+    // Offers sharing at least one meaningful word (4+ letters, not a stopword) with the article's title,
+    // keywords or text, most overlap first.
+    public static List<AffiliateOffer> RelevantOffers(Article article, IReadOnlyList<AffiliateOffer> candidates)
+    {
+        var body = article.BodyMarkdown.Length > MaxArticleBodyChars ? article.BodyMarkdown[..MaxArticleBodyChars] : article.BodyMarkdown;
+        var articleWords = Words($"{article.Title} {article.PrimaryKeyword} {article.SecondaryKeywords} {body}");
+        return candidates
+            .Select(offer => (Offer: offer, Overlap: Words($"{offer.AdvertiserName} {offer.LinkName} {offer.Category}").Count(articleWords.Contains)))
+            .Where(scored => scored.Overlap > 0)
+            .OrderByDescending(scored => scored.Overlap)
+            .Take(MaxRelevantOffers)
+            .Select(scored => scored.Offer)
+            .ToList();
+    }
+
+    private static readonly HashSet<string> StopWords = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "with", "your", "from", "that", "this", "have", "more", "best", "free", "save", "shop", "today", "online", "deal", "deals",
+        "offer", "offers", "code", "codes", "coupon", "sale", "plus", "only", "just", "what", "when", "will", "about", "their", "they",
+        "into", "than", "then", "them", "these", "those", "were", "been", "here", "there", "also", "most", "some", "such", "very",
+        "general", "click", "visit", "home", "link", "text", "banner", "default"
+    };
+
+    private static HashSet<string> Words(string text) =>
+        System.Text.RegularExpressions.Regex.Matches(text ?? string.Empty, @"[A-Za-z]{4,}")
+            .Select(m => m.Value.ToLowerInvariant())
+            .Where(w => !StopWords.Contains(w))
+            .ToHashSet(StringComparer.Ordinal);
 
     private static List<(AffiliateOffer Offer, string Reasoning)> ParsePicks(string raw, List<AffiliateOffer> candidates)
     {

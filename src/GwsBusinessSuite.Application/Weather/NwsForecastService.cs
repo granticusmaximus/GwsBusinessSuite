@@ -18,6 +18,9 @@ public sealed class NwsForecastService(HttpClient httpClient, IMemoryCache cache
 
     public async Task<WeatherSnapshot?> GetSnapshotAsync(double latitude, double longitude, CancellationToken cancellationToken = default)
     {
+        // NWS covers the US and its territories only; elsewhere it answers 404 (06-12-26: 746 warnings
+        // for a map centred at 20,0).
+        if (!InNwsCoverage(latitude, longitude)) return null;
         // Rounded to ~1km - weather doesn't vary meaningfully at finer resolution than this, and
         // it keeps a small pan/zoom from re-querying NWS on every single settle.
         var cacheKey = $"weather:nws:snapshot:{latitude.ToString("F2", CultureInfo.InvariantCulture)},{longitude.ToString("F2", CultureInfo.InvariantCulture)}";
@@ -150,12 +153,25 @@ public sealed class NwsForecastService(HttpClient httpClient, IMemoryCache cache
                 WindDirection: period["windDirection"]?.GetValue<string>() ?? "",
                 ChanceOfPrecipitationPercent: period["probabilityOfPrecipitation"]?["value"]?.GetValue<int?>());
         }
+        catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.NotFound)
+        {
+            logger.LogDebug(ex, "NWS has no forecast for {Latitude},{Longitude} (outside its grid).", latitude, longitude);
+            return null;
+        }
         catch (Exception ex) when (ex is HttpRequestException or System.Text.Json.JsonException or TaskCanceledException)
         {
             logger.LogWarning(ex, "NWS forecast lookup failed for {Latitude},{Longitude}.", latitude, longitude);
             return null;
         }
     }
+
+    // The lower 48, Alaska, Hawaii, Puerto Rico and the Virgin Islands, and Guam and the Marianas.
+    public static bool InNwsCoverage(double latitude, double longitude) =>
+        (latitude is >= 24 and <= 50 && longitude is >= -125.5 and <= -66)
+        || (latitude is >= 51 and <= 72 && (longitude is >= -180 and <= -129 || longitude >= 172))
+        || (latitude is >= 18.5 and <= 22.5 && longitude is >= -161 and <= -154)
+        || (latitude is >= 17.5 and <= 18.7 && longitude is >= -68 and <= -64.5)
+        || (latitude is >= 13 and <= 21 && longitude is >= 144 and <= 146.5);
 
     // A missing/stale observation station is routine (NWS stations do go offline) and should
     // never sink the whole snapshot - the forecast half is always far more reliably available.

@@ -46,6 +46,11 @@ public sealed class LogIssueService(IDbContextFactory<ApplicationDbContext> dbFa
                 issue.Status = LogIssueStatuses.Expected;
                 issue.StatusNote = knownCause;
             }
+            else if (issue.Status == LogIssueStatuses.Open && string.IsNullOrEmpty(issue.StatusNote)
+                     && KnownCauses.LikelyCause(issue.ExceptionType, issue.Source, issue.Title, issue.SampleStack) is { } likely)
+            {
+                issue.StatusNote = likely;
+            }
             else if (issue.Status == LogIssueStatuses.Resolved)
             {
                 // It came back after being marked fixed.
