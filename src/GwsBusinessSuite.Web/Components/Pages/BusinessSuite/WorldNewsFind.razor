@@ -26,6 +26,9 @@
 
 <PageHeader Title="Search news and civic" Icon="bi-search" Description="Search World News, the Media Watch archive, civic records and wider sources.">
     <Actions>
+        <a class="btn btn-outline-primary" href="@($"admin/world-news/check{(string.IsNullOrWhiteSpace(_query) ? "" : "?q=" + Uri.EscapeDataString(_query.Trim()))}")">
+            <i class="bi bi-patch-question me-1" aria-hidden="true"></i>Check a claim
+        </a>
         <a class="btn btn-outline-secondary" href="admin/world-news"><i class="bi bi-arrow-left me-1" aria-hidden="true"></i>World News</a>
     </Actions>
 </PageHeader>

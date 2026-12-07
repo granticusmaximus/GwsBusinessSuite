@@ -1,0 +1,26 @@
+/* A story's evidence check (06-12-26). */
+.story-evidence {
+    margin: .5rem 0 .75rem;
+    padding: .6rem .75rem;
+    border-radius: var(--gws-radius-md);
+    background: var(--gws-neu-well);
+}
+
+.story-evidence-head {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .5rem;
+    align-items: baseline;
+    margin-bottom: .25rem;
+}
+
+.story-evidence-verdict {
+    font-weight: 700;
+    padding: .1rem .5rem;
+    border-radius: var(--gws-radius-sm);
+    border-left: 3px solid var(--gws-status-info-text);
+}
+
+.story-evidence-supported { border-left-color: var(--gws-status-success-text); }
+.story-evidence-contradicted { border-left-color: var(--gws-status-danger-text); }
+.story-evidence-mixed { border-left-color: var(--gws-status-warning-text); }

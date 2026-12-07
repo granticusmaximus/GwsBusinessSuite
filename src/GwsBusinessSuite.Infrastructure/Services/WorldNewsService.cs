@@ -1445,6 +1445,8 @@ public sealed class WorldNewsBackgroundService(
     private async Task<TimeSpan> EnglishOnceAsync(CancellationToken cancellationToken)
     {
         var madeProgress = await news.ProcessEnglishAsync(cancellationToken);
+        // With no translation waiting, a top story gets its evidence check while the AI is free (06-12-26).
+        if (!madeProgress) madeProgress = await news.CheckTopStoriesAsync(cancellationToken);
         // Straight on while there is work (05-12-26: was 30 s, on top of slow passes); a short gap leaves the
         // AI machine free for story analysis between passes.
         return TimeSpan.FromSeconds(madeProgress ? 5 : 60);

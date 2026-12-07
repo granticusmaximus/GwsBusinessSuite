@@ -122,6 +122,65 @@ public sealed class WorldNewsEmbedRelayTests : IDisposable
         model.HeadlineCalls.Should().Be(2);
     }
 
+    [Fact]
+    public async Task TheEvidenceEngine_PlansSearchesReadsSourcesAndCapsItsConfidence()
+    {
+        var web = new FakeWeb();
+        var model = new EvidenceAi();
+        var services = new ServiceCollection();
+        services.AddSingleton<IOllamaService>(model);
+        services.AddSingleton<IOllamaWebSearchService>(web);
+        using var news = new WorldNewsService(new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+            { ["WorldNews:DatabasePath"] = Path.Combine(_folder, "worldnews.db") }).Build(),
+            Options.Create(new ContentStudioOptions()), new PlainHttp(), services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(),
+            NullLogger<WorldNewsService>.Instance);
+        await news.WarmUp.WaitAsync(TimeSpan.FromSeconds(30));
+        news.ClaimStepLimit = TimeSpan.FromSeconds(2); // the worldwide search isn't faked; don't wait for it
+
+        var result = await news.CheckClaimAsync("A senator-elect faked her citizenship papers", "grant");
+
+        web.Queries.Should().Contain(["A senator-elect faked her citizenship papers", "senator citizenship records", "A senator-elect faked her citizenship papers fact check"],
+            "the claim, SentinelGPT's planned searches and a fact-check search");
+        web.Queries.Should().Contain(q => q.Contains("site:.gov"), "official records are searched too");
+        result.Sources.Select(s => s.Class).Should().Contain([ClaimCheck.Classes.Official, ClaimCheck.Classes.FactCheck, ClaimCheck.Classes.Forum]);
+        result.Sources.Single(s => s.Url == "https://www.uscis.gov/record").Text.Should().StartWith("Full page", "the top pages are read in full");
+        result.Verdict.Leaning.Should().Be(ClaimCheck.Leanings.Contradicted);
+        result.Verdict.CappedFrom.Should().Be(99, "one independent outlet can't make it near-certain");
+        result.Id.Should().NotBeNull();
+        news.Store.ClaimChecks("grant").Should().ContainSingle("every check is saved for whoever ran it");
+    }
+
+    private sealed class FakeWeb : IOllamaWebSearchService
+    {
+        public List<string> Queries { get; } = [];
+        public bool IsConfigured => true;
+        public Task<IReadOnlyList<OllamaWebSearchResult>> SearchAsync(string query, int? maxResults = null, CancellationToken ct = default)
+        {
+            lock (Queries) Queries.Add(query);
+            return Task.FromResult<IReadOnlyList<OllamaWebSearchResult>>([
+                new("Citizenship record", "https://www.uscis.gov/record", "Records show naturalization in 2001."),
+                new("Fact check: senator-elect citizenship", "https://www.politifact.com/factchecks/x", "False."),
+                new("Local paper on the rumour", "https://paper.example/a", "The rumour began online."),
+                new("Thread", "https://www.reddit.com/r/x/1", "Is it true??")]);
+        }
+        public Task<OllamaWebSearchResult> FetchAsync(string url, CancellationToken ct = default) =>
+            Task.FromResult(new OllamaWebSearchResult("page", url, "Full page text " + new string('x', 300)));
+    }
+
+    private sealed class EvidenceAi : IOllamaService
+    {
+        public Task<string> GenerateAsync(string model, string systemPrompt, string userPrompt, CancellationToken ct = default) =>
+            Task.FromResult(systemPrompt.Contains("plan research")
+                ? "senator citizenship records\nwho first alleged it"
+                : "## Bottom line\nRecords contradict it [1][2].\n\nVERDICT: Contradicted | CONFIDENCE: 99% | WHY: Records and a fact-check contradict it.");
+        public IAsyncEnumerable<string> GenerateStreamAsync(string model, string systemPrompt, string userPrompt, CancellationToken ct = default) =>
+            throw new NotSupportedException();
+        public Task<IReadOnlyCollection<string>> ListModelsAsync(CancellationToken ct = default) => throw new NotSupportedException();
+        public Task PullModelAsync(string model, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task DeleteModelAsync(string model, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<string> GenerateImageAsync(string model, string prompt, CancellationToken ct = default) => throw new NotSupportedException();
+    }
+
     private sealed class FakeMachine : IMachineTranslator
     {
         public bool Down { get; set; }
