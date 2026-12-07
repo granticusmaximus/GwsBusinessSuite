@@ -175,6 +175,8 @@ public static class DependencyInjection
         services.AddSingleton(sp => new GwsBusinessSuite.Application.Abstractions.AiRetryBackoff(sp.GetService<TimeProvider>()));
         // Sites that refuse this server are left alone for a day (RefusedHostPause).
         services.AddSingleton<RefusedHostPause>();
+        // New identity watch finds, for Web Push (06-12-26).
+        services.AddSingleton<GwsBusinessSuite.Application.ThreatIntel.IdentityWatchNotifier>();
         services.AddTransient<RefusedHostPauseHandler>();
         // "Changed since last time?" for clients that re-read the same pages on a timer (06-12-26).
         services.AddSingleton<ConditionalGetCache>();

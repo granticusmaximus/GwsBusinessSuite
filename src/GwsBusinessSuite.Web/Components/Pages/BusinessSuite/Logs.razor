@@ -31,6 +31,11 @@
     <div class="alert alert-danger" role="alert">@_error</div>
 }
 
+@if (string.IsNullOrEmpty(TraceId))
+{
+    <SourceHealthSummary />
+}
+
 @if (!string.IsNullOrEmpty(TraceId))
 {
     <section class="card border-0 shadow-sm mb-3 logs-trace">

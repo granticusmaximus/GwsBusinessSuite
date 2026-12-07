@@ -1,0 +1,105 @@
+@using GwsBusinessSuite.Application.ThreatIntel
+@using GwsBusinessSuite.Infrastructure.Services
+@inject WorldNewsService News
+@inject ISourceHealthService ThreatSources
+@inject OllamaWorkloadScheduler Workloads
+@inject IServiceProvider Services
+@inject ILogger<SourceHealthSummary> Logger
+
+@* One place for the health of the app's outside sources (06-12-26): World News feeds that are failing
+   or paused, the AI machines, and, on request, a check of the Threat Intelligence sources. Details stay
+   on each feature's own page; this says where to look. *@
+<section class="card border-0 shadow-sm mb-3">
+    <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+        <strong><i class="bi bi-heart-pulse me-1" aria-hidden="true"></i>Source health</strong>
+        <button type="button" class="btn btn-sm btn-outline-secondary" disabled="@_checking" @onclick="CheckThreatSourcesAsync">
+            @(_checking ? "Checking…" : "Check Threat Intel sources")
+        </button>
+    </div>
+    <div class="card-body">
+        @if (_feeds is null)
+        {
+            <LoadingIndicator Message="Reading source health…" />
+        }
+        else
+        {
+            <p class="small mb-2">
+                <strong>AI:</strong> @AiStatus
+                · <strong>World News feeds:</strong> @_feedCount read, @_failing.Count failing, @_paused paused
+                (<a href="/admin/world-news/sources">sources page</a>)
+            </p>
+            @if (_failing.Count > 0)
+            {
+                <ul class="small mb-2">
+                    @foreach (var feed in _failing.Take(8))
+                    {
+                        <li class="text-break"><strong>@feed.Name</strong>: @feed.Problem</li>
+                    }
+                </ul>
+            }
+            @if (_threat is { } threat)
+            {
+                var down = threat.Where(s => !s.Up).ToList();
+                <p class="small mb-1"><strong>Threat Intel sources:</strong> @(threat.Count - down.Count) of @threat.Count answering.</p>
+                @if (down.Count > 0)
+                {
+                    <ul class="small mb-0">
+                        @foreach (var source in down) { <li><strong>@source.Name</strong>: @(source.Problem ?? "no answer")</li> }
+                    </ul>
+                }
+            }
+        }
+    </div>
+</section>
+
+@code {
+    private sealed record FailingFeed(string Name, string Problem);
+
+    private IReadOnlyList<FailingFeed>? _feeds;
+    private List<FailingFeed> _failing = [];
+    private int _feedCount;
+    private int _paused;
+    private bool _checking;
+    private IReadOnlyList<SourceHealth>? _threat;
+
+    private string AiStatus
+    {
+        get
+        {
+            var failover = Services.GetService(typeof(OllamaFailoverMonitor)) as OllamaFailoverMonitor;
+            var machines = failover is null ? "one AI machine" : $"Mac {(failover.PrimaryUp ? "up" : "down")}, AI droplet {(failover.SecondaryUp ? "up" : "down")}";
+            return $"{machines}; {Workloads.OptionalSkipped:N0} optional AI tasks skipped while busy since the last restart";
+        }
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            var dashboard = await Task.Run(() => News.Dashboard(DateTimeOffset.UtcNow));
+            _feedCount = dashboard.Feeds.Count;
+            _paused = dashboard.Feeds.Count(f => f.Paused);
+            _failing = dashboard.Feeds
+                .Where(f => !f.Paused && f.Health is { Failures: > 0 })
+                .OrderByDescending(f => f.Health!.Failures)
+                .Select(f => new FailingFeed(f.Outlet.Name, $"{f.Health!.Failures} failed reads in a row"
+                    + (f.Health.LastStatus is { } status and > 0 ? $", HTTP {status}" : "")
+                    + (f.Health.LastSuccess is { } ok ? $", last good read {ok.ToLocalGwsDateTime()}" : ", never read well")))
+                .ToList();
+            _feeds = _failing;
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "Reading World News feed health failed");
+            _feeds = [];
+        }
+    }
+
+    private async Task CheckThreatSourcesAsync()
+    {
+        _checking = true;
+        try { _threat = await ThreatSources.CheckAsync(); }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException) { Logger.LogInformation(ex, "Threat source check failed"); }
+        finally { _checking = false; }
+    }
+}
