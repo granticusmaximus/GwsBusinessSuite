@@ -103,6 +103,7 @@ else
                     <span class="story-trust-label">@trust.Confidence.Label</span>
                     <span class="story-trust-reason">@trust.Confidence.Reason</span>
                 </div>
+                <StoryEvidenceCheck EventId="@_story.Event.Id" />
                 <p class="story-trust-sources">
                     @Count(trust.Independence.Outlets, "outlet") · <strong>@Count(trust.Independence.Independent, "independent source")</strong>
                     @if (trust.Independence.Origins.Any(origin => origin.Outlets.Count > 1))

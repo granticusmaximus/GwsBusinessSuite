@@ -1,0 +1,65 @@
+@using GwsBusinessSuite.Application.Abstractions
+@using GwsBusinessSuite.Infrastructure.Services
+@using GwsBusinessSuite.WorldNewsKit
+@inject WorldNewsService News
+@inject ILogger<StoryEvidenceCheck> Logger
+
+@* A story's evidence check (06-12-26): SentinelGPT's verdict on the headline, with a confidence held to
+   the evidence, from the story's own reports plus World News, worldwide coverage, official records,
+   fact-checkers and the web. The biggest stories get one in the background; anyone can run one. *@
+<div class="story-evidence">
+    @if (_busy)
+    {
+        <LoadingIndicator Message="SentinelGPT is checking this story…" />
+    }
+    else if (_check is { } check)
+    {
+        <div class="story-evidence-head">
+            <span class="story-evidence-verdict story-evidence-@check.Verdict.Leaning.ToLowerInvariant()">@check.Verdict.Leaning · @check.Verdict.Confidence%</span>
+            <span class="small">@check.Verdict.Reason</span>
+        </div>
+        <p class="small text-secondary mb-1">
+            @(check.Strength?.Summary ?? $"{check.Sources.Count} sources") · checked @check.At.ToLocalGwsDateTime()
+            · <a href="admin/world-news/check?id=@check.Id">Full evidence report</a>
+            · <button type="button" class="btn btn-link btn-sm p-0 align-baseline" @onclick="RunAsync">Check again</button>
+        </p>
+    }
+    else
+    {
+        <p class="small mb-1">
+            SentinelGPT hasn't checked this story against outside evidence yet.
+            <button type="button" class="btn btn-sm btn-outline-primary ms-1" @onclick="RunAsync"><i class="bi bi-stars me-1" aria-hidden="true"></i>Check this story</button>
+        </p>
+    }
+    @if (_error is not null) { <p class="small text-secondary mb-0">@_error</p> }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public string EventId { get; set; } = string.Empty;
+
+    private ClaimCheckResult? _check;
+    private bool _busy;
+    private string? _error;
+    private string? _loadedFor;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (_loadedFor == EventId) return;
+        _loadedFor = EventId;
+        _check = await Task.Run(() => News.Store.LatestStoryCheck(EventId));
+    }
+
+    private async Task RunAsync()
+    {
+        _busy = true;
+        _error = null;
+        StateHasChanged();
+        try { _check = await News.CheckStoryAsync(EventId) ?? _check; }
+        catch (Exception ex) when (ex is ServerAiUnavailableException or AiBusyException or HttpRequestException or TaskCanceledException or OperationCanceledException or ArgumentException)
+        {
+            Logger.LogInformation(ex, "Story evidence check failed");
+            _error = "SentinelGPT didn't answer in time; try again in a few minutes.";
+        }
+        finally { _busy = false; }
+    }
+}

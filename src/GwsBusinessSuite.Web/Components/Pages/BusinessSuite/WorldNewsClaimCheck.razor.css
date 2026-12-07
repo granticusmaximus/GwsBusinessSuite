@@ -1,0 +1,111 @@
+/* Check a claim (06-12-26). */
+.claim-form {
+    max-width: 56rem;
+    margin-bottom: 1rem;
+}
+
+.claim-result {
+    max-width: 56rem;
+}
+
+.claim-verdict {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 1rem;
+    align-items: flex-start;
+    padding: 1rem;
+    margin-bottom: 1rem;
+    border-radius: var(--gws-radius-md);
+    background: var(--gws-neu-raised);
+    box-shadow: var(--gws-neu-raised-shadow-sm);
+    border-left: 4px solid var(--gws-status-info-text);
+}
+
+.claim-verdict-supported { border-left-color: var(--gws-status-success-text, var(--gws-status-info-text)); }
+.claim-verdict-contradicted { border-left-color: var(--gws-status-danger-text); }
+.claim-verdict-mixed { border-left-color: var(--gws-status-warning-text, var(--gws-status-info-text)); }
+
+.claim-verdict-label {
+    font-size: var(--gws-type-lg, var(--gws-type-md));
+    font-weight: 700;
+}
+
+.claim-verdict-confidence {
+    font-size: var(--gws-type-sm);
+}
+
+.claim-verdict-why {
+    flex: 1 1 20rem;
+}
+
+.claim-report {
+    padding: 1rem;
+    border-radius: var(--gws-radius-md);
+    background: var(--gws-neu-well);
+    overflow-wrap: anywhere;
+}
+
+.claim-sources-title {
+    font-size: var(--gws-type-md);
+    margin-top: 1.5rem;
+}
+
+.claim-sources li {
+    margin-bottom: .5rem;
+    scroll-margin-top: 4rem;
+}
+
+.claim-modes {
+    display: flex;
+    gap: .5rem;
+    margin-bottom: .75rem;
+}
+
+.claim-mode {
+    border: 1px solid var(--civic-line);
+    border-radius: var(--gws-radius-md);
+    background: var(--gws-neu-raised);
+    color: var(--civic-ink);
+    padding: .35rem .85rem;
+    font-size: var(--gws-type-sm);
+}
+
+.claim-mode.is-active {
+    background: var(--civic-accent);
+    border-color: var(--civic-accent);
+    color: var(--gws-accent-contrast);
+}
+
+.claim-topic {
+    font-size: var(--gws-type-lg);
+    margin-bottom: .75rem;
+}
+
+.claim-strength {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .5rem;
+    list-style: none;
+    padding: 0;
+    margin: 0 0 .75rem;
+}
+
+.claim-strength li {
+    padding: .25rem .6rem;
+    border-radius: var(--gws-radius-sm);
+    background: var(--gws-neu-well);
+    font-size: var(--gws-type-sm);
+}
+
+.claim-queries {
+    margin-bottom: .75rem;
+}
+
+.claim-history {
+    max-width: 56rem;
+    margin-top: 2rem;
+}
+
+.claim-calibration {
+    max-width: 32rem;
+}

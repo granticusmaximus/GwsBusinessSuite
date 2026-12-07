@@ -1,0 +1,290 @@
+@page "/admin/world-news/check"
+@rendermode InteractiveServer
+@attribute [Authorize(Policy = "AdminOnly")]
+@using GwsBusinessSuite.Application.Abstractions
+@using GwsBusinessSuite.Application.Assistant
+@using GwsBusinessSuite.Infrastructure.Services
+@using GwsBusinessSuite.WorldNewsKit
+@inject WorldNewsService News
+@inject ICurrentUserAccessor CurrentUserAccessor
+@inject NavigationManager Navigation
+@inject ILogger<WorldNewsClaimCheck> Logger
+
+@* The evidence engine's page (06-12-26, Grant): check a claim (a verdict and a confidence held to the
+   evidence) or research a topic (a full cited report). Every check is saved; a claim's outcome can be
+   recorded later, and the accuracy table shows how often each confidence band was right. *@
+
+<PageTitle>Check and research</PageTitle>
+
+<PageHeader Title="Check and research" Icon="bi-patch-question"
+            Description="SentinelGPT searches World News, worldwide coverage, official records, fact-checkers and the web, reads the top sources, and writes a cited report.">
+    <Actions>
+        <a class="btn btn-outline-secondary" href="admin/world-news/search"><i class="bi bi-arrow-left me-1" aria-hidden="true"></i>Search</a>
+    </Actions>
+</PageHeader>
+
+<div class="claim-modes" role="tablist" aria-label="What to do">
+    <button type="button" role="tab" class="claim-mode @(_mode == ClaimCheck.Modes.Claim ? "is-active" : "")" aria-selected="@(_mode == ClaimCheck.Modes.Claim ? "true" : "false")"
+            @onclick="() => _mode = ClaimCheck.Modes.Claim">Check a claim</button>
+    <button type="button" role="tab" class="claim-mode @(_mode == ClaimCheck.Modes.Research ? "is-active" : "")" aria-selected="@(_mode == ClaimCheck.Modes.Research ? "true" : "false")"
+            @onclick="() => _mode = ClaimCheck.Modes.Research">Research a topic</button>
+</div>
+
+<form class="claim-form" @onsubmit="RunAsync" @onsubmit:preventDefault>
+    <label class="form-label" for="claim-text">@(_mode == ClaimCheck.Modes.Claim ? "The claim, in your own words" : "The topic or question")</label>
+    <textarea id="claim-text" class="form-control" rows="3" maxlength="600"
+              placeholder="@(_mode == ClaimCheck.Modes.Claim ? "For example: a newly elected senator is said to have faked her citizenship papers" : "For example: how the new port strike is affecting East Coast shipping")"
+              @bind="_text" @bind:event="oninput"></textarea>
+    <div class="d-flex flex-wrap gap-2 align-items-center mt-2">
+        <button type="submit" class="btn btn-primary" disabled="@(_busy || _text.Trim().Length < 8)">
+            <i class="bi bi-stars me-1" aria-hidden="true"></i>@(_mode == ClaimCheck.Modes.Claim ? "Check with SentinelGPT" : "Research with SentinelGPT")
+        </button>
+        <span class="small text-secondary">SentinelGPT plans the searches, reads the top sources and writes the report. Usually one to three minutes.</span>
+    </div>
+</form>
+
+@if (_busy)
+{
+    <LoadingIndicator Message="Searching, reading sources and writing the report…" />
+}
+else if (_error is not null)
+{
+    <div class="alert alert-warning mt-3" role="alert">@_error</div>
+}
+else if (_result is { } result)
+{
+    <section class="claim-result" aria-label="Report">
+        @if (result.Mode == ClaimCheck.Modes.Claim)
+        {
+            <div class="claim-verdict claim-verdict-@result.Verdict.Leaning.ToLowerInvariant()">
+                <div>
+                    <div class="claim-verdict-label">@result.Verdict.Leaning</div>
+                    <div class="claim-verdict-confidence">@result.Verdict.Confidence% confidence</div>
+                </div>
+                <div class="claim-verdict-why">
+                    @if (!string.IsNullOrWhiteSpace(result.Verdict.Reason)) { <p class="mb-1">@result.Verdict.Reason</p> }
+                    @if (result.Verdict.CappedFrom is { } original)
+                    {
+                        <p class="small mb-0">SentinelGPT said @original%; held to @result.Verdict.Confidence% by the strength of the evidence.</p>
+                    }
+                    <p class="small mb-0">@LeaningMeaning(result.Verdict.Leaning)</p>
+                </div>
+            </div>
+        }
+        else
+        {
+            <h2 class="claim-topic">@result.Claim</h2>
+        }
+        @if (result.Strength is { } strength)
+        {
+            <ul class="claim-strength" aria-label="Evidence strength">
+                <li><strong>@strength.Independent</strong> independent news</li>
+                <li><strong>@strength.Official</strong> official records</li>
+                <li><strong>@strength.FactChecks</strong> fact-checks</li>
+                <li><strong>@strength.StateMedia</strong> state media</li>
+                <li><strong>@strength.Forums</strong> forum or social</li>
+            </ul>
+        }
+        <div class="d-flex flex-wrap gap-2 align-items-center mb-2">
+            <span class="small text-secondary">@result.At.ToLocalGwsDateTime() · @result.Sources.Count sources</span>
+            <button type="button" class="btn btn-sm btn-outline-secondary" disabled="@_saving" @onclick="SaveToSentinelAsync">
+                <i class="bi bi-journal-plus me-1" aria-hidden="true"></i>Save to Sentinel
+            </button>
+            @if (_savedPage is { } pageId) { <a class="small" href="admin/sentinel?page=@pageId">Open the Sentinel page</a> }
+            @if (result.Mode == ClaimCheck.Modes.Claim && result.Id is { } id)
+            {
+                <span class="small text-secondary ms-2">How did it turn out?</span>
+                @foreach (var (outcome, label) in Outcomes)
+                {
+                    <button type="button" class="btn btn-sm @(result.Outcome == outcome ? "btn-primary" : "btn-outline-secondary")" @onclick="() => SetOutcomeAsync(id, outcome)">@label</button>
+                }
+            }
+        </div>
+        @if (result.Note is { } note) { <p class="small text-secondary">@note</p> }
+        @if (result.SubQuestions is { Count: > 0 } queries)
+        {
+            <details class="claim-queries"><summary class="small">The searches SentinelGPT ran (@queries.Count)</summary>
+                <ul class="small mb-0">@foreach (var query in queries) { <li>@query</li> }</ul>
+            </details>
+        }
+        @if (result.Report is { } report)
+        {
+            <article class="claim-report">@((MarkupString)AssistantMarkdown.ToSafeHtml(Linked(report, result.Sources), linksInNewTab: true))</article>
+        }
+        @if (result.Sources.Count > 0)
+        {
+            <h2 class="claim-sources-title">Sources</h2>
+            <ol class="claim-sources">
+                @foreach (var source in result.Sources)
+                {
+                    <li id="claim-source-@source.Number" value="@source.Number">
+                        <a href="@source.Url" target="_blank" rel="noopener noreferrer nofollow" class="text-break">@source.Title</a>
+                        <div class="small text-secondary">
+                            <span class="badge me-1 @ClassBadge(source.Class)">@source.Class</span>
+                            @source.Outlet · @source.Kind@(source.Published is { } at ? " · " + at.ToLocalGwsDateTime() : "")@(source.Text is { Length: > 400 } ? " · read in full" : "")
+                        </div>
+                    </li>
+                }
+            </ol>
+        }
+        <p class="small text-secondary mt-3">
+            AI-written from the sources listed, which can be wrong or one-sided. It's SentinelGPT's reading of them, not
+            independent verification; open the sources before relying on it.
+        </p>
+    </section>
+}
+
+<section class="claim-history" aria-label="Earlier checks and reports">
+    <h2 class="claim-sources-title">Earlier checks and reports</h2>
+    @if (_history.Count == 0)
+    {
+        <p class="small text-secondary">Nothing yet. Each check and report is kept here.</p>
+    }
+    else
+    {
+        <ul class="list-group list-group-flush">
+            @foreach (var item in _history.Take(30))
+            {
+                <li class="list-group-item px-0 d-flex justify-content-between gap-2">
+                    <button type="button" class="btn btn-link p-0 text-start text-break" @onclick="() => Open(item)">@item.Claim</button>
+                    <span class="small text-secondary text-nowrap">
+                        @(item.Mode == ClaimCheck.Modes.Research ? "Research" : $"{item.Verdict.Leaning} {item.Verdict.Confidence}%")@(item.Outcome is { } o ? $" · turned out {OutcomeLabel(o)}" : "") · @item.At.ToLocalGwsDateTime()
+                    </span>
+                </li>
+            }
+        </ul>
+        @if (_calibration.Any(b => b.Checks > 0))
+        {
+            <h3 class="claim-sources-title">How accurate the checks have been</h3>
+            <p class="small text-secondary">Once you record how a claim turned out, each confidence band shows how often its verdict was right.</p>
+            <table class="table table-sm claim-calibration">
+                <thead><tr><th scope="col">Confidence</th><th scope="col">Checks</th><th scope="col">Outcome known</th><th scope="col">Right</th></tr></thead>
+                <tbody>
+                    @foreach (var band in _calibration)
+                    {
+                        <tr><td>@band.Band</td><td>@band.Checks</td><td>@band.Scored</td><td>@(band.PercentRight is { } p ? $"{p}%" : "-")</td></tr>
+                    }
+                </tbody>
+            </table>
+        }
+    }
+</section>
+
+@code {
+    [SupplyParameterFromQuery(Name = "q")] public string? TextParameter { get; set; }
+    [SupplyParameterFromQuery(Name = "id")] public string? IdParameter { get; set; }
+    [SupplyParameterFromQuery(Name = "mode")] public string? ModeParameter { get; set; }
+
+    private static readonly (string Outcome, string Label)[] Outcomes =
+        [(ClaimCheck.Outcomes.True, "True"), (ClaimCheck.Outcomes.False, "False"), (ClaimCheck.Outcomes.Unclear, "Still unclear")];
+
+    private string _username = string.Empty;
+    private string _mode = ClaimCheck.Modes.Claim;
+    private string _text = string.Empty;
+    private bool _busy;
+    private bool _saving;
+    private Guid? _savedPage;
+    private string? _error;
+    private ClaimCheckResult? _result;
+    private IReadOnlyList<ClaimCheckResult> _history = [];
+    private IReadOnlyList<CalibrationBand> _calibration = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        _username = await CurrentUserAccessor.GetCurrentUsernameAsync();
+        if (ModeParameter == ClaimCheck.Modes.Research) _mode = ClaimCheck.Modes.Research;
+        if (!string.IsNullOrWhiteSpace(TextParameter)) _text = TextParameter.Trim();
+        LoadHistory();
+        if (IdParameter is { Length: > 0 } id)
+            _result = News.Store.GetClaimCheck(id, _username) ?? News.Store.GetClaimCheck(id, WorldNewsService.StoryCheckUser);
+    }
+
+    private void LoadHistory()
+    {
+        _history = News.Store.ClaimChecks(_username);
+        _calibration = News.Store.Calibration(_username);
+    }
+
+    private void Open(ClaimCheckResult item)
+    {
+        _result = item;
+        _savedPage = null;
+        _error = null;
+    }
+
+    private static string LeaningMeaning(string leaning) => leaning switch
+    {
+        ClaimCheck.Leanings.Supported => "The evidence backs the claim.",
+        ClaimCheck.Leanings.Contradicted => "The evidence goes against the claim.",
+        ClaimCheck.Leanings.Mixed => "The evidence points both ways.",
+        _ => "The evidence doesn't settle it.",
+    };
+
+    private static string OutcomeLabel(string outcome) => outcome switch
+    {
+        ClaimCheck.Outcomes.True => "true",
+        ClaimCheck.Outcomes.False => "false",
+        _ => "unclear",
+    };
+
+    private static string ClassBadge(string kind) => kind switch
+    {
+        ClaimCheck.Classes.Official => "bg-primary-subtle text-primary-emphasis",
+        ClaimCheck.Classes.FactCheck => "bg-success-subtle text-success-emphasis",
+        ClaimCheck.Classes.StateMedia => "bg-warning-subtle text-warning-emphasis",
+        ClaimCheck.Classes.Forum => "bg-secondary-subtle text-secondary-emphasis",
+        _ => "bg-info-subtle text-info-emphasis",
+    };
+
+    // [3] in the report becomes a link to source 3 below.
+    private static string Linked(string report, IReadOnlyList<ClaimEvidence> sources) =>
+        System.Text.RegularExpressions.Regex.Replace(report, @"\[(\d{1,2})\](?!\()", match =>
+            int.TryParse(match.Groups[1].Value, out var n) && sources.Any(s => s.Number == n)
+                ? $"[[{n}]](#claim-source-{n})" : match.Value);
+
+    private async Task RunAsync()
+    {
+        if (_busy || _text.Trim().Length < 8) return;
+        _busy = true;
+        _error = null;
+        _result = null;
+        _savedPage = null;
+        StateHasChanged();
+        try
+        {
+            _result = _mode == ClaimCheck.Modes.Research
+                ? await News.ResearchAsync(_text, _username)
+                : await News.CheckClaimAsync(_text, _username);
+            LoadHistory();
+        }
+        catch (ArgumentException ex) { _error = ex.Message; }
+        catch (Exception ex) when (ex is ServerAiUnavailableException or AiBusyException or HttpRequestException or TaskCanceledException or OperationCanceledException)
+        {
+            Logger.LogInformation(ex, "Evidence engine: no AI answered");
+            _error = "SentinelGPT didn't answer in time. The AI may be busy; try again in a few minutes.";
+        }
+        finally { _busy = false; }
+    }
+
+    private async Task SetOutcomeAsync(string id, string outcome)
+    {
+        var next = _result?.Outcome == outcome ? null : outcome;
+        if (News.Store.SetClaimOutcome(id, _username, next, DateTimeOffset.UtcNow) && _result is not null)
+            _result = _result with { Outcome = next };
+        LoadHistory();
+        await Task.CompletedTask;
+    }
+
+    private async Task SaveToSentinelAsync()
+    {
+        if (_result is null || _saving) return;
+        _saving = true;
+        try { _savedPage = await News.SaveCheckToSentinelAsync(_result, _username); }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            Logger.LogWarning(ex, "Saving a check to Sentinel failed");
+            _error = "It couldn't be saved to Sentinel just now.";
+        }
+        finally { _saving = false; }
+    }
+}
