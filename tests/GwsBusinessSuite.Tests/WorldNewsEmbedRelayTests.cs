@@ -150,6 +150,29 @@ public sealed class WorldNewsEmbedRelayTests : IDisposable
         news.Store.ClaimChecks("grant").Should().ContainSingle("every check is saved for whoever ran it");
     }
 
+    [Fact]
+    public async Task FactCheckingAText_ChecksEachClaimAndSumsUp()
+    {
+        var services = new ServiceCollection();
+        services.AddSingleton<IOllamaService>(new EvidenceAi());
+        services.AddSingleton<IOllamaWebSearchService>(new FakeWeb());
+        using var news = new WorldNewsService(new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+            { ["WorldNews:DatabasePath"] = Path.Combine(_folder, "worldnews.db") }).Build(),
+            Options.Create(new ContentStudioOptions()), new PlainHttp(), services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(),
+            NullLogger<WorldNewsService>.Instance);
+        await news.WarmUp.WaitAsync(TimeSpan.FromSeconds(30));
+        news.ClaimStepLimit = TimeSpan.FromSeconds(2);
+
+        var check = await news.FactCheckTextAsync("Post: The senator-elect was born in Canada in 1980 and naturalized in 2001. Isn't it awful?", "grant");
+
+        check.Claims.Select(c => c.Claim).Should().Equal(["The senator-elect was born in Canada in 1980", "She was naturalized in 2001"],
+            "each factual claim is checked; the too-short opinion line is left out");
+        check.Summary.Mode.Should().Be(ClaimCheck.Modes.Text);
+        check.Summary.Report.Should().Contain("## Overall");
+        check.Summary.Verdict.Leaning.Should().Be(ClaimCheck.Leanings.Contradicted, "a well-evidenced claim in it is contradicted");
+        news.Store.ClaimChecks("grant").Should().HaveCount(3, "the text and each of its claims are kept");
+    }
+
     private sealed class FakeWeb : IOllamaWebSearchService
     {
         public List<string> Queries { get; } = [];
@@ -170,7 +193,11 @@ public sealed class WorldNewsEmbedRelayTests : IDisposable
     private sealed class EvidenceAi : IOllamaService
     {
         public Task<string> GenerateAsync(string model, string systemPrompt, string userPrompt, CancellationToken ct = default) =>
-            Task.FromResult(systemPrompt.Contains("plan research")
+            Task.FromResult(systemPrompt.Contains("checkable factual claims")
+                ? "The senator-elect was born in Canada in 1980\nShe was naturalized in 2001\nawful!"
+                : systemPrompt.Contains("fact-check results for each claim")
+                ? "## Overall\nThe text mixes a true claim with a false one."
+                : systemPrompt.Contains("plan research")
                 ? "senator citizenship records\nwho first alleged it"
                 : "## Bottom line\nRecords contradict it [1][2].\n\nVERDICT: Contradicted | CONFIDENCE: 99% | WHY: Records and a fact-check contradict it.");
         public IAsyncEnumerable<string> GenerateStreamAsync(string model, string systemPrompt, string userPrompt, CancellationToken ct = default) =>

@@ -78,6 +78,20 @@ public sealed class ClaimCheckTests : IDisposable
     }
 
     [Fact]
+    public void AText_IsContradictedByAnyWellEvidencedFalseClaim_SupportedOnlyIfAllAre()
+    {
+        ClaimCheckResult Check(string leaning, int confidence) =>
+            new("c", [], null, new ClaimVerdict(leaning, confidence, "r"), null, DateTimeOffset.UtcNow);
+        ClaimCheck.Overall([Check(ClaimCheck.Leanings.Supported, 80), Check(ClaimCheck.Leanings.Contradicted, 70)])
+            .Should().Match<ClaimVerdict>(v => v.Leaning == ClaimCheck.Leanings.Contradicted && v.Confidence == 70);
+        ClaimCheck.Overall([Check(ClaimCheck.Leanings.Supported, 80), Check(ClaimCheck.Leanings.Contradicted, 30)])
+            .Leaning.Should().Be(ClaimCheck.Leanings.Mixed, "a weakly contradicted claim doesn't sink the text");
+        ClaimCheck.Overall([Check(ClaimCheck.Leanings.Supported, 80), Check(ClaimCheck.Leanings.Supported, 60)])
+            .Should().Match<ClaimVerdict>(v => v.Leaning == ClaimCheck.Leanings.Supported && v.Confidence == 60);
+        ClaimCheck.Overall([]).Leaning.Should().Be(ClaimCheck.Leanings.Unproven);
+    }
+
+    [Fact]
     public void SubQuestions_AreReadFromAListOfSearches()
     {
         ClaimCheck.ParseQueries("1. senator citizenship records\n- who first alleged senator citizenship\n\"senator naturalization certificate\"\nx\nsenator citizenship fact check\nextra one", 4)
