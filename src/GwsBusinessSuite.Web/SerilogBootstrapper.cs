@@ -18,6 +18,10 @@ public static class SerilogBootstrapper
             // headers), which made up most of production's ~200 MB a day. The file sink keeps 14
             // files, not 14 days, so that noise cut the history to about 3.5 days.
             .MinimumLevel.Override("System.Net.Http.HttpClient", LogEventLevel.Warning)
+            // EF logs every database command at Information: about 33,000 lines per 50 MB file, most of
+            // production's ~600 MB a day (06-12-26). Query warnings (Microsoft.EntityFrameworkCore.Query,
+            // e.g. a limit without an order) are a different category and still logged.
+            .MinimumLevel.Override("Microsoft.EntityFrameworkCore.Database.Command", LogEventLevel.Warning)
             // Context first: a property pushed for one event (Origin=browser on a client report)
             // wins over the global default below, since each enricher only adds what is absent.
             .Enrich.FromLogContext()

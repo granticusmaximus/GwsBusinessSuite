@@ -104,16 +104,58 @@ public sealed partial class HazardLayerService(
             ParseNhc(await httpClient.GetStringAsync(NhcUrl, cancellationToken)));
         var naturalTask = CachedAsync("hazards:eonet", TimeSpan.FromMinutes(30), async () =>
             ParseEonet(await httpClient.GetStringAsync(EonetUrl, cancellationToken)));
-        await Task.WhenAll(quakesTask, firesTask, gaugesTask, disastersTask, worldFiresTask, stormsTask, naturalTask);
+        var volcanoReportsTask = CachedAsync("hazards:gvp", TimeSpan.FromHours(6), async () =>
+        {
+            await using var stream = await httpClient.GetStreamAsync(GvpUrl, cancellationToken);
+            return ParseGvp(System.Xml.Linq.XDocument.Load(stream));
+        });
+        await Task.WhenAll(quakesTask, firesTask, gaugesTask, disastersTask, worldFiresTask, stormsTask, naturalTask, volcanoReportsTask);
 
         var storms = stormsTask.Result;
         var features = quakesTask.Result.Concat(firesTask.Result).Concat(gaugesTask.Result)
             .Concat(disastersTask.Result.Where(d => !storms.Any(storm => SameStorm(storm, d))))
             .Concat(worldFiresTask.Result).Concat(storms).Concat(naturalTask.Result)
+            .Concat(volcanoReportsTask.Result.Where(report => !disastersTask.Result.Any(d => d.Kind == HazardKinds.Volcano && Near(d, report))))
             .Where(f => bbox.Contains(f.Latitude, f.Longitude))
             .ToList();
         return new HazardLayerResult(features, notes);
     }
+
+    // The Smithsonian Global Volcanism Program's weekly report (06-12-26, key-less RSS with a point per
+    // volcano): every volcano with new or continuing activity that week, not only those GDACS alerts on.
+    private const string GvpUrl = "https://volcano.si.edu/news/WeeklyVolcanoRSS.xml";
+
+    public static IReadOnlyList<HazardFeature> ParseGvp(System.Xml.Linq.XDocument rss)
+    {
+        System.Xml.Linq.XNamespace georss = "http://www.georss.org/georss";
+        var features = new List<HazardFeature>();
+        foreach (var item in rss.Descendants("item"))
+        {
+            var title = item.Element("title")?.Value.Trim() ?? "";
+            var point = item.Element(georss + "point")?.Value.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            if (title.Length == 0 || point is not { Length: 2 }
+                || !double.TryParse(point[0], NumberStyles.Float, CultureInfo.InvariantCulture, out var latitude)
+                || !double.TryParse(point[1], NumberStyles.Float, CultureInfo.InvariantCulture, out var longitude)
+                || latitude is < -90 or > 90 || longitude is < -180 or > 180) continue;
+            // "Pelorus Reef (Tonga) - Report for 26 November-2 December 2026 - New Eruptive Activity"
+            var parts = title.Split(" - ");
+            var name = parts[0].Trim();
+            var activity = parts.Length > 2 ? parts[^1].Trim() : "Activity reported";
+            var link = item.Element("guid")?.Value.Trim() is { Length: > 0 } guid && guid.StartsWith("https://", StringComparison.Ordinal)
+                ? guid : "https://volcano.si.edu/reports_weekly.cfm";
+            DateTimeOffset? published = DateTimeOffset.TryParse(item.Element("pubDate")?.Value, CultureInfo.InvariantCulture, DateTimeStyles.None, out var at) ? at : null;
+            features.Add(new HazardFeature(
+                "gvp-" + (link.Contains('#') ? link[(link.IndexOf('#') + 1)..] : name),
+                HazardKinds.Volcano, name, $"{activity} (Smithsonian weekly volcano report)", latitude, longitude,
+                activity.StartsWith("New Eruptive", StringComparison.OrdinalIgnoreCase) ? "moderate" : "minor",
+                link, published, NewsQuery: name.Split(" (")[0] + " volcano"));
+        }
+        return features;
+    }
+
+    // Within about 50 km: the same volcano reported by both sources.
+    private static bool Near(HazardFeature a, HazardFeature b) =>
+        Math.Abs(a.Latitude - b.Latitude) < 0.45 && Math.Abs(a.Longitude - b.Longitude) < 0.45;
 
     // GDACS names a storm "PENA-26"; NOAA's entry for it is the one kept.
     private static bool SameStorm(HazardFeature noaa, HazardFeature gdacs) =>
@@ -202,7 +244,7 @@ public sealed partial class HazardLayerService(
             cache.Set(key, loaded, duration);
             return loaded;
         }
-        catch (Exception ex) when (ex is HttpRequestException or JsonException or TaskCanceledException or KeyNotFoundException or InvalidOperationException)
+        catch (Exception ex) when (ex is HttpRequestException or JsonException or TaskCanceledException or KeyNotFoundException or InvalidOperationException or System.Xml.XmlException)
         {
             // A failure is remembered for a while (27-11-26): GDACS hanging to the 25-second timeout made
             // every pan and refresh wait for it again, so the whole layer drew nothing for 25 s each time.

@@ -186,6 +186,14 @@ public sealed partial class WorldNewsService : IDisposable
     }
 
     private const int CompactAfterReleasing = 10_000;
+    // Also compacted once a week whatever was released (06-12-26): each start released a few hundred
+    // embeddings, never 10,000, so the file was never compacted and held ~3 GB for ~1 GB of data in
+    // half-empty pages. VACUUM needs a temporary copy's worth of disk, which the droplet has.
+    internal static readonly TimeSpan CompactEvery = TimeSpan.FromDays(7);
+    internal const string CompactedKey = "world-news:compacted";
+
+    public static bool CompactDue(int released, DateTimeOffset? lastCompacted, DateTimeOffset now) =>
+        released >= CompactAfterReleasing || lastCompacted is not { } last || now - last >= CompactEvery;
 
     // The startup list build and upkeep; tests wait for it so they start from a settled service.
     internal Task WarmUp { get; private set; } = Task.CompletedTask;
@@ -219,8 +227,12 @@ public sealed partial class WorldNewsService : IDisposable
             if (Store.EnsureFullTextIndex()) _logger.LogInformation("World News: full-text index built.");
             var released = Store.ReleaseGroupedEmbeddings(betweenBatches: () => Thread.Sleep(50))
                 + Store.ReleaseStaleVectors(DateTimeOffset.UtcNow, betweenBatches: () => Thread.Sleep(50));
-            var compacted = released >= CompactAfterReleasing;
-            if (compacted) Store.Compact();
+            var compacted = CompactDue(released, Store.LastFetched(CompactedKey), DateTimeOffset.UtcNow);
+            if (compacted)
+            {
+                Store.Compact();
+                Store.SetLastFetched(CompactedKey, DateTimeOffset.UtcNow);
+            }
             changed = indexed || released > 0 || compacted;
             if (changed)
                 _logger.LogInformation(
