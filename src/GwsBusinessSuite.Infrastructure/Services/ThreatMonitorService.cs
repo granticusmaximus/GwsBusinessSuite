@@ -30,7 +30,8 @@ public sealed class ThreatMonitorService(
     IMailTransport mailTransport,
     IOptions<GrowthReportEmailOptions> smtpOptions,
     TimeProvider timeProvider,
-    ILogger<ThreatMonitorService> logger) : IThreatMonitorService
+    ILogger<ThreatMonitorService> logger,
+    IdentityWatchNotifier? identityNotifier = null) : IThreatMonitorService
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
     // Events (raised once, closed when acknowledged) rather than states (closed when fixed).
@@ -421,14 +422,17 @@ public sealed class ThreatMonitorService(
         // Identity watch (05-12-26): verified identities are matched too, and their hits go to the
         // owner alone, never into the shared findings.
         var identities = await dbContext.ThreatWatchIdentities.Where(i => i.VerifiedAt != null).ToListAsync(ct);
-        var terms = domains.Concat(identities.Select(i => PasteMatcher.IdentityPrefix + i.Value).Distinct(StringComparer.OrdinalIgnoreCase)).ToList();
+        // A phone number is matched in each of its written forms (06-12-26).
+        var identityTerms = identities.SelectMany(i => i.Kind == WatchedIdentityKinds.Phone ? PhoneNumbers.WrittenForms(i.Value) : [i.Value]);
+        var terms = domains.Concat(identityTerms.Select(t => PasteMatcher.IdentityPrefix + t).Distinct(StringComparer.OrdinalIgnoreCase)).ToList();
         if (terms.Count == 0) return;
         foreach (var hit in await pastes.ScanAsync(terms, ct))
         {
             if (hit.Domain.StartsWith(PasteMatcher.IdentityPrefix, StringComparison.Ordinal))
             {
                 var value = hit.Domain[PasteMatcher.IdentityPrefix.Length..];
-                await RecordIdentityPasteAsync(identities.Where(i => string.Equals(i.Value, value, StringComparison.OrdinalIgnoreCase)), hit, ct);
+                await RecordIdentityPasteAsync(identities.Where(i => string.Equals(i.Value, value, StringComparison.OrdinalIgnoreCase)
+                    || (i.Kind == WatchedIdentityKinds.Phone && PhoneNumbers.WrittenForms(i.Value).Contains(value))), hit, ct);
                 continue;
             }
             await AddEventAsync($"paste:{KeySubject(hit.Domain)}:paste:{hit.Source.Replace(':', '_')}-{hit.PasteId}", ThreatFindingSeverities.High,
@@ -441,19 +445,26 @@ public sealed class ThreatMonitorService(
     private async Task RecordIdentityPasteAsync(IEnumerable<ThreatWatchIdentity> owners, PasteHit hit, CancellationToken ct)
     {
         var now = timeProvider.GetUtcNow();
+        var pushed = new List<(string Owner, IdentityHitView Hit)>();
         foreach (var identity in owners)
         {
             var key = $"paste:{hit.Source}-{hit.PasteId}";
             if (await dbContext.ThreatWatchIdentityHits.AnyAsync(h => h.IdentityId == identity.Id && h.Key == key, ct)) continue;
+            var hitId = Guid.NewGuid();
             dbContext.ThreatWatchIdentityHits.Add(new ThreatWatchIdentityHit
             {
+                Id = hitId,
                 IdentityId = identity.Id, Username = identity.CreatedBy ?? string.Empty, Key = key, Source = IdentityHitSources.Paste,
                 Title = $"Named in a public paste ({hit.Source})", Url = hit.Url,
                 Detail = $"Posted {hit.Created.ToUniversalTime().ToGwsDateTime()} UTC. Check it for passwords or personal details and ask the site to take it down if it leaks anything.",
                 FirstSeenAt = now, LastSeenAt = now, CreatedBy = "identity-watch",
             });
+            if (identity.CreatedBy is { } owner)
+                pushed.Add((owner, new IdentityHitView(hitId, identity.Id, identity.Value, IdentityHitSources.Paste,
+                    $"Named in a public paste ({hit.Source})", hit.Url, null, now, now, false)));
         }
         await dbContext.SaveChangesAsync(ct);
+        foreach (var (owner, view) in pushed) identityNotifier?.Raise(owner, view);
     }
 
     private async Task CheckStackAsync(Tally tally, CancellationToken ct)

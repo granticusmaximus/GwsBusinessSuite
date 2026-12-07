@@ -21,7 +21,11 @@ public interface IIdentityExposureService
     // a mailbox you connected in Mail, otherwise by a code emailed to it; a username by a code you put
     // in the public profile of an account with that name.
     Task<IdentityVerificationStep> StartVerificationAsync(Guid id, string username, CancellationToken cancellationToken = default);
+    // An emailed or texted code (email addresses and phone numbers).
     Task<IdentityVerificationStep> ConfirmEmailCodeAsync(Guid id, string code, string username, CancellationToken cancellationToken = default);
+    // A phone number (06-12-26): a code texted through the carrier's email-to-text gateway, sent by the
+    // server's mail route. Only Verizon's gateway still runs, and Verizon ends it by 31-03-27.
+    Task<IdentityVerificationStep> StartPhoneVerificationAsync(Guid id, string carrier, string username, CancellationToken cancellationToken = default);
     Task<IdentityVerificationStep> ConfirmProfileAsync(Guid id, string profileUrl, string username, CancellationToken cancellationToken = default);
 
     // What the watch has found, newest first (identityId null: all of yours).
@@ -43,6 +47,44 @@ public static class WatchedIdentityKinds
 {
     public const string Email = "email";
     public const string Username = "username";
+    public const string Phone = "phone";
+}
+
+// Carriers whose email-to-text gateway still delivers (06-12-26): AT&T's closed 17-06-25 and T-Mobile's
+// in December 2024; Verizon's closes by 31-03-27 and may refuse some senders before then.
+public static class PhoneCarriers
+{
+    public static readonly IReadOnlyDictionary<string, (string Name, string Gateway)> Gateways = new Dictionary<string, (string, string)>(StringComparer.OrdinalIgnoreCase)
+    {
+        ["verizon"] = ("Verizon", "vtext.com"),
+    };
+}
+
+// Phone numbers as stored: "+1" and 10 digits for the US, else "+" and 8-15 digits.
+public static class PhoneNumbers
+{
+    public static string? Normalize(string value)
+    {
+        var trimmed = (value ?? string.Empty).Trim();
+        if (trimmed.Length == 0 || trimmed.Any(c => char.IsLetter(c) || c == '@')) return null;
+        if (trimmed.Any(c => !(char.IsDigit(c) || c is '+' or ' ' or '-' or '.' or '(' or ')'))) return null;
+        var digits = new string(trimmed.Where(char.IsDigit).ToArray());
+        if (digits.Length == 10 && !trimmed.StartsWith('+')) return "+1" + digits;
+        if (digits.Length == 11 && digits[0] == '1') return "+" + digits;
+        return trimmed.StartsWith('+') && digits.Length is >= 8 and <= 15 ? "+" + digits : null;
+    }
+
+    // The ways a US number is written ("478-733-5239", "(478) 733-5239", "478.733.5239", "4787335239").
+    public static IReadOnlyList<string> WrittenForms(string normalized)
+    {
+        var digits = normalized.TrimStart('+');
+        if (digits.Length == 11 && digits[0] == '1')
+        {
+            var d = digits[1..];
+            return [$"{d[..3]}-{d[3..6]}-{d[6..]}", $"({d[..3]}) {d[3..6]}-{d[6..]}", $"{d[..3]}.{d[3..6]}.{d[6..]}", d];
+        }
+        return [normalized];
+    }
 }
 
 public sealed record WatchedIdentityView(Guid Id, string Value, string Kind, string? Label, DateTimeOffset? LastCheckedAt, int? LastScore,

@@ -14,17 +14,18 @@
         <div class="card-header"><h2 class="threat-intel-card-title"><i class="bi bi-person-badge" aria-hidden="true"></i> Your identities</h2></div>
         <div class="card-body">
             <p class="small text-secondary">
-                Your own email addresses and usernames, as many as you have: which breaches an address is in (XposedOrNot), a public PGP key or
+                Your own email addresses, usernames and phone numbers, as many as you have: which breaches an address is in (XposedOrNot), a public PGP key or
                 Gravatar profile, accounts under a username on GitHub, GitLab and the sites in the WhatsMyName catalog (CC BY-SA), web pages
                 that show it, and public pastes that name it. Once verified, each is watched daily and anything new appears in the bell.
             </p>
             <p class="small text-secondary">
                 Verify each one first: an email is verified at once if it's a mailbox you connected in Mail, otherwise by a code sent to it; a
-                username by a code you put in one of your public profiles. Only you see your identities and what's found.
+                username by a code you put in one of your public profiles; a phone number by a code texted to it (Verizon only, until
+                Verizon closes its email-to-text gateway by 31-03-27). Only you see your identities and what's found.
             </p>
             <form class="mb-3" @onsubmit="AddAsync">
                 <div class="d-flex flex-wrap gap-2 mb-2">
-                    <input class="form-control form-control-sm threat-exposure-input" placeholder="you@yourdomain.com or a username" aria-label="Email address or username"
+                    <input class="form-control form-control-sm threat-exposure-input" placeholder="you@yourdomain.com, a username or a phone number" aria-label="Email address, username or phone number"
                            value="@_newValue" @oninput="e => _newValue = e.Value?.ToString() ?? string.Empty" />
                     <input class="form-control form-control-sm threat-exposure-label" placeholder="Label (optional)" aria-label="Label"
                            value="@_newLabel" @oninput="e => _newLabel = e.Value?.ToString() ?? string.Empty" />
@@ -52,7 +53,7 @@
                                 {
                                     <span class="badge bg-secondary-subtle text-secondary-emphasis ms-1">Not verified</span>
                                 }
-                                <div class="small text-secondary">@(identity.Kind == "email" ? "Email address" : "Username")
+                                <div class="small text-secondary">@(identity.Kind switch { "email" => "Email address", "phone" => "Phone number", _ => "Username" })
                                     @(identity.LastScore is { } score ? $" · score {score}/100, checked {identity.LastCheckedAt?.ToLocalGwsDateTime()}" : " · not checked yet")</div>
                             </div>
                             <div class="d-flex gap-1">
@@ -78,7 +79,16 @@
                                 {
                                     <p class="small mb-2" role="status">@verifyMessage</p>
                                 }
-                                @if (identity.Kind == WatchedIdentityKinds.Email && identity.EmailCodePending)
+                                @if (identity.Kind == WatchedIdentityKinds.Phone && !identity.EmailCodePending)
+                                {
+                                    <div class="d-flex flex-wrap gap-2 mb-2">
+                                        <select class="form-select form-select-sm w-auto" aria-label="Carrier for @identity.Value" @bind="_carrier">
+                                            @foreach (var (key, carrier) in PhoneCarriers.Gateways) { <option value="@key">@carrier.Name</option> }
+                                        </select>
+                                        <button type="button" class="btn btn-sm btn-primary" disabled="@(_verifying is not null)" @onclick="() => TextCodeAsync(identity.Id)">Text me a code</button>
+                                    </div>
+                                }
+                                @if (identity.Kind is WatchedIdentityKinds.Email or WatchedIdentityKinds.Phone && identity.EmailCodePending)
                                 {
                                     <form class="d-flex flex-wrap gap-2" @onsubmit="() => ConfirmCodeAsync(identity.Id)">
                                         <input class="form-control form-control-sm threat-identity-code" inputmode="numeric" autocomplete="one-time-code" maxlength="6"
@@ -319,7 +329,7 @@
         var added = await Identities.AddIdentityAsync(_newValue, _newLabel, _username);
         if (added is null)
         {
-            _addError = "Enter an email address or a username (letters, digits, dots, dashes, underscores).";
+            _addError = "Enter an email address, a username (letters, digits, dots, dashes, underscores) or a phone number.";
             return;
         }
         _newValue = _newLabel = string.Empty;
@@ -340,6 +350,11 @@
 
     private Task StartVerifyAsync(WatchedIdentityView identity) =>
         VerifyStepAsync(identity.Id, () => Identities.StartVerificationAsync(identity.Id, _username));
+
+    private string _carrier = "verizon";
+
+    private Task TextCodeAsync(Guid id) =>
+        VerifyStepAsync(id, () => Identities.StartPhoneVerificationAsync(id, _carrier, _username));
 
     private Task ConfirmCodeAsync(Guid id) =>
         VerifyStepAsync(id, () => Identities.ConfirmEmailCodeAsync(id, CodeFor(id), _username));

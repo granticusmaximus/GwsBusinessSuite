@@ -38,11 +38,13 @@ public sealed class IdentityWatchTests : IAsyncLifetime
         await _connection.DisposeAsync();
     }
 
+    private readonly IdentityWatchNotifier _notifier = new();
+
     private IdentityExposureService Service(IMailService? mailboxes = null, IOllamaWebSearchService? web = null) =>
         new(_db, new HttpClient(_http), null!, null!, new MemoryCache(new MemoryCacheOptions()), _time, NullLogger<IdentityExposureService>.Instance,
             clients: null, mailTransport: _mail,
             smtpOptions: Options.Create(new GrowthReportEmailOptions { FromAddress = "alerts@example.net" }),
-            mailboxes: mailboxes, webSearch: web);
+            mailboxes: mailboxes, webSearch: web, notifier: _notifier);
 
     [Fact]
     public async Task AnUnverifiedIdentity_IsNeverChecked()
@@ -132,6 +134,8 @@ public sealed class IdentityWatchTests : IAsyncLifetime
     [Fact]
     public async Task TheWatch_AlertsOnlyOnWhatsNew()
     {
+        var pushed = new List<(string User, IdentityHitView Hit)>();
+        _notifier.OnHit += (user, hit) => pushed.Add((user, hit));
         var web = new StubWebSearch();
         var service = Service(web: web);
         var identity = await VerifiedAsync(service, "grantw");
@@ -150,12 +154,44 @@ public sealed class IdentityWatchTests : IAsyncLifetime
         unread.Should().ContainSingle().Which.Url.Should().Be("https://forum.example/t/1");
         (await service.ListUnreadHitsAsync("someone-else")).Should().BeEmpty();
         NotificationInboxItems.From(unread[0]).NavigateTo.Should().Be("/admin/threat-intel?view=exposure");
+        pushed.Should().ContainSingle("only the background watch's new find goes to the phone, not the first check's baseline")
+            .Which.Should().Match<(string User, IdentityHitView Hit)>(p => p.User == "grant" && p.Hit.Url == "https://forum.example/t/1");
 
         await service.MarkAllHitsReadAsync("grant");
         (await service.ListUnreadHitsAsync("grant")).Should().BeEmpty();
 
         await service.RemoveIdentityAsync(identity, "grant");
         (await _db.ThreatWatchIdentityHits.CountAsync()).Should().Be(0, "removing an identity removes what was found for it");
+    }
+
+    [Theory]
+    [InlineData("555-010-0199", "+15550100199")]
+    [InlineData("(555) 010-0199", "+15550100199")]
+    [InlineData("555.010.0199", "+15550100199")]
+    [InlineData("+44 20 7946 0958", "+442079460958")]
+    [InlineData("hello", null)]
+    [InlineData("12345", null)]
+    public void PhoneNumbers_AreNormalized(string input, string? expected) =>
+        PhoneNumbers.Normalize(input).Should().Be(expected);
+
+    [Fact]
+    public async Task APhoneNumber_IsVerifiedByACodeTextedThroughTheCarrier()
+    {
+        var service = Service();
+        var added = await service.AddIdentityAsync("(555) 010-0199", null, "grant");
+        added!.Kind.Should().Be(WatchedIdentityKinds.Phone);
+        added.Value.Should().Be("+15550100199");
+
+        (await service.StartPhoneVerificationAsync(added.Id, "att", "grant")).Message.Should().Contain("only through Verizon");
+        var sent = await service.StartPhoneVerificationAsync(added.Id, "verizon", "grant");
+        sent.EmailCodeSent.Should().BeTrue();
+        var message = _mail.Sent.Single();
+        message.To.Mailboxes.Single().Address.Should().Be("5550100199@vtext.com");
+        var code = System.Text.RegularExpressions.Regex.Match(message.TextBody ?? "", @"\d{6}").Value;
+        (await service.ConfirmEmailCodeAsync(added.Id, code, "grant")).Verified.Should().BeTrue();
+
+        PhoneNumbers.WrittenForms("+15550100199").Should().Contain(["555-010-0199", "(555) 010-0199", "555.010.0199", "5550100199"]);
+        PasteMatcher.FindIdentity("call 555-010-0199 now", "555-010-0199").Should().NotBeEmpty();
     }
 
     [Theory]

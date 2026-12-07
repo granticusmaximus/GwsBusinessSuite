@@ -40,7 +40,8 @@ public sealed class IdentityExposureService(
     IMailTransport? mailTransport = null,
     IOptions<GrowthReportEmailOptions>? smtpOptions = null,
     IMailService? mailboxes = null,
-    IOllamaWebSearchService? webSearch = null) : IIdentityExposureService
+    IOllamaWebSearchService? webSearch = null,
+    IdentityWatchNotifier? notifier = null) : IIdentityExposureService
 {
     private const string WhatsMyName = "https://raw.githubusercontent.com/WebBreacher/WhatsMyName/main/wmn-data.json";
     private static readonly TimeSpan UsernameBudget = TimeSpan.FromSeconds(75);
@@ -59,11 +60,13 @@ public sealed class IdentityExposureService(
     public async Task<WatchedIdentityView?> AddIdentityAsync(string value, string? label, string username, CancellationToken cancellationToken = default)
     {
         var trimmed = value.Trim();
+        var phone = PhoneNumbers.Normalize(trimmed);
         var kind = ThreatIndicatorClassifier.Classify(trimmed).Kind == IndicatorKind.Email ? WatchedIdentityKinds.Email
+            : phone is not null ? WatchedIdentityKinds.Phone
             : System.Text.RegularExpressions.Regex.IsMatch(trimmed, "^[A-Za-z0-9._-]{2,40}$") ? WatchedIdentityKinds.Username
             : null;
         if (kind is null) return null;
-        var normalized = kind == WatchedIdentityKinds.Email ? trimmed.ToLowerInvariant() : trimmed;
+        var normalized = kind switch { WatchedIdentityKinds.Email => trimmed.ToLowerInvariant(), WatchedIdentityKinds.Phone => phone!, _ => trimmed };
         var existing = await dbContext.ThreatWatchIdentities.AsNoTracking().FirstOrDefaultAsync(i => i.CreatedBy == username && i.Value == normalized, cancellationToken);
         if (existing is not null) return ToView(existing);
         var entity = new ThreatWatchIdentity { Value = normalized, Kind = kind, Label = string.IsNullOrWhiteSpace(label) ? null : label.Trim(), CreatedBy = username };
@@ -93,7 +96,9 @@ public sealed class IdentityExposureService(
     {
         var firstCheck = entity.LastCheckedAt is null;
         var errors = new ConcurrentBag<string>();
-        var webTask = Safe(() => WebMentionsAsync(entity.Value, cancellationToken), "Web search", errors);
+        var webTask = Safe(() => entity.Kind == WatchedIdentityKinds.Phone
+            ? PhoneMentionsAsync(entity.Value, cancellationToken)
+            : WebMentionsAsync(entity.Value, cancellationToken), "Web search", errors);
         IReadOnlyList<string> breaches = [];
         bool? pgp = null;
         string? gravatar = null;
@@ -101,7 +106,12 @@ public sealed class IdentityExposureService(
         IReadOnlyList<FootprintHit> footprint = [];
         int checkedSites = 0, unknownSites = 0;
 
-        if (entity.Kind == WatchedIdentityKinds.Email)
+        if (entity.Kind == WatchedIdentityKinds.Phone)
+        {
+            // Phone numbers (06-12-26): web pages that show the number in any usual written form. Breach
+            // services don't look up numbers; the paste watch matches them too.
+        }
+        else if (entity.Kind == WatchedIdentityKinds.Email)
         {
             var breachTask = Safe(() => GetBreachesAsync(entity.Value, cancellationToken), "XposedOrNot", errors);
             var pgpTask = Safe(() => HasPgpKeyAsync(entity.Value, cancellationToken), "keys.openpgp.org", errors);
@@ -138,8 +148,12 @@ public sealed class IdentityExposureService(
         var report = new IdentityExposureReport(ToView(entity), score, breaches, pgp, gravatar, accounts, checkedSites, unknownSites, errors.Distinct().ToList(), footprint, web);
         // Found by a check you ran, or the first time: you see it on screen, so it's already read.
         // Found later by the background watch: unread, so the bell shows it.
-        await RecordHitsAsync(entity, HitsFrom(report), markRead: interactive || firstCheck, now, cancellationToken);
+        var fresh = await RecordHitsAsync(entity, HitsFrom(report), markRead: interactive || firstCheck, now, cancellationToken);
         await dbContext.SaveChangesAsync(cancellationToken);
+        // New finds from the background watch go to the owner's devices too (Web Push), a few at most.
+        if (notifier is not null && entity.CreatedBy is { } owner)
+            foreach (var hit in fresh.Where(h => h.ReadAt is null).Take(MaxPushedPerCheck))
+                notifier.Raise(owner, ToHitView(hit, entity.Value));
         return report;
     }
 
@@ -191,6 +205,9 @@ public sealed class IdentityExposureService(
             return new(false, $"A 6-digit code was sent to {entity.Value}.", EmailCodeSent: true);
         }
 
+        if (entity.Kind == WatchedIdentityKinds.Phone)
+            return new(false, "Choose your carrier to get a code by text.");
+
         // A username: a code to put in the public profile of an account with that name.
         if (entity.ProfileCode is null || entity.VerificationExpiresAt is not { } until || until <= now)
         {
@@ -204,10 +221,50 @@ public sealed class IdentityExposureService(
             ProfileCode: entity.ProfileCode);
     }
 
+    public async Task<IdentityVerificationStep> StartPhoneVerificationAsync(Guid id, string carrier, string username, CancellationToken cancellationToken = default)
+    {
+        var entity = await dbContext.ThreatWatchIdentities.FirstOrDefaultAsync(i => i.Id == id && i.CreatedBy == username, cancellationToken);
+        if (entity is null || entity.Kind != WatchedIdentityKinds.Phone) return new(false, "That number isn't in your list.");
+        if (entity.VerifiedAt is not null) return new(true, "Already verified.");
+        if (!PhoneCarriers.Gateways.TryGetValue(carrier ?? string.Empty, out var gateway))
+            return new(false, "Texting a code works only through Verizon now: AT&T and T-Mobile closed their email-to-text gateways.");
+        var digits = entity.Value.TrimStart('+');
+        if (digits.Length != 11 || digits[0] != '1') return new(false, "Codes by text work only for US numbers.");
+        var now = timeProvider.GetUtcNow();
+        if (entity.VerificationCodeHash is not null && entity.ProfileCode is null && entity.VerificationExpiresAt is { } expires
+            && expires - CodeLifetime + ResendAfter > now)
+            return new(false, "A code was just sent. Wait a minute before asking for another.", EmailCodeSent: true);
+        if (mailTransport is null || smtpOptions is null || !mailTransport.Describe(smtpOptions.Value).CanSend
+            || !MailboxAddress.TryParse(smtpOptions.Value.FromAddress, out var from))
+            return new(false, "This server can't send email yet, so it can't text a code. Connect a Google account under Automation > Credentials first.");
+
+        var code = RandomNumberGenerator.GetInt32(0, 1_000_000).ToString("D6", System.Globalization.CultureInfo.InvariantCulture);
+        var message = new MimeMessage();
+        message.From.Add(from);
+        message.To.Add(MailboxAddress.Parse($"{digits[1..]}@{gateway.Gateway}"));
+        message.Subject = "GWS code";
+        message.Body = new TextPart("plain") { Text = $"GWS identity watch code: {code}. Valid 30 minutes." };
+        try
+        {
+            await mailTransport.SendAsync(message, smtpOptions.Value, "identity-verify", cancellationToken);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogInformation(ex, "Texting an identity code through the {Carrier} gateway failed", gateway.Name);
+            return new(false, $"{gateway.Name}'s email-to-text gateway didn't take the message (it's being shut down). A paid SMS provider is the reliable way.");
+        }
+        entity.VerificationCodeHash = HashVerificationCode(entity.Id, code);
+        entity.ProfileCode = null;
+        entity.VerificationExpiresAt = now + CodeLifetime;
+        entity.VerificationAttempts = 0;
+        await dbContext.SaveChangesAsync(cancellationToken);
+        return new(false, $"A 6-digit code was texted to your phone through {gateway.Name}. If it doesn't arrive in a few minutes, {gateway.Name}'s gateway may already refuse it.", EmailCodeSent: true);
+    }
+
     public async Task<IdentityVerificationStep> ConfirmEmailCodeAsync(Guid id, string code, string username, CancellationToken cancellationToken = default)
     {
         var entity = await dbContext.ThreatWatchIdentities.FirstOrDefaultAsync(i => i.Id == id && i.CreatedBy == username, cancellationToken);
-        if (entity is null || entity.Kind != WatchedIdentityKinds.Email) return new(false, "That address isn't in your list.");
+        if (entity is null || entity.Kind is not (WatchedIdentityKinds.Email or WatchedIdentityKinds.Phone)) return new(false, "That isn't in your list.");
         if (entity.VerifiedAt is not null) return new(true, "Already verified.");
         var now = timeProvider.GetUtcNow();
         if (entity.VerificationCodeHash is null || entity.ProfileCode is not null || entity.VerificationExpiresAt is not { } expires || expires <= now)
@@ -331,6 +388,15 @@ public sealed class IdentityExposureService(
         return "gws-" + string.Create(10, 0, (span, _) => { for (var i = 0; i < span.Length; i++) span[i] = alphabet[RandomNumberGenerator.GetInt32(alphabet.Length)]; });
     }
 
+    // A phone number in any of its usual written forms.
+    private async Task<IReadOnlyList<FootprintHit>> PhoneMentionsAsync(string phone, CancellationToken cancellationToken)
+    {
+        if (webSearch is not { IsConfigured: true }) return [];
+        var forms = PhoneNumbers.WrittenForms(phone);
+        var results = await webSearch.SearchAsync(string.Join(" OR ", forms.Take(3).Select(f => $"\"{f}\"")), 20, cancellationToken);
+        return forms.SelectMany(form => FilterWebMentions(results, form)).DistinctBy(hit => hit.Url).Take(15).ToList();
+    }
+
     // Pages that show the identity verbatim (SearXNG, key-less).
     private async Task<IReadOnlyList<FootprintHit>> WebMentionsAsync(string value, CancellationToken cancellationToken)
     {
@@ -369,8 +435,12 @@ public sealed class IdentityExposureService(
         return hits;
     }
 
-    internal async Task RecordHitsAsync(ThreatWatchIdentity identity, IEnumerable<HitCandidate> candidates, bool markRead, DateTimeOffset now, CancellationToken cancellationToken)
+    internal const int MaxPushedPerCheck = 3;
+
+    // Returns the finds that are new this time.
+    internal async Task<IReadOnlyList<ThreatWatchIdentityHit>> RecordHitsAsync(ThreatWatchIdentity identity, IEnumerable<HitCandidate> candidates, bool markRead, DateTimeOffset now, CancellationToken cancellationToken)
     {
+        var fresh = new List<ThreatWatchIdentityHit>();
         var existing = (await dbContext.ThreatWatchIdentityHits.Where(h => h.IdentityId == identity.Id).ToListAsync(cancellationToken))
             .ToDictionary(h => h.Key, StringComparer.Ordinal);
         foreach (var candidate in candidates.DistinctBy(c => Clip(c.Key, 600)))
@@ -390,7 +460,9 @@ public sealed class IdentityExposureService(
             };
             dbContext.ThreatWatchIdentityHits.Add(added);
             existing[key] = added;
+            fresh.Add(added);
         }
+        return fresh;
     }
 
     private static string Clip(string value, int max) => value.Length > max ? value[..max] : value;
