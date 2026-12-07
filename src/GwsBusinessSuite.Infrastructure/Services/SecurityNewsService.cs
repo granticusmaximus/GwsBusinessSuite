@@ -26,6 +26,13 @@ public sealed class SecurityNewsService(HttpClient httpClient, IMemoryCache cach
         new("The Hacker News", "https://feeds.feedburner.com/TheHackersNews", false),
         new("WeLiveSecurity", "https://www.welivesecurity.com/en/rss/feed/", false),
         new("Mastodon · #infosec", "https://mastodon.social/tags/infosec.rss", false),
+        // 06-12-26: more key-less sources, each answering that day.
+        new("UK NCSC", "https://www.ncsc.gov.uk/api/1/services/v1/report-rss-feed.xml", false),
+        new("CERT-FR", "https://www.cert.ssi.gouv.fr/feed/", false),
+        new("Cisco Talos", "https://blog.talosintelligence.com/rss/", false),
+        new("Securelist", "https://securelist.com/feed/", false),
+        new("Project Zero", "https://googleprojectzero.blogspot.com/feeds/posts/default", false),
+        new("Krebs on Security", "https://krebsonsecurity.com/feed/", false),
     ];
 
     public async Task<IReadOnlyList<SecurityNewsItem>> RecentAsync(CancellationToken cancellationToken = default)

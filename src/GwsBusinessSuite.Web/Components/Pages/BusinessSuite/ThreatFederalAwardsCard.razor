@@ -1,0 +1,73 @@
+@using GwsBusinessSuite.Application.ThreatIntel
+@using GwsBusinessSuite.Application.Abstractions
+@inject IFederalAwardsService Awards
+@inject ILogger<ThreatFederalAwardsCard> Logger
+
+@* Threat Intelligence Toolbox: federal contract and grant money by organization (06-12-26, USAspending.gov). *@
+<div class="card">
+    <div class="card-header"><h2 class="threat-intel-card-title"><i class="bi bi-bank" aria-hidden="true"></i> Federal awards</h2></div>
+    <div class="card-body">
+        <p class="small text-secondary">An organization's US federal contracts and grants, all years, from USAspending.gov.</p>
+        <form class="d-flex flex-wrap gap-2 mb-2" @onsubmit="SearchAsync">
+            <input class="form-control threat-intel-cve-input" placeholder="Organization name" aria-label="Organization name"
+                   value="@_query" @oninput="e => _query = e.Value?.ToString() ?? string.Empty" />
+            <button type="submit" class="btn btn-primary" disabled="@(_loading || _query.Trim().Length < 3)">Look up</button>
+        </form>
+        @if (_loading)
+        {
+            <LoadingIndicator Message="Searching USAspending…" />
+        }
+        else if (_error is not null)
+        {
+            <p class="small text-secondary mb-0">@_error</p>
+        }
+        else if (_results is { Count: 0 })
+        {
+            <p class="small text-secondary mb-0">No federal award recipient by that name.</p>
+        }
+        else if (_results is { } results)
+        {
+            <ul class="list-group list-group-flush">
+                @foreach (var recipient in results)
+                {
+                    <li class="list-group-item px-0 d-flex justify-content-between gap-2">
+                        <span class="min-w-0">
+                            <a href="@recipient.Url" target="_blank" rel="noopener noreferrer" class="text-break">@recipient.Name</a>
+                            <span class="small text-secondary">@LevelLabel(recipient.Level)@(recipient.Uei is { } uei ? $" · UEI {uei}" : "")</span>
+                        </span>
+                        <span class="fw-semibold text-nowrap">@GwsMoney.Usd(recipient.Amount)</span>
+                    </li>
+                }
+            </ul>
+        }
+    </div>
+</div>
+
+@code {
+    private string _query = string.Empty;
+    private bool _loading;
+    private string? _error;
+    private IReadOnlyList<FederalRecipient>? _results;
+
+    private static string LevelLabel(string level) => level switch
+    {
+        "P" => "Parent company",
+        "C" => "Subsidiary",
+        _ => "Recipient",
+    };
+
+    private async Task SearchAsync()
+    {
+        if (_query.Trim().Length < 3) return;
+        _loading = true;
+        _error = null;
+        try { _results = await Awards.SearchAsync(_query); }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException)
+        {
+            Logger.LogInformation(ex, "USAspending search failed");
+            _error = "USAspending didn't answer just now. Try again in a moment.";
+            _results = null;
+        }
+        finally { _loading = false; }
+    }
+}

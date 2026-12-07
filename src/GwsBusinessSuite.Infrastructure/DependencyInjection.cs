@@ -176,6 +176,9 @@ public static class DependencyInjection
         // Sites that refuse this server are left alone for a day (RefusedHostPause).
         services.AddSingleton<RefusedHostPause>();
         services.AddTransient<RefusedHostPauseHandler>();
+        // "Changed since last time?" for clients that re-read the same pages on a timer (06-12-26).
+        services.AddSingleton<ConditionalGetCache>();
+        services.AddTransient<ConditionalGetHandler>();
         services.AddSingleton<OllamaPerformanceTracker>();
         if (serverAiMode == ServerAiMode.None)
         {
@@ -1365,6 +1368,8 @@ public static class DependencyInjection
         services.AddHttpClient<ISourceHealthService, SourceHealthService>(client => ThreatIntelClient(client, TimeSpan.FromSeconds(15)))
             .AddHttpMessageHandler<RefusedHostPauseHandler>();
         // MITRE ATT&CK techniques from the MISP galaxy (key-less), 04-12-26.
+        // Federal awards by organization (06-12-26, USAspending.gov, key-less).
+        services.AddHttpClient<IFederalAwardsService, FederalAwardsService>(client => ThreatIntelClient(client, TimeSpan.FromSeconds(30)));
         services.AddHttpClient<IAttackTechniqueService, AttackTechniqueService>(client => ThreatIntelClient(client, TimeSpan.FromSeconds(30)))
             .AddHttpMessageHandler<RefusedHostPauseHandler>();
         services.AddHttpClient<IThreatActorService, ThreatActorService>(client => ThreatIntelClient(client, TimeSpan.FromSeconds(30)))
@@ -1662,7 +1667,7 @@ public static class DependencyInjection
             client.DefaultRequestHeaders.UserAgent.ParseAdd(
                 "Mozilla/5.0 (compatible; GWSuite/1.0; +https://grantwatson.dev)");
             client.Timeout = TimeSpan.FromSeconds(15);
-        });
+        }).AddHttpMessageHandler<ConditionalGetHandler>();
         // Media Watch extras: read state, saved articles, Trends, feed discovery, clips, digest.
         services.AddHttpClient<INewsWatchService, NewsWatchService>(client =>
         {
@@ -1674,7 +1679,7 @@ public static class DependencyInjection
             client.DefaultRequestHeaders.UserAgent.ParseAdd(
                 "Mozilla/5.0 (compatible; GWSuite/1.0; +https://grantwatson.dev)");
             client.Timeout = TimeSpan.FromSeconds(20);
-        }).AddHttpMessageHandler<RefusedHostPauseHandler>();
+        }).AddHttpMessageHandler<RefusedHostPauseHandler>().AddHttpMessageHandler<ConditionalGetHandler>();
         services.AddHostedService<GovernmentIntelligenceRefreshBackgroundService>();
         // The Civic Watch Events desk's feed sources (28-11-26): an honest name, and a site that refuses
         // the server is left alone for a day. Eventbrite (refused, 405) was dropped.

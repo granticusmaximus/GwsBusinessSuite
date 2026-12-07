@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Caching.Memory;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.Logging;
@@ -25,7 +26,8 @@ namespace GwsBusinessSuite.Application.CameraIntel;
 public sealed class DatumfeedCameraProvider(
     HttpClient httpClient,
     IOptions<CameraIntelOptions> options,
-    ILogger<DatumfeedCameraProvider> logger) : ICameraFeedProvider
+    ILogger<DatumfeedCameraProvider> logger,
+    Microsoft.Extensions.Caching.Memory.IMemoryCache? cache = null) : ICameraFeedProvider
 {
     // Datumfeed's own registry slug for the WSDOT cameras it separately re-publishes. Only
     // skipped when WsdotTrafficCameraProvider is ALSO going to return cameras (i.e. a WSDOT
@@ -40,7 +42,25 @@ public sealed class DatumfeedCameraProvider(
 
     public string SourceName => "Datumfeed";
 
+    // Answers kept 10 minutes per view rounded out to 0.1 degree (06-12-26): every map move asked
+    // Datumfeed again, the only camera source with no cache at all.
+    private static readonly TimeSpan CacheFor = TimeSpan.FromMinutes(10);
+
+    public static BoundingBox Snap(BoundingBox bbox) => new(
+        Math.Min(90, Math.Ceiling(bbox.North * 10) / 10), Math.Max(-90, Math.Floor(bbox.South * 10) / 10),
+        Math.Min(180, Math.Ceiling(bbox.East * 10) / 10), Math.Max(-180, Math.Floor(bbox.West * 10) / 10));
+
     public async Task<IReadOnlyList<CameraFeed>> GetCamerasAsync(BoundingBox bbox, CancellationToken cancellationToken = default)
+    {
+        bbox = Snap(bbox);
+        var key = string.Create(System.Globalization.CultureInfo.InvariantCulture, $"camera-intel:datumfeed:{bbox.North:0.0},{bbox.South:0.0},{bbox.East:0.0},{bbox.West:0.0}");
+        if (cache is not null && cache.TryGetValue(key, out IReadOnlyList<CameraFeed>? cached) && cached is not null) return cached;
+        var fetched = await FetchAsync(bbox, cancellationToken);
+        if (fetched is not null) cache?.Set(key, fetched, CacheFor);
+        return fetched ?? [];
+    }
+
+    private async Task<IReadOnlyList<CameraFeed>?> FetchAsync(BoundingBox bbox, CancellationToken cancellationToken)
     {
         try
         {
@@ -59,7 +79,7 @@ public sealed class DatumfeedCameraProvider(
             var cameras = root?["cameras"]?.AsArray();
             if (cameras is null)
             {
-                return [];
+                return null;
             }
 
             var skipWsdot = !string.IsNullOrWhiteSpace(options.Value.WsdotAccessCode);
@@ -77,7 +97,7 @@ public sealed class DatumfeedCameraProvider(
         catch (Exception ex) when (ex is HttpRequestException or JsonException or TaskCanceledException)
         {
             logger.LogWarning(ex, "Failed to fetch Datumfeed cameras.");
-            return [];
+            return null;
         }
     }
 
