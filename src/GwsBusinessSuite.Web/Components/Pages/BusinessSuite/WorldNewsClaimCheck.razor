@@ -28,18 +28,22 @@
             @onclick="() => _mode = ClaimCheck.Modes.Claim">Check a claim</button>
     <button type="button" role="tab" class="claim-mode @(_mode == ClaimCheck.Modes.Research ? "is-active" : "")" aria-selected="@(_mode == ClaimCheck.Modes.Research ? "true" : "false")"
             @onclick="() => _mode = ClaimCheck.Modes.Research">Research a topic</button>
+    <button type="button" role="tab" class="claim-mode @(_mode == ClaimCheck.Modes.Text ? "is-active" : "")" aria-selected="@(_mode == ClaimCheck.Modes.Text ? "true" : "false")"
+            @onclick="() => _mode = ClaimCheck.Modes.Text">Fact-check a text</button>
 </div>
 
 <form class="claim-form" @onsubmit="RunAsync" @onsubmit:preventDefault>
-    <label class="form-label" for="claim-text">@(_mode == ClaimCheck.Modes.Claim ? "The claim, in your own words" : "The topic or question")</label>
-    <textarea id="claim-text" class="form-control" rows="3" maxlength="600"
-              placeholder="@(_mode == ClaimCheck.Modes.Claim ? "For example: a newly elected senator is said to have faked her citizenship papers" : "For example: how the new port strike is affecting East Coast shipping")"
+    <label class="form-label" for="claim-text">@ModeLabel</label>
+    <textarea id="claim-text" class="form-control" rows="@(_mode == ClaimCheck.Modes.Text ? 8 : 3)" maxlength="@(_mode == ClaimCheck.Modes.Text ? 6000 : 600)"
+              placeholder="@ModePlaceholder"
               @bind="_text" @bind:event="oninput"></textarea>
     <div class="d-flex flex-wrap gap-2 align-items-center mt-2">
         <button type="submit" class="btn btn-primary" disabled="@(_busy || _text.Trim().Length < 8)">
-            <i class="bi bi-stars me-1" aria-hidden="true"></i>@(_mode == ClaimCheck.Modes.Claim ? "Check with SentinelGPT" : "Research with SentinelGPT")
+            <i class="bi bi-stars me-1" aria-hidden="true"></i>@(_mode switch { ClaimCheck.Modes.Research => "Research with SentinelGPT", ClaimCheck.Modes.Text => "Fact-check with SentinelGPT", _ => "Check with SentinelGPT" })
         </button>
-        <span class="small text-secondary">SentinelGPT plans the searches, reads the top sources and writes the report. Usually one to three minutes.</span>
+        <span class="small text-secondary">@(_mode == ClaimCheck.Modes.Text
+            ? "SentinelGPT picks out each factual claim and checks every one. A few minutes, longer for many claims."
+            : "SentinelGPT plans the searches, reads the top sources and writes the report. Usually one to three minutes.")</span>
     </div>
 </form>
 
@@ -54,7 +58,11 @@ else if (_error is not null)
 else if (_result is { } result)
 {
     <section class="claim-result" aria-label="Report">
-        @if (result.Mode == ClaimCheck.Modes.Claim)
+        @if (result.Mode == ClaimCheck.Modes.Text)
+        {
+            <h2 class="claim-topic">@result.Claim</h2>
+        }
+        @if (result.Mode is ClaimCheck.Modes.Claim or ClaimCheck.Modes.Text)
         {
             <div class="claim-verdict claim-verdict-@result.Verdict.Leaning.ToLowerInvariant()">
                 <div>
@@ -74,6 +82,40 @@ else if (_result is { } result)
         else
         {
             <h2 class="claim-topic">@result.Claim</h2>
+        }
+        @if (result.Mode == ClaimCheck.Modes.Text && result.Report is { } textSummary)
+        {
+            <article class="claim-report">@((MarkupString)AssistantMarkdown.ToSafeHtml(textSummary, linksInNewTab: true))</article>
+        }
+        @if (result.Mode == ClaimCheck.Modes.Text)
+        {
+            <h2 class="claim-sources-title">Each claim</h2>
+            @if (_claims.Count == 0 && result.SubQuestions is { Count: > 0 } claimTexts)
+            {
+                <ul class="small">@foreach (var claimText in claimTexts) { <li>@claimText</li> }</ul>
+                <p class="small text-secondary">Each claim's own report is under Earlier checks and reports.</p>
+            }
+            @foreach (var claimCheck in _claims)
+            {
+                <details class="claim-each">
+                    <summary>
+                        <span class="claim-each-verdict claim-verdict-@claimCheck.Verdict.Leaning.ToLowerInvariant()">@claimCheck.Verdict.Leaning · @claimCheck.Verdict.Confidence%</span>
+                        <span class="text-break">@claimCheck.Claim</span>
+                    </summary>
+                    <p class="small mb-1">@claimCheck.Verdict.Reason@(claimCheck.Strength is { } claimStrength ? $" ({claimStrength.Summary})" : "")</p>
+                    @if (claimCheck.Report is { } claimReport)
+                    {
+                        <article class="claim-report">@((MarkupString)AssistantMarkdown.ToSafeHtml(claimReport, linksInNewTab: true))</article>
+                    }
+                    <ol class="claim-sources small">
+                        @foreach (var source in claimCheck.Sources)
+                        {
+                            <li value="@source.Number"><a href="@source.Url" target="_blank" rel="noopener noreferrer nofollow" class="text-break">@source.Title</a>
+                                <span class="text-secondary"> · @source.Class · @source.Outlet</span></li>
+                        }
+                    </ol>
+                </details>
+            }
         }
         @if (result.Strength is { } strength)
         {
@@ -107,11 +149,11 @@ else if (_result is { } result)
                 <ul class="small mb-0">@foreach (var query in queries) { <li>@query</li> }</ul>
             </details>
         }
-        @if (result.Report is { } report)
+        @if (result.Mode != ClaimCheck.Modes.Text && result.Report is { } report)
         {
             <article class="claim-report">@((MarkupString)AssistantMarkdown.ToSafeHtml(Linked(report, result.Sources), linksInNewTab: true))</article>
         }
-        @if (result.Sources.Count > 0)
+        @if (result.Mode != ClaimCheck.Modes.Text && result.Sources.Count > 0)
         {
             <h2 class="claim-sources-title">Sources</h2>
             <ol class="claim-sources">
@@ -148,7 +190,7 @@ else if (_result is { } result)
                 <li class="list-group-item px-0 d-flex justify-content-between gap-2">
                     <button type="button" class="btn btn-link p-0 text-start text-break" @onclick="() => Open(item)">@item.Claim</button>
                     <span class="small text-secondary text-nowrap">
-                        @(item.Mode == ClaimCheck.Modes.Research ? "Research" : $"{item.Verdict.Leaning} {item.Verdict.Confidence}%")@(item.Outcome is { } o ? $" · turned out {OutcomeLabel(o)}" : "") · @item.At.ToLocalGwsDateTime()
+                        @(item.Mode switch { ClaimCheck.Modes.Research => "Research", ClaimCheck.Modes.Text => $"Text: {item.Verdict.Leaning}", _ => $"{item.Verdict.Leaning} {item.Verdict.Confidence}%" })@(item.Outcome is { } o ? $" · turned out {OutcomeLabel(o)}" : "") · @item.At.ToLocalGwsDateTime()
                     </span>
                 </li>
             }
@@ -188,11 +230,26 @@ else if (_result is { } result)
     private ClaimCheckResult? _result;
     private IReadOnlyList<ClaimCheckResult> _history = [];
     private IReadOnlyList<CalibrationBand> _calibration = [];
+    private IReadOnlyList<ClaimCheckResult> _claims = [];
+
+    private string ModeLabel => _mode switch
+    {
+        ClaimCheck.Modes.Research => "The topic or question",
+        ClaimCheck.Modes.Text => "The text to fact-check, or a link to a page",
+        _ => "The claim, in your own words",
+    };
+
+    private string ModePlaceholder => _mode switch
+    {
+        ClaimCheck.Modes.Research => "For example: how the new port strike is affecting East Coast shipping",
+        ClaimCheck.Modes.Text => "Paste a post, a speech, part of an article, or a prompt you've written, or a link to a page",
+        _ => "For example: a newly elected senator is said to have faked her citizenship papers",
+    };
 
     protected override async Task OnInitializedAsync()
     {
         _username = await CurrentUserAccessor.GetCurrentUsernameAsync();
-        if (ModeParameter == ClaimCheck.Modes.Research) _mode = ClaimCheck.Modes.Research;
+        if (ModeParameter is ClaimCheck.Modes.Research or ClaimCheck.Modes.Text) _mode = ModeParameter;
         if (!string.IsNullOrWhiteSpace(TextParameter)) _text = TextParameter.Trim();
         LoadHistory();
         if (IdParameter is { Length: > 0 } id)
@@ -208,6 +265,7 @@ else if (_result is { } result)
     private void Open(ClaimCheckResult item)
     {
         _result = item;
+        _claims = [];
         _savedPage = null;
         _error = null;
     }
@@ -248,13 +306,23 @@ else if (_result is { } result)
         _busy = true;
         _error = null;
         _result = null;
+        _claims = [];
         _savedPage = null;
         StateHasChanged();
         try
         {
-            _result = _mode == ClaimCheck.Modes.Research
-                ? await News.ResearchAsync(_text, _username)
-                : await News.CheckClaimAsync(_text, _username);
+            if (_mode == ClaimCheck.Modes.Text)
+            {
+                var check = await News.FactCheckTextAsync(_text, _username);
+                _result = check.Summary;
+                _claims = check.Claims;
+            }
+            else
+            {
+                _result = _mode == ClaimCheck.Modes.Research
+                    ? await News.ResearchAsync(_text, _username)
+                    : await News.CheckClaimAsync(_text, _username);
+            }
             LoadHistory();
         }
         catch (ArgumentException ex) { _error = ex.Message; }

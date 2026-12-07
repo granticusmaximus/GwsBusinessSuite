@@ -109,3 +109,26 @@
 .claim-calibration {
     max-width: 32rem;
 }
+
+.claim-each {
+    margin-bottom: .5rem;
+    padding: .5rem .75rem;
+    border-radius: var(--gws-radius-md);
+    background: var(--gws-neu-raised);
+    box-shadow: var(--gws-neu-raised-shadow-sm);
+}
+
+.claim-each summary {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .5rem;
+    align-items: baseline;
+    cursor: pointer;
+}
+
+.claim-each-verdict {
+    font-weight: 700;
+    white-space: nowrap;
+    padding-left: .4rem;
+    border-left: 3px solid var(--gws-status-info-text);
+}

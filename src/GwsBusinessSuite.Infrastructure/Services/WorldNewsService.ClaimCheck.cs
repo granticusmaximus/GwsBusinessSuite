@@ -33,8 +33,79 @@ public sealed partial class WorldNewsService
         return await InvestigateAsync(headline, StoryCheckUser, ClaimCheck.Modes.Claim, eventId, reports, ct);
     }
 
+    // Fact-check a text or a page (06-12-26): its checkable claims, each checked (a lighter check: no
+    // search planning, fewer pages read), three at a time, then SentinelGPT's summary of how it holds up.
+    public sealed record TextCheck(ClaimCheckResult Summary, IReadOnlyList<ClaimCheckResult> Claims);
+
+    public async Task<TextCheck> FactCheckTextAsync(string input, string username, CancellationToken ct = default)
+    {
+        var text = (input ?? string.Empty).Trim();
+        if (text.Length < 20 && !IsLink(text)) throw new ArgumentException("Paste a text of a sentence or more, or a link to a page.", nameof(input));
+        await using var scope = _scopes.CreateAsyncScope();
+        var ollama = scope.ServiceProvider.GetRequiredService<IOllamaService>();
+        var title = text.Length > 160 ? text[..159] + "…" : text;
+        if (IsLink(text))
+        {
+            var web = scope.ServiceProvider.GetService<IOllamaWebSearchService>() is { IsConfigured: true } w ? w
+                : throw new ArgumentException("This server can't read pages yet (web search isn't set up); paste the text instead.", nameof(input));
+            using var readLimit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            readLimit.CancelAfter(ClaimStepLimit);
+            var page = await web.FetchAsync(text, readLimit.Token);
+            if (string.IsNullOrWhiteSpace(page.Content) || page.Content.Length < 100)
+                throw new ArgumentException("That page couldn't be read (it may block automated reading); paste the text instead.", nameof(input));
+            title = string.IsNullOrWhiteSpace(page.Title) ? text : page.Title.Trim();
+            text = page.Content.Length > 6000 ? page.Content[..6000] : page.Content;
+        }
+        else if (text.Length > 6000) text = text[..6000];
+
+        using var extractLimit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        extractLimit.CancelAfter(TimeSpan.FromMinutes(2));
+        var claims = ClaimCheck.ParseQueries(await ollama.GenerateAsync(_model, ClaimCheck.ExtractClaimsPrompt, text, extractLimit.Token), ClaimCheck.MaxClaimsInText)
+            .Where(c => c.Length >= 12).ToList();
+        var now = DateTimeOffset.UtcNow;
+        if (claims.Count == 0)
+        {
+            var none = new ClaimCheckResult(title, [], null, ClaimCheck.Overall([]), "SentinelGPT found no checkable factual claims in it.", now, Mode: ClaimCheck.Modes.Text);
+            return new TextCheck(Store.SaveClaimCheck(none, username), []);
+        }
+
+        using var gate = new SemaphoreSlim(3);
+        var checks = await Task.WhenAll(claims.Select(async claim =>
+        {
+            await gate.WaitAsync(ct);
+            try { return await InvestigateAsync(claim, username, ClaimCheck.Modes.Claim, null, [], ct, light: true); }
+            catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+            {
+                _logger.LogInformation(ex, "Fact-check of one claim failed");
+                return new ClaimCheckResult(claim, [], null, new ClaimVerdict(ClaimCheck.Leanings.Unproven, 0, "This claim couldn't be checked just now."),
+                    null, DateTimeOffset.UtcNow, Mode: ClaimCheck.Modes.Claim);
+            }
+            finally { gate.Release(); }
+        }));
+
+        string? summary = null;
+        try
+        {
+            using var summaryLimit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            summaryLimit.CancelAfter(TimeSpan.FromMinutes(3));
+            summary = (await ollama.GenerateAsync(_model, ClaimCheck.TextSummarySystemPrompt, ClaimCheck.TextSummaryPrompt(text, checks), summaryLimit.Token)).Trim();
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        {
+            _logger.LogInformation(ex, "Fact-check summary failed");
+        }
+        var result = new ClaimCheckResult(title, checks.SelectMany(c => c.Sources).DistinctBy(s => s.Url).Take(ClaimCheck.MaxSources)
+                .Select((source, i) => source with { Number = i + 1 }).ToList(),
+            string.IsNullOrWhiteSpace(summary) ? null : summary, ClaimCheck.Overall(checks), null, now,
+            SubQuestions: claims, Mode: ClaimCheck.Modes.Text);
+        return new TextCheck(Store.SaveClaimCheck(result, username), checks);
+    }
+
+    private static bool IsLink(string text) =>
+        !text.Contains(' ') && Uri.TryCreate(text, UriKind.Absolute, out var uri) && (uri.Scheme == Uri.UriSchemeHttps || uri.Scheme == Uri.UriSchemeHttp);
+
     private async Task<ClaimCheckResult> InvestigateAsync(string subject, string username, string mode, string? eventId,
-        IReadOnlyList<WorldArticle> seedReports, CancellationToken ct)
+        IReadOnlyList<WorldArticle> seedReports, CancellationToken ct, bool light = false)
     {
         var text = (subject ?? string.Empty).Trim();
         if (text.Length < 8) throw new ArgumentException("Describe it in a few words or more.", nameof(subject));
@@ -48,7 +119,7 @@ public sealed partial class WorldNewsService
 
         // 1. The searches that would find evidence either way (SentinelGPT plans them; the subject itself
         //    and, for a claim, a fact-check search are always included).
-        var planned = await Safe(async limitCt => ClaimCheck.ParseQueries(await ollama.GenerateAsync(_model,
+        var planned = light ? [] : await Safe(async limitCt => ClaimCheck.ParseQueries(await ollama.GenerateAsync(_model,
             research ? ClaimCheck.DecomposeResearchPrompt : ClaimCheck.DecomposeClaimPrompt, text, limitCt), research ? 6 : 4), "search planning") ?? [];
         var queries = new[] { text }.Concat(planned).Concat(research ? [] : [text + " fact check"])
             .Distinct(StringComparer.OrdinalIgnoreCase).Take(research ? 7 : 6).ToList();
@@ -85,7 +156,7 @@ public sealed partial class WorldNewsService
         }
         if (web is not null)
         {
-            var pages = sources.Where(s => s.Kind == ClaimCheck.Kinds.Web && s.Class != ClaimCheck.Classes.Forum).Take(PagesToRead).ToList();
+            var pages = sources.Where(s => s.Kind == ClaimCheck.Kinds.Web && s.Class != ClaimCheck.Classes.Forum).Take(light ? 3 : PagesToRead).ToList();
             var fetched = await Task.WhenAll(pages.Select(page => Safe(limitCt => web.FetchAsync(page.Url, limitCt), "page reading", quiet: true)));
             var byUrl = pages.Zip(fetched).Where(p => p.Second?.Content is { Length: > 200 }).ToDictionary(p => p.First.Url, p => p.Second!.Content, StringComparer.Ordinal);
             sources = sources.Select(s => byUrl.TryGetValue(s.Url, out var body) ? s with { Text = body } : s).ToList();
