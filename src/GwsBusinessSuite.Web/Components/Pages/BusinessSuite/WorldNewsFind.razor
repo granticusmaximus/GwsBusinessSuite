@@ -234,7 +234,8 @@ else if (_result is { } result && (_source == "all" || _source == "world"))
             {
                 @if (worldwide.Note is { } gdeltNote) { <p class="small text-secondary">@gdeltNote</p> }
                 @if (worldwide.Reports.Count == 0 && worldwide.Note is null) { <p class="small text-secondary">No worldwide reports for these words.</p> }
-                @{ var readableWorldwide = worldwide.Reports.Where(h => h.Report.IsReadable).ToList(); var netNewWorldwide = readableWorldwide.Where(r => r.EventId is null).ToList(); }
+                var readableWorldwide = worldwide.Reports.Where(h => h.Report.IsReadable).ToList();
+                var netNewWorldwide = readableWorldwide.Where(r => r.EventId is null).ToList();
                 @if (readableWorldwide.Count > 0)
                 {
                     <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
@@ -285,7 +286,7 @@ else if (_result is { } result && (_source == "all" || _source == "world"))
             }
             else
             {
-                @{ var netNewWeb = web.Where(h => !IsAlreadyInWorldNews(h.Title)).ToList(); }
+                var netNewWeb = web.Where(h => !IsAlreadyInWorldNews(h.Title)).ToList();
                 <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
                     <span class="find-badge">@netNewWeb.Count new · @(web.Count - netNewWeb.Count) already in World News</span>
                     @if (netNewWeb.Count > 0)
