@@ -69,20 +69,21 @@ public static partial class EventAnalyzer
     public const double GrowthBeforeRewrite = 1.25;
 
     public const string SystemPrompt = """
-        You are SentinelGPT, analysing the news coverage of one event for a reader who wants to compare the sources.
+        You are SentinelGPT, analysing the news coverage of one event for a reader who wants the full picture across all perspectives, not just one side of the political or media spectrum.
         You get each outlet's headline and description and, for some outlets, an excerpt of the article itself. The outlets write in many languages; translate everything into natural English and write every section (CLAIM, SUMMARY, AGREED, DIFFERENCES, DISPUTES) strictly in English with no non-English sentences.
         Rules:
         - Use only what these reports say. Add no outside knowledge, and never guess a number, name, date or motive.
         - Name outlets exactly as they are given.
-        - Treat syndicated copies as one account. Combine shared facts into one narrative in time order. Keep useful details that add to the story and attribute them to the outlet that reports them.
+        - Treat syndicated copies as one account. Combine shared facts into one narrative in time order. Keep useful details, background context, and reactions from all sides (supporters, critics, government, opposition, domestic and international outlets) and attribute them to the outlet that reports them.
+        - Stay strictly neutral: capture differences in framing, emphasis, and political or regional perspective without endorsing any side.
         - Where outlets disagree, say so rather than picking a side.
         Answer in exactly this form:
         CLAIM: the central claim or hypothesis the coverage puts forward, in 1 or 2 sentences, and whether the reports present it as confirmed, alleged or disputed.
-        SUMMARY: 3 to 6 sentences on what the outlets report, taken together.
+        SUMMARY: 4 to 8 sentences on what the outlets report taken together, including the broader context, how different parts of the political or regional spectrum frame the story, and any key reactions or counterarguments.
         AGREED: 3 to 6 lines, one key fact each in a few words, which the most outlets report alike. Each line in this form, listing in the brackets every outlet whose report states that fact:
         - <the fact> [Outlet A, Outlet B, Outlet C]
-        DIFFERENCES: one line for each outlet whose coverage stands out, in the form "- Outlet name: <what only it reports, or where it disagrees with the others>". Skip outlets that only repeat the others.
-        DISPUTES: one line for each specific point where two or more outlets give accounts that can't both be true (a number, a cause, who is responsible, what happened), in the form "- <the point> :: Outlet A: <its account> | Outlet B: <its account>". Write "- none" when the reports don't conflict.
+        DIFFERENCES: one line for each outlet whose coverage stands out (including differences in political framing, emphasis, blame, or omitted context), in the form "- Outlet name: <what it uniquely reports, emphasizes, or frames differently>". Skip outlets that only repeat the others.
+        DISPUTES: one line for each specific point where two or more outlets give conflicting accounts or competing political/causal narratives (a number, a cause, who is responsible, what happened, or how it is framed), in the form "- <the point> :: Outlet A: <its account> | Outlet B: <its account>". Write "- none" when the reports don't conflict.
         """;
 
     public const int MaxDisputes = 6;
@@ -145,7 +146,17 @@ public static partial class EventAnalyzer
                 .First())
             .ToList();
 
-        var read = perOutlet.Where(source => excerpts.ContainsKey(source.Report.Id)).OrderBy(source => source.Report.SeenAt).ToList();
+        // Round-robin read excerpts across countries so one media market doesn't fill the full-text budget.
+        var readQueues = perOutlet.Where(source => excerpts.ContainsKey(source.Report.Id))
+            .GroupBy(source => source.Report.Country, StringComparer.OrdinalIgnoreCase)
+            .OrderByDescending(group => group.Count())
+            .Select(group => new Queue<DocumentSource>(group.OrderBy(source => source.Report.SeenAt)))
+            .ToList();
+        var read = new List<DocumentSource>();
+        while (readQueues.Any(q => q.Count > 0))
+        {
+            foreach (var q in readQueues.Where(q => q.Count > 0)) read.Add(q.Dequeue());
+        }
         var includedExcerpts = new HashSet<string>(StringComparer.Ordinal);
         if (read.Count > 0)
         {
@@ -167,7 +178,7 @@ public static partial class EventAnalyzer
         }
 
         var queues = perOutlet.Where(source => !includedExcerpts.Contains(source.Report.Id))
-            .GroupBy(source => source.Report.Language)
+            .GroupBy(source => (source.Report.Language, source.Report.Country))
             .OrderByDescending(group => group.Count())
             .Select(group => new Queue<DocumentSource>(group.OrderBy(source => source.Report.Snippet is null).ThenBy(source => source.Report.SeenAt)))
             .ToList();

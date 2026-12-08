@@ -14,6 +14,7 @@
 @inject ILogger<WorldNews> Logger
 @inject GwsBusinessSuite.Application.Hazards.ConflictEventService Gdelt
 @inject INewsIntelligenceService NewsIntel
+@inject NavigationManager Navigation
 
 <PageTitle>World News</PageTitle>
 
@@ -88,11 +89,12 @@
                         aria-selected="@(_view == tab ? "true" : "false")" @onclick="() => ShowAsync(tab)">@WorldNewsBrowse.TabLabel(tab)</button>
             }
         </div>
-        <div class="world-news-search-wrap">
+        <form class="world-news-search-wrap" role="search" @onsubmit="OpenDedicatedSearch" @onsubmit:preventDefault>
             <i class="bi bi-search" aria-hidden="true"></i>
             <input type="search" class="form-control world-news-search" placeholder="@SearchPlaceholder" aria-label="Search stories and reports"
+                   title="Type to filter this view, or press Enter to open the full World News search page"
                    aria-keyshortcuts="/" @bind="_filter" @bind:event="oninput" @bind:after="ChangeTextFilterAsync" />
-        </div>
+        </form>
         @if (WorldNewsBrowse.Ranges(_view).Count > 0)
         {
             <select class="form-select world-news-range" aria-label="Time range" @bind="_rangeHours" @bind:after="ChangeRangeAsync">
@@ -1346,6 +1348,14 @@ else
     {
         _shown = PageSize;
         return _view == WorldNewsTab.Today ? LoadAsync() : Task.CompletedTask;
+    }
+
+    private void OpenDedicatedSearch()
+    {
+        var target = string.IsNullOrWhiteSpace(_filter)
+            ? "admin/world-news/search"
+            : $"admin/world-news/search?q={Uri.EscapeDataString(_filter.Trim())}";
+        Navigation.NavigateTo(target);
     }
 
     private async Task ChangeTextFilterAsync()

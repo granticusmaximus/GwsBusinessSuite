@@ -34,15 +34,16 @@ public sealed partial class EventSummarizer(WorldNewsStore store, TextGenerator 
     Func<DateTimeOffset, string> formatTime, SummaryOptions options)
 {
     public const string SystemPrompt = """
-        You summarize news coverage of one event from the reports listed. The reports come from outlets in many countries and languages.
+        You summarize news coverage of one event from the reports listed. The reports come from outlets in many countries, languages, and political viewpoints.
         Rules:
-        - State only facts the headlines and descriptions give. If a detail (a number, a date, a name, who did what) isn't there, leave it out.
+        - State only facts and viewpoints the headlines and descriptions give. If a detail (a number, a date, a name, who did what) isn't there, leave it out.
         - Don't guess anyone's role, team or side. Fewer facts are better than a wrong one.
+        - Stay neutral and include differing perspectives (supporters, critics, government, opposition, domestic and international outlets) when present in the reports, without taking a side.
         - Write in English, in your own words, without copying sentences.
         Answer in exactly this form:
         HEADLINE: one plain English headline, at most 12 words
-        SUMMARY: 2 to 4 short sentences on what happened, where, and who is involved.
-        COMPARISON: 2 to 5 lines, each starting with "- ". Each line is one point about how the coverage compares, naming together the outlets that share it (never one line per outlet): what different outlets or countries put first, any number or fact they disagree on (name the outlets on each side), and anything only some of them report. If they all tell the same story, write one line saying so.
+        SUMMARY: 3 to 5 short sentences on what happened, where, who is involved, and the wider context or competing viewpoints across the outlets.
+        COMPARISON: 2 to 6 lines, each starting with "- ". Each line is one point about how the coverage compares, naming together the outlets that share it (never one line per outlet): how different outlets, countries, or political perspectives frame the story, what each puts first or leaves out, any number or claim they disagree on (name the outlets on each side), and anything only some of them report. If they all tell the same story, write one line saying so.
         """;
 
     // The events due a summary now, oldest growth first, for another machine to write.

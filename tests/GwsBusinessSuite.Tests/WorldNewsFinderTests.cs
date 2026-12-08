@@ -113,6 +113,75 @@ public sealed class WorldNewsFinderTests : IDisposable
         Assert.DoesNotContain(store.EventsMatchingText("\"unclosed", now.AddDays(-1), 10), h => h.EventId == "e-port");
     }
 
+    [Fact]
+    public void ParsePrompt_ShouldExtractOperatorsAndStripQuestionStopWords()
+    {
+        var now = new DateTimeOffset(2026, 12, 8, 12, 0, 0, TimeSpan.Zero);
+        var parsed = WorldNewsFinder.ParsePrompt(
+            "What happened with ransomware at hospitals in country:US lang:English outlet:Reuters kind:cyber days:3",
+            now);
+
+        Assert.True(parsed.IsPrompt);
+        Assert.Equal("US", parsed.Country);
+        Assert.Equal("English", parsed.Language);
+        Assert.Equal("Reuters", parsed.Outlet);
+        Assert.Equal("cyber", parsed.Kind);
+        Assert.Equal(3, parsed.Days);
+        Assert.Equal("ransomware hospitals", parsed.SearchTerms);
+
+        var after = WorldNewsFinder.ParsePrompt("after:2026-12-03 ceasefire", now);
+        Assert.False(after.IsPrompt);
+        Assert.Equal(7, after.Days);
+        Assert.Equal("ceasefire", after.SearchTerms);
+    }
+
+    [Fact]
+    public void EventsMatchingText_ShouldSearchArticleExcerpts_AndFilterBySource()
+    {
+        var store = new WorldNewsStore(Path.Combine(_folder, "worldnews.db"));
+        var now = DateTimeOffset.UtcNow;
+        store.AddArticles([
+            new("1", "https://x.example/1", "Grid disruption reported", "Reuters", "English", "United States", now, "test"),
+            new("2", "https://x.example/2", "Grid disruption reported", "Le Monde", "French", "France", now, "test")
+        ]);
+        store.SaveArticleText("1", "Investigators linked the substation blackout to LockBit ransomware.", null, now);
+        store.SaveArticleText("2", "Substation blackout attributed to LockBit operators.", null, now);
+        store.EnsureFullTextIndex();
+        Assign("e-us", "1");
+        Assign("e-fr", "2");
+
+        var allHits = store.EventsMatchingText(WorldNewsFinder.WordQuery("LockBit"), now.AddDays(-1), 10);
+        Assert.Equal(2, allHits.Count);
+
+        var usOnly = store.EventsMatchingText(WorldNewsFinder.WordQuery("LockBit"), now.AddDays(-1), 10, country: "United States", language: "English", outlet: "Reuters");
+        Assert.Equal("e-us", Assert.Single(usOnly).EventId);
+    }
+
+    [Fact]
+    public void ReleaseStaleVectors_ShouldPreserveVectorsWithin30Days()
+    {
+        var store = new WorldNewsStore(Path.Combine(_folder, "worldnews.db"));
+        var now = DateTimeOffset.UtcNow;
+        var twentyDaysAgo = now.AddDays(-20);
+        store.AddArticles([new("1", "https://x.example/1", "Port strike update", "Reuters", "English", "United States", twentyDaysAgo, "test")]);
+        store.SaveEmbeddings([("1", [1f, 0f, 0f])]);
+        var ev = new NewsEvent
+        {
+            Id = "e-20d",
+            Title = "Port strike update",
+            TitleLanguage = "English",
+            Sum = [1f, 0f, 0f],
+            ArticleCount = 1,
+            FirstSeen = twentyDaysAgo,
+            LastSeen = twentyDaysAgo
+        };
+        store.SaveClustering(new ClusterResult([ev], [("1", "e-20d")]));
+
+        store.ReleaseStaleVectors(now);
+
+        Assert.NotNull(store.EventVector("e-20d"));
+    }
+
     private void Assign(string eventId, params string[] articleIds)
     {
         using var connection = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={Path.Combine(_folder, "worldnews.db")}");

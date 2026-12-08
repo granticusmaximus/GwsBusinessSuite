@@ -37,11 +37,13 @@ public static class OverwatchBrief
         "You write an executive summary for an analyst. You get one report from a monitoring feed (a conflict " +
         "event, a natural hazard or a warning) and the news stories found about it, each with some of its " +
         "reports. Write two short paragraphs of plain sentences. First paragraph, 2 to 4 sentences: what " +
-        "happened, where and when, and how serious it is, from the report. Second paragraph, 3 to 6 sentences: " +
-        "what the news coverage says. Name the outlets and countries reporting it, what they agree on, which " +
-        "figures or claims differ between them, and anything the coverage adds that the report doesn't. Only " +
-        "describe stories that are clearly about the same event; if none is, say the news coverage doesn't " +
-        "confirm it yet. Use only what you are given. No headings, no lists, no markdown.";
+        "happened, where and when, and how serious it is, from the report. Second paragraph, 4 to 7 sentences: " +
+        "what the news coverage says across the political and regional spectrum. Name the outlets and countries " +
+        "reporting it, what they agree on, how different sides or outlets frame the causes, responsibility, or " +
+        "implications, which figures or claims differ between them, and anything the coverage adds that the " +
+        "report doesn't. Stay neutral without taking a side. Only describe stories that are clearly about the " +
+        "same event; if none is, say the news coverage doesn't confirm it yet. Use only what you are given. " +
+        "No headings, no lists, no markdown.";
 
     public static string Prompt(OverwatchReport report, IReadOnlyList<BriefCoverage> coverage)
     {

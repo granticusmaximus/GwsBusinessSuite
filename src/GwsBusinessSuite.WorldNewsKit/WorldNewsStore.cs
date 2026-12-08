@@ -176,6 +176,7 @@ public sealed partial class WorldNewsStore
         // EnsureFullTextIndex, off the startup path, and a small one's straight away.
         Execute(connection, FullTextSchema);
         if (!IsFullTextBuilt(connection) && (long)columns.ExecuteScalar()! <= SmallArticleTable) BuildFullText(connection);
+        if (!IsArticleTextsFullTextBuilt(connection) && (long)columns.ExecuteScalar()! <= SmallArticleTable) BuildArticleTextsFullText(connection);
         EnsureEnglishFullText(connection);
     }
 
@@ -189,6 +190,15 @@ public sealed partial class WorldNewsStore
         CREATE TRIGGER IF NOT EXISTS articles_fts_update AFTER UPDATE OF title, snippet ON articles BEGIN
             INSERT INTO articles_fts(articles_fts, rowid, title, snippet) VALUES ('delete', old.rowid, old.title, old.snippet);
             INSERT INTO articles_fts(rowid, title, snippet) VALUES (new.rowid, new.title, new.snippet); END;
+        CREATE VIRTUAL TABLE IF NOT EXISTS article_texts_fts USING fts5(excerpt, content='article_texts', content_rowid='rowid',
+            tokenize='unicode61 remove_diacritics 2');
+        CREATE TRIGGER IF NOT EXISTS article_texts_fts_insert AFTER INSERT ON article_texts BEGIN
+            INSERT INTO article_texts_fts(rowid, excerpt) VALUES (new.rowid, new.excerpt); END;
+        CREATE TRIGGER IF NOT EXISTS article_texts_fts_delete AFTER DELETE ON article_texts BEGIN
+            INSERT INTO article_texts_fts(article_texts_fts, rowid, excerpt) VALUES ('delete', old.rowid, old.excerpt); END;
+        CREATE TRIGGER IF NOT EXISTS article_texts_fts_update AFTER UPDATE OF excerpt ON article_texts BEGIN
+            INSERT INTO article_texts_fts(article_texts_fts, rowid, excerpt) VALUES ('delete', old.rowid, old.excerpt);
+            INSERT INTO article_texts_fts(rowid, excerpt) VALUES (new.rowid, new.excerpt); END;
         CREATE TABLE IF NOT EXISTS store_flags (name TEXT PRIMARY KEY, value INTEGER NOT NULL);
         """;
 
@@ -202,7 +212,17 @@ public sealed partial class WorldNewsStore
     private static void BuildFullText(SqliteConnection connection) =>
         Execute(connection, "INSERT INTO articles_fts(articles_fts) VALUES ('rebuild'); INSERT OR REPLACE INTO store_flags (name, value) VALUES ('fts_built', 1);");
 
-    // Adds the existing reports to the full-text index once (minutes on the droplet's database).
+    private static bool IsArticleTextsFullTextBuilt(SqliteConnection connection)
+    {
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT COUNT(*) FROM store_flags WHERE name = 'article_texts_fts_built' AND value = 1";
+        return (long)command.ExecuteScalar()! > 0;
+    }
+
+    private static void BuildArticleTextsFullText(SqliteConnection connection) =>
+        Execute(connection, "INSERT INTO article_texts_fts(article_texts_fts) VALUES ('rebuild'); INSERT OR REPLACE INTO store_flags (name, value) VALUES ('article_texts_fts_built', 1);");
+
+    // Adds the existing reports and article excerpts to the full-text indexes once.
     public bool EnsureFullTextIndex()
     {
         using var connection = Open();
@@ -210,6 +230,11 @@ public sealed partial class WorldNewsStore
         if (!IsFullTextBuilt(connection))
         {
             BuildFullText(connection);
+            built = true;
+        }
+        if (!IsArticleTextsFullTextBuilt(connection))
+        {
+            BuildArticleTextsFullText(connection);
             built = true;
         }
         return EnsureEnglishFullText(connection) || built;
@@ -1335,24 +1360,34 @@ public sealed partial class WorldNewsStore
 
     // World News search: stories whose reports match the words (full text when built), with how
     // many reports match, the most first.
-    public IReadOnlyList<(string EventId, int Reports)> EventsMatchingText(string text, DateTimeOffset since, int limit)
+    public IReadOnlyList<(string EventId, int Reports)> EventsMatchingText(string text, DateTimeOffset since, int limit,
+        string? country = null, string? language = null, string? outlet = null)
     {
         using var connection = Open();
         using var command = connection.CreateCommand();
+        var hasExcerptFts = IsArticleTextsFullTextBuilt(connection);
         string match;
         if (FullTextReady() && FullTextQuery.From(text) is { } fullText)
         {
-            match = $"(rowid IN (SELECT rowid FROM articles_fts WHERE articles_fts MATCH $q) OR {EnglishTextMatch("articles", "$q", true)})";
+            var excerptClause = hasExcerptFts
+                ? "id IN (SELECT article_id FROM article_texts WHERE rowid IN (SELECT rowid FROM article_texts_fts WHERE article_texts_fts MATCH $q))"
+                : "id IN (SELECT article_id FROM article_texts WHERE excerpt IS NOT NULL AND instr(lower(excerpt), lower($raw)) > 0)";
+            match = $"(rowid IN (SELECT rowid FROM articles_fts WHERE articles_fts MATCH $q) OR {EnglishTextMatch("articles", "$q", true)} OR {excerptClause})";
             command.Parameters.AddWithValue("$q", fullText);
+            if (!hasExcerptFts) command.Parameters.AddWithValue("$raw", text.Trim());
         }
         else
         {
-            match = $"(instr(lower(title || ' ' || COALESCE(snippet, '')), lower($q)) > 0 OR {EnglishTextMatch("articles", "$q", false)})";
+            match = $"(instr(lower(title || ' ' || COALESCE(snippet, '')), lower($q)) > 0 OR {EnglishTextMatch("articles", "$q", false)} OR id IN (SELECT article_id FROM article_texts WHERE excerpt IS NOT NULL AND instr(lower(excerpt), lower($q)) > 0))";
             command.Parameters.AddWithValue("$q", text.Trim());
         }
+        var filters = new List<string> { "event_id IS NOT NULL", "seen_at >= $since", match };
+        if (!string.IsNullOrWhiteSpace(country)) { filters.Add("instr(lower(country), lower($country)) > 0"); command.Parameters.AddWithValue("$country", country.Trim()); }
+        if (!string.IsNullOrWhiteSpace(language)) { filters.Add("instr(lower(language), lower($language)) > 0"); command.Parameters.AddWithValue("$language", language.Trim()); }
+        if (!string.IsNullOrWhiteSpace(outlet)) { filters.Add("instr(lower(outlet), lower($outlet)) > 0"); command.Parameters.AddWithValue("$outlet", outlet.Trim()); }
         command.CommandText = $"""
             SELECT event_id, COUNT(*) FROM articles
-            WHERE event_id IS NOT NULL AND seen_at >= $since AND {match}
+            WHERE {string.Join(" AND ", filters)}
             GROUP BY event_id ORDER BY COUNT(*) DESC, MAX(seen_at) DESC LIMIT $limit
             """;
         command.Parameters.AddWithValue("$since", since.ToUnixTimeSeconds());
@@ -2250,8 +2285,8 @@ public sealed partial class WorldNewsStore
     // linker (14 days). So a placed event's vector goes after VectorsFor, an unplaced one's after
     // UnplacedVectorsFor; an article's group hint (read within 48 h) after HintsFor. A batch at a time,
     // so writers only wait a moment.
-    public static readonly TimeSpan VectorsFor = TimeSpan.FromDays(8);
-    public static readonly TimeSpan UnplacedVectorsFor = TimeSpan.FromDays(15);
+    public static readonly TimeSpan VectorsFor = TimeSpan.FromDays(30);
+    public static readonly TimeSpan UnplacedVectorsFor = TimeSpan.FromDays(30);
     public static readonly TimeSpan HintsFor = TimeSpan.FromDays(3);
 
     public int ReleaseStaleVectors(DateTimeOffset now, int batchSize = 2_000, Action? betweenBatches = null)

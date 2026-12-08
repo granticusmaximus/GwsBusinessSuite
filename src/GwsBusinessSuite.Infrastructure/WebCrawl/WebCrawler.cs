@@ -226,7 +226,9 @@ public sealed class WebCrawler(
     }
 
     private static HashSet<string> PublisherHosts() => OutletFeeds.Outlets
-        .Select(outlet => Uri.TryCreate(outlet.Url, UriKind.Absolute, out var uri) ? NormalizeHost(uri.Host) : null)
+        .Select(outlet => outlet.Url)
+        .Concat(CuratedTechBlogFeeds.Feeds.Select(f => f.Url))
+        .Select(url => Uri.TryCreate(url, UriKind.Absolute, out var uri) ? NormalizeHost(uri.Host) : null)
         .OfType<string>()
         .ToHashSet(StringComparer.Ordinal);
 
@@ -476,30 +478,47 @@ public sealed class WebCrawler(
 
     private static WorldArticle? ToWorldArticle(StoredPage page)
     {
-        var outlets = OutletFeeds.Outlets
-            .Where(outlet => Uri.TryCreate(outlet.Url, UriKind.Absolute, out var feed) && SameHost(feed.Host, page.Host))
-            .DistinctBy(outlet => (outlet.Name, outlet.Language, outlet.Country))
-            .ToArray();
-        if (outlets.Length == 0) return null;
-
+        if (IsSkipped(page.Host)) return null;
         var title = ArticleNormalizer.CleanTitle(page.Title);
-        if (title.Length == 0) return null;
+        if (title.Length < 15) return null;
         // "Published" after the page was fetched is a fixture or event date, not a report (19-11-26:
         // sports listings dated weeks ahead stayed on Today until then).
         if (page.PublishedUnix is { } stated
             && stated > page.FetchedUnix + (long)WorldNewsStore.FutureTolerance.TotalSeconds) return null;
-        var names = outlets.Select(outlet => outlet.Name).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
-        var languages = outlets.Select(outlet => outlet.Language).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
-        var countries = outlets.Select(outlet => outlet.Country).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+
+        var outlets = OutletFeeds.Outlets
+            .Where(outlet => Uri.TryCreate(outlet.Url, UriKind.Absolute, out var feed) && SameHost(feed.Host, page.Host))
+            .DistinctBy(outlet => (outlet.Name, outlet.Language, outlet.Country))
+            .ToArray();
+
+        string outletName, language, country;
+        if (outlets.Length > 0)
+        {
+            var names = outlets.Select(o => o.Name).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+            var languages = outlets.Select(o => o.Language).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+            var countries = outlets.Select(o => o.Country).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+            outletName = names.Length == 1 ? names[0] : page.Host;
+            language = languages.Length == 1 ? languages[0] : "Unknown";
+            country = countries.Length == 1 ? countries[0] : "Unknown";
+        }
+        else if (CuratedTechBlogFeeds.Feeds.FirstOrDefault(f => Uri.TryCreate(f.Url, UriKind.Absolute, out var feed) && SameHost(feed.Host, page.Host)) is { Name: { Length: > 0 } techName })
+        {
+            outletName = techName;
+            language = "English";
+            country = "United States";
+        }
+        else
+        {
+            outletName = page.Host;
+            language = "Unknown";
+            country = "Unknown";
+        }
+
         var url = ArticleNormalizer.CanonicalUrl(page.Url);
         var seenAt = page.PublishedUnix is { } published
             ? DateTimeOffset.FromUnixTimeSeconds(published)
             : DateTimeOffset.FromUnixTimeSeconds(page.FetchedUnix);
-        return new WorldArticle(ArticleNormalizer.IdFor(url), url, title,
-            names.Length == 1 ? names[0] : page.Host,
-            languages.Length == 1 ? languages[0] : "Unknown",
-            countries.Length == 1 ? countries[0] : "Unknown",
-            seenAt, "webcrawl");
+        return new WorldArticle(ArticleNormalizer.IdFor(url), url, title, outletName, language, country, seenAt, "webcrawl");
     }
 
     private static bool SameHost(string left, string right)

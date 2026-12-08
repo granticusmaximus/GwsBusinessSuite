@@ -314,7 +314,7 @@ public static class EventDocument
         var header = $"Event: {e.Title}\nCovered by {e.OutletCount} outlets in {string.Join(", ", e.Languages.Order())}, " +
             $"{formatTime(e.FirstSeen)} to {formatTime(e.LastSeen)}.\n\nReports:\n";
         var queues = Sources(articles)
-            .GroupBy(s => s.Report.Language)
+            .GroupBy(s => (s.Report.Language, s.Report.Country))
             .OrderByDescending(g => g.Count())
             .Select(g => new Queue<DocumentSource>(g.OrderBy(s => s.Report.Snippet is null).ThenBy(s => s.Report.SeenAt)))
             .ToList();

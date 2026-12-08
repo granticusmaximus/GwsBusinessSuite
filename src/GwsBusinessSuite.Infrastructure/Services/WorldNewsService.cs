@@ -85,6 +85,7 @@ public sealed partial class WorldNewsService : IDisposable
         // Embedding takes the server's one Ollama slot a batch at a time, behind interactive work, so
         // the two models no longer run at once and saturate every core (seen 30-10-26: Ollama at
         // 371% of the droplet's 400% while the web app got 3.5%).
+        var configuredGdelt = configuration.GetSection("WorldNews:GdeltQueries").Get<string[]>();
         _options = new WorldNewsOptions
         {
             MaxEmbedPerCycle = configuration.GetValue("WorldNews:MaxEmbedPerCycle", 1500),
@@ -92,6 +93,8 @@ public sealed partial class WorldNewsService : IDisposable
             ReadWhoOutbreakNews = configuration.GetValue("WorldNews:ReadWhoOutbreakNews", true),
             // Wikipedia's Current events portal as an early signal (World News trust plan 1.19).
             ReadWikipediaCurrentEvents = configuration.GetValue("WorldNews:ReadWikipediaCurrentEvents", true),
+            GdeltQueries = configuredGdelt is { Length: > 0 } ? configuredGdelt
+                : ["cyberattack OR ransomware", "earthquake OR flood OR wildfire", "ceasefire OR sanctions OR treaty", "central bank OR inflation OR tariff"],
             EmbedElsewhere = () => EmbedRelayActive(DateTimeOffset.UtcNow),
             FollowUpQueries = FollowUpSearches,
             AddedOutlets = () => Store.CustomFeeds(),
@@ -631,10 +634,13 @@ public sealed partial class WorldNewsService : IDisposable
     // the words alone answer, and the note says so.
     public async Task<FindResult> FindAsync(string query, int days, string? kind = null, CancellationToken ct = default)
     {
-        var text = query.Trim();
-        if (text.Length == 0) return new FindResult(text, [], null);
+        var parsed = WorldNewsFinder.ParsePrompt(query);
+        var text = parsed.Query;
+        if (text.Length == 0) return new FindResult(query.Trim(), [], null);
+        var effectiveDays = Math.Clamp(parsed.Days ?? days, 1, 30);
+        var effectiveKind = string.IsNullOrWhiteSpace(kind) ? parsed.Kind : kind;
         var now = DateTimeOffset.UtcNow;
-        var since = now.AddDays(-Math.Clamp(days, 1, 30));
+        var since = now.AddDays(-effectiveDays);
         var meaningSince = since > now - WorldNewsFinder.MeaningWindow ? since : now - WorldNewsFinder.MeaningWindow;
         IReadOnlyList<(string, double)> meaning = [];
         string? note = null;
@@ -650,10 +656,118 @@ public sealed partial class WorldNewsService : IDisposable
             _logger.LogInformation(ex, "World News search: meaning unavailable, words only");
             note = "Matched by words only just now: the model that compares meaning didn't answer.";
         }
-        var words = await Task.Run(() => Store.EventsMatchingText(WorldNewsFinder.WordQuery(text), since, WorldNewsFinder.Limit * 2), ct);
-        var stories = await Task.Run(() => Found(WorldNewsFinder.Merge(meaning, words, WorldNewsFinder.Limit * 2), kind), ct);
-        if (days > 7 && note is null) note = "Older than a week, stories are found by their words.";
+        var termQuery = parsed.SearchTerms.Length > 0 ? parsed.SearchTerms : text;
+        var words = await Task.Run(() => Store.EventsMatchingText(WorldNewsFinder.WordQuery(termQuery), since, WorldNewsFinder.Limit * 2,
+            parsed.Country, parsed.Language, parsed.Outlet), ct);
+        if (parsed.IsPrompt && words.Count < 3 && meaning.Count < 5)
+        {
+            var expanded = await ExpandPromptQueriesAsync(text, ct);
+            foreach (var extra in expanded)
+            {
+                var extraWords = await Task.Run(() => Store.EventsMatchingText(WorldNewsFinder.WordQuery(extra), since, WorldNewsFinder.Limit,
+                    parsed.Country, parsed.Language, parsed.Outlet), ct);
+                words = words.Concat(extraWords).GroupBy(x => x.EventId, StringComparer.Ordinal)
+                    .Select(g => (g.Key, g.Max(x => x.Reports))).ToList();
+            }
+        }
+        var stories = await Task.Run(() => Found(WorldNewsFinder.Merge(meaning, words, WorldNewsFinder.Limit * 2), effectiveKind,
+            parsed.Country, parsed.Language, parsed.Outlet), ct);
         return new FindResult(text, stories.Take(WorldNewsFinder.Limit).ToList(), note);
+    }
+
+    private async Task<IReadOnlyList<string>> ExpandPromptQueriesAsync(string prompt, CancellationToken ct)
+    {
+        if (_serverHasNoModel) return [];
+        try
+        {
+            await using var scope = _scopes.CreateAsyncScope();
+            using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            limit.CancelAfter(TimeSpan.FromSeconds(15));
+            var reply = await scope.ServiceProvider.GetRequiredService<IOllamaService>().GenerateAsync(
+                _model,
+                "Convert the user's news search question into 2 concise keyword search queries (2 to 4 words each, no punctuation or quotes, one per line).",
+                prompt, 256, limit.Token);
+            return (reply ?? string.Empty).Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Select(line => line.Trim('-', '*', ' ', '"'))
+                .Where(line => line.Length is >= 3 and <= 80)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .Take(2)
+                .ToList();
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        {
+            return [];
+        }
+    }
+
+    public async Task<string?> SummarizeSearchAsync(string prompt, IReadOnlyList<FoundStory> stories,
+        IReadOnlyList<WorldwideReport>? worldwide = null, IReadOnlyList<OllamaWebSearchResult>? web = null, CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(prompt) || (stories.Count == 0 && (worldwide?.Count ?? 0) == 0 && (web?.Count ?? 0) == 0)) return null;
+        var sb = new System.Text.StringBuilder();
+        sb.AppendLine($"Question: {prompt}");
+        sb.AppendLine();
+        foreach (var s in stories.Take(12))
+        {
+            var countries = string.Join(", ", s.Event.Countries.Take(4));
+            sb.AppendLine($"- [World News · {s.Event.OutletCount} outlets · {countries} · {s.Event.LastSeen:yyyy-MM-dd}] {s.Event.Headline ?? s.Event.Title}");
+        }
+        foreach (var w in (worldwide ?? []).Take(8))
+        {
+            sb.AppendLine($"- [GDELT · {w.Report.Outlet} ({w.Report.Country}) · {w.Report.SeenAt:yyyy-MM-dd}] {w.Report.DisplayTitle}");
+        }
+        foreach (var r in (web ?? []).Take(6))
+        {
+            sb.AppendLine($"- [Web · {r.Title}] {r.Content}");
+        }
+        try
+        {
+            using var standAside = _workloads is null ? CancellationTokenSource.CreateLinkedTokenSource(ct)
+                : CancellationTokenSource.CreateLinkedTokenSource(ct, _workloads.InteractiveArrivedToken);
+            await using var scope = _scopes.CreateAsyncScope();
+            using var limit = CancellationTokenSource.CreateLinkedTokenSource(standAside.Token);
+            limit.CancelAfter(TimeSpan.FromSeconds(45));
+            var reply = await scope.ServiceProvider.GetRequiredService<IOllamaService>().GenerateAsync(
+                _model,
+                "You are a neutral news research assistant. Answer the user's question in 3 to 6 concise, factual sentences using ONLY the supplied headlines and snippets. Give the full picture across all perspectives represented in the results — including differing political, regional, or institutional viewpoints, supporters and critics, and conflicting figures — naming the outlets or coverage counts where relevant, without taking a side. State clearly if the supplied results only reflect one perspective or do not answer the question.",
+                sb.ToString(), 1024, limit.Token);
+            return string.IsNullOrWhiteSpace(reply) ? null : reply.Trim();
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        {
+            return null;
+        }
+    }
+
+    public async Task<(int Added, int Grouped)> IngestSearchReportsAsync(IEnumerable<WorldArticle> articles, CancellationToken ct = default)
+    {
+        var list = articles.Where(a => !string.IsNullOrWhiteSpace(a.Url) && !string.IsNullOrWhiteSpace(a.Title)).ToList();
+        if (list.Count == 0) return (0, 0);
+        var added = await Task.Run(() => Store.AddArticles(list), ct);
+        if (added == 0) return (0, 0);
+        var grouped = 0;
+        try
+        {
+            var batch = await Task.Run(() => Store.RecentArticlesToEmbed(Math.Min(added, 64), DateTimeOffset.UtcNow - _options.EventWindow), ct);
+            if (batch.Count > 0 && !_serverHasNoModel)
+            {
+                var vectors = await _ollama.EmbedAsync(_options.EmbeddingModel, batch.Select(a => a.Title).ToList(), ct);
+                await Task.Run(() =>
+                {
+                    Store.SaveEmbeddings(batch.Zip(vectors, (a, v) => (a.Id, v)).ToList());
+                    var result = _pipeline.Group();
+                    grouped = result.Clustering.Assignments.Count;
+                }, ct);
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        {
+            _logger.LogInformation(ex, "World News: search ingest added {Added} reports; embedding/grouping deferred", added);
+        }
+        ClearLists();
+        _mapCache?.Clear();
+        Changed?.Invoke();
+        return (added, grouped);
     }
 
     // "Open in World News" from an Overwatch window (19-11-26): the stories about it, close matches
@@ -714,7 +828,8 @@ public sealed partial class WorldNewsService : IDisposable
     // holds are linked to their story.
     public async Task<WorldwideResult> WorldwideAsync(string query, int days, CancellationToken ct = default)
     {
-        var text = WorldNewsFinder.GdeltQuery(query);
+        var parsed = WorldNewsFinder.ParsePrompt(query);
+        var text = WorldNewsFinder.GdeltQuery(parsed.SearchTerms.Length > 0 ? parsed.SearchTerms : parsed.Query);
         if (text is null) return new WorldwideResult([], "Use words of three letters or more for the worldwide search.");
         var key = $"{days}|{text}";
         if (_worldwideCache.TryGetValue(key, out var cached) && DateTimeOffset.UtcNow - cached.At < TimeSpan.FromMinutes(10)) return cached.Result;
@@ -750,7 +865,8 @@ public sealed partial class WorldNewsService : IDisposable
         return cyber;
     }
 
-    private List<FoundStory> Found(IReadOnlyList<(string EventId, double? Similarity, int Reports)> hits, string? kind)
+    private List<FoundStory> Found(IReadOnlyList<(string EventId, double? Similarity, int Reports)> hits, string? kind,
+        string? country = null, string? language = null, string? outlet = null)
     {
         var kinds = Store.EventKinds(hits.Select(hit => hit.EventId));
         var found = new List<FoundStory>();
@@ -759,6 +875,9 @@ public sealed partial class WorldNewsService : IDisposable
             var storyKind = kinds.GetValueOrDefault(id);
             if (Store.Event(id) is not { } e) continue;
             var articles = Store.ArticlesForEvent(id);
+            if (!string.IsNullOrWhiteSpace(country) && !articles.Any(a => a.Country.Contains(country, StringComparison.OrdinalIgnoreCase))) continue;
+            if (!string.IsNullOrWhiteSpace(language) && !articles.Any(a => a.Language.Contains(language, StringComparison.OrdinalIgnoreCase))) continue;
+            if (!string.IsNullOrWhiteSpace(outlet) && !articles.Any(a => a.Outlet.Contains(outlet, StringComparison.OrdinalIgnoreCase))) continue;
             var texts = articles.SelectMany(a => new[] { a.Title, a.Snippet }).Append(e.Headline).ToList();
             var story = new FoundStory(e, similarity, reports, storyKind,
                 WorldNewsFinder.CyberStatusOf(storyKind, articles.Select(a => a.Title).Append(e.Headline)),

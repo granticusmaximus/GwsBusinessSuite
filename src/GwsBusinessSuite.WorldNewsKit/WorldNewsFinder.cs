@@ -42,10 +42,102 @@ public static partial class WorldNewsFinder
     public const double StrongSimilarity = 0.55;
     public const double SimilarToStory = 0.55;
     public const int Limit = 40;
-    // Story vectors are kept 8 days (WorldNewsStore.ReleaseStaleVectors), so meaning reaches back a
-    // week; words reach as far as the archive.
-    public static readonly TimeSpan MeaningWindow = TimeSpan.FromDays(7);
+    // Story vectors are kept 30 days (matching KeepFor), so meaning reaches across the full archive.
+    public static readonly TimeSpan MeaningWindow = TimeSpan.FromDays(30);
     public static readonly IReadOnlyList<int> RangeDays = [1, 3, 7, 30];
+
+    public sealed record ParsedPrompt(
+        string Raw,
+        string Query,
+        string SearchTerms,
+        string? Country,
+        string? Language,
+        string? Outlet,
+        string? Kind,
+        int? Days,
+        bool IsPrompt);
+
+    private static readonly HashSet<string> PromptStopWords = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "the", "and", "for", "with", "from", "that", "this", "these", "those", "are", "was", "were",
+        "has", "have", "had", "been", "being", "can", "could", "would", "should", "will",
+        "what", "whats", "what's", "who", "whom", "whose", "why", "when", "where", "which", "how",
+        "about", "around", "into", "over", "under", "between", "through", "during",
+        "any", "all", "some", "news", "latest", "recent", "current", "currently", "happening", "going",
+        "tell", "show", "find", "search", "give", "summarize", "explain", "list", "get",
+        "there", "here", "did", "does", "do", "today", "week", "month", "days", "year", "last", "past",
+        "me", "us", "please", "on", "in", "at", "of", "to", "by", "as", "is", "it", "its", "an", "a"
+    };
+
+    // Parses inline operators (country:, lang:, language:, outlet:, kind:, days:, after:) and
+    // detects natural-language prompts so stop-words are stripped for FTS5/GDELT while the full
+    // prompt is preserved for semantic embeddings and AI synthesis.
+    public static ParsedPrompt ParsePrompt(string? input, DateTimeOffset? now = null)
+    {
+        var raw = (input ?? string.Empty).Trim();
+        if (raw.Length == 0) return new ParsedPrompt(raw, string.Empty, string.Empty, null, null, null, null, null, false);
+
+        string? country = null, language = null, outlet = null, kind = null;
+        int? days = null;
+        var remaining = new List<string>();
+
+        foreach (Match match in PromptToken().Matches(raw))
+        {
+            var token = match.Value;
+            if (TryReadOperator(token, "country", out var cVal)) { country = cVal; continue; }
+            if (TryReadOperator(token, "lang", out var lVal) || TryReadOperator(token, "language", out lVal)) { language = lVal; continue; }
+            if (TryReadOperator(token, "outlet", out var oVal)) { outlet = oVal; continue; }
+            if (TryReadOperator(token, "kind", out var kVal)) { kind = kVal.ToLowerInvariant(); continue; }
+            if (TryReadOperator(token, "days", out var dVal) && int.TryParse(dVal, out var parsedDays) && parsedDays > 0)
+            {
+                days = SnapDays(parsedDays);
+                continue;
+            }
+            if (TryReadOperator(token, "after", out var aVal) && DateTimeOffset.TryParse(aVal, out var afterDate))
+            {
+                var diff = (int)Math.Ceiling(((now ?? DateTimeOffset.UtcNow) - afterDate).TotalDays);
+                if (diff > 0) days = SnapDays(diff);
+                continue;
+            }
+            remaining.Add(token);
+        }
+
+        var query = string.Join(' ', remaining).Trim();
+        var hasExplicitSyntax = query.Contains('"') || query.Contains('*') || Operator().IsMatch(query);
+        var plainWords = remaining
+            .Select(t => t.Trim('?', '!', '.', ',', ':', ';', '(', ')'))
+            .Where(t => t.Length > 0)
+            .ToList();
+        var isPrompt = !hasExplicitSyntax && (raw.Contains('?') || plainWords.Count >= 5
+            || (plainWords.Count >= 2 && PromptStarter().IsMatch(query)));
+
+        string searchTerms;
+        if (!isPrompt)
+        {
+            searchTerms = query;
+        }
+        else
+        {
+            var kept = plainWords
+                .Where(w => Cve().IsMatch(w) || (!PromptStopWords.Contains(w) && w.Length >= 2))
+                .ToList();
+            searchTerms = kept.Count > 0 ? string.Join(' ', kept) : query;
+        }
+
+        return new ParsedPrompt(raw, query, searchTerms, country, language, outlet, kind, days, isPrompt);
+    }
+
+    private static int SnapDays(int d) => RangeDays.FirstOrDefault(r => r >= d, RangeDays[^1]);
+
+    private static bool TryReadOperator(string token, string name, out string value)
+    {
+        value = string.Empty;
+        if (!token.StartsWith(name + ":", StringComparison.OrdinalIgnoreCase)) return false;
+        var raw = token[(name.Length + 1)..].Trim().Trim('"').Trim();
+        if (raw.Length == 0) return false;
+        value = raw;
+        return true;
+    }
 
     public static IReadOnlyList<string> Cves(IEnumerable<string?> texts) =>
         texts.Where(t => !string.IsNullOrEmpty(t)).SelectMany(t => Cve().Matches(t!).Select(m => m.Value.ToUpperInvariant()))
@@ -138,4 +230,10 @@ public static partial class WorldNewsFinder
 
     [GeneratedRegex(@"\b(cyber\w*|ransomware|malware|breach(es|ed)?|hack(s|ed|ers?|ing)?|ddos|phishing|zero[- ]day|exploit(s|ed)?|vulnerabilit(y|ies)|data leak|leak site|botnet|spyware|wiper|apt\d*|threat actor|outage|compromis(e|ed))\b", RegexOptions.IgnoreCase)]
     private static partial Regex CyberWords();
+
+    [GeneratedRegex(@"[a-zA-Z]+:""[^""]*""|""[^""]*""?|\S+")]
+    private static partial Regex PromptToken();
+
+    [GeneratedRegex(@"^(what|who|why|when|where|which|how|tell|show|find|summarize|explain|list|are|is|was|were|did|does|do)\b", RegexOptions.IgnoreCase)]
+    private static partial Regex PromptStarter();
 }

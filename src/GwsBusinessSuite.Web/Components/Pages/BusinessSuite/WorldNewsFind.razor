@@ -35,7 +35,7 @@
 
 <form class="find-bar" role="search" @onsubmit="SearchAsync" @onsubmit:preventDefault>
     <i class="bi bi-search" aria-hidden="true"></i>
-    <input type="search" class="form-control find-input" placeholder="A term, a name or a question: ransomware hospital, CVE-2026-1234, port strike…"
+    <input type="search" class="form-control find-input" placeholder="Ask a question, search terms, or use filters (country:US lang:English outlet:Reuters kind:cyber days:30)…"
            aria-label="Search World News" @bind="_query" @bind:event="oninput" />
     <button type="submit" class="btn btn-primary" disabled="@(string.IsNullOrWhiteSpace(_query) || _busy)">Search</button>
 </form>
@@ -71,6 +71,30 @@
 </div>
 </details>
 
+@if (_briefBusy || _brief is not null || _briefError is not null)
+{
+    <section class="card border-0 shadow-sm mb-3" aria-labelledby="find-brief">
+        <div class="card-header find-head">
+            <strong id="find-brief"><i class="bi bi-stars me-1" aria-hidden="true"></i>AI Brief</strong>
+            <small class="text-secondary">grounded in matched headlines and snippets</small>
+        </div>
+        <div class="card-body">
+            @if (_briefBusy)
+            {
+                <LoadingIndicator Message="Summarizing matching coverage…" CssClass="py-2" />
+            }
+            else if (_briefError is not null)
+            {
+                <p class="small text-secondary mb-0">@_briefError</p>
+            }
+            else if (_brief is not null)
+            {
+                <p class="mb-0">@_brief</p>
+            }
+        </div>
+    </section>
+}
+
 @if (_busy)
 {
     <LoadingIndicator Message="Looking through the reports…" />
@@ -80,13 +104,22 @@ else if (_result is { } result && (_source == "all" || _source == "world"))
     <section class="card border-0 shadow-sm mb-3" aria-labelledby="find-results">
         <div class="card-header find-head">
             <strong id="find-results">@ResultHeading(result)</strong>
-            @if (_similarTo is null && result.Query.Length > 0 && !string.IsNullOrWhiteSpace(_username))
-            {
-                <button type="button" class="btn btn-sm btn-outline-secondary" disabled="@_watched" @onclick="WatchAsync"
-                        title="Get an alert when a new story matches these words (once it has two independent sources)">
-                    <i class="bi bi-bell me-1" aria-hidden="true"></i>@(_watched ? "Watching" : "Watch this search")
-                </button>
-            }
+            <div class="d-flex flex-wrap gap-2">
+                @if (_similarTo is null && result.Stories.Count > 0)
+                {
+                    <button type="button" class="btn btn-sm btn-outline-primary" disabled="@_briefBusy" @onclick="SummarizeBriefAsync"
+                            title="Write a short grounded brief from the matching stories and wider search results">
+                        <i class="bi bi-stars me-1" aria-hidden="true"></i>@(_briefBusy ? "Summarizing…" : _brief is null ? "Summarize results" : "Refresh brief")
+                    </button>
+                }
+                @if (_similarTo is null && result.Query.Length > 0 && !string.IsNullOrWhiteSpace(_username))
+                {
+                    <button type="button" class="btn btn-sm btn-outline-secondary" disabled="@_watched" @onclick="WatchAsync"
+                            title="Get an alert when a new story matches these words (once it has two independent sources)">
+                        <i class="bi bi-bell me-1" aria-hidden="true"></i>@(_watched ? "Watching" : "Watch this search")
+                    </button>
+                }
+            </div>
         </div>
         <div class="card-body">
             @if (result.Note is { } note) { <p class="small text-secondary">@note</p> }
@@ -188,6 +221,15 @@ else if (_result is { } result && (_source == "all" || _source == "world"))
             {
                 @if (worldwide.Note is { } gdeltNote) { <p class="small text-secondary">@gdeltNote</p> }
                 @if (worldwide.Reports.Count == 0 && worldwide.Note is null) { <p class="small text-secondary">No worldwide reports for these words.</p> }
+                @if (worldwide.Reports.Any(r => r.EventId is null && r.Report.IsReadable))
+                {
+                    <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+                        <button type="button" class="btn btn-sm btn-outline-secondary" disabled="@_ingestingWorldwide" @onclick="() => IngestWorldwideAsync(worldwide.Reports)">
+                            <i class="bi bi-database-add me-1" aria-hidden="true"></i>@(_ingestingWorldwide ? "Pulling…" : "Pull into World News")
+                        </button>
+                        @if (_worldwideIngestNote is not null) { <span class="small text-secondary">@_worldwideIngestNote</span> }
+                    </div>
+                }
                 <ul class="find-wide-list">
                     @foreach (var hit in worldwide.Reports.Where(h => h.Report.IsReadable).Take(_worldwideShown))
                     {
@@ -224,6 +266,12 @@ else if (_result is { } result && (_source == "all" || _source == "world"))
             }
             else
             {
+                <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+                    <button type="button" class="btn btn-sm btn-outline-secondary" disabled="@_ingestingWeb" @onclick="() => IngestWebAsync(web)">
+                        <i class="bi bi-database-add me-1" aria-hidden="true"></i>@(_ingestingWeb ? "Pulling…" : "Pull into World News")
+                    </button>
+                    @if (_webIngestNote is not null) { <span class="small text-secondary">@_webIngestNote</span> }
+                </div>
                 <ul class="find-wide-list">
                     @foreach (var hit in web)
                     {
@@ -374,6 +422,13 @@ else if (_result is { } result && (_source == "all" || _source == "world"))
     private string? _watchError;
     private Wider? _wider;
     private int _worldwideShown = 25;
+    private string? _brief;
+    private bool _briefBusy;
+    private string? _briefError;
+    private bool _ingestingWorldwide;
+    private string? _worldwideIngestNote;
+    private bool _ingestingWeb;
+    private string? _webIngestNote;
 
     // The wider search's parts, each filled in as its source answers.
     private sealed class Wider
@@ -461,6 +516,7 @@ else if (_result is { } result && (_source == "all" || _source == "world"))
         {
             StartWider(_query);
             await RunAsync(() => News.FindAsync(_query, _days, _cyberOnly ? SituationKinds.Cyber : null, _cts.Token));
+            if (WorldNewsFinder.ParsePrompt(_query).IsPrompt && _result?.Stories.Count > 0) _ = SummarizeBriefAsync();
         }
         await cyber;
     }
@@ -495,11 +551,78 @@ else if (_result is { } result && (_source == "all" || _source == "world"))
     {
         if (string.IsNullOrWhiteSpace(_query)) return;
         _similarTo = null;
+        _brief = null;
+        _briefError = null;
+        _worldwideIngestNote = null;
+        _webIngestNote = null;
         _query = _query.Trim();
         // A CVE or a cyber word with "All stories" still searches everything; the chip narrows.
         UpdateAddress();
         StartWider(_query);
         await RunAsync(() => News.FindAsync(_query, _days, _cyberOnly ? SituationKinds.Cyber : null, _cts.Token));
+        if (WorldNewsFinder.ParsePrompt(_query).IsPrompt && _result?.Stories.Count > 0) _ = SummarizeBriefAsync();
+    }
+
+    private async Task SummarizeBriefAsync()
+    {
+        if (_briefBusy || _result is null || string.IsNullOrWhiteSpace(_query)) return;
+        _briefBusy = true;
+        _briefError = null;
+        await InvokeAsync(StateHasChanged);
+        try
+        {
+            var text = await News.SummarizeSearchAsync(_query, _result.Stories, _wider?.Worldwide?.Reports, _wider?.Web, _cts.Token);
+            if (text is null) _briefError = "AI brief isn't available right now.";
+            else _brief = text;
+        }
+        catch (OperationCanceledException) { }
+        finally
+        {
+            _briefBusy = false;
+            try { await InvokeAsync(StateHasChanged); } catch (ObjectDisposedException) { }
+        }
+    }
+
+    private async Task IngestWorldwideAsync(IReadOnlyList<WorldwideReport> reports)
+    {
+        if (_ingestingWorldwide) return;
+        _ingestingWorldwide = true;
+        _worldwideIngestNote = null;
+        try
+        {
+            var toAdd = reports.Where(r => r.EventId is null && r.Report.IsReadable).Select(r => r.Report).ToList();
+            var (added, grouped) = await News.IngestSearchReportsAsync(toAdd, _cts.Token);
+            var suffix = grouped > 0 ? $", {grouped} grouped" : string.Empty;
+            _worldwideIngestNote = added == 0 ? "Already in World News." : $"Added {added} {(added == 1 ? "report" : "reports")}{suffix}.";
+        }
+        catch (OperationCanceledException) { }
+        finally { _ingestingWorldwide = false; }
+    }
+
+    private async Task IngestWebAsync(IReadOnlyList<OllamaWebSearchResult> web)
+    {
+        if (_ingestingWeb) return;
+        _ingestingWeb = true;
+        _webIngestNote = null;
+        try
+        {
+            var now = DateTimeOffset.UtcNow;
+            var toAdd = web.Select(hit => new WorldArticle(
+                ArticleNormalizer.IdFor(hit.Url),
+                ArticleNormalizer.CanonicalUrl(hit.Url),
+                ArticleNormalizer.CleanTitle(hit.Title),
+                Host(hit.Url),
+                "English",
+                "International",
+                now,
+                "web-search",
+                Snippet: ArticleNormalizer.CleanSnippet(hit.Content, hit.Title))).ToList();
+            var (added, grouped) = await News.IngestSearchReportsAsync(toAdd, _cts.Token);
+            var suffix = grouped > 0 ? $", {grouped} grouped" : string.Empty;
+            _webIngestNote = added == 0 ? "Already in World News." : $"Added {added} {(added == 1 ? "report" : "reports")}{suffix}.";
+        }
+        catch (OperationCanceledException) { }
+        finally { _ingestingWeb = false; }
     }
 
     private Task SearchForAsync(string query)
@@ -587,6 +710,8 @@ else if (_result is { } result && (_source == "all" || _source == "world"))
         _similarTo = eventId;
         _source = "world";
         _wider = null;
+        _brief = null;
+        _briefError = null;
         Navigation.NavigateTo(Navigation.GetUriWithQueryParameters(new Dictionary<string, object?> { ["similar"] = eventId, ["q"] = null }), replace: true);
         await RunAsync(() => News.SimilarToAsync(eventId, _cts.Token));
     }

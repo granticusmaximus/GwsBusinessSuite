@@ -180,6 +180,20 @@ public static partial class OutletFeeds
         new("PolitiFact", "English", "United States", "https://www.politifact.com/rss/factchecks/", "factcheck"),
         new("Lead Stories", "English", "United States", "https://leadstories.com/atom.xml", "factcheck"),
         new("Full Fact", "English", "United Kingdom", "https://fullfact.org/feed/", "factcheck"),
+        // Cybersecurity & Threat Intelligence feeds
+        new("BleepingComputer", "English", "United States", "https://www.bleepingcomputer.com/feed/"),
+        new("The Record", "English", "United States", "https://therecord.media/feed"),
+        new("Krebs on Security", "English", "United States", "https://krebsonsecurity.com/feed/"),
+        new("SecurityWeek", "English", "United States", "https://www.securityweek.com/feed/"),
+        new("The Hacker News", "English", "United States", "https://feeds.feedburner.com/TheHackersNews"),
+        new("CISA Advisories", "English", "United States", "https://www.cisa.gov/cybersecurity-advisories/all.xml", "official"),
+        // Disasters, Science & Technology newsrooms
+        new("GDACS", "English", International, "https://www.gdacs.org/xml/rss.xml", "official"),
+        new("Nature News", "English", "United Kingdom", "https://www.nature.com/nature.rss"),
+        new("ScienceDaily", "English", "United States", "https://www.sciencedaily.com/rss/top/science.xml"),
+        new("Ars Technica", "English", "United States", "https://feeds.arstechnica.com/arstechnica/index"),
+        new("TechCrunch", "English", "United States", "https://techcrunch.com/feed/"),
+        new("MIT Technology Review", "English", "United States", "https://www.technologyreview.com/feed/"),
     ];
 
     // Bytes rather than a string, so the XML declaration picks the encoding (some feeds are
