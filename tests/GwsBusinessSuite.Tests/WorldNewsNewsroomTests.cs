@@ -225,15 +225,15 @@ public sealed class WorldNewsNewsroomTests
     {
         using var test = new WorldNewsTestStore();
         var now = WorldNewsTestStore.Now;
-        test.SeedEvent("s1", "old", "Old story", ["A", "B"], now.AddDays(-10));
+        test.SeedEvent("s1", "old", "Old story", ["A", "B"], now.AddDays(-35));
         test.SeedEvent("s2", "new", "New story", ["A", "B"], now.AddHours(-2));
-        // Age the old one past the window (SeedEvent stamps last_seen an hour ago).
+        // Age the old one past the 30-day vector window (SeedEvent stamps last_seen an hour ago).
         using (var connection = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={test.Path}"))
         {
             connection.Open();
             using var age = connection.CreateCommand();
             age.CommandText = "UPDATE events SET last_seen = $old WHERE id = 'old'; UPDATE articles SET seen_at = $old WHERE event_id = 'old'";
-            age.Parameters.AddWithValue("$old", now.AddDays(-10).ToUnixTimeSeconds());
+            age.Parameters.AddWithValue("$old", now.AddDays(-35).ToUnixTimeSeconds());
             age.ExecuteNonQuery();
         }
 

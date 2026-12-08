@@ -1194,7 +1194,7 @@ public sealed class WorldNewsKitTests : IDisposable
             .And.Contain("### Where they differ\n\n- **NHK** adds: shows the flooded metro.\n- No outlet names the districts worst hit.")
             .And.Contain("written by SentinelGPT (SentinelGPT on the Mac), 20-10-26 15:00, from the headlines and descriptions of 3 reports and 2 articles read in full")
             .And.Contain("## Coverage\n\n3 outlets in 2 languages (English, Japanese), from 2 countries (Japan, United Kingdom). First report: BBC, 20-10-26 11:00. Latest: NHK, 20-10-26 14:00.")
-            .And.Contain("| Outlet | 1 | 2 |\n| --- | :-: | :-: |\n| BBC | ● | ● |\n| Reuters | ● | ● |\n| NHK | ● | – |")
+            .And.Contain("| Outlet | 1 | 2 |\n| --- | :-: | :-: |\n| BBC (Independent) | ● | ● |\n| Reuters (Wire) | ● | ● |\n| NHK (Public) | ● | – |")
             .And.Contain("### NHK: Japan, Japanese, 1 report\n\nLeaves out: 64 people died. Adds: shows the flooded metro.")
             .And.Contain("[Istanbul floods: 64 dead](https://example.com/reuters) · 20-10-26 12:00");
         var order = new[] { "## The story", "## Agreement", "### What they agree on", "### Where they differ", "## Coverage", "### BBC:" }
@@ -1580,10 +1580,10 @@ public sealed class WorldNewsKitTests : IDisposable
         var prompt = EventAnalyzer.BuildPrompt(e, reports, excerpts, Format, maxChars: 4000);
 
         prompt.Length.Should().BeLessThanOrEqualTo(4000);
-        prompt.Should().StartWith("Event: Floods").And.Contain("### Outlet 4 (Somewhere, English").And.Contain("Article: The river burst its banks at dawn.");
+        prompt.Should().StartWith("Event: Floods").And.Contain("### Outlet 4 [Independent] (Somewhere, English").And.Contain("Article: The river burst its banks at dawn.");
         prompt.IndexOf("### Outlet 4", StringComparison.Ordinal).Should().BeLessThan(prompt.IndexOf("Other outlets' reports", StringComparison.Ordinal));
         prompt.Should().Contain("(Somewhere, Spanish)", "languages take turns, so Spanish is heard even when everything doesn't fit");
-        prompt.Should().NotContain("- Outlet 4 (", "an outlet whose article was read isn't listed twice");
+        prompt.Should().NotContain("- Outlet 4 [", "an outlet whose article was read isn't listed twice");
 
         var due = new EventAnalysis("e1", "c", "s", [], [], "m", 30, 1, Now);
         EventAnalyzer.IsDue(null, e).Should().BeTrue();
