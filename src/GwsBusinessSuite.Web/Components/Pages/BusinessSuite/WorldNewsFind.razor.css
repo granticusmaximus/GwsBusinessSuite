@@ -10,10 +10,10 @@
     background: var(--gws-neu-surface);
     box-shadow: var(--gws-neu-inset-shadow);
 }
-.find-bar > .bi { color: var(--gws-text-soft); }
+.find-bar > .bi { color: var(--gws-text-soft); flex-shrink: 0; }
 .find-input { flex: 1 1 auto; min-width: 0; border: 0; background: transparent; box-shadow: none; }
 .find-input:focus { box-shadow: none; background: transparent; }
-.find-bar .btn { border-radius: var(--gws-radius-xs); }
+.find-bar .btn { flex: 0 0 auto; white-space: nowrap; border-radius: var(--gws-radius-xs); }
 .find-options { display: flex; flex-wrap: wrap; gap: 4px 16px; }
 .find-refine { margin-bottom: 1rem; padding: 0 1rem; border: 1px solid var(--gws-panel-border); border-radius: var(--gws-radius-sm); background: var(--gws-neu-raised); }
 .find-refine > summary, .find-source > summary { cursor: pointer; padding: .65rem 0; }
