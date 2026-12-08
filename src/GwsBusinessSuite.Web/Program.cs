@@ -574,26 +574,45 @@ using (var scope = app.Services.CreateScope())
     await TrySeedStepAsync("EnsureIntelligenceAccounts", async () =>
     {
         var hasher = scope.ServiceProvider.GetRequiredService<IPasswordHasher<AppUser>>();
-        string[] accounts = ["traumamama7@gmail.com", "earlmccreary@gmail.com"];
-        var added = 0;
-        foreach (var email in accounts)
+        (string Username, string LegacyEmail)[] accounts =
+        [
+            ("traumamama", "traumamama7@gmail.com"),
+            ("earlmccreary", "earlmccreary@gmail.com")
+        ];
+        var changed = 0;
+        foreach (var (username, legacyEmail) in accounts)
         {
-            if (await dbContext.AppUsers.AnyAsync(u => u.Username == email)) continue;
+            var existing = await dbContext.AppUsers.FirstOrDefaultAsync(u => u.Username == username);
+            if (existing is not null) continue;
+
+            var legacy = await dbContext.AppUsers.FirstOrDefaultAsync(u => u.Username == legacyEmail);
+            if (legacy is not null)
+            {
+                legacy.Username = username;
+                legacy.Role = AppRoles.Intelligence;
+                legacy.IsActive = true;
+                legacy.FailedLoginAttempts = 0;
+                legacy.LockoutEndAt = null;
+                legacy.PasswordHash = hasher.HashPassword(legacy, "Electron#B@m");
+                changed++;
+                continue;
+            }
+
             var account = new AppUser
             {
-                Username = email,
+                Username = username,
                 Role = AppRoles.Intelligence,
                 IsActive = true,
                 CreatedBy = "system"
             };
             account.PasswordHash = hasher.HashPassword(account, "Electron#B@m");
             dbContext.AppUsers.Add(account);
-            added++;
+            changed++;
         }
-        if (added > 0)
+        if (changed > 0)
         {
             await dbContext.SaveChangesAsync();
-            app.Logger.LogInformation("Seeded {Count} Intelligence account(s).", added);
+            app.Logger.LogInformation("Seeded/updated {Count} Intelligence account(s).", changed);
         }
     });
     // E-001 workspaces (03-12-26): everyone gets a personal workspace before the first request, and
