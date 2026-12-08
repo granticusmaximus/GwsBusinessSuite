@@ -249,17 +249,22 @@ public sealed class WorldNewsPipeline(WorldNewsStore store, HttpClient http, Gde
             while (options.EmbedElsewhere?.Invoke() != true && embedded < options.MaxEmbedPerCycle
                    && (batch = store.RecentArticlesToEmbed(Math.Min(options.EmbedBatchSize, options.MaxEmbedPerCycle - embedded), embedSince)).Count > 0)
             {
+                // Wire syndication often produces identical headlines in the same batch; embed each
+                // distinct title once and reuse its vector across matching articles.
+                var distinctTitles = batch.Select(a => a.Title).Distinct(StringComparer.Ordinal).ToList();
                 IReadOnlyList<float[]> vectors;
                 var slot = options.EmbedSlot is null ? null : await options.EmbedSlot(ct);
                 try
                 {
-                    vectors = await ollama.EmbedAsync(options.EmbeddingModel, batch.Select(a => a.Title).ToList(), ct);
+                    vectors = await ollama.EmbedAsync(options.EmbeddingModel, distinctTitles, ct);
                 }
                 finally
                 {
                     if (slot is not null) await slot.DisposeAsync();
                 }
-                store.SaveEmbeddings(batch.Select((a, i) => (a.Id, vectors[i])).ToList());
+                var byTitle = new Dictionary<string, float[]>(distinctTitles.Count, StringComparer.Ordinal);
+                for (var i = 0; i < distinctTitles.Count; i++) byTitle[distinctTitles[i]] = vectors[i];
+                store.SaveEmbeddings(batch.Select(a => (a.Id, byTitle[a.Title])).ToList());
                 embedded += batch.Count;
             }
         }

@@ -892,6 +892,36 @@ public sealed class WorldNewsKitTests : IDisposable
         store.TopEvents(Now.AddDays(-2), 5).Select(e => e.ArticleCount).Should().Equal(2, 1);
     }
 
+    [Fact]
+    public async Task Pipeline_ShouldDeduplicateIdenticalHeadlines_WhenEmbedding()
+    {
+        var store = new WorldNewsStore(_dbPath);
+        store.AddArticles([
+            Article("wire-1", "Shared wire headline", "English", Now.AddMinutes(-5)) with { Outlet = "Outlet A" },
+            Article("wire-2", "Shared wire headline", "English", Now.AddMinutes(-3)) with { Outlet = "Outlet B" },
+            Article("other", "Different local headline", "English", Now.AddMinutes(-1)) with { Outlet = "Outlet C" },
+        ]);
+        var embeddedInputs = new List<string>();
+        var handler = new FakeHttp(request =>
+        {
+            using var body = JsonDocument.Parse(request.Content!.ReadAsStringAsync().Result);
+            var inputs = body.RootElement.GetProperty("input").EnumerateArray().Select(t => t.GetString()!).ToList();
+            embeddedInputs.AddRange(inputs);
+            var vectors = inputs.Select(t => t.Contains("Shared") ? new[] { 1f, 0f } : new[] { 0f, 1f });
+            return (HttpStatusCode.OK, JsonSerializer.Serialize(new { embeddings = vectors }));
+        });
+        var http = new HttpClient(handler);
+        var pipeline = new WorldNewsPipeline(store, http, new GdeltDocClient(http, new ManualTime(Now)),
+            new OllamaClient(new Uri("http://localhost:11434/"), http), new ManualTime(Now),
+            new WorldNewsOptions { Editions = [], Outlets = [] });
+
+        var report = await pipeline.RunCycleAsync(CancellationToken.None);
+
+        embeddedInputs.Should().Equal("Different local headline", "Shared wire headline");
+        report.Embedded.Should().Be(3);
+        store.TopEvents(Now.AddDays(-1), 5).Select(e => e.ArticleCount).Should().Equal(2, 1);
+    }
+
     // Shapes taken from the live feeds (21-10-26): an RSS 2.0 item with HTML in a CDATA
     // description and a "+0300" date, one with no link, one dated in the future.
     private const string OutletRss = """
