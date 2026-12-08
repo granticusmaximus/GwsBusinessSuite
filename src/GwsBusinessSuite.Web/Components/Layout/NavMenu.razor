@@ -25,7 +25,10 @@
             </button>
         }
         <div class="gws-rail-bottom">
-            <RailShortcuts @rendermode="InteractiveServer" />
+            @if (!IsIntelligence)
+            {
+                <RailShortcuts @rendermode="InteractiveServer" />
+            }
             @if (IsAdmin)
             {
                 <NavLink class="gws-rail-item" href="admin/settings" title="Settings">
@@ -41,6 +44,8 @@
            tabs (AdminApps). An app's entry shows when its tabs include one this person can open, and
            opens the first such tab. Section keys stay as they were (app.js and the Sentinel window
            use them); only the labels changed. *@
+        @if (!IsIntelligence)
+        {
         <section class="gws-workspace" id="gws-ws-home" data-workspace="home" data-workspace-label="Home"
                  aria-label="Home" hidden="@(!IsWorkspace("home"))">
             <h2 class="gws-workspace-title">Home</h2>
@@ -80,6 +85,7 @@
                     <span class="gws-nav-link-copy"><span>Community</span><small>@AdminApps.Community.Description</small></span>
                 </a>
         </section>
+        }
 
         @if (IsAdmin)
         {
@@ -95,25 +101,33 @@
                     <span class="gws-nav-link-copy"><span>Boards</span><small>Kanban and sprints</small></span>
                 </NavLink>
             </section>
+        }
 
+        @if (IsAdmin || IsIntelligence)
+        {
             <section class="gws-workspace" id="gws-ws-intelligence" data-workspace="intelligence" data-workspace-label="Intelligence"
                      aria-label="Intelligence" hidden="@(!IsWorkspace("intelligence"))">
                 <h2 class="gws-workspace-title">Intelligence</h2>
-                <a class="@AppLinkClass(AdminApps.News)" href="@AdminApps.News.HrefFor(_audience)" aria-current="@AppCurrent(AdminApps.News)" title="News">
+                <a class="@AppLinkClass(AdminApps.News)" href="@AdminApps.News.HrefFor(_audience)" aria-current="@AppCurrent(AdminApps.News)" title="@(IsIntelligence ? "World News" : "News")">
                     <i class="bi @AdminApps.News.Icon" aria-hidden="true"></i>
-                    <span class="gws-nav-link-copy"><span>News</span><small>World, watched topics and civic</small></span>
+                    <span class="gws-nav-link-copy"><span>@(IsIntelligence ? "World News" : "News")</span><small>@(IsIntelligence ? "Every story, every language, grouped" : "World, watched topics and civic")</small></span>
                 </a>
                 <NavLink class="gws-nav-link" href="admin/osint" title="Overwatch" data-enhance-nav="false">
                     <i class="bi bi-globe2" aria-hidden="true"></i>
                     <span class="gws-nav-link-copy"><span>Overwatch</span><small>Live public cameras + weather</small></span>
                 </NavLink>
-                <NavLink class="gws-nav-link" href="admin/threat-intel" title="Threat Intelligence">
-                    <i class="bi bi-shield-exclamation" aria-hidden="true"></i>
-                    <span class="gws-nav-link-copy"><span>Threat Intelligence</span><small>Exploited CVEs, malware, breaches, lookups</small></span>
-                </NavLink>
+                @if (IsAdmin)
+                {
+                    <NavLink class="gws-nav-link" href="admin/threat-intel" title="Threat Intelligence">
+                        <i class="bi bi-shield-exclamation" aria-hidden="true"></i>
+                        <span class="gws-nav-link-copy"><span>Threat Intelligence</span><small>Exploited CVEs, malware, breaches, lookups</small></span>
+                    </NavLink>
+                }
             </section>
         }
 
+        @if (!IsIntelligence)
+        {
         <section class="gws-workspace" id="gws-ws-content" data-workspace="content" data-workspace-label="Publishing"
                  aria-label="Publishing" hidden="@(!IsWorkspace("content"))">
             <h2 class="gws-workspace-title">Publishing</h2>
@@ -192,6 +206,7 @@
                 </NavLink>
             }
         </section>
+        }
 
         @if (IsAdmin)
         {
@@ -340,8 +355,10 @@
 
         // A page in a workspace this role can't see (reached by its address) shows Home instead.
         var workspace = NavMenuGroups.WorkspaceFor(Navigation.ToBaseRelativePath(Navigation.Uri));
-        _workspace = VisibleWorkspaces.Contains(workspace) ? workspace.Key : NavMenuGroups.Home.Key;
-        if (state.User.Identity?.IsAuthenticated != true) return;
+        _workspace = VisibleWorkspaces.Contains(workspace)
+            ? workspace.Key
+            : (IsIntelligence ? "intelligence" : NavMenuGroups.Home.Key);
+        if (state.User.Identity?.IsAuthenticated != true || IsIntelligence) return;
 
         var summary = await SummaryService.GetAsync(IsAdmin);
         _pendingCommentCount = summary.PendingComments;
@@ -352,9 +369,11 @@
         _unreadFormSubmissionCount = summary.UnreadFormSubmissions;
     }
 
-    // Non-admins see Home and the Publishing pages their role can use, as before the rail.
+    // Non-admins see Home and the Publishing pages their role can use; Intelligence users see only Intelligence.
     private IEnumerable<NavWorkspace> VisibleWorkspaces =>
-        NavMenuGroups.Workspaces.Where(workspace => !workspace.AdminOnly || IsAdmin);
+        IsIntelligence
+            ? NavMenuGroups.Workspaces.Where(workspace => workspace.Key == "intelligence")
+            : NavMenuGroups.Workspaces.Where(workspace => !workspace.AdminOnly || IsAdmin);
 
     private bool IsWorkspace(string key) => _workspace == key;
 
@@ -366,5 +385,6 @@
         app.Contains(Navigation.ToBaseRelativePath(Navigation.Uri)) ? "page" : null;
 
     private bool IsAdmin => _audience.Role == AppRoles.Admin;
+    private bool IsIntelligence => _audience.Role == AppRoles.Intelligence;
     private bool IsContributorOrAbove => _audience.Role is AppRoles.Admin or AppRoles.Contributor;
 }

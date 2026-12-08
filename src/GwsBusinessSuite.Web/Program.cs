@@ -219,10 +219,13 @@ builder.Services.AddAuthentication(options =>
 builder.Services.AddAuthorization(options =>
 {
     options.AddPolicy("PortalAccess", policy =>
-        policy.RequireAuthenticatedUser().RequireRole(AppRoles.All));
+        policy.RequireAuthenticatedUser().RequireRole(AppRoles.Portal));
 
     options.AddPolicy("AdminOnly", policy =>
         policy.RequireAuthenticatedUser().RequireRole(AppRoles.Admin));
+
+    options.AddPolicy("IntelligenceAccess", policy =>
+        policy.RequireAuthenticatedUser().RequireRole(AppRoles.Admin, AppRoles.Intelligence));
 
     options.AddPolicy("ContentAccess", policy =>
         policy.RequireAuthenticatedUser().RequireRole(AppRoles.Admin, AppRoles.Author, AppRoles.Contributor));
@@ -568,6 +571,31 @@ using (var scope = app.Services.CreateScope())
             }
         }
     });
+    await TrySeedStepAsync("EnsureIntelligenceAccounts", async () =>
+    {
+        var hasher = scope.ServiceProvider.GetRequiredService<IPasswordHasher<AppUser>>();
+        string[] accounts = ["traumamama7@gmail.com", "earlmccreary@gmail.com"];
+        var added = 0;
+        foreach (var email in accounts)
+        {
+            if (await dbContext.AppUsers.AnyAsync(u => u.Username == email)) continue;
+            var account = new AppUser
+            {
+                Username = email,
+                Role = AppRoles.Intelligence,
+                IsActive = true,
+                CreatedBy = "system"
+            };
+            account.PasswordHash = hasher.HashPassword(account, "Electron#B@m");
+            dbContext.AppUsers.Add(account);
+            added++;
+        }
+        if (added > 0)
+        {
+            await dbContext.SaveChangesAsync();
+            app.Logger.LogInformation("Seeded {Count} Intelligence account(s).", added);
+        }
+    });
     // E-001 workspaces (03-12-26): everyone gets a personal workspace before the first request, and
     // whoever their content is already shared with joins it as a member, so no share stops working.
     await TrySeedStepAsync("EnsureSentinelPersonalWorkspaces", async () =>
@@ -909,7 +937,7 @@ app.MapGet("/admin/overwatch/notes/{noteId:guid}/media/{mediaId:guid}", async (
     httpContext.Response.Headers["X-Content-Type-Options"] = "nosniff";
     return Results.File(file.Content, file.ContentType, enableRangeProcessing: true);
 })
-    .RequireAuthorization("AdminOnly");
+    .RequireAuthorization("IntelligenceAccess");
 
 // Case report downloads (04-12-26): PDF, CSV or JSON, masked on request; only the case's owner.
 app.MapGet("/admin/threat-intel/cases/{caseId:guid}/report.{format}", async (
@@ -1232,7 +1260,7 @@ app.MapGet("/admin/world-news/events/{eventId}/document.pdf", (string eventId, G
     news.DocumentPdf(eventId) is { } document
         ? Results.File(document.Pdf, "application/pdf", document.FileName)
         : Results.NotFound())
-    .RequireAuthorization("AdminOnly")
+    .RequireAuthorization("IntelligenceAccess")
     .RequireRateLimiting("public-read");
 
 app.MapWorldNewsSharedPdf();
@@ -1247,7 +1275,7 @@ app.MapGet("/admin/field-kit/{areaId:guid}", async (Guid areaId, HttpContext htt
     httpContext.Response.Headers.CacheControl = "no-store";
     return Results.Content(page, "text/html; charset=utf-8");
 })
-    .RequireAuthorization("AdminOnly");
+    .RequireAuthorization("IntelligenceAccess");
 
 // A note written in the field kit, sent once there's signal. The custom header can't be sent by a
 // cross-site form, so this only accepts the kit's own script.
@@ -1261,7 +1289,7 @@ app.MapPost("/admin/api/field-kit/{areaId:guid}/notes", async (Guid areaId, Fiel
     await kits.AddNoteAsync(httpContext.User.Identity?.Name ?? string.Empty, note.Title.Trim(), note.Body, note.Latitude, note.Longitude, cancellationToken);
     return Results.Ok();
 })
-    .RequireAuthorization("AdminOnly")
+    .RequireAuthorization("IntelligenceAccess")
     .RequireRateLimiting("admin-mutation");
 
 app.MapGet("/admin/world-news/events/{eventId}/dossier.pdf", async (string eventId, HttpContext httpContext,
@@ -1285,7 +1313,7 @@ app.MapGet("/admin/world-news/events/{eventId}/dossier.pdf", async (string event
         return Results.NotFound();
     }
 })
-    .RequireAuthorization("AdminOnly")
+    .RequireAuthorization("IntelligenceAccess")
     .RequireRateLimiting("public-read");
 
 // Web Push for the installed app (PWA phase 2, 07-11-26): js/push.js turns it on per device from
@@ -1369,7 +1397,7 @@ app.MapGet("/admin/api/shortcuts", async (
     var username = httpContext.User.Identity?.Name ?? string.Empty;
     return Results.Json(await shortcuts.ListAsync(username, cancellationToken));
 })
-    .RequireAuthorization()
+    .RequireAuthorization("PortalAccess")
     .RequireRateLimiting("public-read");
 
 app.MapGet("/admin/api/suite-search", async (
@@ -1383,7 +1411,7 @@ app.MapGet("/admin/api/suite-search", async (
     return Results.Json(GwsBusinessSuite.Application.SuiteSearch.SuiteSearchVisibility.For(
         results, httpContext.User.IsInRole(GwsBusinessSuite.Domain.Entities.AppRoles.Admin)));
 })
-    .RequireAuthorization()
+    .RequireAuthorization("PortalAccess")
     .RequireRateLimiting("public-read");
 
 // SentinelGPT in ⌘K (tech-forward T1b): a plain-language request ("unpaid invoices for Dana")
@@ -1685,7 +1713,7 @@ app.MapPost("/admin/api/native/agent/chat-jobs/{id:guid}", (Guid id, NativeAgent
 // agent runs on the server as for the side panel and thinks on that Mac through the relay above.
 static GwsBusinessSuite.Application.SentinelAgent.SentinelAgentUser? NativeAgentUser(HttpContext httpContext) =>
     httpContext.Request.Headers.TryGetValue("X-GWS-Native", out var marker) && marker == "1" && httpContext.User.Identity?.Name is { Length: > 0 } name
-        ? new GwsBusinessSuite.Application.SentinelAgent.SentinelAgentUser(name, AppRoles.All.Where(httpContext.User.IsInRole).ToList())
+        ? new GwsBusinessSuite.Application.SentinelAgent.SentinelAgentUser(name, AppRoles.Portal.Where(httpContext.User.IsInRole).ToList())
         : null;
 
 app.MapPost("/admin/api/native/agent/turns", (NativeAgentTurnRequest request, HttpContext httpContext,
@@ -2075,7 +2103,7 @@ app.MapGet("/admin/api/overwatch/camera-keyframes", (
     var image = username is null ? null : frames.ReadKeyframe(username, camera, captured, time.GetUtcNow());
     return image is not null && GwsBusinessSuite.Infrastructure.Services.CameraWatchFrameStore.KeyframeContentType(image) is { } contentType
         ? Results.Bytes(image, contentType) : Results.NotFound();
-}).RequireAuthorization("AdminOnly");
+}).RequireAuthorization("IntelligenceAccess");
 
 // Country outlines for Overwatch's World News shading (Natural Earth 1:110m, embedded). Static, so
 // the browser keeps it for a day.
@@ -2084,7 +2112,7 @@ app.MapGet("/admin/api/world-news/countries.geojson", (HttpContext httpContext) 
     httpContext.Response.Headers.CacheControl = "private, max-age=86400";
     return Results.Text(GwsBusinessSuite.Infrastructure.Services.WorldNewsPlaces.OutlinesJson, "application/geo+json");
 })
-    .RequireAuthorization("AdminOnly");
+    .RequireAuthorization("IntelligenceAccess");
 
 // The before/after frames of a camera-watch detection (the owner's own alerts only).
 // Overwatch incident report PDF: ?source=&id=&lat=&lon= for an incident on the map, or
@@ -2117,7 +2145,7 @@ app.MapGet("/admin/api/overwatch/incident-report", async (
     var pdf = GwsBusinessSuite.Infrastructure.Services.IncidentReportService.Render(data);
     return Results.File(pdf, "application/pdf", GwsBusinessSuite.Infrastructure.Services.IncidentReportService.FileName(data));
 })
-    .RequireAuthorization("AdminOnly");
+    .RequireAuthorization("IntelligenceAccess");
 
 app.MapGet("/admin/api/overwatch/detections/{alertId:guid}/{which}", async (
     Guid alertId,
@@ -2132,7 +2160,7 @@ app.MapGet("/admin/api/overwatch/detections/{alertId:guid}/{which}", async (
     var frame = frames.ReadAlertFrame(alertId, which);
     return frame is null ? Results.NotFound() : Results.File(frame, "image/jpeg");
 })
-    .RequireAuthorization("AdminOnly");
+    .RequireAuthorization("IntelligenceAccess");
 
 // The Mac app's screen capture: a contact read from captured text (e.g. an email signature).
 // Matched by email first, so capturing someone already in the CRM opens them instead of
@@ -2236,7 +2264,9 @@ app.MapPost("/auth/login", async (
         SecurityAuditCategories.Authentication, "PasswordLogin", SecurityAuditOutcomes.Succeeded,
         TargetType: "AppUser", TargetId: user.Id.ToString(),
         NetworkAddress: httpContext.Connection.RemoteIpAddress?.ToString(), ActorUsername: user.Username));
-    return Results.LocalRedirect(safeReturn);
+    var postLoginReturn = PortalNavigation.ResolvePostLoginPath(
+        returnUrl, StandaloneWorkspaceRequest.GetWorkspace(httpContext), user.Role);
+    return Results.LocalRedirect(postLoginReturn);
 }).AllowAnonymous().RequireRateLimiting("login");
 
 // A provisioned Mac presents its device credential alongside the same username and password.
@@ -3697,7 +3727,7 @@ app.MapGet("/admin/api/cms/{siteSlug}/export.zip", async (
     memoryStream.Position = 0;
     var fileName = $"{siteSlug}-export.zip";
     return Results.File(memoryStream.ToArray(), "application/zip", fileName);
-}).RequireAuthorization();
+}).RequireAuthorization("PortalAccess");
 
 // Decodes and serves a base64-stored media library asset, mirroring the /og-image pattern.
 // Overwatch time-lapse frames (favorited cameras, captured by the health sweep). AdminOnly like the
@@ -3715,7 +3745,7 @@ app.MapGet("/admin/api/overwatch/terrain/{z:int}/{x:int}/{y:int}", async (int z,
     if (!response.IsSuccessStatusCode || response.Content.Headers.ContentType?.MediaType != "image/png") return Results.NotFound();
     context.Response.Headers.CacheControl = "private, max-age=2592000";
     return Results.File(await response.Content.ReadAsByteArrayAsync(cancellationToken), "image/png");
-}).RequireAuthorization("AdminOnly");
+}).RequireAuthorization("IntelligenceAccess");
 
 // Overwatch's own street view: one 360° panorama picture, fetched from Panoramax (or Mapillary, with
 // its token) by the server so any token stays here. Same-origin, so the WebGL viewer can use it as a texture.
@@ -3730,7 +3760,7 @@ app.MapGet("/admin/api/overwatch/streetview/{panoramaId}", async (
     if (image is not { } found) return Results.NotFound();
     context.Response.Headers.CacheControl = "private, max-age=86400";
     return Results.File(found.Content, found.ContentType);
-}).RequireAuthorization("AdminOnly");
+}).RequireAuthorization("IntelligenceAccess");
 
 // Overwatch live flow: TomTom's traffic tiles, fetched by the server so the key stays here, and
 // shared for 2 minutes. A tile TomTom can't give (or once today's allowance is spent) comes back
@@ -3744,7 +3774,7 @@ app.MapGet("/admin/api/overwatch/traffic-flow/{z:int}/{x:int}/{y:int}", async (
     var tile = await tomTom.GetFlowTileAsync(z, x, y, cancellationToken);
     context.Response.Headers.CacheControl = tile is null ? "no-store" : "private, max-age=120";
     return Results.File(tile ?? GwsBusinessSuite.Application.RoadTraffic.TomTomTrafficService.EmptyTile, "image/png");
-}).RequireAuthorization("AdminOnly");
+}).RequireAuthorization("IntelligenceAccess");
 
 app.MapGet("/admin/api/overwatch/timelapse/{cameraId}/{fileName}", async (
     string cameraId, string fileName, GwsBusinessSuite.Application.CameraIntel.CameraTimelapseStore store, CancellationToken cancellationToken) =>
@@ -3760,7 +3790,7 @@ app.MapGet("/admin/api/overwatch/timelapse/{cameraId}/{fileName}", async (
         _ => null
     };
     return contentType is null ? Results.NotFound() : Results.Bytes(bytes, contentType);
-}).RequireAuthorization("AdminOnly");
+}).RequireAuthorization("IntelligenceAccess");
 
 // ?w=640 serves a smaller copy (see MediaImageSizes) and browsers that accept WebP get WebP, so
 // public pages can use srcset (MediaSrcset) without shipping full-size originals to phones.
@@ -4045,7 +4075,7 @@ app.MapPost("/admin/api/articles/publish-draft/{draftId:guid}", async (
     {
         return Results.BadRequest(new { error = ex.Message });
     }
-}).RequireAuthorization().RequireRateLimiting("admin-mutation");
+}).RequireAuthorization("ContentAccess").RequireRateLimiting("admin-mutation");
 
 // Admin: issue a CSRF token for the mutation endpoints below. Callers must fetch this
 // first and echo the returned token back via the X-CSRF-TOKEN header.
@@ -4053,7 +4083,7 @@ app.MapGet("/admin/api/antiforgery-token", (HttpContext httpContext, IAntiforger
 {
     var tokens = antiforgery.GetAndStoreTokens(httpContext);
     return Results.Ok(new { token = tokens.RequestToken });
-}).RequireAuthorization().RequireRateLimiting("public-read");
+}).RequireAuthorization("ContentAccess").RequireRateLimiting("public-read");
 
 // Admin: list all articles (any status)
 app.MapGet("/admin/api/articles", async (IDbContextFactory<ApplicationDbContext> dbFactory) =>
@@ -4069,7 +4099,7 @@ app.MapGet("/admin/api/articles", async (IDbContextFactory<ApplicationDbContext>
         })
         .ToList();
     return Results.Ok(articles);
-}).RequireAuthorization().RequireRateLimiting("public-read");
+}).RequireAuthorization("ContentAccess").RequireRateLimiting("public-read");
 
 // Admin: get a single article for editing
 app.MapGet("/admin/api/articles/{id:guid}", async (Guid id, IDbContextFactory<ApplicationDbContext> dbFactory) =>
@@ -4077,7 +4107,7 @@ app.MapGet("/admin/api/articles/{id:guid}", async (Guid id, IDbContextFactory<Ap
     await using var db = await dbFactory.CreateDbContextAsync();
     var article = await db.Articles.FindAsync(id);
     return article is null ? Results.NotFound() : Results.Ok(article);
-}).RequireAuthorization().RequireRateLimiting("public-read");
+}).RequireAuthorization("ContentAccess").RequireRateLimiting("public-read");
 
 // Admin: create a new manual article draft
 app.MapPost("/admin/api/articles", async (
@@ -4112,7 +4142,7 @@ app.MapPost("/admin/api/articles", async (
     db.Articles.Add(article);
     await db.SaveChangesAsync();
     return Results.Created($"/admin/api/articles/{article.Id}", new { article.Id, article.Slug });
-}).RequireAuthorization().RequireRateLimiting("admin-mutation");
+}).RequireAuthorization("ContentAccess").RequireRateLimiting("admin-mutation");
 
 // Admin: update an existing article
 app.MapPut("/admin/api/articles/{id:guid}", async (
@@ -4147,7 +4177,7 @@ app.MapPut("/admin/api/articles/{id:guid}", async (
 
     await db.SaveChangesAsync();
     return Results.Ok(new { article.Id, article.Slug, article.Status });
-}).RequireAuthorization().RequireRateLimiting("admin-mutation");
+}).RequireAuthorization("ContentAccess").RequireRateLimiting("admin-mutation");
 
 // Admin: publish an article (sets Status=Published, stamps PublishedAt if not already set)
 app.MapPost("/admin/api/articles/{id:guid}/publish", async (
@@ -4170,7 +4200,7 @@ app.MapPost("/admin/api/articles/{id:guid}/publish", async (
     article.UpdatedBy   = performedBy;
     await db.SaveChangesAsync();
     return Results.Ok(new { article.Id, article.Slug, article.Status, article.PublishedAt });
-}).RequireAuthorization().RequireRateLimiting("admin-mutation");
+}).RequireAuthorization("ContentAccess").RequireRateLimiting("admin-mutation");
 
 // Admin: unpublish an article (back to Draft)
 app.MapPost("/admin/api/articles/{id:guid}/unpublish", async (
@@ -4192,7 +4222,7 @@ app.MapPost("/admin/api/articles/{id:guid}/unpublish", async (
     article.UpdatedBy = performedBy;
     await db.SaveChangesAsync();
     return Results.Ok(new { article.Id, article.Slug, article.Status });
-}).RequireAuthorization().RequireRateLimiting("admin-mutation");
+}).RequireAuthorization("ContentAccess").RequireRateLimiting("admin-mutation");
 
 // Admin: delete a draft article (published articles must be unpublished first)
 app.MapDelete("/admin/api/articles/{id:guid}", async (
@@ -4212,7 +4242,7 @@ app.MapDelete("/admin/api/articles/{id:guid}", async (
     db.Articles.Remove(article);
     await db.SaveChangesAsync();
     return Results.NoContent();
-}).RequireAuthorization().RequireRateLimiting("admin-mutation");
+}).RequireAuthorization("ContentAccess").RequireRateLimiting("admin-mutation");
 
 app.MapStaticAssets().AllowAnonymous();
 // See BlazorCircuitAuthorizationBypassHandler for why the shared /_blazor circuit endpoint needs

@@ -1,6 +1,6 @@
 @page "/admin/world-news"
 @rendermode InteractiveServer
-@attribute [Authorize(Policy = "AdminOnly")]
+@attribute [Authorize(Policy = "IntelligenceAccess")]
 @implements IAsyncDisposable
 @using GwsBusinessSuite.Application.Abstractions
 @using GwsBusinessSuite.Infrastructure.Services

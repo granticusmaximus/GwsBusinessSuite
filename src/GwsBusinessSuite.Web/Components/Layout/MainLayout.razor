@@ -45,12 +45,15 @@
                         </div>
                     </div>
                     <div class="gws-admin-bar-actions">
-                        <button type="button" class="gws-command-trigger" data-gws-command-open
-                                aria-label="Search the admin portal" aria-haspopup="dialog">
-                            <i class="bi bi-search" aria-hidden="true"></i>
-                            <span>Search</span>
-                            <kbd>⌘K</kbd>
-                        </button>
+                        @if (!IsIntelligence(authState.User))
+                        {
+                            <button type="button" class="gws-command-trigger" data-gws-command-open
+                                    aria-label="Search the admin portal" aria-haspopup="dialog">
+                                <i class="bi bi-search" aria-hidden="true"></i>
+                                <span>Search</span>
+                                <kbd>⌘K</kbd>
+                            </button>
+                        }
                         <button type="button" class="gws-theme-toggle" data-gws-theme-toggle
                                 title="Switch between light and dark theme" aria-label="Switch between light and dark theme">
                             <i class="bi bi-moon-stars gws-theme-icon-dark" aria-hidden="true"></i>
@@ -60,7 +63,10 @@
                                 title="High contrast" aria-label="High contrast">
                             <i class="bi bi-circle-half" aria-hidden="true"></i>
                         </button>
-                        <AssistantPanel @rendermode="InteractiveServer" />
+                        @if (!IsIntelligence(authState.User))
+                        {
+                            <AssistantPanel @rendermode="InteractiveServer" />
+                        }
                         <NotificationBell @rendermode="InteractiveServer" />
                         <details class="gws-account-menu">
                             <summary aria-label="Open account menu">
@@ -77,7 +83,10 @@
                                 {
                                     <a href="/admin/settings"><i class="bi bi-gear" aria-hidden="true"></i> Settings</a>
                                 }
-                                <a href="/admin/account/page-lock"><i class="bi bi-lock" aria-hidden="true"></i> Sentinel page lock</a>
+                                @if (!IsIntelligence(authState.User))
+                                {
+                                    <a href="/admin/account/page-lock"><i class="bi bi-lock" aria-hidden="true"></i> Sentinel page lock</a>
+                                }
                                 <DensityToggle Compact="_compact" @rendermode="InteractiveServer" />
                                 <a href="/auth/logout"><i class="bi bi-box-arrow-right" aria-hidden="true"></i> Sign out</a>
                             </div>
@@ -104,7 +113,7 @@
                     {
                         <DensityOffer @rendermode="InteractiveServer" />
                     }
-                    @if (ShowSuiteChrome)
+                    @if (ShowSuiteChrome && !IsIntelligence(authState.User))
                     {
                         @* The status strip (tech-forward T4): the live connection, automation jobs running,
                            SentinelGPT and the build, filled in by app.js (gwsStatusStrip) from
@@ -135,19 +144,35 @@
                    sheet, Search opens ⌘K, SentinelGPT opens the assistant panel. app.js handles all
                    three, so they work on static and interactive pages alike. *@
                 <nav class="gws-bottom-bar" aria-label="Quick navigation">
-                    <NavLink class="gws-bottom-bar-item" href="admin" Match="NavLinkMatch.All">
-                        <i class="bi bi-house-door-fill" aria-hidden="true"></i><span>Home</span>
-                    </NavLink>
-                    <button type="button" class="gws-bottom-bar-item" data-gws-nav-toggle
-                            aria-controls="gws-sidebar" aria-expanded="false">
-                        <i class="bi bi-list" aria-hidden="true"></i><span>Menu</span>
-                    </button>
-                    <button type="button" class="gws-bottom-bar-item" data-gws-command-open aria-haspopup="dialog">
-                        <i class="bi bi-search" aria-hidden="true"></i><span>Search</span>
-                    </button>
-                    <button type="button" class="gws-bottom-bar-item" data-gws-assistant-open>
-                        <i class="bi bi-stars" aria-hidden="true"></i><span>SentinelGPT</span>
-                    </button>
+                    @if (IsIntelligence(authState.User))
+                    {
+                        <NavLink class="gws-bottom-bar-item" href="admin/world-news">
+                            <i class="bi bi-globe-europe-africa" aria-hidden="true"></i><span>World News</span>
+                        </NavLink>
+                        <button type="button" class="gws-bottom-bar-item" data-gws-nav-toggle
+                                aria-controls="gws-sidebar" aria-expanded="false">
+                            <i class="bi bi-list" aria-hidden="true"></i><span>Menu</span>
+                        </button>
+                        <NavLink class="gws-bottom-bar-item" href="admin/osint" data-enhance-nav="false">
+                            <i class="bi bi-globe2" aria-hidden="true"></i><span>Overwatch</span>
+                        </NavLink>
+                    }
+                    else
+                    {
+                        <NavLink class="gws-bottom-bar-item" href="admin" Match="NavLinkMatch.All">
+                            <i class="bi bi-house-door-fill" aria-hidden="true"></i><span>Home</span>
+                        </NavLink>
+                        <button type="button" class="gws-bottom-bar-item" data-gws-nav-toggle
+                                aria-controls="gws-sidebar" aria-expanded="false">
+                            <i class="bi bi-list" aria-hidden="true"></i><span>Menu</span>
+                        </button>
+                        <button type="button" class="gws-bottom-bar-item" data-gws-command-open aria-haspopup="dialog">
+                            <i class="bi bi-search" aria-hidden="true"></i><span>Search</span>
+                        </button>
+                        <button type="button" class="gws-bottom-bar-item" data-gws-assistant-open>
+                            <i class="bi bi-stars" aria-hidden="true"></i><span>SentinelGPT</span>
+                        </button>
+                    }
                 </nav>
 
                 @* An enhanced navigation finishing while the palette is open must not reset it to this
@@ -270,4 +295,7 @@
 
     private static string UserRole(ClaimsPrincipal user) =>
         user.FindFirst(ClaimTypes.Role)?.Value ?? "Portal user";
+
+    private static bool IsIntelligence(ClaimsPrincipal user) =>
+        user.IsInRole(GwsBusinessSuite.Domain.Entities.AppRoles.Intelligence);
 }

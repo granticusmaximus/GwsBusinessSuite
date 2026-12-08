@@ -53,6 +53,7 @@ public class PageAuthorizationTests
     [Fact]
     public void PortalRoles_ShouldOnlyContainManagedPortalAccounts()
     {
-        AppRoles.All.Should().Equal(AppRoles.Admin, AppRoles.Author, AppRoles.Contributor);
+        AppRoles.Portal.Should().Equal(AppRoles.Admin, AppRoles.Author, AppRoles.Contributor);
+        AppRoles.All.Should().Equal(AppRoles.Admin, AppRoles.Author, AppRoles.Contributor, AppRoles.Intelligence);
     }
 }

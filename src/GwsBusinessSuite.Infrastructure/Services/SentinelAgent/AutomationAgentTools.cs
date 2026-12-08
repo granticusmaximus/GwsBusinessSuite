@@ -20,7 +20,7 @@ public sealed class AutomationAgentTools(
     ISentinelAccessService access) : ISentinelAgentToolset
 {
     private static readonly string[] AdminRoles = [AppRoles.Admin];
-    private static readonly string[] SharedRoles = AppRoles.All;
+    private static readonly string[] SharedRoles = AppRoles.Portal;
     private const int MaxNodes = 15;
     private const int NodeTypesShown = 25;
     private const int RunsShown = 5;

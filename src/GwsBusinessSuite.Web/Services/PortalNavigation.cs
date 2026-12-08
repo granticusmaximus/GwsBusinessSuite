@@ -1,13 +1,24 @@
 using GwsBusinessSuite.Application.NativeApp;
+using GwsBusinessSuite.Domain.Entities;
 
 namespace GwsBusinessSuite.Web.Services;
 
 public static class PortalNavigation
 {
     public const string DashboardPath = "/admin";
+    public const string WorldNewsPath = "/admin/world-news";
 
-    public static string ResolvePostLoginPath(string? returnUrl, string? workspace = null)
+    public static string ResolvePostLoginPath(string? returnUrl, string? workspace = null, string? role = null)
     {
+        if (string.Equals(role, AppRoles.Intelligence, StringComparison.Ordinal))
+        {
+            if (IsSafeLocalPath(returnUrl) && IsIntelligencePath(returnUrl!))
+            {
+                return returnUrl!;
+            }
+            return WorldNewsPath;
+        }
+
         var home = workspace is null ? null : StandaloneWorkspaceRoutes.Home(workspace);
         if (!IsSafeLocalPath(returnUrl)) return home ?? DashboardPath;
         if (workspace is null || home is null) return returnUrl!;
@@ -21,6 +32,17 @@ public static class PortalNavigation
         return StandaloneWorkspaceRoutes.IsWorkspacePath(workspace, destination.AbsolutePath)
             ? destination.PathAndQuery + destination.Fragment
             : home;
+    }
+
+    private static bool IsIntelligencePath(string returnUrl)
+    {
+        if (!Uri.TryCreate("https://gws.invalid" + returnUrl, UriKind.Absolute, out var destination))
+            return false;
+        var path = destination.AbsolutePath;
+        return path.Equals("/admin/world-news", StringComparison.OrdinalIgnoreCase)
+            || path.StartsWith("/admin/world-news/", StringComparison.OrdinalIgnoreCase)
+            || path.Equals("/admin/osint", StringComparison.OrdinalIgnoreCase)
+            || path.StartsWith("/admin/osint/", StringComparison.OrdinalIgnoreCase);
     }
 
     // /__not-found is UseStatusCodePagesWithReExecute's internal re-execution target (see

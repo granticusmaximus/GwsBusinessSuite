@@ -57,4 +57,21 @@ public class PortalNavigationTests
     {
         PortalNavigation.ResolvePostLoginPath(returnUrl, workspace).Should().Be(expected);
     }
+
+    [Theory]
+    [InlineData(null, "/admin/world-news")]
+    [InlineData("", "/admin/world-news")]
+    [InlineData("/admin", "/admin/world-news")]
+    [InlineData("/admin/crm", "/admin/world-news")]
+    [InlineData("/admin/sentinel", "/admin/world-news")]
+    [InlineData("/admin/world-news", "/admin/world-news")]
+    [InlineData("/admin/world-news/events/123", "/admin/world-news/events/123")]
+    [InlineData("/admin/osint", "/admin/osint")]
+    [InlineData("/admin/osint/camera-sources", "/admin/osint/camera-sources")]
+    public void IntelligenceRoleSignIn_DefaultsToWorldNewsAndAllowsOnlyWorldNewsOrOverwatch(
+        string? returnUrl, string expected)
+    {
+        PortalNavigation.ResolvePostLoginPath(returnUrl, role: GwsBusinessSuite.Domain.Entities.AppRoles.Intelligence)
+            .Should().Be(expected);
+    }
 }

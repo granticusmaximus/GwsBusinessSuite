@@ -4,11 +4,15 @@ namespace GwsBusinessSuite.Domain.Entities;
 
 public static class AppRoles
 {
-    public const string Admin       = "Admin";
-    public const string Author      = "Author";
-    public const string Contributor = "Contributor";
+    public const string Admin        = "Admin";
+    public const string Author       = "Author";
+    public const string Contributor  = "Contributor";
+    public const string Intelligence = "Intelligence";
 
-    public static readonly string[] All = [Admin, Author, Contributor];
+    // Roles that have access to the general staff portal (/admin dashboard, Community, etc.).
+    public static readonly string[] Portal = [Admin, Author, Contributor];
+
+    public static readonly string[] All = [Admin, Author, Contributor, Intelligence];
 }
 
 public sealed class AppUser : AuditableEntity

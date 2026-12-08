@@ -67,7 +67,7 @@ public sealed class SentinelWebClipService(
         // The user's role is checked on every use, so disabling an account or dropping it to a
         // role without Sentinel access stops its tokens at once.
         var user = await db.AppUsers.AsNoTracking().FirstOrDefaultAsync(item => item.Username == row.Username, cancellationToken);
-        if (user is not { IsActive: true } || !AppRoles.All.Contains(user.Role)) return null;
+        if (user is not { IsActive: true } || !AppRoles.Portal.Contains(user.Role)) return null;
         row.LastUsedAtUnix = timeProvider.GetUtcNow().ToUnixTimeSeconds();
         await db.SaveChangesAsync(cancellationToken);
         return row.Username;

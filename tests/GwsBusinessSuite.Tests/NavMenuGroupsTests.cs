@@ -245,6 +245,11 @@ public class AdminAppsTests
         foreach (var tab in AdminApps.All.SelectMany(app => app.Tabs))
         {
             policies.Should().ContainKey(tab.Href, $"{tab.Label} is a page");
+            if (policies[tab.Href] == "IntelligenceAccess")
+            {
+                tab.Access.Should().BeOneOf([AdminTabAccess.Intelligence, AdminTabAccess.Admin], $"{tab.Href} is IntelligenceAccess");
+                continue;
+            }
             var expected = policies[tab.Href] switch
             {
                 "AdminOnly" => AdminTabAccess.Admin,
@@ -254,8 +259,22 @@ public class AdminAppsTests
             };
             // A tab may be stricter than its page (Civic is open to every role but sits in the admins'
             // Intelligence workspace), never looser.
-            tab.Access.Should().BeOneOf(Enumerable.Range((int)expected, 4 - (int)expected).Cast<AdminTabAccess>(), $"{tab.Href} is {policies[tab.Href]}");
+            var valid = Enumerable.Range((int)expected, (int)AdminTabAccess.Admin - (int)expected + 1)
+                .Cast<AdminTabAccess>()
+                .Where(access => access != AdminTabAccess.Intelligence);
+            tab.Access.Should().BeOneOf(valid, $"{tab.Href} is {policies[tab.Href]}");
             if (policies[tab.Href] == "NativeContentStudioAccess") tab.NativeAppOnly.Should().BeTrue(tab.Href);
         }
+    }
+
+    [Fact]
+    public void IntelligenceRole_ShouldOnlySeeWorldNewsTab()
+    {
+        var audience = As(AppRoles.Intelligence);
+        AdminApps.News.HrefFor(audience).Should().Be("admin/world-news");
+        AdminApps.News.TabsFor(audience).Select(tab => tab.Label).Should().Equal("World");
+        AdminApps.All.Where(app => app != AdminApps.News)
+            .SelectMany(app => app.TabsFor(audience))
+            .Should().BeEmpty();
     }
 }

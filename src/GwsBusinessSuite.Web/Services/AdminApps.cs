@@ -8,6 +8,7 @@ public enum AdminTabAccess
     Everyone,     // PortalAccess
     Content,      // ContentAccess: Admin, Author, Contributor
     Contributor,  // ContributorAccess: Admin, Contributor
+    Intelligence, // IntelligenceAccess: Admin, Intelligence
     Admin         // AdminOnly
 }
 
@@ -24,9 +25,10 @@ public sealed record NavAudience(string Role, bool NativeApp, IReadOnlyCollectio
         tab.Access switch
         {
             AdminTabAccess.Admin => Role == AppRoles.Admin,
+            AdminTabAccess.Intelligence => Role is AppRoles.Admin or AppRoles.Intelligence,
             AdminTabAccess.Contributor => Role is AppRoles.Admin or AppRoles.Contributor,
             AdminTabAccess.Content => Role is AppRoles.Admin or AppRoles.Author or AppRoles.Contributor,
-            _ => AppRoles.All.Contains(Role)
+            _ => AppRoles.Portal.Contains(Role)
         }
         && (!tab.NativeAppOnly || NativeApp)
         && (tab.Feature is null || !HiddenFeatures.Contains(tab.Feature, StringComparer.OrdinalIgnoreCase));
@@ -92,7 +94,7 @@ public static class AdminApps
     public static readonly AdminApp News = new("News", "World coverage, watched topics and civic", "bi-newspaper",
     [
         new("admin/world-news/briefing", "Briefing", "A concise view of world news, watched topics and civic changes", "bi-layout-text-window", AdminTabAccess.Admin),
-        new("admin/world-news", "World", "Every story, every language, grouped", "bi-globe-europe-africa", AdminTabAccess.Admin),
+        new("admin/world-news", "World", "Every story, every language, grouped", "bi-globe-europe-africa", AdminTabAccess.Intelligence),
         new("admin/news-intelligence", "Watched topics", "Your topics, breaking signals and the news pool", "bi-newspaper", AdminTabAccess.Admin),
         new("admin/government-intelligence", "Civic", "Local meetings, Georgia and Congress", "bi-building", AdminTabAccess.Admin)
     ]);

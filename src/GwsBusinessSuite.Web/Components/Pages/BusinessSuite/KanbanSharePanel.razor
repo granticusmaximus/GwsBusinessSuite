@@ -60,7 +60,7 @@
 
     protected override async Task OnInitializedAsync()
     {
-        _people = (await Users.ListUsersAsync()).Where(user => user.IsActive && user.Role != AppRoles.Admin).OrderBy(user => user.Username).ToList();
+        _people = (await Users.ListUsersAsync()).Where(user => user.IsActive && user.Role != AppRoles.Admin && user.Role != AppRoles.Intelligence).OrderBy(user => user.Username).ToList();
         await LoadGrantsAsync();
     }
 

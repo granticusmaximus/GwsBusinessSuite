@@ -15,7 +15,7 @@ namespace GwsBusinessSuite.Infrastructure.Services.SentinelAgent;
 public sealed class BoardAgentTools(IKanbanBoardService boards, IWikiDatabaseService databases, IAppDbContext db) : ISentinelAgentToolset
 {
     private static readonly string[] AdminRoles = [AppRoles.Admin];
-    private static readonly string[] BoardRoles = AppRoles.All;
+    private static readonly string[] BoardRoles = AppRoles.Portal;
     private const int CardsPerColumn = 20;
 
     public SentinelAgentArea Area { get; } = new("boards", "Kanban boards and cards", ["board", "card", "kanban", "column", "backlog", "sprint", "task"]);

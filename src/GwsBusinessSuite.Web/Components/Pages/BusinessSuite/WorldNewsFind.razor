@@ -1,6 +1,6 @@
 @page "/admin/world-news/search"
 @rendermode InteractiveServer
-@attribute [Authorize(Policy = "AdminOnly")]
+@attribute [Authorize(Policy = "IntelligenceAccess")]
 @implements IDisposable
 @using Microsoft.AspNetCore.Authorization
 @using GwsBusinessSuite.Application.Abstractions

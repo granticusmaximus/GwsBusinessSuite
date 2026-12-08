@@ -56,6 +56,7 @@
                     <select class="form-select" @bind="NewRole">
                         <option value="@AppRoles.Author">Author</option>
                         <option value="@AppRoles.Contributor">Contributor</option>
+                        <option value="@AppRoles.Intelligence">Intelligence</option>
                         <option value="@AppRoles.Admin">Admin</option>
                     </select>
                 </div>
@@ -111,6 +112,7 @@
                                                     @bind="EditingRole">
                                                 <option value="@AppRoles.Author">Author</option>
                                                 <option value="@AppRoles.Contributor">Contributor</option>
+                                                <option value="@AppRoles.Intelligence">Intelligence</option>
                                                 <option value="@AppRoles.Admin">Admin</option>
                                             </select>
                                             <button class="btn btn-sm btn-success" @onclick="() => SaveRole(user.Id)" disabled="@IsBusy">Save</button>
@@ -391,7 +393,8 @@
     {
         AppRoles.Admin       => "text-bg-danger",
         AppRoles.Contributor => "text-bg-light",
-        AppRoles.Author      => "text-bg-info",
-        _                    => "text-bg-secondary"
+        AppRoles.Author       => "text-bg-info",
+        AppRoles.Intelligence => "text-bg-warning",
+        _                     => "text-bg-secondary"
     };
 }

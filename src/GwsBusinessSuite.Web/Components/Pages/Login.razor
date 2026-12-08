@@ -91,7 +91,10 @@
             var authState = await AuthenticationStateTask;
             if (authState.User.Identity?.IsAuthenticated == true)
             {
-                Navigation.NavigateTo(ResolvedReturnUrl, forceLoad: true);
+                var role = authState.User.FindFirst(System.Security.Claims.ClaimTypes.Role)?.Value;
+                var destination = PortalNavigation.ResolvePostLoginPath(
+                    ResolveReturnUrlFromQuery(), StandaloneWorkspaceRequest.GetWorkspace(HttpContext), role);
+                Navigation.NavigateTo(destination, forceLoad: true);
                 return;
             }
         }

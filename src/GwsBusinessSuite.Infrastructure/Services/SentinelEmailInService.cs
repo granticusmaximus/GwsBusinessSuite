@@ -471,7 +471,7 @@ public sealed class SentinelEmailInService(
             .Select(user => new { user.Username, user.Role })
             .ToListAsync(cancellationToken);
         // Two accounts sharing one address is ambiguous - refuse rather than guess.
-        var eligible = users.Where(user => AppRoles.All.Contains(user.Role)).ToList();
+        var eligible = users.Where(user => AppRoles.Portal.Contains(user.Role)).ToList();
         return eligible.Count == 1 ? eligible[0].Username : null;
     }
 

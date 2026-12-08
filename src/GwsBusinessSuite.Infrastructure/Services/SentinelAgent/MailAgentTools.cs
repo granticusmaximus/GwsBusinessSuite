@@ -11,7 +11,7 @@ namespace GwsBusinessSuite.Infrastructure.Services.SentinelAgent;
 // routine, and Undo moves it to the trash. Sending waits for a Confirm.
 public sealed class MailAgentTools(IMailService mail) : ISentinelAgentToolset
 {
-    private static readonly string[] Roles = AppRoles.All;
+    private static readonly string[] Roles = AppRoles.Portal;
     private const int Shown = 20;
     private const int BodyCharacters = 3_000;
 

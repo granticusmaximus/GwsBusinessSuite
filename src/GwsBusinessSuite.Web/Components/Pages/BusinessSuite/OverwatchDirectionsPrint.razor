@@ -1,6 +1,6 @@
 @page "/admin/osint/directions"
 @layout GwsBusinessSuite.Web.Components.Layout.PrintLayout
-@attribute [Authorize(Policy = "AdminOnly")]
+@attribute [Authorize(Policy = "IntelligenceAccess")]
 @using Microsoft.AspNetCore.Authorization
 @using GwsBusinessSuite.Application.RouteWatch
 @inject RouteWatchService RouteWatchService
