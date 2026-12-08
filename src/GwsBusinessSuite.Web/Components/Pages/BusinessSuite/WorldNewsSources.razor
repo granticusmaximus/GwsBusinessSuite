@@ -9,6 +9,7 @@
 @inject WorldNewsService News
 @inject ICurrentUserAccessor CurrentUserAccessor
 @inject IWebCrawlService WebCrawl
+@inject ILogger<WorldNewsSources> Logger
 
 @* World News trust plan 1.15-1.18 (13-11-26): the crawler's numbers, coverage by region, every
    feed with its health, adding an outlet by its homepage, and outlets' records. *@
@@ -55,6 +56,10 @@ else
             productive searches stay on a ten-minute cadence while repeated zero-yield searches back off to one hour.
             Searches favor the past 24 hours; freshness remains best-effort for undated results. Only configured publishers enter the robots-aware crawl.
         </p>
+    }
+    else
+    {
+        <p class="small text-secondary" role="status">Crawler statistics are unavailable. Feed health and coverage are shown below.</p>
     }
 
     @if (d.Silences.Count > 0)
@@ -238,13 +243,23 @@ else
         try
         {
             var dashboard = Task.Run(() => News.Dashboard(DateTimeOffset.UtcNow));
-            var crawlStatus = WebCrawl.GetStatusAsync();
+            var crawlStatus = ReadCrawlerStatusAsync();
             await Task.WhenAll(dashboard, crawlStatus);
             _dashboard = await dashboard;
             _crawlStatus = await crawlStatus;
             _delays = await Task.Run(() => News.Store.PublicationDelays(DateTimeOffset.UtcNow.AddDays(-7)));
         }
         finally { _busy = false; }
+    }
+
+    private async Task<WebCrawlStatus?> ReadCrawlerStatusAsync()
+    {
+        try { return await WebCrawl.GetStatusAsync(); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Data.Common.DbException)
+        {
+            Logger.LogWarning(ex, "World News crawler statistics could not be read.");
+            return null;
+        }
     }
 
     private async Task FindAsync()

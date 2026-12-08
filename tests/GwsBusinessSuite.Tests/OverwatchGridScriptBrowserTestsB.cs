@@ -15,6 +15,34 @@ public sealed class OverwatchGridScriptBrowserTestsB(PlaywrightBrowserFixture fi
     // CI runner (28-11-26: the ISS window appeared just as a 5 s wait ran out, failing a deploy).
     private const int GlobePickTimeout = 15000;
 
+    [Fact]
+    public async Task Script_WhenCesiumIsUnavailable_ShouldReportBootFailureWithoutBreakingOtherInterop()
+    {
+        await using var page = await fixture.Browser.NewPageAsync();
+        var pageErrors = new List<string>();
+        page.PageError += (_, error) => pageErrors.Add(error);
+        await page.RouteAsync("http://localhost/overwatch-no-cesium", route => route.FulfillAsync(new()
+        {
+            ContentType = "text/html",
+            Body = "<div id=\"tg-viewport\"></div>",
+        }));
+        await page.GotoAsync("http://localhost/overwatch-no-cesium");
+        await page.AddScriptTagAsync(new() { Path = ScriptPath });
+        pageErrors.Should().BeEmpty();
+
+        var error = await page.EvaluateAsync<string>("""
+            async () => {
+                window.tacticalGlobe.isCoverageBannerDismissed();
+                try { await window.tacticalGlobe.init('tg-viewport'); }
+                catch (error) { return error.message; }
+                return null;
+            }
+            """);
+
+        error.Should().Be("Cesium could not be loaded.");
+        pageErrors.Should().BeEmpty();
+    }
+
     // Overwatch's boot screen lifts on this (30-10-26) instead of after a fixed 1.8 s.
     [Fact]
     public async Task ShaderCompileFailure_BeforeViewerIsAvailable_ShouldFallBackWithoutThrowing()

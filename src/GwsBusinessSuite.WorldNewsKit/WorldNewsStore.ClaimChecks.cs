@@ -21,16 +21,21 @@ public sealed partial class WorldNewsStore
                 at INTEGER NOT NULL, outcome TEXT, outcome_at INTEGER);
             CREATE INDEX IF NOT EXISTS ix_claim_checks_user ON claim_checks(username, at);
             CREATE INDEX IF NOT EXISTS ix_claim_checks_event ON claim_checks(event_id, at);
+            CREATE TABLE IF NOT EXISTS claim_check_text_parts (
+                check_id TEXT PRIMARY KEY REFERENCES claim_checks(id) ON DELETE CASCADE,
+                parts TEXT NOT NULL);
             """);
         _claimTableReady = true;
     }
 
-    public ClaimCheckResult SaveClaimCheck(ClaimCheckResult result, string username)
+    public ClaimCheckResult SaveClaimCheck(ClaimCheckResult result, string username, IReadOnlyList<ClaimCheckResult>? textParts = null)
     {
         var saved = result with { Id = result.Id ?? Guid.NewGuid().ToString("N") };
         using var connection = Open();
         EnsureClaimTable(connection);
+        using var transaction = connection.BeginTransaction();
         using var command = connection.CreateCommand();
+        command.Transaction = transaction;
         command.CommandText = """
             INSERT OR REPLACE INTO claim_checks(id, username, mode, claim, event_id, leaning, confidence, capped_from, reason,
                 strength, sub_questions, sources, report, note, at, outcome, outcome_at)
@@ -54,7 +59,35 @@ public sealed partial class WorldNewsStore
         command.Parameters.AddWithValue("$at", saved.At.ToUnixTimeSeconds());
         command.Parameters.AddWithValue("$outcome", (object?)saved.Outcome ?? DBNull.Value);
         command.ExecuteNonQuery();
+        if (saved.Mode == WorldNewsKit.ClaimCheck.Modes.Text && textParts is { Count: > 0 })
+        {
+            using var parts = connection.CreateCommand();
+            parts.Transaction = transaction;
+            parts.CommandText = "INSERT OR REPLACE INTO claim_check_text_parts(check_id, parts) VALUES ($id, $parts)";
+            parts.Parameters.AddWithValue("$id", saved.Id);
+            var snapshots = textParts.Select(check => check with { Sources = check.Sources.Select(s => s with { Text = null }).ToList() });
+            parts.Parameters.AddWithValue("$parts", JsonSerializer.Serialize(snapshots, ClaimJson));
+            parts.ExecuteNonQuery();
+        }
+        transaction.Commit();
         return saved;
+    }
+
+    public IReadOnlyList<ClaimCheckResult> ClaimCheckTextParts(string id, string username)
+    {
+        using var connection = Open();
+        EnsureClaimTable(connection);
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT p.parts FROM claim_check_text_parts p
+            JOIN claim_checks c ON c.id = p.check_id
+            WHERE p.check_id = $id AND c.username = $user AND c.mode = 'text'
+            """;
+        command.Parameters.AddWithValue("$id", id);
+        command.Parameters.AddWithValue("$user", username);
+        return command.ExecuteScalar() is string parts
+            ? JsonSerializer.Deserialize<List<ClaimCheckResult>>(parts, ClaimJson) ?? []
+            : [];
     }
 
     private const string ClaimColumns = "id, mode, claim, event_id, leaning, confidence, capped_from, reason, strength, sub_questions, sources, report, note, at, outcome";

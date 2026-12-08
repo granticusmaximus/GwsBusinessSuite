@@ -171,6 +171,19 @@ public sealed class WorldNewsEmbedRelayTests : IDisposable
         check.Summary.Report.Should().Contain("## Overall");
         check.Summary.Verdict.Leaning.Should().Be(ClaimCheck.Leanings.Contradicted, "a well-evidenced claim in it is contradicted");
         news.Store.ClaimChecks("grant").Should().HaveCount(3, "the text and each of its claims are kept");
+        var reopened = new WorldNewsStore(Path.Combine(_folder, "worldnews.db"));
+        var id = check.Summary.Id!;
+        var parts = reopened.ClaimCheckTextParts(id, "grant");
+        parts.Select(part => (part.Claim, part.Verdict, part.Report)).Should()
+            .Equal(check.Claims.Select(part => (part.Claim, part.Verdict, part.Report)));
+        parts[0].Sources.Select(source => (source.Number, source.Url)).Should()
+            .Equal(check.Claims[0].Sources.Select(source => (source.Number, source.Url)));
+        parts.SelectMany(part => part.Sources).Should().OnlyContain(source => source.Text == null);
+        reopened.ClaimCheckTextParts(id, "another-user").Should().BeEmpty();
+        var markdown = ClaimCheck.ToMarkdown(reopened.GetClaimCheck(id, "grant")!, parts);
+        markdown.Should().Contain("## Individual claim reports")
+            .And.Contain("### The senator-elect was born in Canada in 1980")
+            .And.Contain("**Sources for this claim**").And.Contain("https://www.uscis.gov/record");
     }
 
     private sealed class FakeWeb : IOllamaWebSearchService

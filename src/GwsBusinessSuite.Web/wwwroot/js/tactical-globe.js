@@ -1169,6 +1169,7 @@ window.tacticalGlobe = (function () {
     async function init(containerId, dotNetRef, options) {
         const container = document.getElementById(containerId);
         if (!container || viewers.has(containerId)) return;
+        if (!window.Cesium) throw new Error('Cesium could not be loaded.');
         guardEntityAdds();
         // The Mac-look pins carry an icon from the font; wait for it (at most 2.5 s) before drawing any.
         await loadMacIconFont();
@@ -4555,10 +4556,6 @@ window.tacticalGlobe = (function () {
         show(0);
     }
 
-    // Five steps of one hue, lighter to darker for more outlets; translucent over the imagery.
-    const newsShades = [0.12, 0.2, 0.3, 0.42, 0.56].map(function (alpha) {
-        return Cesium.Color.fromCssColorString(owAccent()).withAlpha(alpha);
-    });
     let newsOutlines = null;
 
     function loadNewsOutlines() {
@@ -4591,6 +4588,9 @@ window.tacticalGlobe = (function () {
         }
         const byCode = new Map((totals || []).map(function (t) { return [t.code, t]; }));
         const most = Math.max(1, ...(totals || []).map(function (t) { return t.outlets; }));
+        // Build the palette only when drawing the layer. The rest of the page can start without Cesium.
+        const baseShade = Cesium.Color.fromCssColorString(owAccent());
+        const newsShades = [0.12, 0.2, 0.3, 0.42, 0.56].map(alpha => baseShade.withAlpha(alpha));
         // Each country's shapes are built once (draping them on the terrain is the expensive part)
         // and then only recoloured, shown or hidden as the news changes.
         if (!entry.newsShapes) entry.newsShapes = new Map();
@@ -4804,12 +4804,6 @@ window.tacticalGlobe = (function () {
 
     // Travel advice (07-11-26): a pin at each country's centre for levels 2-4, and the country shaded
     // by level from the same outlines as the news shading. levels: [{ code, level }].
-    const travelShades = {
-        2: Cesium.Color.fromCssColorString('#ffd166').withAlpha(0.22),
-        3: Cesium.Color.fromCssColorString('#ff8c42').withAlpha(0.3),
-        4: Cesium.Color.fromCssColorString('#ef233c').withAlpha(0.36)
-    };
-
     function setTravelAdvice(pins, levels, containerId) {
         const entry = viewers.get(containerId || 'tg-viewport');
         if (!entry) return Promise.resolve();
@@ -4829,6 +4823,11 @@ window.tacticalGlobe = (function () {
             await entry.viewer.dataSources.add(entry.travelShading);
         }
         if (!entry.travelShapes) entry.travelShapes = new Map();
+        const travelShades = {
+            2: Cesium.Color.fromCssColorString('#ffd166').withAlpha(0.22),
+            3: Cesium.Color.fromCssColorString('#ff8c42').withAlpha(0.3),
+            4: Cesium.Color.fromCssColorString('#ef233c').withAlpha(0.36)
+        };
         const byCode = new Map(levels.map(function (l) { return [l.code, l.level]; }));
         const entities = entry.travelShading.entities;
         entities.suspendEvents();

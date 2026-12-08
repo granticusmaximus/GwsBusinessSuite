@@ -1945,17 +1945,16 @@
 
         await RestoreLookAsync();
 
-        if (!_hasAnyProviderConfigured)
-        {
-            _bannerDismissed = await JS.InvokeAsync<bool>("tacticalGlobe.isCoverageBannerDismissed");
-            StateHasChanged();
-        }
-
         _dotNetRef = DotNetObjectReference.Create(this);
         // From the database while the globe starts in the browser.
         var notesLoading = MapNotes.ListAsync(_username);
         try
         {
+            if (!_hasAnyProviderConfigured)
+            {
+                _bannerDismissed = await JS.InvokeAsync<bool>("tacticalGlobe.isCoverageBannerDismissed");
+                StateHasChanged();
+            }
             // A real incident: a Cesium API mismatch (OpenStreetMapImageryProvider.fromUrl,
             // which doesn't exist in this pinned version) threw synchronously inside init(),
             // which JS interop surfaces back here as a JSException - left uncaught, that fault

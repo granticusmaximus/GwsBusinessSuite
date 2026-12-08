@@ -57,6 +57,7 @@
 
 .claim-modes {
     display: flex;
+    flex-wrap: wrap;
     gap: .5rem;
     margin-bottom: .75rem;
 }
@@ -79,6 +80,7 @@
 .claim-topic {
     font-size: var(--gws-type-lg);
     margin-bottom: .75rem;
+    overflow-wrap: anywhere;
 }
 
 .claim-strength {

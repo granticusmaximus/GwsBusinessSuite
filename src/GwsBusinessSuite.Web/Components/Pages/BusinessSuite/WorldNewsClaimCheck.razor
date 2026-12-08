@@ -7,7 +7,7 @@
 @using GwsBusinessSuite.WorldNewsKit
 @inject WorldNewsService News
 @inject ICurrentUserAccessor CurrentUserAccessor
-@inject NavigationManager Navigation
+@inject IJSRuntime JS
 @inject ILogger<WorldNewsClaimCheck> Logger
 
 @* The evidence engine's page (06-12-26, Grant): check a claim (a verdict and a confidence held to the
@@ -51,11 +51,11 @@
 {
     <LoadingIndicator Message="Searching, reading sources and writing the report…" />
 }
-else if (_error is not null)
+@if (_error is not null)
 {
     <div class="alert alert-warning mt-3" role="alert">@_error</div>
 }
-else if (_result is { } result)
+@if (!_busy && _result is { } result)
 {
     <section class="claim-result" aria-label="Report">
         @if (result.Mode == ClaimCheck.Modes.Text)
@@ -95,8 +95,9 @@ else if (_result is { } result)
                 <ul class="small">@foreach (var claimText in claimTexts) { <li>@claimText</li> }</ul>
                 <p class="small text-secondary">Each claim's own report is under Earlier checks and reports.</p>
             }
-            @foreach (var claimCheck in _claims)
+            @foreach (var (claimCheck, index) in _claims.Select((item, index) => (item, index)))
             {
+                var citationPrefix = $"text-claim-{index + 1}-source";
                 <details class="claim-each">
                     <summary>
                         <span class="claim-each-verdict claim-verdict-@claimCheck.Verdict.Leaning.ToLowerInvariant()">@claimCheck.Verdict.Leaning · @claimCheck.Verdict.Confidence%</span>
@@ -105,12 +106,12 @@ else if (_result is { } result)
                     <p class="small mb-1">@claimCheck.Verdict.Reason@(claimCheck.Strength is { } claimStrength ? $" ({claimStrength.Summary})" : "")</p>
                     @if (claimCheck.Report is { } claimReport)
                     {
-                        <article class="claim-report">@((MarkupString)AssistantMarkdown.ToSafeHtml(claimReport, linksInNewTab: true))</article>
+                        <article class="claim-report">@((MarkupString)AssistantMarkdown.ToSafeHtml(Linked(claimReport, claimCheck.Sources, citationPrefix), linksInNewTab: true))</article>
                     }
                     <ol class="claim-sources small">
                         @foreach (var source in claimCheck.Sources)
                         {
-                            <li value="@source.Number"><a href="@source.Url" target="_blank" rel="noopener noreferrer nofollow" class="text-break">@source.Title</a>
+                            <li id="@($"{citationPrefix}-{source.Number}")" value="@source.Number"><a href="@source.Url" target="_blank" rel="noopener noreferrer nofollow" class="text-break">@source.Title</a>
                                 <span class="text-secondary"> · @source.Class · @source.Outlet</span></li>
                         }
                     </ol>
@@ -132,7 +133,17 @@ else if (_result is { } result)
             <button type="button" class="btn btn-sm btn-outline-secondary" disabled="@_saving" @onclick="SaveToSentinelAsync">
                 <i class="bi bi-journal-plus me-1" aria-hidden="true"></i>Save to Sentinel
             </button>
-            @if (_savedPage is { } pageId) { <a class="small" href="admin/sentinel?page=@pageId">Open the Sentinel page</a> }
+            @if (_savedPage is { } pageId)
+            {
+                if (_standalone)
+                {
+                    <span class="small" role="status">Saved to Sentinel. Open GWS Business Suite and go to Sentinel to view it.</span>
+                }
+                else
+                {
+                    <a class="small" href="admin/sentinel?page=@pageId">Open the Sentinel page</a>
+                }
+            }
             @if (result.Mode == ClaimCheck.Modes.Claim && result.Id is { } id)
             {
                 <span class="small text-secondary ms-2">How did it turn out?</span>
@@ -187,7 +198,7 @@ else if (_result is { } result)
         <ul class="list-group list-group-flush">
             @foreach (var item in _history.Take(30))
             {
-                <li class="list-group-item px-0 d-flex justify-content-between gap-2">
+                <li class="list-group-item px-0 d-flex flex-wrap justify-content-between gap-2">
                     <button type="button" class="btn btn-link p-0 text-start text-break" @onclick="() => Open(item)">@item.Claim</button>
                     <span class="small text-secondary text-nowrap">
                         @(item.Mode switch { ClaimCheck.Modes.Research => "Research", ClaimCheck.Modes.Text => $"Text: {item.Verdict.Leaning}", _ => $"{item.Verdict.Leaning} {item.Verdict.Confidence}%" })@(item.Outcome is { } o ? $" · turned out {OutcomeLabel(o)}" : "") · @item.At.ToLocalGwsDateTime()
@@ -225,6 +236,7 @@ else if (_result is { } result)
     private string _text = string.Empty;
     private bool _busy;
     private bool _saving;
+    private bool _standalone;
     private Guid? _savedPage;
     private string? _error;
     private ClaimCheckResult? _result;
@@ -252,8 +264,9 @@ else if (_result is { } result)
         if (ModeParameter is ClaimCheck.Modes.Research or ClaimCheck.Modes.Text) _mode = ModeParameter;
         if (!string.IsNullOrWhiteSpace(TextParameter)) _text = TextParameter.Trim();
         LoadHistory();
-        if (IdParameter is { Length: > 0 } id)
-            _result = News.Store.GetClaimCheck(id, _username) ?? News.Store.GetClaimCheck(id, WorldNewsService.StoryCheckUser);
+        if (IdParameter is { Length: > 0 } id
+            && (News.Store.GetClaimCheck(id, _username) ?? News.Store.GetClaimCheck(id, WorldNewsService.StoryCheckUser)) is { } saved)
+            Open(saved);
     }
 
     private void LoadHistory()
@@ -265,7 +278,7 @@ else if (_result is { } result)
     private void Open(ClaimCheckResult item)
     {
         _result = item;
-        _claims = [];
+        _claims = item.Mode == ClaimCheck.Modes.Text && item.Id is { } id ? News.Store.ClaimCheckTextParts(id, _username) : [];
         _savedPage = null;
         _error = null;
     }
@@ -295,10 +308,10 @@ else if (_result is { } result)
     };
 
     // [3] in the report becomes a link to source 3 below.
-    private static string Linked(string report, IReadOnlyList<ClaimEvidence> sources) =>
+    private static string Linked(string report, IReadOnlyList<ClaimEvidence> sources, string prefix = "claim-source") =>
         System.Text.RegularExpressions.Regex.Replace(report, @"\[(\d{1,2})\](?!\()", match =>
             int.TryParse(match.Groups[1].Value, out var n) && sources.Any(s => s.Number == n)
-                ? $"[[{n}]](#claim-source-{n})" : match.Value);
+                ? $"[[{n}]](#{prefix}-{n})" : match.Value);
 
     private async Task RunAsync()
     {
@@ -345,13 +358,25 @@ else if (_result is { } result)
 
     private async Task SaveToSentinelAsync()
     {
-        if (_result is null || _saving) return;
+        if (_result is not { } result || _saving) return;
         _saving = true;
-        try { _savedPage = await News.SaveCheckToSentinelAsync(_result, _username); }
+        _error = null;
+        try
+        {
+            var standalone = await JS.InvokeAsync<bool>("gwsStandaloneNavigation.isStandalone");
+            var savedPage = await News.SaveCheckToSentinelAsync(result, _username);
+            if (ReferenceEquals(_result, result))
+            {
+                _standalone = standalone;
+                _savedPage = savedPage;
+            }
+        }
+        catch (JSDisconnectedException) { }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             Logger.LogWarning(ex, "Saving a check to Sentinel failed");
-            _error = "It couldn't be saved to Sentinel just now.";
+            if (ReferenceEquals(_result, result))
+                _error = "It couldn't be saved to Sentinel just now.";
         }
         finally { _saving = false; }
     }

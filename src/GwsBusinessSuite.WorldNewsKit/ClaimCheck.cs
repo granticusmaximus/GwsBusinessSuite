@@ -332,7 +332,7 @@ public static partial class ClaimCheck
     }
 
     // The whole check as Markdown, for a Sentinel page.
-    public static string ToMarkdown(ClaimCheckResult result)
+    public static string ToMarkdown(ClaimCheckResult result, IReadOnlyList<ClaimCheckResult>? textParts = null)
     {
         var md = new StringBuilder();
         var research = result.Mode == Modes.Research;
@@ -348,10 +348,32 @@ public static partial class ClaimCheck
         if (result.Strength is { } strength) md.AppendLine($"**Evidence:** {strength.Summary}.").AppendLine();
         md.AppendLine($"_Checked {result.At.ToString("dd-MM-yy HH:mm", CultureInfo.InvariantCulture)} UTC by SentinelGPT from the sources below; not independent verification._").AppendLine();
         if (result.Report is { } report) md.AppendLine(report).AppendLine();
+        if (result.Mode == Modes.Text && textParts is { Count: > 0 })
+        {
+            md.AppendLine("## Individual claim reports").AppendLine();
+            foreach (var part in textParts)
+            {
+                md.AppendLine($"### {part.Claim}").AppendLine();
+                md.AppendLine($"**Verdict:** {part.Verdict.Leaning}, {part.Verdict.Confidence}% confidence. {part.Verdict.Reason}").AppendLine();
+                if (part.Strength is { } partStrength) md.AppendLine($"**Evidence:** {partStrength.Summary}.").AppendLine();
+                if (part.Report is { } partReport) md.AppendLine(partReport).AppendLine();
+                if (part.Sources.Count > 0)
+                {
+                    md.AppendLine("**Sources for this claim**").AppendLine();
+                    AppendSources(part.Sources);
+                    md.AppendLine();
+                }
+            }
+        }
         md.AppendLine("## Sources").AppendLine();
-        foreach (var source in result.Sources)
-            md.AppendLine($"{source.Number}. [{source.Title.Replace("[", "(").Replace("]", ")")}]({source.Url}) · {source.Outlet} · {source.Class}");
+        AppendSources(result.Sources);
         return md.ToString();
+
+        void AppendSources(IReadOnlyList<ClaimEvidence> sources)
+        {
+            foreach (var source in sources)
+                md.AppendLine($"{source.Number}. [{source.Title.Replace("[", "(").Replace("]", ")")}]({source.Url}) · {source.Outlet} · {source.Class}");
+        }
     }
 
     // Was the verdict right, given how the claim turned out? Null when it can't be scored.

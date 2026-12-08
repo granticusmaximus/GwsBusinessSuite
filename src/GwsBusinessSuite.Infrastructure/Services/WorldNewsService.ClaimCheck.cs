@@ -98,7 +98,7 @@ public sealed partial class WorldNewsService
                 .Select((source, i) => source with { Number = i + 1 }).ToList(),
             string.IsNullOrWhiteSpace(summary) ? null : summary, ClaimCheck.Overall(checks), null, now,
             SubQuestions: claims, Mode: ClaimCheck.Modes.Text);
-        return new TextCheck(Store.SaveClaimCheck(result, username), checks);
+        return new TextCheck(Store.SaveClaimCheck(result, username, checks), checks);
     }
 
     private static bool IsLink(string text) =>
@@ -151,7 +151,8 @@ public sealed partial class WorldNewsService
         if (_articleReader is not null && toRead.Count > 0
             && await Safe(limitCt => _articleReader.ReadAsync(Store, toRead, limitCt), "reading reports") is { } excerpts)
         {
-            var byUrl = toRead.Where(a => excerpts.ContainsKey(a.Id)).ToDictionary(a => a.Url, a => excerpts[a.Id], StringComparer.Ordinal);
+            var byUrl = toRead.Where(a => excerpts.ContainsKey(a.Id)).DistinctBy(a => a.Url, StringComparer.Ordinal)
+                .ToDictionary(a => a.Url, a => excerpts[a.Id], StringComparer.Ordinal);
             sources = sources.Select(s => byUrl.TryGetValue(s.Url, out var body) ? s with { Text = body } : s).ToList();
         }
         if (web is not null)
@@ -213,13 +214,19 @@ public sealed partial class WorldNewsService
     {
         await using var scope = _scopes.CreateAsyncScope();
         var wiki = scope.ServiceProvider.GetRequiredService<GwsBusinessSuite.Application.Wiki.IWikiService>();
-        var title = (result.Mode == ClaimCheck.Modes.Research ? "Research: " : "Claim check: ") + result.Claim;
+        var title = (result.Mode switch
+        {
+            ClaimCheck.Modes.Research => "Research: ",
+            ClaimCheck.Modes.Text => "Text fact-check: ",
+            _ => "Claim check: ",
+        }) + result.Claim;
+        var parts = result.Mode == ClaimCheck.Modes.Text && result.Id is { } id ? Store.ClaimCheckTextParts(id, username) : [];
         var page = await wiki.SavePageAsync(new GwsBusinessSuite.Application.Wiki.WikiPageEditorModel
         {
             Title = title.Length > 200 ? title[..199] + "…" : title,
             Icon = result.Mode == ClaimCheck.Modes.Research ? "🔎" : "⚖️",
             BlocksJson = GwsBusinessSuite.Application.Wiki.WikiBlockJson.Serialize(
-                GwsBusinessSuite.Application.Wiki.WikiBlockJson.FromMarkdown(ClaimCheck.ToMarkdown(result)))
+                GwsBusinessSuite.Application.Wiki.WikiBlockJson.FromMarkdown(ClaimCheck.ToMarkdown(result, parts)))
         }, username, cancellationToken: ct);
         return page.Id;
     }
