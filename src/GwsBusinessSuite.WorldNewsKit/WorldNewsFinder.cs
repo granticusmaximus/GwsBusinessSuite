@@ -63,7 +63,7 @@ public static partial class WorldNewsFinder
         "has", "have", "had", "been", "being", "can", "could", "would", "should", "will",
         "what", "whats", "what's", "who", "whom", "whose", "why", "when", "where", "which", "how",
         "about", "around", "into", "over", "under", "between", "through", "during",
-        "any", "all", "some", "news", "latest", "recent", "current", "currently", "happening", "going",
+        "any", "all", "some", "news", "latest", "recent", "current", "currently", "happened", "happening", "going",
         "tell", "show", "find", "search", "give", "summarize", "explain", "list", "get",
         "there", "here", "did", "does", "do", "today", "week", "month", "days", "year", "last", "past",
         "me", "us", "please", "on", "in", "at", "of", "to", "by", "as", "is", "it", "its", "an", "a"

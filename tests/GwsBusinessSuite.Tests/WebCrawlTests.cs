@@ -309,14 +309,18 @@ public sealed class WebCrawlTests : IDisposable
         var imported = await crawler.ImportWorldNewsPagesAsync(worldNews, 10);
 
         imported.Scanned.Should().Be(3);
-        imported.Eligible.Should().Be(2);
-        imported.Added.Should().Be(1, "canonical URLs deduplicate crawler copies");
-        var report = worldNews.RecentReports(clock.GetUtcNow().AddDays(-1)).Should().ContainSingle().Subject;
+        imported.Eligible.Should().Be(3);
+        imported.Added.Should().Be(2, "canonical URLs deduplicate crawler copies while non-curated hosts fall back to host metadata");
+        var reports = worldNews.RecentReports(clock.GetUtcNow().AddDays(-1));
+        reports.Should().HaveCount(2);
+        var report = reports.Should().ContainSingle(r => r.Outlet == outlet.Name).Subject;
         report.Title.Should().Be("A headline & update");
-        report.Outlet.Should().Be(outlet.Name);
         report.Language.Should().Be(outlet.Language);
         report.Country.Should().Be(outlet.Country);
         report.Snippet.Should().BeNull("article bodies remain in the crawler store");
+        var fallback = reports.Should().ContainSingle(r => r.Outlet == "unknown.example").Subject;
+        fallback.Language.Should().Be("Unknown");
+        fallback.Country.Should().Be("Unknown");
 
         worldNews.SetIngestionCursor("webcrawl", 9999);
         var reusedIds = await crawler.ImportWorldNewsPagesAsync(worldNews, 10);
