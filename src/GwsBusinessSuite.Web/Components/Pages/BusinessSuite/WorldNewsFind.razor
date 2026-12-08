@@ -192,13 +192,13 @@ else if (_result is { } result && (_source == "all" || _source == "world"))
                     @foreach (var hit in worldwide.Reports.Where(h => h.Report.IsReadable).Take(_worldwideShown))
                     {
                         <li @key="hit.Report.Id">
-                            <a href="@hit.Report.Url" target="_blank" rel="noopener noreferrer nofollow">@hit.Report.DisplayTitle</a>
+                            <WorldNewsReportText Report="@hit.Report" Href="@hit.Report.Url" />
                             <span class="find-meta">
                                 <span>@hit.Report.Outlet</span>
                                 @if (hit.Report.Language.Length > 0) { <span>@hit.Report.Language</span> }
                                 @if (hit.Report.Country.Length > 0) { <span>@hit.Report.Country</span> }
                                 <span>@hit.Report.SeenAt.ToLocalGwsDateTime()</span>
-                                @if (hit.EventId is { } eventId) { <a href="@StoryHref(eventId)">In World News</a> }
+                                @if (hit.EventId is { } eventId) { <a href="@StoryHref(eventId)">Open story</a> }
                             </span>
                             <NewsResearchSave @key="hit.Report.Id" Item="@WatchedNews.ToNewsItem(hit.Report)" />
                         </li>

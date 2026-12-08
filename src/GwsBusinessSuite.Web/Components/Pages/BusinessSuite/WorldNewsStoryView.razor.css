@@ -23,13 +23,15 @@
     vertical-align: baseline;
 }
 
-/* Story · Agreement · Coverage, kept in view while reading (top: where the scrolling box starts). */
+/* Keep the story controls within reach on wide layouts. */
 .story-jump {
     position: sticky;
     top: var(--story-jump-top, 0px);
     z-index: 3;
     display: flex;
-    gap: .35rem;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: .5rem;
     max-width: 50rem;
     margin: 0 auto 1rem;
     padding: .4rem 0;
@@ -37,7 +39,19 @@
     border-bottom: 1px solid var(--gws-panel-border, var(--bs-border-color));
 }
 
+.story-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .5rem;
+    min-inline-size: 0;
+}
+
 .story-jump button {
+    display: inline-flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    align-items: center;
+    column-gap: .35rem;
     min-height: 2.25rem;
     padding: .25rem .8rem;
     border: 1px solid var(--gws-panel-border, var(--bs-border-color));
@@ -51,6 +65,7 @@
 .story-jump-link {
     display: inline-flex;
     align-items: center;
+    justify-content: center;
     min-height: 2.25rem;
     padding: .25rem .8rem;
     border: 1px solid var(--gws-panel-border, var(--bs-border-color));
@@ -62,8 +77,25 @@
 }
 .story-jump-link:hover { background: var(--gws-body-bg, var(--bs-tertiary-bg)); }
 .story-jump button:hover { background: var(--gws-body-bg, var(--bs-tertiary-bg)); }
-.story-jump button:focus-visible { outline: 2px solid var(--bs-primary); outline-offset: 2px; }
-.story-jump-count { margin-left: .2rem; color: var(--gws-text-soft); font-variant-numeric: tabular-nums; }
+.story-jump :is(button, a):focus-visible { outline: 2px solid var(--bs-primary); outline-offset: 2px; }
+.story-jump-count { color: var(--gws-text-soft); font-variant-numeric: tabular-nums; }
+
+@container gws-main (max-width: 575.98px) {
+    .story-jump {
+        position: static;
+        display: grid;
+        gap: .65rem;
+        padding-block: .5rem .75rem;
+    }
+
+    .story-tabs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+
+    .story-jump :is(button, a) {
+        min-block-size: 44px;
+        padding: .55rem .7rem;
+        overflow-wrap: anywhere;
+    }
+}
 
 .story-document {
     max-width: 50rem;

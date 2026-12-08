@@ -9,23 +9,16 @@
     margin: .5rem 0 0;
 }
 
-.news-report-note,
-.news-report-original {
+.news-report-note {
     margin-top: .5rem;
     color: var(--bs-secondary-color);
     font-size: var(--gws-type-md);
 }
 
-.news-report-original summary {
-    cursor: pointer;
+.news-report-actions {
+    margin-block: .5rem;
 }
 
-.news-report-original p {
-    margin: .5rem 0 0;
-    overflow-wrap: anywhere;
-}
-
-/* A report's title is its link: tall enough to tap on a phone (28-11-26 audit: 24 px). */
 @media (pointer: coarse) {
-    .news-report-title { padding-block: .65rem; }
+    .news-report-actions > .btn { min-block-size: 44px; align-content: center; }
 }

@@ -66,24 +66,26 @@ else
 
     @* The story in tabs (20-11-26): Summary, Coverage, Trust and Desk, one at a time, instead of
        one long page. *@
-    <nav class="story-jump story-tabs" role="tablist" aria-label="Parts of this story">
-        @foreach (var (key, label, count) in new (string, string, int?)[]
-                  {
-                      (TabSummary, "Summary", null),
-                      (TabCoverage, "Coverage", _story.Outlets.Count),
-                      (TabTrust, "Trust", null),
-                      (TabDesk, "Desk", null),
-                  })
-        {
-            var on = _tab == key;
-            <button type="button" role="tab" class="@(on ? "is-active" : null)" aria-selected="@(on ? "true" : "false")" @onclick="() => _tab = key">
-                @label
-                @if (count is { } n)
-                {
-                    <span class="story-jump-count">@n</span>
-                }
-            </button>
-        }
+    <nav class="story-jump" aria-label="Story navigation">
+        <div class="story-tabs" role="tablist" aria-label="Parts of this story">
+            @foreach (var (key, label, count) in new (string, string, int?)[]
+                      {
+                          (TabSummary, "Summary", null),
+                          (TabCoverage, "Coverage", _story.Outlets.Count),
+                          (TabTrust, "Trust", null),
+                          (TabDesk, "Desk", null),
+                      })
+            {
+                var on = _tab == key;
+                <button type="button" role="tab" class="@(on ? "is-active" : null)" aria-selected="@(on ? "true" : "false")" @onclick="() => _tab = key">
+                    @label
+                    @if (count is { } n)
+                    {
+                        <span class="story-jump-count">@n</span>
+                    }
+                </button>
+            }
+        </div>
         <a class="story-jump-link" href="@($"admin/world-news/search?similar={Uri.EscapeDataString(_story.Event.Id)}")" title="Stories in the last week whose reports read like this one">
             <i class="bi bi-intersect me-1" aria-hidden="true"></i>Find similar
         </a>

@@ -7,14 +7,7 @@
 {
     return;
 }
-@if (Href is { } href)
-{
-    <a class="news-report-title" href="@href" target="_blank" rel="noopener noreferrer">@Report.DisplayTitle</a>
-}
-else
-{
-    <span class="news-report-title">@Report.DisplayTitle</span>
-}
+<span class="news-report-title">@Report.DisplayTitle</span>
 @if (Report.DisplayDescription is { Length: > 0 } description)
 {
     <p class="news-report-description">@description</p>
@@ -24,14 +17,18 @@ else
     <p class="news-report-summary"><strong>English summary:</strong> @summary</p>
     <p class="news-report-note">AI-written from this report's headline and any feed description, not independent verification.</p>
 }
-@if (Href is not null)
+@if (Href is { } href)
 {
-    @* Read a report translated (20-11-26): the article from the outlet's page, in English, in the reader.
-       Since the news merge (28-11-26) it's the one news reader, so a report can be saved, clipped and its
-       writer followed, as a watched topic's can. *@
-    <button type="button" class="btn btn-sm btn-link news-report-translate" @onclick="() => _reading = WatchedNews.ToNewsItem(Report) with { Url = Href ?? Report.Url }">
-        <i class="bi bi-translate me-1" aria-hidden="true"></i>@(IsEnglish ? "Read article" : "Read it in English")
-    </button>
+    <div class="news-report-actions d-flex flex-wrap gap-2 align-items-center">
+        <button type="button" class="btn btn-sm btn-primary" aria-label="@($"Read in World News: {Report.DisplayTitle}")"
+                @onclick="() => _reading = WatchedNews.ToNewsItem(Report) with { Url = href }">
+            <i class="bi bi-book me-1" aria-hidden="true"></i>Read in World News
+        </button>
+        <a class="btn btn-sm btn-link" href="@href" target="_blank" rel="noopener noreferrer nofollow"
+           aria-label="@($"Open publisher site: {Report.DisplayTitle} (opens in a new tab)")">
+            Open publisher site <i class="bi bi-box-arrow-up-right ms-1" aria-hidden="true"></i>
+        </a>
+    </div>
     <NewsReader Item="_reading" StartTranslated="@(!IsEnglish)" OnClose="() => _reading = null" />
 }
 
