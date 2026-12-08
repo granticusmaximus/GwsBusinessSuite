@@ -175,7 +175,7 @@ public sealed class WorldNewsFinderTests : IDisposable
             FirstSeen = twentyDaysAgo,
             LastSeen = twentyDaysAgo
         };
-        store.SaveClustering(new ClusterResult([ev], [("1", "e-20d")]));
+        store.SaveClustering(new ClusterResult([("1", "e-20d")], [ev], 1));
 
         store.ReleaseStaleVectors(now);
 

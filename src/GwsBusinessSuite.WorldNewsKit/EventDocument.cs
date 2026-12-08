@@ -257,8 +257,18 @@ public static class EventDocument
         md.AppendLine("| Outlet | " + string.Join(" | ", numbers) + " |");
         md.AppendLine("| --- | " + string.Join(" | ", numbers.Select(_ => ":-:")) + " |");
         foreach (var row in rows)
-            md.AppendLine($"| {Cell(row.Outlet)} | " + string.Join(" | ", row.States.Select(state => state ? Stated : NotStated)) + " |");
+        {
+            var outlet = story.Outlet(row.Outlet);
+            var label = outlet is null ? Cell(row.Outlet) : $"{Cell(row.Outlet)} ({Cell(outlet.Perspective)})";
+            md.AppendLine($"| {label} | " + string.Join(" | ", row.States.Select(state => state ? Stated : NotStated)) + " |");
+        }
         md.AppendLine();
+        if (story.BlindSpots.Count > 0)
+        {
+            md.AppendLine("**Blind-spot notes:**").AppendLine();
+            foreach (var spot in story.BlindSpots) md.AppendLine($"- {Inline(spot)}");
+            md.AppendLine();
+        }
     }
 
     private static string Cell(string text) => Inline(text).Replace("|", "\\|");
@@ -314,7 +324,7 @@ public static class EventDocument
         var header = $"Event: {e.Title}\nCovered by {e.OutletCount} outlets in {string.Join(", ", e.Languages.Order())}, " +
             $"{formatTime(e.FirstSeen)} to {formatTime(e.LastSeen)}.\n\nReports:\n";
         var queues = Sources(articles)
-            .GroupBy(s => (s.Report.Language, s.Report.Country))
+            .GroupBy(s => (s.Report.Language, OutletPerspectives.Of(s.Report.Outlet), s.Report.Country))
             .OrderByDescending(g => g.Count())
             .Select(g => new Queue<DocumentSource>(g.OrderBy(s => s.Report.Snippet is null).ThenBy(s => s.Report.SeenAt)))
             .ToList();
@@ -337,7 +347,8 @@ public static class EventDocument
     private static string Line(DocumentSource source, Func<DateTimeOffset, string> formatTime, int maxSnippet)
     {
         var a = source.Report;
-        var line = $"- {a.Outlet} ({a.Country}, {a.Language}, {formatTime(a.SeenAt)}): {a.Title}";
+        var lane = OutletPerspectives.Of(a.Outlet);
+        var line = $"- {a.Outlet} [{lane}] ({a.Country}, {a.Language}, {formatTime(a.SeenAt)}): {a.Title}";
         if (a.Snippet is not null) line += " | " + (a.Snippet.Length <= maxSnippet ? a.Snippet : a.Snippet[..maxSnippet].TrimEnd() + "…");
         if (source.AlsoCarriedBy.Count > 0) line += $" [also carried by {string.Join(", ", source.AlsoCarriedBy)}]";
         return line;

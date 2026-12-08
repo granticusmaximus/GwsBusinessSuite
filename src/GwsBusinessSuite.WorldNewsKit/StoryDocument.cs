@@ -9,6 +9,8 @@ public sealed record StoryOutlet(string Name, string Language, string Country, i
 {
     public string Region => WorldRegions.Of(Country);
     public bool IsWestern => WorldRegions.IsWestern(Country);
+    public string Perspective => OutletPerspectives.Of(Name);
+    public bool IsStateMedia => OutletNames.IsStateMedia(Name);
 }
 
 // What changed since a reader last read the story: outlets that joined, agreed facts that are new
@@ -60,6 +62,45 @@ public sealed record StoryDocument(
                 .OrderByDescending(row => row.States.Count(state => state))
                 .ThenBy(row => row.Outlet, StringComparer.OrdinalIgnoreCase)
                 .ToList();
+        }
+    }
+
+    public OutletPerspectives.SpectrumSummary Spectrum => OutletPerspectives.Summarize(Outlets.Select(o => o.Name));
+
+    // Flags facts stated by most outlets in the grid that state media or a country's outlets omit.
+    public IReadOnlyList<string> BlindSpots
+    {
+        get
+        {
+            var rows = Grid;
+            var facts = GridFacts;
+            if (rows.Count < 3 || facts.Count == 0) return [];
+            var notes = new List<string>();
+            var stateRows = rows.Where(r => Outlet(r.Outlet)?.IsStateMedia == true).ToList();
+            var nonStateRows = rows.Where(r => Outlet(r.Outlet)?.IsStateMedia != true).ToList();
+            if (stateRows.Count >= 1 && nonStateRows.Count >= 2)
+            {
+                for (var i = 0; i < facts.Count; i++)
+                {
+                    var nonStateStated = nonStateRows.Count(r => r.States[i]);
+                    var stateStated = stateRows.Count(r => r.States[i]);
+                    if (stateStated == 0 && nonStateStated * 5 >= nonStateRows.Count * 3)
+                        notes.Add($"State-media outlets omit fact #{i + 1} (stated by {nonStateStated} of {nonStateRows.Count} other outlets).");
+                }
+            }
+            foreach (var group in rows.GroupBy(r => Outlet(r.Outlet)?.Country ?? string.Empty, StringComparer.OrdinalIgnoreCase)
+                .Where(g => g.Key.Length > 0 && g.Count() >= 2))
+            {
+                var others = rows.Where(r => !string.Equals(Outlet(r.Outlet)?.Country, group.Key, StringComparison.OrdinalIgnoreCase)).ToList();
+                if (others.Count < 2) continue;
+                for (var i = 0; i < facts.Count; i++)
+                {
+                    var otherStated = others.Count(r => r.States[i]);
+                    if (group.All(r => !r.States[i]) && otherStated * 5 >= others.Count * 3)
+                        notes.Add($"Outlets in {group.Key} omit fact #{i + 1} (stated by {otherStated} of {others.Count} outlets elsewhere).");
+                }
+            }
+            return notes.Take(5).ToList();
         }
     }
 

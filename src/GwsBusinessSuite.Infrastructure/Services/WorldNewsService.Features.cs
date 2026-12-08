@@ -94,15 +94,59 @@ public sealed partial class WorldNewsService
     {
         var now = DateTimeOffset.UtcNow;
         var since = now.AddDays(-1);
+        var lastDeltaAt = Store.LastFetched($"morning-delta:{username}") ?? since;
         var world = await Task.Run(() => Store.World(since, storiesPerCountry: 1, biggestStories: MorningBriefing.LeadStories), ct);
         var leads = world.BiggestStories.Select(s => new MorningBriefing.Lead(s.Event, Store.LatestSummary(s.Event.Id)?.Text)).ToList();
         var watches = Store.KeywordWatches(username)
             .Select(w => (w.Query, (IReadOnlyList<EventOverview>)Store.StoriesMatching(w.Query, since, 5)))
             .ToList();
-        var markdown = MorningBriefing.Markdown(now.ToLocalTime(), leads, watches, Store.Silences(now), StoryLink);
+        var recentEvents = TopEvents(24);
+        var newSurges = recentEvents.Where(e => e.FirstSeen >= lastDeltaAt && e.OutletCount >= 4).Take(4).ToList();
+        var newCyber = (await CyberInActionAsync(24, ct)).Where(s => s.Event.FirstSeen >= lastDeltaAt).Select(s => s.Event).Take(4).ToList();
+        var disputed = recentEvents.Where(e => e.LastSeen >= lastDeltaAt && CoverageClaims.For(Store.ArticlesForEvent(e.Id)).Any(c => c.Disputed))
+            .Where(e => !newSurges.Any(s => s.Id == e.Id))
+            .Take(4).ToList();
+        var delta = new MorningBriefing.Delta(newSurges, newCyber, disputed);
+        var markdown = MorningBriefing.Markdown(now.ToLocalTime(), leads, watches, Store.Silences(now), StoryLink, delta);
         var id = await WritePersonalPageAsync(MorningBriefing.PageSystemKey, username, MorningBriefing.PageTitle, "🌍", markdown, ct);
         Store.MarkBriefingBuilt(username, now);
+        Store.SetLastFetched($"morning-delta:{username}", now);
         return id;
+    }
+
+    public async Task<(SituationBrief? Brief, string? Problem)> BuildSituationBriefAsync(string situationId, bool force = false, CancellationToken ct = default)
+    {
+        var situation = await Task.Run(() => Store.Situation(situationId), ct);
+        if (situation is null) return (null, "Developing story not found.");
+        var events = await Task.Run(() => Store.EventsForSituation(situationId), ct);
+        if (events.Count == 0) return (null, "No events in this developing story yet.");
+        if (!force && Store.GetSituationBrief(situationId) is { } cached && cached.EventCount >= events.Count)
+            return (cached, null);
+        var summaries = await Task.Run(() => events.ToDictionary(e => e.Id, e => Store.LatestSummary(e.Id)?.Text), ct);
+        var prompt = SituationBriefPrompt.BuildPrompt(situation, events, summaries, at => at.ToLocalGwsDateTime());
+        try
+        {
+            using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            limit.CancelAfter(TimeSpan.FromMinutes(2));
+            using var shared = MacRelayScope.ForSharedWork();
+            await using var scope = _scopes.CreateAsyncScope();
+            var raw = await scope.ServiceProvider.GetRequiredService<IOllamaService>()
+                .GenerateAsync(_model, SituationBriefPrompt.SystemPrompt, prompt, 1024, limit.Token);
+            var text = SituationBriefPrompt.Clean(raw);
+            if (text.Length == 0) return (null, "SentinelGPT returned an empty brief. Try again.");
+            var brief = new SituationBrief(situationId, text, _serverHasNoModel ? "SentinelGPT on the Mac" : _model, events.Count, DateTimeOffset.UtcNow);
+            Store.SaveSituationBrief(brief);
+            return (brief, null);
+        }
+        catch (ServerAiUnavailableException ex)
+        {
+            return (null, ex.Message);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        {
+            _logger.LogWarning(ex, "World News: situation brief failed for {SituationId}", situationId);
+            return (null, "The AI model didn't answer just now. Try again in a minute.");
+        }
     }
 
     private async Task<int> WriteDossiersAsync(string username, CancellationToken ct)

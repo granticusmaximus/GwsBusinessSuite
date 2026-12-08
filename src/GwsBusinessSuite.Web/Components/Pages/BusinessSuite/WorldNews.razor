@@ -165,6 +165,16 @@
         </a>
     </div>
 }
+@if (_view == WorldNewsTab.Watched && _watchlist.Count > 0)
+{
+    <div class="world-news-chips" role="group" aria-label="Saved searches">
+        <span class="small text-secondary align-self-center me-1">Saved searches:</span>
+        @foreach (var watch in _watchlist)
+        {
+            <a class="world-news-chip text-decoration-none" href="@($"admin/world-news/search?q={Uri.EscapeDataString(watch.Query)}")">@watch.Query</a>
+        }
+    </div>
+}
 
 @if (_filtersOpen)
 {
@@ -604,6 +614,27 @@ else if (_view == WorldNewsTab.Developing)
                             <dd>@CyberStatus.Label(status) <span class="text-secondary">(@CyberStatus.Meaning(status))</span></dd>
                         }
                     </dl>
+                    <section class="world-news-summary" aria-label="Evolution brief">
+                        <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-1">
+                            <strong class="small text-secondary">Evolution brief</strong>
+                            <button type="button" class="btn btn-sm btn-link p-0" disabled="@_situationBriefBusy" @onclick="() => BuildSituationBriefAsync(true)">
+                                @(_situationBriefBusy ? "Writing…" : _situationBrief is null ? "Write evolution brief" : "Refresh brief")
+                            </button>
+                        </div>
+                        @if (_situationBriefError is not null)
+                        {
+                            <p class="small text-secondary mb-0">@_situationBriefError</p>
+                        }
+                        else if (_situationBrief is not null)
+                        {
+                            <p class="world-news-summary-text">@_situationBrief.Text</p>
+                            <p class="world-news-summary-meta mb-0">Written by @_situationBrief.Model · @_situationBrief.CreatedAt.ToLocalGwsDateTime()</p>
+                        }
+                        else
+                        {
+                            <p class="world-news-summary-meta mb-0">Synthesizes how this developing story evolved from day 1 to today across all perspectives.</p>
+                        }
+                    </section>
                     <h3 class="world-news-language">How it developed <span>(@_situationEvents.Count)</span></h3>
                     <ol class="world-news-timeline">
                         @foreach (var e in _situationEvents)
@@ -1185,6 +1216,7 @@ else
         _username = await CurrentUserAccessor.GetCurrentUsernameAsync();
         _surgeAlerts = !string.IsNullOrWhiteSpace(_username) && await Task.Run(() => News.Store.IsWatchingSurges(_username));
         await LoadWatchedAsync();
+        if (!string.IsNullOrWhiteSpace(_username)) _watchlist = await Task.Run(() => News.Store.KeywordWatches(_username));
         if (!string.IsNullOrWhiteSpace(_username)) _pins = await Task.Run(() => News.Store.TodayPinsFor(_username));
         if (!string.IsNullOrWhiteSpace(_username)) _briefing = await Task.Run(() => News.Store.WantsBriefing(_username));
         _silences = await Task.Run(() => News.Store.Silences(DateTimeOffset.UtcNow));
@@ -1413,14 +1445,34 @@ else
         Uri.TryCreate(article.Url, UriKind.Absolute, out var uri)
         && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps) ? uri.ToString() : null;
 
+    private SituationBrief? _situationBrief;
+    private bool _situationBriefBusy;
+    private string? _situationBriefError;
+
     private async Task SelectSituationAsync(SituationOverview situation)
     {
         _situation = situation;
         _shareNote = null;
+        _situationBriefError = null;
         _situationEvents = await Task.Run(() => News.Store.EventsForSituation(situation.Id));
+        _situationBrief = await Task.Run(() => News.Store.GetSituationBrief(situation.Id));
         _watching = await Task.Run(() => News.Store.IsWatching(_username, situation.Id));
         _placing = false;
         LoadPlacement();
+    }
+
+    private async Task BuildSituationBriefAsync(bool force)
+    {
+        if (_situation is null || _situationBriefBusy) return;
+        _situationBriefBusy = true;
+        _situationBriefError = null;
+        try
+        {
+            var (brief, problem) = await News.BuildSituationBriefAsync(_situation.Id, force);
+            if (brief is not null) _situationBrief = brief;
+            _situationBriefError = problem;
+        }
+        finally { _situationBriefBusy = false; }
     }
 
     private async Task OpenSituationAsync(string situationId)

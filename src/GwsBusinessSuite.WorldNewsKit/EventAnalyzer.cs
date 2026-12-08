@@ -146,9 +146,9 @@ public static partial class EventAnalyzer
                 .First())
             .ToList();
 
-        // Round-robin read excerpts across countries so one media market doesn't fill the full-text budget.
+        // Round-robin read excerpts across editorial perspectives & countries so no single lane dominates.
         var readQueues = perOutlet.Where(source => excerpts.ContainsKey(source.Report.Id))
-            .GroupBy(source => source.Report.Country, StringComparer.OrdinalIgnoreCase)
+            .GroupBy(source => (OutletPerspectives.Of(source.Report.Outlet), source.Report.Country))
             .OrderByDescending(group => group.Count())
             .Select(group => new Queue<DocumentSource>(group.OrderBy(source => source.Report.SeenAt)))
             .ToList();
@@ -166,7 +166,8 @@ public static partial class EventAnalyzer
                 var a = source.Report;
                 var headline = a.English?.Headline ?? a.Title;
                 var description = a.English?.Description ?? a.Snippet;
-                var block = $"### {a.Outlet} ({a.Country}, {a.Language}, {formatTime(a.SeenAt)})\nHeadline: {Flat(headline)}\n" +
+                var lane = OutletPerspectives.Of(a.Outlet);
+                var block = $"### {a.Outlet} [{lane}] ({a.Country}, {a.Language}, {formatTime(a.SeenAt)})\nHeadline: {Flat(headline)}\n" +
                     (description is { } snippet ? $"Description: {Clip(snippet, 300)}\n" : string.Empty) +
                     CarriedBy(source) +
                     $"Article: {Clip(excerpts[a.Id], MaxExcerptChars)}\n";
@@ -178,13 +179,13 @@ public static partial class EventAnalyzer
         }
 
         var queues = perOutlet.Where(source => !includedExcerpts.Contains(source.Report.Id))
-            .GroupBy(source => (source.Report.Language, source.Report.Country))
+            .GroupBy(source => (source.Report.Language, OutletPerspectives.Of(source.Report.Outlet), source.Report.Country))
             .OrderByDescending(group => group.Count())
             .Select(group => new Queue<DocumentSource>(group.OrderBy(source => source.Report.Snippet is null).ThenBy(source => source.Report.SeenAt)))
             .ToList();
         if (queues.Count > 0)
         {
-            text.AppendLine("Other outlets' reports (outlet, country, language: headline | description):");
+            text.AppendLine("Other outlets' reports (outlet [lane], country, language: headline | description):");
             var chosen = new List<(DocumentSource Source, string Line)>();
             var budget = maxChars - text.Length;
             while (queues.Any(queue => queue.Count > 0))
@@ -195,7 +196,8 @@ public static partial class EventAnalyzer
                     var a = source.Report;
                     var headline = a.English?.Headline ?? a.Title;
                     var description = a.English?.Description ?? a.Snippet;
-                    var line = $"- {a.Outlet} ({a.Country}, {a.Language}): {Flat(headline)}" +
+                    var lane = OutletPerspectives.Of(a.Outlet);
+                    var line = $"- {a.Outlet} [{lane}] ({a.Country}, {a.Language}): {Flat(headline)}" +
                         (description is { } snippet ? $" | {Clip(snippet, 220)}" : string.Empty) + CarriedBy(source).TrimEnd();
                     if (line.Length + 1 > budget) continue;
                     chosen.Add((source, line));

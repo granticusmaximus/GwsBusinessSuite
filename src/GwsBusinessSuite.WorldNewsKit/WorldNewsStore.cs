@@ -146,6 +146,7 @@ public sealed partial class WorldNewsStore
         Execute(connection, "CREATE TABLE IF NOT EXISTS evidence_packs (id INTEGER PRIMARY KEY AUTOINCREMENT, event_id TEXT NOT NULL, sha256 TEXT NOT NULL, made_by TEXT NOT NULL, made_at INTEGER NOT NULL, previous_hash TEXT NOT NULL, hash TEXT NOT NULL)");
         // SentinelGPT's subtype for stories the keywords couldn't tag (SubtypeRefinement, 19-11-26).
         Execute(connection, "CREATE TABLE IF NOT EXISTS situation_subtypes (situation_id TEXT PRIMARY KEY, subtype TEXT NOT NULL, checked_at INTEGER NOT NULL)");
+        Execute(connection, "CREATE TABLE IF NOT EXISTS situation_briefs (situation_id TEXT PRIMARY KEY, brief TEXT NOT NULL, model TEXT NOT NULL, event_count INTEGER NOT NULL, created_at INTEGER NOT NULL)");
         // Nor fetched_at (19-11-26): when a dated report was fetched, for each source's delay.
         columns.CommandText = "SELECT COUNT(*) FROM pragma_table_info('articles') WHERE name = 'fetched_at'";
         if ((long)columns.ExecuteScalar()! == 0) Execute(connection, "ALTER TABLE articles ADD COLUMN fetched_at INTEGER");
@@ -840,15 +841,22 @@ public sealed partial class WorldNewsStore
         var alerts = new List<WorldNewsAlert>();
         foreach (var watch in watches)
         {
+            var parsed = WorldNewsFinder.ParsePrompt(watch.Query, now);
+            var termText = parsed.SearchTerms.Length > 0 ? parsed.SearchTerms : watch.Query;
             var since = Math.Max(watch.CreatedAt.ToUnixTimeSeconds(), (now - KeywordWatchWindow).ToUnixTimeSeconds());
-            var query = fullText ? FullTextQuery.From(watch.Query) : watch.Query;
+            var query = fullText ? FullTextQuery.From(termText) : termText;
             if (query is null) continue;
             var match = fullText
                 ? "a.rowid IN (SELECT rowid FROM articles_fts WHERE articles_fts MATCH $q)"
                 : "instr(lower(a.title || ' ' || COALESCE(a.snippet, '')), lower($q)) > 0";
+            var extraFilters = new List<string>();
             using var find = connection.CreateCommand();
+            if (!string.IsNullOrWhiteSpace(parsed.Country)) { extraFilters.Add("instr(lower(a.country), lower($wCountry)) > 0"); find.Parameters.AddWithValue("$wCountry", parsed.Country); }
+            if (!string.IsNullOrWhiteSpace(parsed.Language)) { extraFilters.Add("instr(lower(a.language), lower($wLanguage)) > 0"); find.Parameters.AddWithValue("$wLanguage", parsed.Language); }
+            if (!string.IsNullOrWhiteSpace(parsed.Outlet)) { extraFilters.Add("instr(lower(a.outlet), lower($wOutlet)) > 0"); find.Parameters.AddWithValue("$wOutlet", parsed.Outlet); }
+            var extraSql = extraFilters.Count == 0 ? string.Empty : " AND " + string.Join(" AND ", extraFilters);
             find.CommandText = "SELECT DISTINCT e.situation_id FROM articles a JOIN events e ON e.id = a.event_id "
-                + $"WHERE a.seen_at > $since AND e.situation_id IS NOT NULL AND {match} "
+                + $"WHERE a.seen_at > $since AND e.situation_id IS NOT NULL AND {match}{extraSql} "
                 + "AND NOT EXISTS (SELECT 1 FROM keyword_watch_hits h WHERE h.watch_id = $watch AND h.situation_id = e.situation_id) LIMIT 20";
             find.Parameters.AddWithValue("$q", query);
             find.Parameters.AddWithValue("$since", since);
@@ -2394,6 +2402,32 @@ public sealed partial class WorldNewsStore
         command.Parameters.AddWithValue("$id", situationId);
         command.Parameters.AddWithValue("$subtype", subtype);
         command.Parameters.AddWithValue("$at", at.ToUnixTimeSeconds());
+        command.ExecuteNonQuery();
+    }
+
+    public SituationBrief? GetSituationBrief(string situationId)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT situation_id, brief, model, event_count, created_at FROM situation_briefs WHERE situation_id = $id";
+        command.Parameters.AddWithValue("$id", situationId);
+        using var reader = command.ExecuteReader();
+        return reader.Read()
+            ? new SituationBrief(reader.GetString(0), reader.GetString(1), reader.GetString(2), reader.GetInt32(3), DateTimeOffset.FromUnixTimeSeconds(reader.GetInt64(4)))
+            : null;
+    }
+
+    public void SaveSituationBrief(SituationBrief brief)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "INSERT INTO situation_briefs (situation_id, brief, model, event_count, created_at) VALUES ($id, $brief, $model, $count, $at) " +
+            "ON CONFLICT(situation_id) DO UPDATE SET brief = $brief, model = $model, event_count = $count, created_at = $at";
+        command.Parameters.AddWithValue("$id", brief.SituationId);
+        command.Parameters.AddWithValue("$brief", brief.Text);
+        command.Parameters.AddWithValue("$model", brief.Model);
+        command.Parameters.AddWithValue("$count", brief.EventCount);
+        command.Parameters.AddWithValue("$at", brief.CreatedAt.ToUnixTimeSeconds());
         command.ExecuteNonQuery();
     }
 

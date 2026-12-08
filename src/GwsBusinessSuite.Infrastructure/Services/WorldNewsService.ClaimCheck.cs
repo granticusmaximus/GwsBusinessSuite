@@ -237,19 +237,37 @@ public sealed partial class WorldNewsService
 
     public async Task<bool> CheckTopStoriesAsync(CancellationToken ct)
     {
+        var prefetched = false;
+        if (_articleReader is not null)
+        {
+            var topToWarm = TopEvents(24).Where(e => e.OutletCount >= 3 && Store.ReadInFull(e.Id).Count < 2).Take(2).ToList();
+            foreach (var story in topToWarm)
+            {
+                try
+                {
+                    var articles = Store.ArticlesForEvent(story.Id);
+                    var read = await _articleReader.ReadAsync(Store, articles, ct);
+                    if (read.Count > 0) prefetched = true;
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+                {
+                    _logger.LogDebug(ex, "Background article prefetch for {Event} skipped", story.Id);
+                }
+            }
+        }
         var since = DateTimeOffset.UtcNow.AddDays(-1);
         var checkedIds = Store.EventsCheckedSince(since);
         var due = TopEvents(24).Where(e => e.OutletCount >= 3 && !checkedIds.Contains(e.Id)).Take(StoriesCheckedPerPass).ToList();
-        if (due.Count == 0) return false;
+        if (due.Count == 0) return prefetched;
         using var optional = _workloads?.UseOptionalPriority();
         foreach (var story in due)
         {
             try { await CheckStoryAsync(story.Id, ct); }
-            catch (Exception ex) when (ex is AiBusyException or ServerAiUnavailableException) { return false; }
+            catch (Exception ex) when (ex is AiBusyException or ServerAiUnavailableException) { return prefetched; }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 _logger.LogInformation(ex, "Background evidence check of story {Event} failed", story.Id);
-                return false;
+                return prefetched;
             }
         }
         _englishListsDirty = true;

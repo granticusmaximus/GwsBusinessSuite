@@ -99,6 +99,6 @@ public sealed class OverwatchBriefTests
         System.Reflection.CustomAttributeExtensions.GetCustomAttributes<Microsoft.AspNetCore.Components.RouteAttribute>(page)
             .Select(a => a.Template).Should().Contain("/admin/world-news/brief");
         System.Reflection.CustomAttributeExtensions.GetCustomAttribute<Microsoft.AspNetCore.Authorization.AuthorizeAttribute>(page)!
-            .Policy.Should().Be("AdminOnly");
+            .Policy.Should().Be("IntelligenceAccess");
     }
 }

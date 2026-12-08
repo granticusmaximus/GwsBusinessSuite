@@ -76,12 +76,31 @@ public static class MorningBriefing
 
     public sealed record Lead(EventOverview Story, string? Summary);
 
+    public sealed record Delta(
+        IReadOnlyList<EventOverview> NewSurges,
+        IReadOnlyList<EventOverview> NewCyber,
+        IReadOnlyList<EventOverview> DisputedOrUpdated)
+    {
+        public bool Any => NewSurges.Count > 0 || NewCyber.Count > 0 || DisputedOrUpdated.Count > 0;
+    }
+
     public static string Markdown(DateTimeOffset nowLocal, IReadOnlyList<Lead> leads, IReadOnlyList<(string Query, IReadOnlyList<EventOverview> Stories)> watches,
-        IReadOnlyList<CoverageSilence> quiet, Func<string, string> storyLink)
+        IReadOnlyList<CoverageSilence> quiet, Func<string, string> storyLink, Delta? delta = null)
     {
         var md = new StringBuilder();
         md.AppendLine($"The world this morning, {nowLocal.ToString("dd-MM-yy", CultureInfo.InvariantCulture)}: the stories most outlets carried in the last day, what matched your watchlist, and countries gone quiet. Rebuilt every morning at 07:00.");
         md.AppendLine();
+        if (delta is { Any: true })
+        {
+            md.AppendLine("## What moved since yesterday's briefing").AppendLine();
+            foreach (var s in delta.NewSurges)
+                md.AppendLine($"- **Surging:** [{Escape(s.Headline ?? s.Title)}]({storyLink(s.Id)}) ({s.OutletCount} outlets)");
+            foreach (var s in delta.NewCyber)
+                md.AppendLine($"- **New cyber incident:** [{Escape(s.Headline ?? s.Title)}]({storyLink(s.Id)}) ({s.OutletCount} outlets)");
+            foreach (var s in delta.DisputedOrUpdated)
+                md.AppendLine($"- **Updated / disputed figures:** [{Escape(s.Headline ?? s.Title)}]({storyLink(s.Id)}) ({s.OutletCount} outlets)");
+            md.AppendLine();
+        }
         md.AppendLine("## Lead stories").AppendLine();
         if (leads.Count == 0) md.AppendLine("Nothing new arrived in the last day.").AppendLine();
         foreach (var lead in leads)

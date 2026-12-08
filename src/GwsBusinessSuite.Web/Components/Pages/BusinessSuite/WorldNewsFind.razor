@@ -87,9 +87,22 @@
             {
                 <p class="small text-secondary mb-0">@_briefError</p>
             }
-            else if (_brief is not null)
+            else if (_brief is { } brief)
             {
-                <p class="mb-0">@_brief</p>
+                <p class="mb-2">@brief.Text</p>
+                @if (brief.Sources.Count > 0)
+                {
+                    <div class="d-flex flex-wrap gap-2 small">
+                        @foreach (var src in brief.Sources.Where(s => brief.Text.Contains($"[{s.Number}]", StringComparison.Ordinal)).DefaultIfEmpty().OfType<WorldNewsService.SearchBriefSource>())
+                        {
+                            var href = src.EventId is not null ? StoryHref(src.EventId) : src.Url;
+                            if (href is not null)
+                            {
+                                <a class="find-badge" href="@href" target="@(src.EventId is null ? "_blank" : null)" rel="@(src.EventId is null ? "noopener noreferrer nofollow" : null)">[@src.Number] @ClipShort(src.Label)</a>
+                            }
+                        }
+                    </div>
+                }
             }
         </div>
     </section>
@@ -221,17 +234,23 @@ else if (_result is { } result && (_source == "all" || _source == "world"))
             {
                 @if (worldwide.Note is { } gdeltNote) { <p class="small text-secondary">@gdeltNote</p> }
                 @if (worldwide.Reports.Count == 0 && worldwide.Note is null) { <p class="small text-secondary">No worldwide reports for these words.</p> }
-                @if (worldwide.Reports.Any(r => r.EventId is null && r.Report.IsReadable))
+                @{ var readableWorldwide = worldwide.Reports.Where(h => h.Report.IsReadable).ToList(); var netNewWorldwide = readableWorldwide.Where(r => r.EventId is null).ToList(); }
+                @if (readableWorldwide.Count > 0)
                 {
                     <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
-                        <button type="button" class="btn btn-sm btn-outline-secondary" disabled="@_ingestingWorldwide" @onclick="() => IngestWorldwideAsync(worldwide.Reports)">
-                            <i class="bi bi-database-add me-1" aria-hidden="true"></i>@(_ingestingWorldwide ? "Pulling…" : "Pull into World News")
-                        </button>
+                        <span class="find-badge">@netNewWorldwide.Count new · @(readableWorldwide.Count - netNewWorldwide.Count) already in World News</span>
+                        <button type="button" class="btn btn-sm btn-link p-0" @onclick="() => _netNewOnly = !_netNewOnly">@(_netNewOnly ? "Show all" : "Hide duplicates")</button>
+                        @if (netNewWorldwide.Count > 0)
+                        {
+                            <button type="button" class="btn btn-sm btn-outline-secondary" disabled="@_ingestingWorldwide" @onclick="() => IngestWorldwideAsync(netNewWorldwide)">
+                                <i class="bi bi-database-add me-1" aria-hidden="true"></i>@(_ingestingWorldwide ? "Pulling…" : "Pull into World News")
+                            </button>
+                        }
                         @if (_worldwideIngestNote is not null) { <span class="small text-secondary">@_worldwideIngestNote</span> }
                     </div>
                 }
                 <ul class="find-wide-list">
-                    @foreach (var hit in worldwide.Reports.Where(h => h.Report.IsReadable).Take(_worldwideShown))
+                    @foreach (var hit in (_netNewOnly ? netNewWorldwide : readableWorldwide).Take(_worldwideShown))
                     {
                         <li @key="hit.Report.Id">
                             <WorldNewsReportText Report="@hit.Report" Href="@hit.Report.Url" />
@@ -266,14 +285,19 @@ else if (_result is { } result && (_source == "all" || _source == "world"))
             }
             else
             {
+                @{ var netNewWeb = web.Where(h => !IsAlreadyInWorldNews(h.Title)).ToList(); }
                 <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
-                    <button type="button" class="btn btn-sm btn-outline-secondary" disabled="@_ingestingWeb" @onclick="() => IngestWebAsync(web)">
-                        <i class="bi bi-database-add me-1" aria-hidden="true"></i>@(_ingestingWeb ? "Pulling…" : "Pull into World News")
-                    </button>
+                    <span class="find-badge">@netNewWeb.Count new · @(web.Count - netNewWeb.Count) already in World News</span>
+                    @if (netNewWeb.Count > 0)
+                    {
+                        <button type="button" class="btn btn-sm btn-outline-secondary" disabled="@_ingestingWeb" @onclick="() => IngestWebAsync(netNewWeb)">
+                            <i class="bi bi-database-add me-1" aria-hidden="true"></i>@(_ingestingWeb ? "Pulling…" : "Pull into World News")
+                        </button>
+                    }
                     @if (_webIngestNote is not null) { <span class="small text-secondary">@_webIngestNote</span> }
                 </div>
                 <ul class="find-wide-list">
-                    @foreach (var hit in web)
+                    @foreach (var hit in (_netNewOnly ? netNewWeb : web))
                     {
                         <li @key="hit.Url">
                             <a href="@hit.Url" target="_blank" rel="noopener noreferrer nofollow">@hit.Title</a>
@@ -422,9 +446,10 @@ else if (_result is { } result && (_source == "all" || _source == "world"))
     private string? _watchError;
     private Wider? _wider;
     private int _worldwideShown = 25;
-    private string? _brief;
+    private WorldNewsService.SearchBrief? _brief;
     private bool _briefBusy;
     private string? _briefError;
+    private bool _netNewOnly;
     private bool _ingestingWorldwide;
     private string? _worldwideIngestNote;
     private bool _ingestingWeb;
@@ -494,6 +519,8 @@ else if (_result is { } result && (_source == "all" || _source == "world"))
 
     private static string Host(string url) => Uri.TryCreate(url, UriKind.Absolute, out var uri) ? uri.Host.Replace("www.", string.Empty) : url;
     private static string Clip(string text) => text.Length <= 220 ? text : text[..220].TrimEnd() + "…";
+    private static string ClipShort(string text) => text.Length <= 48 ? text : text[..48].TrimEnd() + "…";
+    private bool IsAlreadyInWorldNews(string title) => _result?.Stories.Any(s => string.Equals(s.Event.Headline ?? s.Event.Title, title, StringComparison.OrdinalIgnoreCase)) == true;
     private static NewsItemDto BillItem(GeorgiaBillSearchHit item) =>
         new(Guid.Empty, null, "Civic Watch", string.Empty, $"{item.Label}: {item.Caption}", item.Url, "Georgia legislature", null, item.Status, string.Empty, DateTimeOffset.UtcNow);
     private static NewsItemDto MeetingItem(CivicMeetingSearchHit item) =>
@@ -571,9 +598,9 @@ else if (_result is { } result && (_source == "all" || _source == "world"))
         await InvokeAsync(StateHasChanged);
         try
         {
-            var text = await News.SummarizeSearchAsync(_query, _result.Stories, _wider?.Worldwide?.Reports, _wider?.Web, _cts.Token);
-            if (text is null) _briefError = "AI brief isn't available right now.";
-            else _brief = text;
+            var brief = await News.SummarizeSearchBriefAsync(_query, _result.Stories, _wider?.Worldwide?.Reports, _wider?.Web, _cts.Token);
+            if (brief is null) _briefError = "AI brief isn't available right now.";
+            else _brief = brief;
         }
         catch (OperationCanceledException) { }
         finally

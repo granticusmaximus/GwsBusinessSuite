@@ -700,25 +700,40 @@ public sealed partial class WorldNewsService : IDisposable
         }
     }
 
+    public sealed record SearchBriefSource(int Number, string Label, string? EventId, string? Url);
+    public sealed record SearchBrief(string Text, IReadOnlyList<SearchBriefSource> Sources);
+
     public async Task<string?> SummarizeSearchAsync(string prompt, IReadOnlyList<FoundStory> stories,
+        IReadOnlyList<WorldwideReport>? worldwide = null, IReadOnlyList<OllamaWebSearchResult>? web = null, CancellationToken ct = default) =>
+        (await SummarizeSearchBriefAsync(prompt, stories, worldwide, web, ct))?.Text;
+
+    public async Task<SearchBrief?> SummarizeSearchBriefAsync(string prompt, IReadOnlyList<FoundStory> stories,
         IReadOnlyList<WorldwideReport>? worldwide = null, IReadOnlyList<OllamaWebSearchResult>? web = null, CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(prompt) || (stories.Count == 0 && (worldwide?.Count ?? 0) == 0 && (web?.Count ?? 0) == 0)) return null;
         var sb = new System.Text.StringBuilder();
+        var sources = new List<SearchBriefSource>();
         sb.AppendLine($"Question: {prompt}");
         sb.AppendLine();
         foreach (var s in stories.Take(12))
         {
+            var num = sources.Count + 1;
+            var title = s.Event.Headline ?? s.Event.Title;
             var countries = string.Join(", ", s.Event.Countries.Take(4));
-            sb.AppendLine($"- [World News · {s.Event.OutletCount} outlets · {countries} · {s.Event.LastSeen:yyyy-MM-dd}] {s.Event.Headline ?? s.Event.Title}");
+            sources.Add(new SearchBriefSource(num, $"{title} ({s.Event.OutletCount} outlets)", s.Event.Id, null));
+            sb.AppendLine($"[{num}] [World News · {s.Event.OutletCount} outlets · {countries} · {s.Event.LastSeen:yyyy-MM-dd}] {title}");
         }
         foreach (var w in (worldwide ?? []).Take(8))
         {
-            sb.AppendLine($"- [GDELT · {w.Report.Outlet} ({w.Report.Country}) · {w.Report.SeenAt:yyyy-MM-dd}] {w.Report.DisplayTitle}");
+            var num = sources.Count + 1;
+            sources.Add(new SearchBriefSource(num, $"{w.Report.Outlet}: {w.Report.DisplayTitle}", w.EventId, w.Report.Url));
+            sb.AppendLine($"[{num}] [GDELT · {w.Report.Outlet} ({w.Report.Country}) · {w.Report.SeenAt:yyyy-MM-dd}] {w.Report.DisplayTitle}");
         }
         foreach (var r in (web ?? []).Take(6))
         {
-            sb.AppendLine($"- [Web · {r.Title}] {r.Content}");
+            var num = sources.Count + 1;
+            sources.Add(new SearchBriefSource(num, r.Title, null, r.Url));
+            sb.AppendLine($"[{num}] [Web · {r.Title}] {r.Content}");
         }
         try
         {
@@ -729,9 +744,9 @@ public sealed partial class WorldNewsService : IDisposable
             limit.CancelAfter(TimeSpan.FromSeconds(45));
             var reply = await scope.ServiceProvider.GetRequiredService<IOllamaService>().GenerateAsync(
                 _model,
-                "You are a neutral news research assistant. Answer the user's question in 3 to 6 concise, factual sentences using ONLY the supplied headlines and snippets. Give the full picture across all perspectives represented in the results — including differing political, regional, or institutional viewpoints, supporters and critics, and conflicting figures — naming the outlets or coverage counts where relevant, without taking a side. State clearly if the supplied results only reflect one perspective or do not answer the question.",
+                "You are a neutral news research assistant. Answer the user's question in 3 to 6 concise, factual sentences using ONLY the numbered items above. Cite sources inline as [1], [2], etc. Give the full picture across all perspectives represented in the results — including differing political, regional, or institutional viewpoints, supporters and critics, and conflicting figures — without taking a side. State clearly if the supplied results only reflect one perspective or do not answer the question.",
                 sb.ToString(), 1024, limit.Token);
-            return string.IsNullOrWhiteSpace(reply) ? null : reply.Trim();
+            return string.IsNullOrWhiteSpace(reply) ? null : new SearchBrief(reply.Trim(), sources);
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {

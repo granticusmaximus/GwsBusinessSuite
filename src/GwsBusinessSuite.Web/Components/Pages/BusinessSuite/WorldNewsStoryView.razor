@@ -472,6 +472,10 @@ else
                     {
                         <li class="@(claim.Disputed ? "is-disputed" : string.Empty)">
                             <strong>@claim.Label:</strong> @(EventDocument.FigureValues(claim, 6) + "." + EventDocument.FigureVerdict(claim))
+                            @if (claim.Disputed)
+                            {
+                                <a class="btn btn-sm btn-link p-0 ms-2" href="@($"admin/world-news/check?q={Uri.EscapeDataString($"{e.Headline ?? e.Title}: {claim.Label}")}")">Check this claim</a>
+                            }
                         </li>
                     }
                 </ul>
@@ -514,6 +518,7 @@ else
                     {
                         <li>
                             <strong>@dispute.Point</strong>
+                            <a class="btn btn-sm btn-link p-0 ms-2" href="@($"admin/world-news/check?q={Uri.EscapeDataString($"{dispute.Point}: {string.Join(" vs ", dispute.Accounts.Select(a => $"{a.Outlet}: {a.Text}"))}")}")">Check this claim</a>
                             <ul>
                                 @foreach (var account in dispute.Accounts)
                                 {
@@ -608,6 +613,13 @@ else
                     {
                         <span>First: @first.Outlet, @first.SeenAt.ToLocalGwsDateTime(). Latest: @latest.Outlet, @latest.SeenAt.ToLocalGwsDateTime().</span>
                     }
+                    @if (_story.Spectrum.Lanes.Count > 0)
+                    {
+                        <span class="d-block mt-1">
+                            <strong>Coverage spectrum:</strong> @string.Join(" · ", _story.Spectrum.Lanes.Select(l => $"{l.Lane} ({l.Count})"))
+                            @if (_story.Spectrum.IsOneSided) { <span class="text-warning ms-1">(single-lane coverage so far)</span> }
+                        </span>
+                    }
                 </p>
                 <div class="story-spread">
                     <Sparkline Values="@StoryCoverage.Spread(_story)" Label="Outlets covering it, from the first report to the latest" Tone="info" Format="@OutletsText" />
@@ -699,8 +711,15 @@ else
                         <tbody>
                             @foreach (var row in rows)
                             {
+                                var outletInfo = _story.Outlet(row.Outlet);
                                 <tr>
-                                    <th scope="row">@row.Outlet</th>
+                                    <th scope="row">
+                                        @row.Outlet
+                                        @if (outletInfo is not null)
+                                        {
+                                            <span class="small text-secondary fw-normal ms-1">(@outletInfo.Perspective@(outletInfo.IsStateMedia ? ", state" : string.Empty))</span>
+                                        }
+                                    </th>
                                     @for (var i = 0; i < row.States.Count && i < numbers.Count; i++)
                                     {
                                         var stated = row.States[i];
@@ -714,6 +733,15 @@ else
                         </tbody>
                     </table>
                 </div>
+                @if (_story.BlindSpots.Count > 0)
+                {
+                    <ul class="small text-warning mt-2 mb-0">
+                        @foreach (var spot in _story.BlindSpots)
+                        {
+                            <li>@spot</li>
+                        }
+                    </ul>
+                }
             }
 
             @if (shown.Count == 0)

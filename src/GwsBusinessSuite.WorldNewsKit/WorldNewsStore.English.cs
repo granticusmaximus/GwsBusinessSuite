@@ -163,7 +163,11 @@ public sealed partial class WorldNewsStore
             WHERE a.english_pending = 1 AND a.seen_at >= $since AND lower(a.language) <> 'english'
               AND NOT EXISTS (SELECT 1 FROM article_translations t
                               WHERE t.article_id = a.id AND (t.english <> '' OR t.retry_after > $now))
-            ORDER BY COALESCE(e.article_count, 1) DESC, a.seen_at DESC, a.id
+            ORDER BY CASE WHEN a.event_id IS NOT NULL AND NOT EXISTS (
+                         SELECT 1 FROM articles a2 JOIN article_translations t2 ON t2.article_id = a2.id
+                         WHERE a2.event_id = a.event_id AND a2.language = a.language AND t2.english <> ''
+                     ) THEN 0 ELSE 1 END,
+                     COALESCE(e.article_count, 1) DESC, a.seen_at DESC, a.id
             LIMIT $limit
             """;
         command.Parameters.AddWithValue("$since", (now - EnglishWindow).ToUnixTimeSeconds());
