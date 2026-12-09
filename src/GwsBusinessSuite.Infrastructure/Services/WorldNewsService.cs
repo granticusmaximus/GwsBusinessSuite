@@ -94,7 +94,7 @@ public sealed partial class WorldNewsService : IDisposable
             // Wikipedia's Current events portal as an early signal (World News trust plan 1.19).
             ReadWikipediaCurrentEvents = configuration.GetValue("WorldNews:ReadWikipediaCurrentEvents", true),
             GdeltQueries = configuredGdelt is { Length: > 0 } ? configuredGdelt
-                : ["cyberattack OR ransomware", "earthquake OR flood OR wildfire", "ceasefire OR sanctions OR treaty", "central bank OR inflation OR tariff"],
+                : ["cyberattack OR ransomware", "earthquake OR flood OR wildfire", "ceasefire OR sanctions OR treaty", "central bank OR inflation OR tariff", "election OR parliament OR legislation OR diplomacy"],
             EmbedElsewhere = () => EmbedRelayActive(DateTimeOffset.UtcNow),
             FollowUpQueries = FollowUpSearches,
             AddedOutlets = () => Store.CustomFeeds(),
@@ -644,11 +644,14 @@ public sealed partial class WorldNewsService : IDisposable
         var meaningSince = since > now - WorldNewsFinder.MeaningWindow ? since : now - WorldNewsFinder.MeaningWindow;
         IReadOnlyList<(string, double)> meaning = [];
         string? note = null;
+        var limit = string.Equals(effectiveKind, SituationKinds.Politics, StringComparison.OrdinalIgnoreCase)
+            ? WorldNewsFinder.PoliticsLimit
+            : WorldNewsFinder.Limit;
         try
         {
             var candidates = await Task.Run(() => Store.SearchCandidates(meaningSince, 1).Where(c => c.Centroid.Length > 0).ToList(), ct);
             var vector = (await _ollama.EmbedAsync(_options.EmbeddingModel, [text], ct))[0];
-            meaning = WorldNewsSearch.Rank(vector, candidates, limit: WorldNewsFinder.Limit, minScore: WorldNewsFinder.MinSimilarity, perSituation: 4)
+            meaning = WorldNewsSearch.Rank(vector, candidates, limit: limit, minScore: WorldNewsFinder.MinSimilarity, perSituation: 4)
                 .Select(hit => (hit.EventId, hit.Score)).ToList();
         }
         catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or TaskCanceledException && !ct.IsCancellationRequested)
@@ -657,22 +660,22 @@ public sealed partial class WorldNewsService : IDisposable
             note = "Matched by words only just now: the model that compares meaning didn't answer.";
         }
         var termQuery = parsed.SearchTerms.Length > 0 ? parsed.SearchTerms : text;
-        var words = await Task.Run(() => Store.EventsMatchingText(WorldNewsFinder.WordQuery(termQuery), since, WorldNewsFinder.Limit * 2,
+        var words = await Task.Run(() => Store.EventsMatchingText(WorldNewsFinder.WordQuery(termQuery), since, limit * 2,
             parsed.Country, parsed.Language, parsed.Outlet), ct);
         if (parsed.IsPrompt && words.Count < 3 && meaning.Count < 5)
         {
             var expanded = await ExpandPromptQueriesAsync(text, ct);
             foreach (var extra in expanded)
             {
-                var extraWords = await Task.Run(() => Store.EventsMatchingText(WorldNewsFinder.WordQuery(extra), since, WorldNewsFinder.Limit,
+                var extraWords = await Task.Run(() => Store.EventsMatchingText(WorldNewsFinder.WordQuery(extra), since, limit,
                     parsed.Country, parsed.Language, parsed.Outlet), ct);
                 words = words.Concat(extraWords).GroupBy(x => x.EventId, StringComparer.Ordinal)
                     .Select(g => (g.Key, g.Max(x => x.Reports))).ToList();
             }
         }
-        var stories = await Task.Run(() => Found(WorldNewsFinder.Merge(meaning, words, WorldNewsFinder.Limit * 2), effectiveKind,
+        var stories = await Task.Run(() => Found(WorldNewsFinder.Merge(meaning, words, limit * 2), effectiveKind,
             parsed.Country, parsed.Language, parsed.Outlet), ct);
-        return new FindResult(text, stories.Take(WorldNewsFinder.Limit).ToList(), note);
+        return new FindResult(text, stories.Take(limit).ToList(), note);
     }
 
     private async Task<IReadOnlyList<string>> ExpandPromptQueriesAsync(string prompt, CancellationToken ct)
@@ -701,21 +704,22 @@ public sealed partial class WorldNewsService : IDisposable
     }
 
     public sealed record SearchBriefSource(int Number, string Label, string? EventId, string? Url);
-    public sealed record SearchBrief(string Text, IReadOnlyList<SearchBriefSource> Sources);
+    public sealed record SearchBrief(string Text, IReadOnlyList<SearchBriefSource> Sources, string? NotSaying = null);
 
     public async Task<string?> SummarizeSearchAsync(string prompt, IReadOnlyList<FoundStory> stories,
         IReadOnlyList<WorldwideReport>? worldwide = null, IReadOnlyList<OllamaWebSearchResult>? web = null, CancellationToken ct = default) =>
-        (await SummarizeSearchBriefAsync(prompt, stories, worldwide, web, ct))?.Text;
+        (await SummarizeSearchBriefAsync(prompt, stories, worldwide, web, null, ct))?.Text;
 
     public async Task<SearchBrief?> SummarizeSearchBriefAsync(string prompt, IReadOnlyList<FoundStory> stories,
-        IReadOnlyList<WorldwideReport>? worldwide = null, IReadOnlyList<OllamaWebSearchResult>? web = null, CancellationToken ct = default)
+        IReadOnlyList<WorldwideReport>? worldwide = null, IReadOnlyList<OllamaWebSearchResult>? web = null,
+        IReadOnlyList<SavedDocumentSummary>? savedDocs = null, CancellationToken ct = default)
     {
-        if (string.IsNullOrWhiteSpace(prompt) || (stories.Count == 0 && (worldwide?.Count ?? 0) == 0 && (web?.Count ?? 0) == 0)) return null;
+        if (string.IsNullOrWhiteSpace(prompt) || (stories.Count == 0 && (worldwide?.Count ?? 0) == 0 && (web?.Count ?? 0) == 0 && (savedDocs?.Count ?? 0) == 0)) return null;
         var sb = new System.Text.StringBuilder();
         var sources = new List<SearchBriefSource>();
         sb.AppendLine($"Question: {prompt}");
         sb.AppendLine();
-        foreach (var s in stories.Take(12))
+        foreach (var s in stories.Take(25))
         {
             var num = sources.Count + 1;
             var title = s.Event.Headline ?? s.Event.Title;
@@ -723,17 +727,23 @@ public sealed partial class WorldNewsService : IDisposable
             sources.Add(new SearchBriefSource(num, $"{title} ({s.Event.OutletCount} outlets)", s.Event.Id, null));
             sb.AppendLine($"[{num}] [World News · {s.Event.OutletCount} outlets · {countries} · {s.Event.LastSeen:yyyy-MM-dd}] {title}");
         }
-        foreach (var w in (worldwide ?? []).Take(8))
+        foreach (var w in (worldwide ?? []).Take(15))
         {
             var num = sources.Count + 1;
             sources.Add(new SearchBriefSource(num, $"{w.Report.Outlet}: {w.Report.DisplayTitle}", w.EventId, w.Report.Url));
             sb.AppendLine($"[{num}] [GDELT · {w.Report.Outlet} ({w.Report.Country}) · {w.Report.SeenAt:yyyy-MM-dd}] {w.Report.DisplayTitle}");
         }
-        foreach (var r in (web ?? []).Take(6))
+        foreach (var r in (web ?? []).Take(10))
         {
             var num = sources.Count + 1;
             sources.Add(new SearchBriefSource(num, r.Title, null, r.Url));
             sb.AppendLine($"[{num}] [Web · {r.Title}] {r.Content}");
+        }
+        foreach (var d in (savedDocs ?? []).Take(5))
+        {
+            var num = sources.Count + 1;
+            sources.Add(new SearchBriefSource(num, $"{d.Title} (Saved {d.ContentType})", null, d.Url));
+            sb.AppendLine($"[{num}] [Saved Document · {d.Title} ({d.Source})] {d.Synopsis ?? string.Empty}");
         }
         try
         {
@@ -744,14 +754,39 @@ public sealed partial class WorldNewsService : IDisposable
             limit.CancelAfter(TimeSpan.FromSeconds(45));
             var reply = await scope.ServiceProvider.GetRequiredService<IOllamaService>().GenerateAsync(
                 _model,
-                "You are a neutral news research assistant. Answer the user's question in 3 to 6 concise, factual sentences using ONLY the numbered items above. Cite sources inline as [1], [2], etc. Give the full picture across all perspectives represented in the results — including differing political, regional, or institutional viewpoints, supporters and critics, and conflicting figures — without taking a side. State clearly if the supplied results only reflect one perspective or do not answer the question.",
-                sb.ToString(), 1024, limit.Token);
-            return string.IsNullOrWhiteSpace(reply) ? null : new SearchBrief(reply.Trim(), sources);
+                """
+                You are a neutral news and document research assistant. Using ONLY the numbered items above, give the reader the fullest picture in two labeled sections:
+                SAYING: 3 to 6 concise, factual sentences connecting related articles, reports, and documents across sources. Cite sources inline as [1], [2], etc. Highlight where coverage converges, diverges, or adds distinct context across all perspectives represented (supporters, critics, different political or regional viewpoints, conflicting figures) without taking a side.
+                NOT_SAYING: 2 to 5 concise bullet points (starting with -) on what similar articles are NOT saying — important context, unanswered questions, missing primary evidence, counterfactuals, or key perspectives omitted by the broader coverage.
+                """,
+                sb.ToString(), 1536, limit.Token);
+            if (string.IsNullOrWhiteSpace(reply)) return null;
+            var (saying, notSaying) = ParseSearchBriefSections(reply);
+            return new SearchBrief(saying, sources, notSaying);
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
             return null;
         }
+    }
+
+    private static (string Saying, string? NotSaying) ParseSearchBriefSections(string reply)
+    {
+        var trimmed = reply.Trim();
+        var notSayingIdx = trimmed.IndexOf("NOT_SAYING:", StringComparison.OrdinalIgnoreCase);
+        if (notSayingIdx < 0)
+            notSayingIdx = trimmed.IndexOf("NOT SAYING:", StringComparison.OrdinalIgnoreCase);
+        if (notSayingIdx < 0)
+        {
+            var stripped = trimmed.StartsWith("SAYING:", StringComparison.OrdinalIgnoreCase) ? trimmed[7..].Trim() : trimmed;
+            return (stripped, null);
+        }
+        var sayingPart = trimmed[..notSayingIdx].Trim();
+        if (sayingPart.StartsWith("SAYING:", StringComparison.OrdinalIgnoreCase))
+            sayingPart = sayingPart[7..].Trim();
+        var colonIdx = trimmed.IndexOf(':', notSayingIdx);
+        var notSayingPart = colonIdx >= 0 ? trimmed[(colonIdx + 1)..].Trim() : string.Empty;
+        return (sayingPart, string.IsNullOrWhiteSpace(notSayingPart) ? null : notSayingPart);
     }
 
     public async Task<(int Added, int Grouped)> IngestSearchReportsAsync(IEnumerable<WorldArticle> articles, CancellationToken ct = default)
@@ -884,6 +919,7 @@ public sealed partial class WorldNewsService : IDisposable
         string? country = null, string? language = null, string? outlet = null)
     {
         var kinds = Store.EventKinds(hits.Select(hit => hit.EventId));
+        var situations = Store.SituationDetailsForEvents(hits.Select(hit => hit.EventId));
         var found = new List<FoundStory>();
         foreach (var (id, similarity, reports) in hits)
         {
@@ -893,12 +929,19 @@ public sealed partial class WorldNewsService : IDisposable
             if (!string.IsNullOrWhiteSpace(country) && !articles.Any(a => a.Country.Contains(country, StringComparison.OrdinalIgnoreCase))) continue;
             if (!string.IsNullOrWhiteSpace(language) && !articles.Any(a => a.Language.Contains(language, StringComparison.OrdinalIgnoreCase))) continue;
             if (!string.IsNullOrWhiteSpace(outlet) && !articles.Any(a => a.Outlet.Contains(outlet, StringComparison.OrdinalIgnoreCase))) continue;
+            var resolvedKind = storyKind is null or SituationKinds.Other
+                ? SituationKinds.FromWords(string.Join(' ', articles.Select(a => a.Title).Prepend(e.Headline ?? e.Title)))
+                : storyKind;
+            var displayKind = resolvedKind == SituationKinds.Other ? storyKind : resolvedKind;
             var texts = articles.SelectMany(a => new[] { a.Title, a.Snippet }).Append(e.Headline).ToList();
-            var story = new FoundStory(e, similarity, reports, storyKind,
+            situations.TryGetValue(id, out var situation);
+            var story = new FoundStory(e, similarity, reports, displayKind,
                 WorldNewsFinder.CyberStatusOf(storyKind, articles.Select(a => a.Title).Append(e.Headline)),
-                WorldNewsFinder.Cves(texts));
+                WorldNewsFinder.Cves(texts),
+                situation.SituationId,
+                situation.Title);
             // "Cyber only" keeps cyber stories, classified or plainly so from their headlines.
-            if (kind == SituationKinds.Cyber ? !story.IsCyber : kind is { Length: > 0 } && storyKind != kind) continue;
+            if (kind == SituationKinds.Cyber ? !story.IsCyber : kind is { Length: > 0 } && resolvedKind != kind) continue;
             found.Add(story);
         }
         return found;
@@ -1442,7 +1485,7 @@ public sealed partial class WorldNewsService : IDisposable
             }
             var writtenBy = _serverHasNoModel ? "SentinelGPT on the Mac" : _model;
             var saved = Store.SaveAnalysis(new EventAnalysis(eventId, parsed.Claim, parsed.Summary, parsed.Agreed, parsed.Differences, writtenBy,
-                e.ArticleCount, excerpts.Count, DateTimeOffset.UtcNow, EventAnalyzer.ParseDisputes(raw, outlets)));
+                e.ArticleCount, excerpts.Count, DateTimeOffset.UtcNow, EventAnalyzer.ParseDisputes(raw, outlets), EventAnalyzer.ParseNotSaying(raw)));
             return saved;
         }
         catch (ServerAiUnavailableException ex)

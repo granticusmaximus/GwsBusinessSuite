@@ -75,6 +75,11 @@
 .find-wide-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
 .find-wide-list > li { display: grid; gap: 2px; overflow-wrap: anywhere; }
 .find-snippet { font-size: var(--gws-type-md); color: var(--gws-text-soft); }
+.find-threads { display: grid; gap: 12px; }
+.find-thread { padding: 10px 12px; border: 1px solid var(--gws-panel-border); border-radius: var(--gws-radius-xs); background: var(--gws-neu-surface); }
+.find-thread-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-bottom: 6px; }
+.find-thread-items { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; font-size: var(--gws-type-md); }
+.find-thread-items > li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; overflow-wrap: anywhere; }
 
 /* "Find similar" is a link-sized action in a line of small facts: a full touch target on a phone
    (28-11-26 audit: 69x20). */
@@ -84,3 +89,11 @@
 @media (pointer: coarse) {
     .find-title { padding-block: .6rem; min-height: 44px; }
 }
+
+.find-brief-split { display: grid; gap: 12px; }
+.find-brief-label { font-size: var(--gws-type-xs); font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--gws-text-soft); margin-bottom: 4px; }
+.find-brief-gaps { padding: 10px 12px; border-left: 3px solid var(--bs-warning-border-subtle); background: var(--gws-neu-surface); border-radius: var(--gws-radius-xs); white-space: pre-line; }
+.find-doc-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 4px; }
+.find-doc-reader { border: 1px solid var(--gws-panel-border); border-radius: var(--gws-radius-sm); background: var(--gws-neu-surface); padding: 16px; }
+.find-doc-synopsis { padding: 12px 14px; border-radius: var(--gws-radius-xs); background: var(--gws-neu-raised); border: 1px solid var(--gws-panel-border); margin-bottom: 14px; white-space: pre-line; }
+.find-doc-fulltext { max-height: 65vh; overflow-y: auto; padding: 14px; border-radius: var(--gws-radius-xs); background: var(--gws-neu-well); border: 1px solid var(--gws-panel-border); white-space: pre-wrap; overflow-wrap: anywhere; font-family: inherit; font-size: var(--gws-type-md); line-height: 1.55; margin: 0; }

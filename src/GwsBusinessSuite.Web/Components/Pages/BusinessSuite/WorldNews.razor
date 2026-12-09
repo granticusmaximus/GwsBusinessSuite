@@ -972,6 +972,7 @@ else
     private string? _placeMessage;
     private string? _shareNote;
     private HashSet<string>? _matchedEventIds;
+    private HashSet<string>? _matchedSituationIds;
     // Watched (28-11-26, the news merge): your Media Watch topics, their stories joined to World News's,
     // the open one, and the report open in the one reader.
     private IReadOnlyList<WatchedTopicSummary> _topics = [];
@@ -1065,7 +1066,9 @@ else
     private IReadOnlyList<SituationOverview> VisibleSituations => (_watchingOnly
             ? (_situations ?? []).Concat(_watchedExtra).Where(s => _watchedIds.Contains(s.Id)).DistinctBy(s => s.Id).OrderByDescending(s => s.LastSeen)
             : (_situations ?? []).AsEnumerable())
-        .Where(s => WorldNewsBrowse.Matches(s.Title, s.Latest, FactsFor(s), s.Countries, s.Languages, State)).ToList();
+        .Where(s => (_matchedSituationIds is not null && _matchedSituationIds.Contains(s.Id)
+                && WorldNewsBrowse.Matches(s.Title, s.Latest, FactsFor(s), s.Countries, s.Languages, State with { Query = string.Empty }))
+            || WorldNewsBrowse.Matches(s.Title, s.Latest, FactsFor(s), s.Countries, s.Languages, State)).ToList();
 
     private IReadOnlyList<WorldStory> TodayStories => TodayPins.Lead((_world?.BiggestStories ?? [])
         .Where(story => WorldNewsBrowse.Matches(story.Event.Title, story.Event.Headline, FactsFor(story.Event), story.Event.Countries, story.Event.Languages, State)),
@@ -1288,6 +1291,7 @@ else
         if (_view == WorldNewsTab.Developing)
         {
             _situations = await Task.Run(() => News.TopSituations(_rangeHours));
+            await RefreshSituationTextMatchesAsync();
             if (_situation is not null) _situation = _situations.FirstOrDefault(s => s.Id == _situation.Id);
             if (_situation is not null) _situationEvents = await Task.Run(() => News.Store.EventsForSituation(_situation.Id));
             LoadPlacement();
@@ -1395,6 +1399,7 @@ else
         _shown = PageSize;
         if (_view == WorldNewsTab.Reports) await LoadReportsAsync(reset: true);
         else if (_view == WorldNewsTab.Latest) await RefreshEventTextMatchesAsync();
+        else if (_view == WorldNewsTab.Developing) await RefreshSituationTextMatchesAsync();
     }
 
     private async Task RefreshEventTextMatchesAsync()
@@ -1408,6 +1413,19 @@ else
         var since = DateTimeOffset.UtcNow.AddHours(-_rangeHours);
         var hits = await Task.Run(() => News.Store.EventsMatchingText(q, since, int.MaxValue));
         _matchedEventIds = hits.Select(h => h.EventId).ToHashSet(StringComparer.Ordinal);
+    }
+
+    private async Task RefreshSituationTextMatchesAsync()
+    {
+        if (_view != WorldNewsTab.Developing || string.IsNullOrWhiteSpace(_filter))
+        {
+            _matchedSituationIds = null;
+            return;
+        }
+        var q = WorldNewsFinder.WordQuery(_filter);
+        var since = DateTimeOffset.UtcNow.AddHours(-_rangeHours);
+        var hits = await Task.Run(() => News.Store.SituationsMatchingText(q, since, int.MaxValue));
+        _matchedSituationIds = hits.Select(h => h.SituationId).ToHashSet(StringComparer.Ordinal);
     }
 
     private Task ChangeSourceFilterAsync()

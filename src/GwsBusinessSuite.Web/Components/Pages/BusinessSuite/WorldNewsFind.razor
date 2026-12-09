@@ -35,19 +35,21 @@
 
 <form class="find-bar" role="search" @onsubmit="SearchAsync" @onsubmit:preventDefault>
     <i class="bi bi-search" aria-hidden="true"></i>
-    <input type="search" class="form-control find-input" placeholder="Ask a question, search terms, or use filters (country:US lang:English outlet:Reuters kind:cyber days:30)…"
+    <input type="search" class="form-control find-input" placeholder="Ask a question, search terms, or use filters (country:US lang:English outlet:Reuters kind:politics days:30)…"
            aria-label="Search World News" @bind="_query" @bind:event="oninput" />
     <button type="submit" class="btn btn-primary" disabled="@(string.IsNullOrWhiteSpace(_query) || _busy)">Search</button>
 </form>
 
 <details class="find-refine">
-<summary>Filters <span class="find-filter-summary">@SourceLabel · @RangeLabel(_days)@(_cyberOnly ? " · Cyber only" : "")</span></summary>
+<summary>Filters <span class="find-filter-summary">@SourceLabel · @RangeLabel(_days)@(IsPoliticsOnly ? " · Politics" : IsCyberOnly ? " · Cyber only" : "")</span></summary>
 <div class="find-options">
     <label>
         Source
         <select class="form-select form-select-sm" @bind="_source">
             <option value="all">All sources</option>
             <option value="world">World News</option>
+            <option value="documents">Documents &amp; released files</option>
+            <option value="saved">Saved documents (offline)</option>
             <option value="civic">Civic records</option>
             <option value="worldwide">Worldwide coverage</option>
             <option value="web">Web</option>
@@ -63,8 +65,11 @@
         }
     </div>
     <div class="find-chips" role="group" aria-label="Which stories">
-        <button type="button" class="find-chip @(!_cyberOnly ? "is-active" : "")" aria-pressed="@(!_cyberOnly ? "true" : "false")" @onclick="() => SetCyberAsync(false)">All stories</button>
-        <button type="button" class="find-chip @(_cyberOnly ? "is-active" : "")" aria-pressed="@(_cyberOnly ? "true" : "false")" @onclick="() => SetCyberAsync(true)">
+        <button type="button" class="find-chip @(_kind.Length == 0 ? "is-active" : "")" aria-pressed="@(_kind.Length == 0 ? "true" : "false")" @onclick="() => SetKindAsync(string.Empty)">All stories</button>
+        <button type="button" class="find-chip @(IsPoliticsOnly ? "is-active" : "")" aria-pressed="@(IsPoliticsOnly ? "true" : "false")" @onclick="() => SetKindAsync(SituationKinds.Politics)">
+            <i class="bi bi-bank2 me-1" aria-hidden="true"></i>Politics
+        </button>
+        <button type="button" class="find-chip @(IsCyberOnly ? "is-active" : "")" aria-pressed="@(IsCyberOnly ? "true" : "false")" @onclick="() => SetKindAsync(SituationKinds.Cyber)">
             <i class="bi bi-shield-exclamation me-1" aria-hidden="true"></i>Cyber only
         </button>
     </div>
@@ -89,10 +94,22 @@
             }
             else if (_brief is { } brief)
             {
-                <p class="mb-2">@brief.Text</p>
+                <div class="find-brief-split">
+                    <div>
+                        <div class="find-brief-label">What similar articles are saying</div>
+                        <p class="mb-0">@brief.Text</p>
+                    </div>
+                    @if (!string.IsNullOrWhiteSpace(brief.NotSaying))
+                    {
+                        <div class="find-brief-gaps">
+                            <div class="find-brief-label">What they are NOT saying</div>
+                            <div class="small">@brief.NotSaying</div>
+                        </div>
+                    }
+                </div>
                 @if (brief.Sources.Count > 0)
                 {
-                    <div class="d-flex flex-wrap gap-2 small">
+                    <div class="d-flex flex-wrap gap-2 small mt-2">
                         @foreach (var src in brief.Sources.Where(s => brief.Text.Contains($"[{s.Number}]", StringComparison.Ordinal)).DefaultIfEmpty().OfType<WorldNewsService.SearchBriefSource>())
                         {
                             var href = src.EventId is not null ? StoryHref(src.EventId) : src.Url;
@@ -173,7 +190,79 @@ else if (_result is { } result && (_source == "all" || _source == "world"))
 }
 
 
-@if (_wider is { } wider && _similarTo is null && _source != "world")
+@if (!_busy && _similarTo is null && (_source == "all" || _source == "world") && ConnectedThreads is { Count: > 0 } threads)
+{
+    <section class="card border-0 shadow-sm mb-3" aria-labelledby="find-connected">
+        <div class="card-header find-head">
+            <div>
+                <strong id="find-connected"><i class="bi bi-diagram-3 me-1" aria-hidden="true"></i>Connected coverage</strong>
+                <small class="text-secondary ms-2">@threads.Count @(threads.Count == 1 ? "thread" : "threads") linking related articles and reports</small>
+            </div>
+            @if (_brief is null)
+            {
+                <button type="button" class="btn btn-sm btn-outline-primary" disabled="@_briefBusy" @onclick="SummarizeBriefAsync">
+                    <i class="bi bi-stars me-1" aria-hidden="true"></i>@(_briefBusy ? "Summarizing…" : "Summarize connections")
+                </button>
+            }
+        </div>
+        <div class="card-body">
+            <div class="find-threads">
+                @foreach (var thread in (_showAllThreads ? threads : threads.Take(6)))
+                {
+                    <article class="find-thread">
+                        <div class="find-thread-head">
+                            <strong>@thread.Title</strong>
+                            <span class="find-badge">@thread.Reason</span>
+                            <span class="find-badge">@thread.TotalItems connected</span>
+                        </div>
+                        <ul class="find-thread-items">
+                            @foreach (var s in thread.Stories.Take(4))
+                            {
+                                <li>
+                                    <span class="find-badge">World News</span>
+                                    <a href="@StoryHref(s.Event.Id)">@(s.Event.Headline ?? s.Event.Title)</a>
+                                    <span class="text-secondary small">(@s.Event.OutletCount @(s.Event.OutletCount == 1 ? "outlet" : "outlets"))</span>
+                                </li>
+                            }
+                            @foreach (var w in thread.Worldwide.Take(4))
+                            {
+                                <li>
+                                    <span class="find-badge">GDELT</span>
+                                    <a href="@w.Report.Url" target="_blank" rel="noopener noreferrer nofollow">@w.Report.DisplayTitle</a>
+                                    <span class="text-secondary small">(@w.Report.Outlet)</span>
+                                </li>
+                            }
+                            @foreach (var w in thread.Web.Take(3))
+                            {
+                                <li>
+                                    <span class="find-badge">Web</span>
+                                    <a href="@w.Url" target="_blank" rel="noopener noreferrer nofollow">@w.Title</a>
+                                    <span class="text-secondary small">(@w.Host)</span>
+                                </li>
+                            }
+                            @foreach (var a in thread.Archive.Take(3))
+                            {
+                                <li>
+                                    <span class="find-badge">Archive</span>
+                                    <a href="@a.Url" target="_blank" rel="noopener noreferrer nofollow">@a.Title</a>
+                                    <span class="text-secondary small">(@a.Host)</span>
+                                </li>
+                            }
+                        </ul>
+                    </article>
+                }
+            </div>
+            @if (threads.Count > 6)
+            {
+                <button type="button" class="btn btn-sm btn-link p-0 mt-2" @onclick="() => _showAllThreads = !_showAllThreads">
+                    @(_showAllThreads ? "Show fewer threads" : $"Show all {threads.Count} threads")
+                </button>
+            }
+        </div>
+    </section>
+}
+
+@if (_wider is { } wider && _similarTo is null && _source != "world" && _source != "saved")
 {
     @* Wider search (13-11-26): the same words beyond World News' own reports. Each source is asked
        once per search (nothing runs in the background), and nothing here visits a news site. *@
@@ -184,6 +273,35 @@ else if (_result is { } result && (_source == "all" || _source == "world"))
         </div>
         <div class="card-body find-wider">
             <p class="small text-secondary">The time filter applies to World News and worldwide coverage; cyber only applies to World News. Other sources search their own available records.</p>
+            <details class="find-source" hidden="@(_source != "all" && _source != "documents")" open="@(_source == "documents")">
+            <summary><strong>Documents &amp; released files</strong><span>@(wider.Documents is null ? "Searching…" : wider.DocumentsNote is not null ? "See source note" : $"{wider.Documents.Count} results")</span></summary>
+            <p class="small text-secondary">Full-web search for released PDFs, court/government filings, forms, and primary reports (without news-only filtering)</p>
+            @if (wider.Documents is not { } docs)
+            {
+                <LoadingIndicator Message="Searching for documents and released files…" CssClass="py-2" />
+            }
+            else if (docs.Count == 0)
+            {
+                <p class="small text-secondary">@(wider.DocumentsNote ?? "No documents or released files matched these words.")</p>
+            }
+            else
+            {
+                <ul class="find-wide-list">
+                    @foreach (var hit in docs)
+                    {
+                        <li @key="hit.Url">
+                            <a href="@hit.Url" target="_blank" rel="noopener noreferrer nofollow">@hit.Title</a>
+                            <span class="find-meta"><span>@Host(hit.Url)</span>@(hit.Url.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase) ? " · PDF" : string.Empty)</span>
+                            @if (hit.Content.Length > 0) { <span class="find-snippet">@Clip(hit.Content)</span> }
+                            <div class="find-doc-actions">
+                                @PullDocumentButton(hit.Url, hit.Title, Host(hit.Url))
+                            </div>
+                        </li>
+                    }
+                </ul>
+            }
+            </details>
+
             <details class="find-source" hidden="@(_source != "all" && _source != "civic")" open="@(_source == "civic")">
             <summary><strong>Civic records</strong><span>@CivicStatus(wider)</span></summary>
             <p class="small text-secondary">Georgia bills and Houston County meeting papers</p>
@@ -199,7 +317,10 @@ else if (_result is { } result && (_source == "all" || _source == "world"))
                         <li>
                             <a href="@bill.Url" target="_blank" rel="noopener noreferrer nofollow">@bill.Label: @bill.Caption</a>
                             <span class="find-meta">Georgia legislature · @bill.Status</span>
-                            <NewsResearchSave @key="bill.Url" Item="@BillItem(bill)" />
+                            <div class="find-doc-actions">
+                                <NewsResearchSave @key="bill.Url" Item="@BillItem(bill)" />
+                                @PullDocumentButton(bill.Url, $"{bill.Label}: {bill.Caption}", "Georgia legislature")
+                            </div>
                         </li>
                     }
                 </ul>
@@ -217,7 +338,10 @@ else if (_result is { } result && (_source == "all" || _source == "world"))
                             <a href="@meeting.Url" target="_blank" rel="noopener noreferrer nofollow">@meeting.Title</a>
                             <span class="find-meta">Houston County · @meeting.Kind · @meeting.MeetingDate.ToString("dd-MM-yy")</span>
                             <span class="find-snippet">@meeting.Snippet</span>
-                            <NewsResearchSave @key="meeting.Id" Item="@MeetingItem(meeting)" />
+                            <div class="find-doc-actions">
+                                <NewsResearchSave @key="meeting.Id" Item="@MeetingItem(meeting)" />
+                                @PullDocumentButton(meeting.Url, meeting.Title, "Houston County")
+                            </div>
                         </li>
                     }
                 </ul>
@@ -262,13 +386,19 @@ else if (_result is { } result && (_source == "all" || _source == "world"))
                                 <span>@hit.Report.SeenAt.ToLocalGwsDateTime()</span>
                                 @if (hit.EventId is { } eventId) { <a href="@StoryHref(eventId)">Open story</a> }
                             </span>
-                            <NewsResearchSave @key="hit.Report.Id" Item="@WatchedNews.ToNewsItem(hit.Report)" />
+                            <div class="find-doc-actions">
+                                <NewsResearchSave @key="hit.Report.Id" Item="@WatchedNews.ToNewsItem(hit.Report)" />
+                                @PullDocumentButton(hit.Report.Url, hit.Report.DisplayTitle, hit.Report.Outlet)
+                            </div>
                         </li>
                     }
                 </ul>
                 @if (worldwide.Reports.Count > _worldwideShown)
                 {
-                    <button type="button" class="btn btn-sm btn-link p-0" @onclick="() => _worldwideShown += 25">Show more (@(worldwide.Reports.Count - _worldwideShown) more)</button>
+                    <div class="d-flex flex-wrap gap-3">
+                        <button type="button" class="btn btn-sm btn-link p-0" @onclick="() => _worldwideShown += 25">Show more (@(worldwide.Reports.Count - _worldwideShown) more)</button>
+                        <button type="button" class="btn btn-sm btn-link p-0" @onclick="() => _worldwideShown = worldwide.Reports.Count">Show all (@worldwide.Reports.Count)</button>
+                    </div>
                 }
             }
             </details>
@@ -304,7 +434,10 @@ else if (_result is { } result && (_source == "all" || _source == "world"))
                             <a href="@hit.Url" target="_blank" rel="noopener noreferrer nofollow">@hit.Title</a>
                             <span class="find-meta"><span>@Host(hit.Url)</span></span>
                             @if (hit.Content.Length > 0) { <span class="find-snippet">@Clip(hit.Content)</span> }
-                            <NewsResearchSave @key="hit.Url" Item="@WebItem(hit)" />
+                            <div class="find-doc-actions">
+                                <NewsResearchSave @key="hit.Url" Item="@WebItem(hit)" />
+                                @PullDocumentButton(hit.Url, hit.Title, Host(hit.Url))
+                            </div>
                         </li>
                     }
                 </ul>
@@ -331,7 +464,10 @@ else if (_result is { } result && (_source == "all" || _source == "world"))
                             <a href="@hit.Url" target="_blank" rel="noopener noreferrer nofollow">@hit.Title</a>
                             <span class="find-meta"><span>@hit.Host</span><span>@((hit.PublishedAt ?? hit.FetchedAt).ToLocalGwsDateTime())</span></span>
                             @if (hit.Snippet.Length > 0) { <span class="find-snippet">@Clip(hit.Snippet)</span> }
-                            <NewsResearchSave @key="hit.Url" Item="@ArchiveItem(hit)" />
+                            <div class="find-doc-actions">
+                                <NewsResearchSave @key="hit.Url" Item="@ArchiveItem(hit)" />
+                                @PullDocumentButton(hit.Url, hit.Title, hit.Host)
+                            </div>
                         </li>
                     }
                 </ul>
@@ -364,7 +500,101 @@ else if (_result is { } result && (_source == "all" || _source == "world"))
     </section>
 }
 
-@if ((_source == "all" || _source == "world") && _cyber is not null && (_result is null || _cyberOnly))
+@if (_pullError is not null)
+{
+    <div class="alert alert-warning d-flex justify-content-between align-items-center mb-3" role="alert">
+        <span>@_pullError</span>
+        <button type="button" class="btn-close" aria-label="Dismiss" @onclick="() => _pullError = null"></button>
+    </div>
+}
+
+@if (_openDoc is { } openDoc)
+{
+    <section class="card border-0 shadow-sm mb-3" aria-labelledby="find-doc-reader-title">
+        <div class="card-header find-head">
+            <div>
+                <strong id="find-doc-reader-title"><i class="bi bi-file-earmark-text me-1" aria-hidden="true"></i>@openDoc.Title</strong>
+                <span class="find-badge ms-2">@openDoc.ContentType.ToUpperInvariant()</span>
+                <small class="text-secondary ms-2">@openDoc.Source · @openDoc.CharCount.ToString("N0") chars@(openDoc.PageCount > 0 ? $" · {openDoc.PageCount} pages" : string.Empty) · Saved @openDoc.SavedAt.ToLocalGwsDateTime()</small>
+            </div>
+            <div class="d-flex flex-wrap gap-2">
+                <button type="button" class="btn btn-sm btn-outline-primary" disabled="@_refreshingSynopsis" @onclick="RefreshDocSynopsisAsync">
+                    <i class="bi bi-stars me-1" aria-hidden="true"></i>@(_refreshingSynopsis ? "Summarizing…" : "Refresh SentinelGPT synopsis")
+                </button>
+                <a class="btn btn-sm btn-outline-secondary" href="@openDoc.Url" target="_blank" rel="noopener noreferrer nofollow">Original URL</a>
+                <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => _openDoc = null">Close</button>
+            </div>
+        </div>
+        <div class="card-body find-doc-reader">
+            <div class="find-doc-synopsis">
+                <div class="find-brief-label">SentinelGPT Synopsis @(openDoc.SynopsisModel is not null ? $"({openDoc.SynopsisModel})" : string.Empty)</div>
+                @if (!string.IsNullOrWhiteSpace(openDoc.Synopsis))
+                {
+                    <div>@openDoc.Synopsis</div>
+                }
+                else
+                {
+                    <p class="small text-secondary mb-0">No synopsis generated yet. Click "Refresh SentinelGPT synopsis" to summarize this saved document offline.</p>
+                }
+            </div>
+            <div class="find-brief-label">Full Saved Document (stored offline in app)</div>
+            <pre class="find-doc-fulltext">@openDoc.FullText</pre>
+        </div>
+    </section>
+}
+
+@if (_source == "all" || _source == "saved" || _savedDocs.Count > 0)
+{
+    <section class="card border-0 shadow-sm mb-3" aria-labelledby="find-saved-docs">
+        <div class="card-header find-head">
+            <div>
+                <strong id="find-saved-docs"><i class="bi bi-journal-bookmark me-1" aria-hidden="true"></i>Saved documents (offline)</strong>
+                <small class="text-secondary ms-2">@_savedDocs.Count @(_savedDocs.Count == 1 ? "document" : "documents") stored in-app — readable without web calls</small>
+            </div>
+            <div class="d-flex gap-2 align-items-center">
+                <input type="search" class="form-control form-control-sm" placeholder="Filter saved documents…" @bind="_savedFilter" @bind:event="oninput" @bind:after="LoadSavedDocumentsAsync" />
+            </div>
+        </div>
+        <div class="card-body">
+            @if (_savedDocs.Count == 0)
+            {
+                <p class="small text-secondary mb-0">No documents pulled yet. Use "Pull &amp; Save in App" on any search result above to download its full text and generate a SentinelGPT synopsis.</p>
+            }
+            else
+            {
+                <ul class="find-wide-list">
+                    @foreach (var doc in _savedDocs)
+                    {
+                        <li @key="doc.Id">
+                            <div class="d-flex flex-wrap align-items-center gap-2">
+                                <button type="button" class="btn btn-link p-0 fw-semibold text-start" @onclick="() => OpenSavedDocument(doc.Id)">@doc.Title</button>
+                                <span class="find-badge">@doc.ContentType.ToUpperInvariant()</span>
+                            </div>
+                            <span class="find-meta">
+                                <span>@doc.Source</span>
+                                <span>@doc.CharCount.ToString("N0") chars</span>
+                                @if (doc.PageCount > 0) { <span>@doc.PageCount pages</span> }
+                                <span>Saved @doc.SavedAt.ToLocalGwsDateTime()</span>
+                            </span>
+                            @if (!string.IsNullOrWhiteSpace(doc.Synopsis))
+                            {
+                                <span class="find-snippet">@Clip(doc.Synopsis)</span>
+                            }
+                            <div class="find-doc-actions">
+                                <button type="button" class="btn btn-sm btn-outline-primary" @onclick="() => OpenSavedDocument(doc.Id)">
+                                    <i class="bi bi-book me-1" aria-hidden="true"></i>Read in full
+                                </button>
+                                <button type="button" class="btn btn-sm btn-outline-danger" @onclick="() => DeleteSavedDocumentAsync(doc.Id)">Delete</button>
+                            </div>
+                        </li>
+                    }
+                </ul>
+            }
+        </div>
+    </section>
+}
+
+@if ((_source == "all" || _source == "world") && _cyber is not null && (_result is null || IsCyberOnly))
 {
     <section class="card border-0 shadow-sm mb-3" aria-labelledby="find-cyber">
         <div class="card-header find-head">
@@ -390,7 +620,7 @@ else if (_result is { } result && (_source == "all" || _source == "world"))
     </section>
 }
 
-@if ((_source == "all" || _source == "world") && _kevLatest.Count > 0 && (_result is null || _cyberOnly))
+@if ((_source == "all" || _source == "world") && _kevLatest.Count > 0 && (_result is null || IsCyberOnly))
 {
     <section class="card border-0 shadow-sm mb-3" aria-labelledby="find-kev">
         <div class="card-header find-head">
@@ -431,11 +661,14 @@ else if (_result is { } result && (_source == "all" || _source == "world"))
     private string _source = "all";
     private string SourceLabel => _source switch
     {
-        "world" => "World News", "civic" => "Civic records", "worldwide" => "Worldwide",
-        "web" => "Web", "archive" => "Media Watch archive", _ => "All sources"
+        "world" => "World News", "documents" => "Documents & released files", "saved" => "Saved documents",
+        "civic" => "Civic records", "worldwide" => "Worldwide", "web" => "Web",
+        "archive" => "Media Watch archive", _ => "All sources"
     };
     private int _days = 7;
-    private bool _cyberOnly;
+    private string _kind = string.Empty;
+    private bool IsCyberOnly => _kind == SituationKinds.Cyber;
+    private bool IsPoliticsOnly => _kind == SituationKinds.Politics;
     private string? _similarTo;
     private bool _busy;
     private FindResult? _result;
@@ -447,6 +680,7 @@ else if (_result is { } result && (_source == "all" || _source == "world"))
     private string? _watchError;
     private Wider? _wider;
     private int _worldwideShown = 25;
+    private bool _showAllThreads;
     private WorldNewsService.SearchBrief? _brief;
     private bool _briefBusy;
     private string? _briefError;
@@ -455,6 +689,13 @@ else if (_result is { } result && (_source == "all" || _source == "world"))
     private string? _worldwideIngestNote;
     private bool _ingestingWeb;
     private string? _webIngestNote;
+    private IReadOnlyList<SavedDocumentSummary> _savedDocs = [];
+    private IReadOnlySet<string> _savedUrls = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+    private SavedDocument? _openDoc;
+    private string? _pullingUrl;
+    private string? _pullError;
+    private bool _refreshingSynopsis;
+    private string _savedFilter = string.Empty;
 
     // The wider search's parts, each filled in as its source answers.
     private sealed class Wider
@@ -462,6 +703,8 @@ else if (_result is { } result && (_source == "all" || _source == "world"))
         public WorldwideResult? Worldwide;
         public IReadOnlyList<OllamaWebSearchResult>? Web;
         public string? WebNote;
+        public IReadOnlyList<OllamaWebSearchResult>? Documents;
+        public string? DocumentsNote;
         public IReadOnlyList<GwsBusinessSuite.Application.NewsIntelligence.WebSearchHit>? Archive;
         public string? ArchiveNote;
         public IReadOnlyList<GeorgiaBillSearchHit>? Bills;
@@ -483,6 +726,7 @@ else if (_result is { } result && (_source == "all" || _source == "world"))
     {
         var wider = _wider = new Wider();
         _worldwideShown = 25;
+        _showAllThreads = false;
         var token = _cts.Token;
         _ = Fill(async () => wider.Worldwide = await News.WorldwideAsync(query, _days, token),
             () => wider.Worldwide = new WorldwideResult([], "GDELT couldn't be reached just now."));
@@ -492,13 +736,18 @@ else if (_result is { } result && (_source == "all" || _source == "world"))
             // "!news" asks the search engine for its news category.
             wider.Web = (await WebSearch.SearchAsync("!news " + query, 15, token)).Where(r => r.Url.StartsWith("http", StringComparison.Ordinal)).ToList();
         }, () => { wider.Web = []; wider.WebNote = "The web search didn't answer just now."; });
+        _ = Fill(async () =>
+        {
+            if (!WebSearch.IsConfigured) { wider.Documents = []; wider.DocumentsNote = "Web search isn't set up on this server."; return; }
+            wider.Documents = (await WebSearch.SearchAsync(query, 20, token)).Where(r => r.Url.StartsWith("http", StringComparison.Ordinal)).ToList();
+        }, () => { wider.Documents = []; wider.DocumentsNote = "The document search didn't answer just now."; });
         _ = Fill(async () => wider.Archive = await Crawler.SearchAsync(query, 15, token),
             () => { wider.Archive = []; wider.ArchiveNote = "The Media Watch archive couldn't be searched just now."; });
         _ = Fill(async () => wider.Bills = await Civic.SearchGeorgiaBillsAsync(query, token),
             () => { wider.Bills = []; wider.BillNote = "Georgia bills couldn't be searched just now."; });
         _ = Fill(async () => wider.Meetings = await Civic.SearchMeetingDocumentsAsync(query, token),
             () => { wider.Meetings = []; wider.MeetingNote = "Meeting papers couldn't be searched just now."; });
-        if (_cyberOnly || WorldNewsFinder.IsCyberQuery(query))
+        if (IsCyberOnly || WorldNewsFinder.IsCyberQuery(query))
         {
             wider.Cves = null;
             _ = Fill(async () => wider.Cves = await Vulnerabilities.SearchRecentCvesAsync(query, 30, token),
@@ -536,14 +785,19 @@ else if (_result is { } result && (_source == "all" || _source == "world"))
         _username = await CurrentUserAccessor.GetCurrentUsernameAsync();
         _query = QueryParameter?.Trim() ?? string.Empty;
         _days = WorldNewsFinder.RangeDays.Contains(DaysParameter ?? 0) ? DaysParameter!.Value : 7;
-        _cyberOnly = string.Equals(KindParameter, SituationKinds.Cyber, StringComparison.OrdinalIgnoreCase);
+        _kind = string.Equals(KindParameter, SituationKinds.Cyber, StringComparison.OrdinalIgnoreCase)
+            ? SituationKinds.Cyber
+            : string.Equals(KindParameter, SituationKinds.Politics, StringComparison.OrdinalIgnoreCase)
+                ? SituationKinds.Politics
+                : string.Empty;
         _similarTo = string.IsNullOrWhiteSpace(SimilarParameter) ? null : SimilarParameter;
         var cyber = LoadCyberAsync();
+        await LoadSavedDocumentsAsync();
         if (_similarTo is not null) await RunAsync(() => News.SimilarToAsync(_similarTo, _cts.Token));
         else if (_query.Length > 0)
         {
             StartWider(_query);
-            await RunAsync(() => News.FindAsync(_query, _days, _cyberOnly ? SituationKinds.Cyber : null, _cts.Token));
+            await RunAsync(() => News.FindAsync(_query, _days, _kind.Length > 0 ? _kind : null, _cts.Token));
             if (WorldNewsFinder.ParsePrompt(_query).IsPrompt && _result?.Stories.Count > 0) _ = SummarizeBriefAsync();
         }
         await cyber;
@@ -587,7 +841,9 @@ else if (_result is { } result && (_source == "all" || _source == "world"))
         // A CVE or a cyber word with "All stories" still searches everything; the chip narrows.
         UpdateAddress();
         StartWider(_query);
-        await RunAsync(() => News.FindAsync(_query, _days, _cyberOnly ? SituationKinds.Cyber : null, _cts.Token));
+        _savedFilter = _query;
+        await LoadSavedDocumentsAsync();
+        await RunAsync(() => News.FindAsync(_query, _days, _kind.Length > 0 ? _kind : null, _cts.Token));
         if (WorldNewsFinder.ParsePrompt(_query).IsPrompt && _result?.Stories.Count > 0) _ = SummarizeBriefAsync();
     }
 
@@ -599,7 +855,7 @@ else if (_result is { } result && (_source == "all" || _source == "world"))
         await InvokeAsync(StateHasChanged);
         try
         {
-            var brief = await News.SummarizeSearchBriefAsync(_query, _result.Stories, _wider?.Worldwide?.Reports, _wider?.Web, _cts.Token);
+            var brief = await News.SummarizeSearchBriefAsync(_query, _result.Stories, _wider?.Worldwide?.Reports, _wider?.Web, _savedDocs, _cts.Token);
             if (brief is null) _briefError = "AI brief isn't available right now.";
             else _brief = brief;
         }
@@ -665,9 +921,9 @@ else if (_result is { } result && (_source == "all" || _source == "world"))
         return _query.Length > 0 && _similarTo is null ? SearchAsync() : Task.CompletedTask;
     }
 
-    private async Task SetCyberAsync(bool on)
+    private async Task SetKindAsync(string kind)
     {
-        _cyberOnly = on;
+        _kind = kind;
         if (_query.Length > 0 && _similarTo is null) await SearchAsync();
         else UpdateAddress();
     }
@@ -678,7 +934,7 @@ else if (_result is { } result && (_source == "all" || _source == "world"))
         {
             ["q"] = _query.Length > 0 ? _query : null,
             ["days"] = _days == 7 ? null : _days,
-            ["kind"] = _cyberOnly ? SituationKinds.Cyber : null,
+            ["kind"] = _kind.Length > 0 ? _kind : null,
             ["similar"] = null,
         });
         Navigation.NavigateTo(url, replace: true);
@@ -749,9 +1005,20 @@ else if (_result is { } result && (_source == "all" || _source == "world"))
         _cyber?.FirstOrDefault(story => story.Cves.Contains(kev.CveId)
             || (kev.Product.Length >= 4 && (story.Event.Headline ?? story.Event.Title).Contains(kev.Product, StringComparison.OrdinalIgnoreCase)));
 
+    private IReadOnlyList<ConnectedThread> ConnectedThreads
+    {
+        get
+        {
+            if (_similarTo is not null || _result is null) return [];
+            var web = _wider?.Web?.Select(w => new ConnectedWebItem(w.Title, w.Url, Host(w.Url), w.Content)).ToList();
+            var archive = _wider?.Archive?.Select(a => new ConnectedArchiveItem(a.Title, a.Url, a.Host, a.PublishedAt ?? a.FetchedAt, a.Snippet)).ToList();
+            return WorldNewsConnector.Connect(_query, _result.Stories, _wider?.Worldwide?.Reports, web, archive);
+        }
+    }
+
     private string ResultHeading(FindResult result) =>
         (_similarTo is not null ? $"Stories like “{result.Query}”" : $"Stories with reports like “{result.Query}”")
-        + $": {result.Stories.Count(story => story.IsStrong)}" + (_cyberOnly && _similarTo is null ? " (cyber only)" : string.Empty);
+        + $": {result.Stories.Count(story => story.IsStrong)}" + (_kind.Length > 0 && _similarTo is null ? $" ({SituationKinds.Label(_kind).ToLowerInvariant()})" : string.Empty);
 
     private static string RangeLabel(int days) => days == 1 ? "24 hours" : $"{days} days";
     private static string StoryHref(string eventId) => $"admin/world-news/events/{Uri.EscapeDataString(eventId)}";
@@ -760,6 +1027,82 @@ else if (_result is { } result && (_source == "all" || _source == "world"))
             Navigation.ToAbsoluteUri(StoryHref(story.Event.Id)).ToString(), "World News", story.Event.LastSeen, string.Empty, string.Empty, story.Event.LastSeen);
     // The CVE, or the product by name as a phrase.
     private static string KevQuery(KnownExploitedVulnerability kev) => $"{kev.CveId} OR \"{kev.Product.Replace("\"", string.Empty)}\"";
+
+    private RenderFragment PullDocumentButton(string url, string? title, string? source) => @<text>
+        @if (_savedUrls.Contains(url))
+        {
+            <button type="button" class="btn btn-sm btn-outline-success" @onclick="() => OpenSavedByUrlAsync(url)">
+                <i class="bi bi-book me-1" aria-hidden="true"></i>Read saved
+            </button>
+        }
+        else
+        {
+            <button type="button" class="btn btn-sm btn-outline-secondary" disabled="@(_pullingUrl == url)" @onclick="() => PullAndSaveAsync(url, title, source)">
+                <i class="bi bi-cloud-arrow-down me-1" aria-hidden="true"></i>@(_pullingUrl == url ? "Pulling…" : "Pull & Save in App")
+            </button>
+        }
+    </text>;
+
+    private async Task LoadSavedDocumentsAsync()
+    {
+        var filter = string.IsNullOrWhiteSpace(_savedFilter) ? null : _savedFilter.Trim();
+        _savedDocs = await Task.Run(() => News.Store.ListSavedDocuments(filter, 100), _cts.Token);
+        _savedUrls = await Task.Run(() => News.Store.SavedDocumentUrls(), _cts.Token);
+    }
+
+    private async Task PullAndSaveAsync(string url, string? title, string? source)
+    {
+        if (_pullingUrl is not null) return;
+        _pullingUrl = url;
+        _pullError = null;
+        try
+        {
+            var doc = await News.PullAndSaveDocumentAsync(url, title, source, _cts.Token);
+            _openDoc = doc;
+            await LoadSavedDocumentsAsync();
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "World News: failed to pull document {Url}", url);
+            _pullError = $"Couldn't pull that document: {ex.Message}";
+        }
+        finally
+        {
+            _pullingUrl = null;
+        }
+    }
+
+    private async Task OpenSavedByUrlAsync(string url)
+    {
+        _openDoc = await Task.Run(() => News.Store.GetSavedDocumentByUrl(url), _cts.Token);
+    }
+
+    private async Task OpenSavedDocument(string id)
+    {
+        _openDoc = await Task.Run(() => News.Store.GetSavedDocument(id), _cts.Token);
+    }
+
+    private async Task RefreshDocSynopsisAsync()
+    {
+        if (_openDoc is null || _refreshingSynopsis) return;
+        _refreshingSynopsis = true;
+        try
+        {
+            var updated = await News.RefreshDocumentSynopsisAsync(_openDoc.Id, _cts.Token);
+            if (updated is not null) _openDoc = updated;
+            await LoadSavedDocumentsAsync();
+        }
+        catch (OperationCanceledException) { }
+        finally { _refreshingSynopsis = false; }
+    }
+
+    private async Task DeleteSavedDocumentAsync(string id)
+    {
+        await Task.Run(() => News.Store.DeleteSavedDocument(id), _cts.Token);
+        if (_openDoc?.Id == id) _openDoc = null;
+        await LoadSavedDocumentsAsync();
+    }
 
     public void Dispose()
     {

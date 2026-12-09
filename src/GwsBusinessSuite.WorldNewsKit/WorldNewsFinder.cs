@@ -12,7 +12,9 @@ public sealed record FoundStory(
     int MatchingReports,
     string? Kind,
     string? CyberStatus,
-    IReadOnlyList<string> Cves)
+    IReadOnlyList<string> Cves,
+    string? SituationId = null,
+    string? SituationTitle = null)
 {
     public bool IsCyber => CyberStatus is not null;
 
@@ -42,6 +44,7 @@ public static partial class WorldNewsFinder
     public const double StrongSimilarity = 0.55;
     public const double SimilarToStory = 0.55;
     public const int Limit = 40;
+    public const int PoliticsLimit = 200;
     // Story vectors are kept 30 days (matching KeepFor), so meaning reaches across the full archive.
     public static readonly TimeSpan MeaningWindow = TimeSpan.FromDays(30);
     public static readonly IReadOnlyList<int> RangeDays = [1, 3, 7, 30];

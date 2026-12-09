@@ -56,7 +56,8 @@ public sealed class WebCrawlOptions
         "latest technology cybersecurity news",
         "latest public health science news",
         "latest climate energy news",
-        "latest elections government policy news"
+        "latest elections government policy news",
+        "latest politics parliament congress legislation news"
     ];
 }
 

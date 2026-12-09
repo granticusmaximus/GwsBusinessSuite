@@ -66,7 +66,9 @@ public static partial class SituationKinds
         [Politics] =
         [
             "Election results show no clear winner", "Parliament passes controversial new law", "Prime minister resigns after scandal",
-            "President meets foreign leaders at summit", "Government unveils budget plans", "Court sentences opposition leader to prison"
+            "President meets foreign leaders at summit", "Government unveils budget plans", "Court sentences opposition leader to prison",
+            "Lawmakers debate sweeping legislation in Senate committee", "Diplomatic talks stall as nations weigh new sanctions",
+            "Campaigns ramp up ahead of primary elections"
         ],
         [Business] =
         [
@@ -92,8 +94,14 @@ public static partial class SituationKinds
         [Conflict] = ["war", "attack", "attacks", "missile", "missiles", "drone", "drones", "troops", "military", "fighting", "ceasefire",
             "truce", "protest", "protests", "protesters", "clashes", "riot", "bomb", "bombing", "shooting", "hostage", "hostages", "militants"],
         [Health] = ["outbreak", "virus", "ebola", "cholera", "measles", "epidemic", "pandemic", "disease", "vaccine", "hospital", "hospitals"],
-        [Politics] = ["election", "elections", "vote", "parliament", "president", "minister", "government", "senate", "congress",
-            "summit", "referendum", "budget", "court"],
+        [Politics] = ["election", "elections", "vote", "votes", "voting", "voter", "voters", "parliament", "parliamentary",
+            "president", "presidential", "minister", "ministry", "government", "senate", "senator", "senators", "congress",
+            "congressional", "lawmaker", "lawmakers", "legislation", "legislative", "bill", "bills", "summit", "referendum",
+            "budget", "court", "policy", "policies", "diplomat", "diplomats", "diplomatic", "diplomacy", "sanction", "sanctions",
+            "treaty", "cabinet", "coalition", "opposition", "campaign", "campaigns", "primary", "governor", "mayor", "supreme",
+            "political", "politics", "party", "parties", "democrat", "democratic", "republican", "gop", "chancellor",
+            "ambassador", "impeach", "impeachment", "veto", "filibuster", "bipartisan", "oversight", "committee", "hearing",
+            "nominee", "confirmation", "capitol"],
         [Business] = ["market", "markets", "stocks", "shares", "prices", "economy", "inflation", "bank", "ipo", "earnings", "oil",
             "gold", "bitcoin", "tariff", "tariffs", "smartphone"],
         [Sport] = ["match", "league", "cup", "championship", "final", "striker", "coach", "tournament", "cricket", "football",

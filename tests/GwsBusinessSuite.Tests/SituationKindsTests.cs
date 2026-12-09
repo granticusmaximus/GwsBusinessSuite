@@ -25,6 +25,8 @@ public sealed class SituationKindsTests
     [InlineData("Cyclone forces evacuations; floods expected", SituationKinds.Disaster)]
     [InlineData("Drone attack on military base", SituationKinds.Conflict)]
     [InlineData("Arsenal stunned in League Cup match", SituationKinds.Sport)]
+    [InlineData("Senate lawmakers pass bipartisan sanctions bill", SituationKinds.Politics)]
+    [InlineData("Diplomatic envoy meets coalition leaders ahead of parliamentary vote", SituationKinds.Politics)]
     [InlineData("Dolores Huerta, labor leader, dies at 96", SituationKinds.Other)]
     public void FromWords_ShouldStandInWhenTheModelIsDown(string headline, string kind)
     {

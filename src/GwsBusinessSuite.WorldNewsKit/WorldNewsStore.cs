@@ -137,6 +137,7 @@ public sealed partial class WorldNewsStore
         // The desk's tables (N5-N15, 14-11-26) live in WorldNewsStore.Desk.cs.
         Execute(connection, DeskSchema);
         Execute(connection, GroupingSchema);
+        Execute(connection, DocumentsSchema);
         EnsureDeskSchema(connection);
         // Databases from before outlet feeds (21-10-26) have no snippet column.
         using var columns = connection.CreateCommand();
@@ -166,6 +167,8 @@ public sealed partial class WorldNewsStore
         {
             columns.CommandText = $"SELECT COUNT(*) FROM pragma_table_info('{table}') WHERE name = 'disputes'";
             if ((long)columns.ExecuteScalar()! == 0) Execute(connection, $"ALTER TABLE {table} ADD COLUMN disputes TEXT");
+            columns.CommandText = $"SELECT COUNT(*) FROM pragma_table_info('{table}') WHERE name = 'not_saying'";
+            if ((long)columns.ExecuteScalar()! == 0) Execute(connection, $"ALTER TABLE {table} ADD COLUMN not_saying TEXT");
         }
         EnsureEnglishSchema(connection);
         // A new or small database gets the covering index straight away; building it over a big one
@@ -1410,6 +1413,45 @@ public sealed partial class WorldNewsStore
         return hits;
     }
 
+    // Developing stories whose reports match the words (full text when built), most matching reports first.
+    public IReadOnlyList<(string SituationId, int Reports)> SituationsMatchingText(string text, DateTimeOffset since, int limit)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        var hasExcerptFts = IsArticleTextsFullTextBuilt(connection);
+        string match;
+        if (FullTextReady() && FullTextQuery.From(text) is { } fullText)
+        {
+            var excerptClause = hasExcerptFts
+                ? "a.id IN (SELECT article_id FROM article_texts WHERE rowid IN (SELECT rowid FROM article_texts_fts WHERE article_texts_fts MATCH $q))"
+                : "a.id IN (SELECT article_id FROM article_texts WHERE excerpt IS NOT NULL AND instr(lower(excerpt), lower($raw)) > 0)";
+            match = $"(a.rowid IN (SELECT rowid FROM articles_fts WHERE articles_fts MATCH $q) OR {EnglishTextMatch("a", "$q", true)} OR {excerptClause})";
+            command.Parameters.AddWithValue("$q", fullText);
+            if (!hasExcerptFts) command.Parameters.AddWithValue("$raw", text.Trim());
+        }
+        else
+        {
+            match = $"(instr(lower(a.title || ' ' || COALESCE(a.snippet, '')), lower($q)) > 0 OR {EnglishTextMatch("a", "$q", false)} OR a.id IN (SELECT article_id FROM article_texts WHERE excerpt IS NOT NULL AND instr(lower(excerpt), lower($q)) > 0))";
+            command.Parameters.AddWithValue("$q", text.Trim());
+        }
+        command.CommandText = $"""
+            SELECT e.situation_id, COUNT(*) FROM articles a
+            JOIN events e ON e.id = a.event_id
+            WHERE e.situation_id IS NOT NULL AND a.seen_at >= $since AND {match}
+            GROUP BY e.situation_id ORDER BY COUNT(*) DESC, MAX(a.seen_at) DESC LIMIT $limit
+            """;
+        command.Parameters.AddWithValue("$since", since.ToUnixTimeSeconds());
+        command.Parameters.AddWithValue("$limit", limit);
+        var hits = new List<(string, int)>();
+        try
+        {
+            using var reader = command.ExecuteReader();
+            while (reader.Read()) hits.Add((reader.GetString(0), reader.GetInt32(1)));
+        }
+        catch (SqliteException) { }
+        return hits;
+    }
+
     // Which of these report ids World News holds, and in which story.
     public IReadOnlyDictionary<string, string> EventsForArticles(IEnumerable<string> articleIds)
     {
@@ -1448,6 +1490,28 @@ public sealed partial class WorldNewsStore
         using var reader = command.ExecuteReader();
         while (reader.Read()) kinds[reader.GetString(0)] = reader.GetString(1);
         return kinds;
+    }
+
+    // Each event's developing story id and lead title, for grouping search results.
+    public IReadOnlyDictionary<string, (string SituationId, string Title)> SituationDetailsForEvents(IEnumerable<string> eventIds)
+    {
+        var ids = eventIds.Distinct(StringComparer.Ordinal).Take(500).ToList();
+        var details = new Dictionary<string, (string, string)>(StringComparer.Ordinal);
+        if (ids.Count == 0) return details;
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = $"""
+            SELECT e.id, e.situation_id,
+                   COALESCE((SELECT COALESCE({EnglishEventHeadline.Replace("e.", "e2.")}, e2.title)
+                             FROM events e2 WHERE e2.situation_id = e.situation_id
+                             ORDER BY (e2.title_language = 'English') DESC, e2.article_count DESC LIMIT 1), e.title)
+            FROM events e
+            WHERE e.situation_id IS NOT NULL AND e.id IN ({string.Join(",", ids.Select((_, i) => "$p" + i))})
+            """;
+        for (var i = 0; i < ids.Count; i++) command.Parameters.AddWithValue("$p" + i, ids[i]);
+        using var reader = command.ExecuteReader();
+        while (reader.Read()) details[reader.GetString(0)] = (reader.GetString(1), reader.GetString(2));
+        return details;
     }
 
     // Stories of one kind seen since a time, the most widely covered first.
@@ -1892,14 +1956,14 @@ public sealed partial class WorldNewsStore
 
     // SentinelGPT's analysis of an event (EventAnalyzer): only the latest is kept.
     public EventAnalysis? LatestAnalysis(string eventId) =>
-        ReadAnalysis(eventId, "SELECT claim, summary, agreed, differences, model, article_count, articles_read, created_at, disputes FROM analyses WHERE event_id = $event");
+        ReadAnalysis(eventId, "SELECT claim, summary, agreed, differences, model, article_count, articles_read, created_at, disputes, not_saying FROM analyses WHERE event_id = $event");
 
     // The analysis a reader saw at analysisAt: the latest if that's it, else the kept version.
     public EventAnalysis? AnalysisAt(string eventId, DateTimeOffset analysisAt) =>
         LatestAnalysis(eventId) is { } latest && latest.CreatedAt.ToUnixTimeSeconds() == analysisAt.ToUnixTimeSeconds()
             ? latest
             : ReadAnalysis(eventId, """
-                SELECT claim, summary, agreed, differences, model, article_count, articles_read, created_at, disputes FROM analysis_history
+                SELECT claim, summary, agreed, differences, model, article_count, articles_read, created_at, disputes, not_saying FROM analysis_history
                 WHERE event_id = $event AND created_at <= $at ORDER BY created_at DESC LIMIT 1
                 """, ("$at", analysisAt.ToUnixTimeSeconds()));
 
@@ -1925,8 +1989,10 @@ public sealed partial class WorldNewsStore
             .ToList();
         // None kept reads as null, as an analysis written before disputes (20-11-26).
         var disputes = reader.FieldCount > 8 && !reader.IsDBNull(8) && ClaimDispute.Decode(reader.GetString(8)) is { Count: > 0 } kept ? kept : null;
+        var notSaying = reader.FieldCount > 9 && !reader.IsDBNull(9)
+            && reader.GetString(9).Split('\n', StringSplitOptions.RemoveEmptyEntries) is { Length: > 0 } omissions ? omissions.ToList() : null;
         return new EventAnalysis(eventId, reader.GetString(0), reader.GetString(1), agreed,
-            differences, reader.GetString(4), reader.GetInt32(5), reader.GetInt32(6), DateTimeOffset.FromUnixTimeSeconds(reader.GetInt64(7)), disputes);
+            differences, reader.GetString(4), reader.GetInt32(5), reader.GetInt32(6), DateTimeOffset.FromUnixTimeSeconds(reader.GetInt64(7)), disputes, notSaying);
     }
 
     public EventAnalysis SaveAnalysis(EventAnalysis analysis)
@@ -1936,15 +2002,16 @@ public sealed partial class WorldNewsStore
         using var command = connection.CreateCommand();
         // The one it replaces is kept, for "what changed since you last read".
         command.CommandText = $"""
-            INSERT OR IGNORE INTO analysis_history (event_id, claim, summary, agreed, differences, model, article_count, articles_read, created_at, disputes)
-                SELECT event_id, claim, summary, agreed, differences, model, article_count, articles_read, created_at, disputes
+            INSERT OR IGNORE INTO analysis_history (event_id, claim, summary, agreed, differences, model, article_count, articles_read, created_at, disputes, not_saying)
+                SELECT event_id, claim, summary, agreed, differences, model, article_count, articles_read, created_at, disputes, not_saying
                 FROM analyses WHERE event_id = $event;
             DELETE FROM analysis_history WHERE event_id = $event AND created_at NOT IN
                 (SELECT created_at FROM analysis_history WHERE event_id = $event ORDER BY created_at DESC LIMIT {KeptAnalysisVersions});
-            INSERT OR REPLACE INTO analyses (event_id, claim, summary, agreed, differences, model, article_count, articles_read, created_at, disputes)
-            VALUES ($event, $claim, $summary, $agreed, $differences, $model, $count, $read, $created, $disputes)
+            INSERT OR REPLACE INTO analyses (event_id, claim, summary, agreed, differences, model, article_count, articles_read, created_at, disputes, not_saying)
+            VALUES ($event, $claim, $summary, $agreed, $differences, $model, $count, $read, $created, $disputes, $notSaying)
             """;
         command.Parameters.AddWithValue("$disputes", ClaimDispute.Encode(analysis.Disputes ?? []));
+        command.Parameters.AddWithValue("$notSaying", string.Join('\n', (analysis.NotSaying ?? []).Select(Line).Where(l => l.Length > 0)));
         command.Parameters.AddWithValue("$event", analysis.EventId);
         command.Parameters.AddWithValue("$claim", Line(analysis.Claim));
         command.Parameters.AddWithValue("$summary", Line(analysis.Summary));

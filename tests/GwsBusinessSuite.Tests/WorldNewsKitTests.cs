@@ -2081,4 +2081,27 @@ public sealed class WorldNewsKitTests : IDisposable
         Assert.Single(blackouts);
         Assert.Contains("Major earthquake hazard", blackouts[0].Reason);
     }
+
+    [Fact]
+    public void EventAnalyzer_ParseNotSaying_ExtractsGapsAndOmissions()
+    {
+        var raw = """
+            CLAIM: Officials released partial budget figures.
+            SUMMARY: Multiple outlets covered the announcement.
+            AGREED:
+            - The release occurred Tuesday [Reuters, AP]
+            DIFFERENCES:
+            - Reuters: notes municipal bond reaction
+            DISPUTES:
+            - none
+            NOT_SAYING:
+            - None of the reports cite the unredacted appendix.
+            - Opposition lawmakers were not quoted on the timeline.
+            """;
+
+        var notSaying = EventAnalyzer.ParseNotSaying(raw);
+        Assert.Equal(2, notSaying.Count);
+        Assert.Contains("unredacted appendix", notSaying[0]);
+        Assert.Contains("Opposition lawmakers", notSaying[1]);
+    }
 }

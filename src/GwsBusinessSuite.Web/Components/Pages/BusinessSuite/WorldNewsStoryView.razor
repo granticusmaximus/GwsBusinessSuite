@@ -530,6 +530,17 @@ else
                 </ul>
             }
 
+            @if (analysis?.NotSaying is { Count: > 0 } notSaying)
+            {
+                <h3 class="story-subhead">@EventDocument.NotSayingHeading</h3>
+                <ul class="story-not-saying">
+                    @foreach (var gap in notSaying)
+                    {
+                        <li>@gap</li>
+                    }
+                </ul>
+            }
+
             @if (analysis is not null)
             {
                 <p class="story-quiet story-credit">

@@ -23,6 +23,7 @@ public static class EventDocument
     public const string AgreedHeading = "What they agree on";
     public const string FiguresHeading = "The figures";
     public const string DifferencesHeading = "Where they differ";
+    public const string NotSayingHeading = "What they are not saying";
     public const string DisputesHeading = "Where they disagree, claim by claim";
     // Before 06-11-26 (the summary model's own comparison points).
     public const string ComparisonHeading = "How the coverage compares";
@@ -124,6 +125,12 @@ public static class EventDocument
         }
         else md.AppendLine(analysis is null && summary?.Comparison is not { Count: > 0 } ? waiting
             : "_SentinelGPT found no outlet whose coverage stands out from the rest._").AppendLine();
+        if (analysis?.NotSaying is { Count: > 0 } notSaying)
+        {
+            md.AppendLine($"### {NotSayingHeading}").AppendLine();
+            foreach (var point in notSaying) md.AppendLine($"- {Inline(point)}");
+            md.AppendLine();
+        }
         if (analysis?.Disputes is { Count: > 0 } disputes)
         {
             md.AppendLine($"### {DisputesHeading}").AppendLine();

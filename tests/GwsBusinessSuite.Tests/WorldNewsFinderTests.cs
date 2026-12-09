@@ -182,6 +182,135 @@ public sealed class WorldNewsFinderTests : IDisposable
         Assert.NotNull(store.EventVector("e-20d"));
     }
 
+    [Fact]
+    public void SituationsMatchingText_ShouldFindDevelopingStoriesByReportText()
+    {
+        var store = new WorldNewsStore(Path.Combine(_folder, "worldnews.db"));
+        var now = DateTimeOffset.UtcNow;
+        store.AddArticles([
+            new("1", "https://x.example/1", "Senate committee debates tariff bill", "Reuters", "English", "United States", now, "test"),
+            new("2", "https://x.example/2", "Lawmakers vote on customs duties", "AP", "English", "United States", now, "test")
+        ]);
+        store.SaveArticleText("1", "Bipartisan lawmakers advanced the tariff legislation out of committee.", null, now);
+        store.EnsureFullTextIndex();
+        Assign("e-1", "1");
+        Assign("e-2", "2");
+        using (var connection = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={Path.Combine(_folder, "worldnews.db")}"))
+        {
+            connection.Open();
+            using var cmd = connection.CreateCommand();
+            cmd.CommandText = """
+                INSERT INTO situations (id, vector_sum, last_seen, kind) VALUES ('sit-1', X'', $now, 'politics');
+                INSERT INTO events (id, title, title_language, vector_sum, first_seen, last_seen, article_count, situation_id)
+                VALUES ('e-1', 'Senate committee debates tariff bill', 'English', X'', $now, $now, 1, 'sit-1'),
+                       ('e-2', 'Lawmakers vote on customs duties', 'English', X'', $now, $now, 1, 'sit-1');
+                """;
+            cmd.Parameters.AddWithValue("$now", now.ToUnixTimeSeconds());
+            cmd.ExecuteNonQuery();
+        }
+
+        var hits = store.SituationsMatchingText(WorldNewsFinder.WordQuery("bipartisan legislation"), now.AddDays(-1), 10);
+        var hit = Assert.Single(hits);
+        Assert.Equal("sit-1", hit.SituationId);
+    }
+
+    [Fact]
+    public void WorldNewsConnector_ShouldGroupStoriesAndReportsBySituationAndSharedTopics()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var ev1 = new EventOverview("e1", "Senate passes semiconductor subsidy bill", 4, 5, ["United States"], ["English"], now.AddHours(-3), now);
+        var ev2 = new EventOverview("e2", "House schedules vote on semiconductor subsidy", 3, 4, ["United States"], ["English"], now.AddHours(-2), now);
+        var ev3 = new EventOverview("e3", "Parliament debates agricultural water quotas", 2, 2, ["Spain"], ["English"], now.AddHours(-1), now);
+
+        var stories = new List<FoundStory>
+        {
+            new(ev1, 0.82, 2, SituationKinds.Politics, null, [], "sit-chip", "US Semiconductor Legislation"),
+            new(ev2, 0.76, 1, SituationKinds.Politics, null, [], "sit-chip", "US Semiconductor Legislation"),
+            new(ev3, 0.68, 1, SituationKinds.Politics, null, [])
+        };
+
+        var worldwide = new List<WorldwideReport>
+        {
+            new(new WorldArticle("w1", "https://gdelt.example/1", "Semiconductor subsidy advances in Congress", "Politico", "English", "United States", now, "gdelt"), "e1")
+        };
+
+        var threads = WorldNewsConnector.Connect("subsidy", stories, worldwide);
+        var thread = Assert.Single(threads);
+        Assert.Equal("US Semiconductor Legislation", thread.Title);
+        Assert.Equal(2, thread.Stories.Count);
+        Assert.Single(thread.Worldwide);
+        Assert.Equal(3, thread.TotalItems);
+    }
+
+    [Fact]
+    public void SavedDocuments_ShouldPersistSearchAndUpdateSynopsisOffline()
+    {
+        var store = new WorldNewsStore(Path.Combine(_folder, "worldnews.db"));
+        var now = DateTimeOffset.UtcNow;
+        var doc = new SavedDocument(
+            "doc-epstein-01",
+            "https://court.example/releases/unsealed-filing.pdf",
+            "Unsealed Court Filing Exhibit A",
+            "court.example",
+            "pdf",
+            "Full unredacted text of the released exhibit naming deposition dates and flight logs.",
+            "Initial SentinelGPT synopsis of the released filing.",
+            "sentinelgpt",
+            now,
+            84,
+            12);
+
+        store.SaveDocument(doc);
+
+        var fetched = store.GetSavedDocument("doc-epstein-01");
+        Assert.NotNull(fetched);
+        Assert.Equal("Unsealed Court Filing Exhibit A", fetched.Title);
+        Assert.Equal(12, fetched.PageCount);
+        Assert.Contains("deposition dates", fetched.FullText);
+
+        var byUrl = store.GetSavedDocumentByUrl("https://court.example/releases/unsealed-filing.pdf");
+        Assert.NotNull(byUrl);
+        Assert.Equal("doc-epstein-01", byUrl.Id);
+
+        Assert.Contains("https://court.example/releases/unsealed-filing.pdf", store.SavedDocumentUrls());
+
+        var matches = store.ListSavedDocuments("deposition");
+        var summary = Assert.Single(matches);
+        Assert.Equal("doc-epstein-01", summary.Id);
+
+        store.UpdateDocumentSynopsis("doc-epstein-01", "Updated offline synopsis.", "sentinelgpt-v2");
+        var updated = store.GetSavedDocument("doc-epstein-01");
+        Assert.Equal("Updated offline synopsis.", updated?.Synopsis);
+        Assert.Equal("sentinelgpt-v2", updated?.SynopsisModel);
+
+        Assert.True(store.DeleteSavedDocument("doc-epstein-01"));
+        Assert.Null(store.GetSavedDocument("doc-epstein-01"));
+    }
+
+    [Fact]
+    public void SaveAnalysis_ShouldPersistAndReadNotSaying()
+    {
+        var store = new WorldNewsStore(Path.Combine(_folder, "worldnews.db"));
+        var now = DateTimeOffset.UtcNow;
+        var analysis = new EventAnalysis(
+            "evt-not-saying",
+            "Claim text",
+            "Summary text",
+            [new AgreedFact("Fact A", ["Reuters", "AP"])],
+            [new OutletDifference("Reuters", "Adds context")],
+            "sentinelgpt",
+            2,
+            2,
+            now,
+            null,
+            ["Missing primary court appendix", "No response from defense counsel"]);
+
+        var saved = store.SaveAnalysis(analysis);
+        Assert.NotNull(saved.NotSaying);
+        Assert.Equal(2, saved.NotSaying.Count);
+        Assert.Equal("Missing primary court appendix", saved.NotSaying[0]);
+    }
+
     private void Assign(string eventId, params string[] articleIds)
     {
         using var connection = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={Path.Combine(_folder, "worldnews.db")}");

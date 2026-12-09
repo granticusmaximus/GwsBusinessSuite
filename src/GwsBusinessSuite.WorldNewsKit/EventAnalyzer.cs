@@ -22,7 +22,9 @@ public sealed record EventAnalysis(
     int ArticlesRead,
     DateTimeOffset CreatedAt,
     // Where outlets give conflicting accounts, point by point (20-11-26). Empty for older analyses.
-    IReadOnlyList<ClaimDispute>? Disputes = null);
+    IReadOnlyList<ClaimDispute>? Disputes = null,
+    // What similar articles are NOT saying: omissions, missing context, unanswered questions.
+    IReadOnlyList<string>? NotSaying = null);
 
 // One point the outlets disagree on, and each outlet's account of it (at least two outlets).
 public sealed record ClaimDispute(string Point, IReadOnlyList<OutletDifference> Accounts)
@@ -70,7 +72,7 @@ public static partial class EventAnalyzer
 
     public const string SystemPrompt = """
         You are SentinelGPT, analysing the news coverage of one event for a reader who wants the full picture across all perspectives, not just one side of the political or media spectrum.
-        You get each outlet's headline and description and, for some outlets, an excerpt of the article itself. The outlets write in many languages; translate everything into natural English and write every section (CLAIM, SUMMARY, AGREED, DIFFERENCES, DISPUTES) strictly in English with no non-English sentences.
+        You get each outlet's headline and description and, for some outlets, an excerpt of the article itself. The outlets write in many languages; translate everything into natural English and write every section (CLAIM, SUMMARY, AGREED, DIFFERENCES, DISPUTES, NOT_SAYING) strictly in English with no non-English sentences.
         Rules:
         - Use only what these reports say. Add no outside knowledge, and never guess a number, name, date or motive.
         - Name outlets exactly as they are given.
@@ -84,9 +86,25 @@ public static partial class EventAnalyzer
         - <the fact> [Outlet A, Outlet B, Outlet C]
         DIFFERENCES: one line for each outlet whose coverage stands out (including differences in political framing, emphasis, blame, or omitted context), in the form "- Outlet name: <what it uniquely reports, emphasizes, or frames differently>". Skip outlets that only repeat the others.
         DISPUTES: one line for each specific point where two or more outlets give conflicting accounts or competing political/causal narratives (a number, a cause, who is responsible, what happened, or how it is framed), in the form "- <the point> :: Outlet A: <its account> | Outlet B: <its account>". Write "- none" when the reports don't conflict.
+        NOT_SAYING: 2 to 6 lines on what similar articles are NOT saying — important context, unanswered questions, missing primary evidence, counterfactuals, or key perspectives that only one outlet mentions or that the broader coverage omits.
         """;
 
     public const int MaxDisputes = 6;
+    public const int MaxNotSaying = 8;
+
+    public static IReadOnlyList<string> ParseNotSaying(string raw)
+    {
+        var text = Think().Replace(raw ?? string.Empty, string.Empty).Replace("**", string.Empty);
+        var start = NotSayingLabel().Match(text);
+        if (!start.Success) return [];
+        var section = text[(start.Index + start.Length)..];
+        var next = Label().Match(section);
+        if (next.Success) section = section[..next.Index];
+        return Bullets(section)
+            .Where(line => !line.Equals("none", StringComparison.OrdinalIgnoreCase))
+            .Take(MaxNotSaying)
+            .ToList();
+    }
 
     // The DISPUTES section: a point with each outlet's account, kept only when two or more of
     // the event's own outlets are named (20-11-26).
@@ -308,11 +326,14 @@ public static partial class EventAnalyzer
     [GeneratedRegex(@"<think>.*?</think>", RegexOptions.Singleline | RegexOptions.IgnoreCase)]
     private static partial Regex Think();
 
-    [GeneratedRegex(@"^\s*(?:#+\s*|[-*•–]\s+|\d+[.)]\s+)*(?:THE\s+|CENTRAL\s+|EXECUTIVE\s+)?(CLAIM|SUMMARY|AGREED|DIFFERENCES|DISPUTES)\s*(?::|—|\r?$)", RegexOptions.Multiline | RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"^\s*(?:#+\s*|[-*•–]\s+|\d+[.)]\s+)*(?:THE\s+|CENTRAL\s+|EXECUTIVE\s+)?(CLAIM|SUMMARY|AGREED|DIFFERENCES|DISPUTES|NOT_SAYING|NOT SAYING)\s*(?::|—|\r?$)", RegexOptions.Multiline | RegexOptions.IgnoreCase)]
     private static partial Regex Label();
 
     [GeneratedRegex(@"^\s*(?:#+\s*|[-*•–]\s+|\d+[.)]\s+)*DISPUTES\s*(?::|—|\r?$)", RegexOptions.Multiline | RegexOptions.IgnoreCase)]
     private static partial Regex DisputesLabel();
+
+    [GeneratedRegex(@"^\s*(?:#+\s*|[-*•–]\s+|\d+[.)]\s+)*(?:NOT_SAYING|NOT SAYING)\s*(?::|—|\r?$)", RegexOptions.Multiline | RegexOptions.IgnoreCase)]
+    private static partial Regex NotSayingLabel();
 
     [GeneratedRegex(@"^([-*•–]|\d+[.)])\s*")]
     private static partial Regex Bullet();
