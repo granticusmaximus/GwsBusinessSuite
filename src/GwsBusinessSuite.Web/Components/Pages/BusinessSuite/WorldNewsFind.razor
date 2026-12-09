@@ -275,7 +275,7 @@ else if (_result is { } result && (_source == "all" || _source == "world"))
             <p class="small text-secondary">The time filter applies to World News and worldwide coverage; cyber only applies to World News. Other sources search their own available records.</p>
             <details class="find-source" hidden="@(_source != "all" && _source != "documents")" open="@(_source == "documents")">
             <summary><strong>Documents &amp; released files</strong><span>@(wider.Documents is null ? "Searching…" : wider.DocumentsNote is not null ? "See source note" : $"{wider.Documents.Count} results")</span></summary>
-            <p class="small text-secondary">Full-web search for released PDFs, court/government filings, forms, and primary reports (without news-only filtering)</p>
+            <p class="small text-secondary">Searches DocumentCloud, Internet Archive texts, Federal Register, and web search for released PDFs, court/government filings, forms, and primary reports</p>
             @if (wider.Documents is not { } docs)
             {
                 <LoadingIndicator Message="Searching for documents and released files…" CssClass="py-2" />
@@ -291,10 +291,15 @@ else if (_result is { } result && (_source == "all" || _source == "world"))
                     {
                         <li @key="hit.Url">
                             <a href="@hit.Url" target="_blank" rel="noopener noreferrer nofollow">@hit.Title</a>
-                            <span class="find-meta"><span>@Host(hit.Url)</span>@(hit.Url.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase) ? " · PDF" : string.Empty)</span>
-                            @if (hit.Content.Length > 0) { <span class="find-snippet">@Clip(hit.Content)</span> }
+                            <span class="find-meta">
+                                <span>@hit.Source</span>
+                                <span class="find-badge">@hit.Kind</span>
+                                @if (hit.PageCount is { } pages) { <span>@pages pages</span> }
+                                @if (!string.IsNullOrWhiteSpace(hit.PublishedAt)) { <span>@hit.PublishedAt</span> }
+                            </span>
+                            @if (hit.Snippet.Length > 0) { <span class="find-snippet">@Clip(hit.Snippet)</span> }
                             <div class="find-doc-actions">
-                                @PullDocumentButton(hit.Url, hit.Title, Host(hit.Url))
+                                @PullDocumentButton(hit.Url, hit.Title, hit.Source)
                             </div>
                         </li>
                     }
@@ -703,7 +708,7 @@ else if (_result is { } result && (_source == "all" || _source == "world"))
         public WorldwideResult? Worldwide;
         public IReadOnlyList<OllamaWebSearchResult>? Web;
         public string? WebNote;
-        public IReadOnlyList<OllamaWebSearchResult>? Documents;
+        public IReadOnlyList<WorldNewsService.ReleasedDocumentHit>? Documents;
         public string? DocumentsNote;
         public IReadOnlyList<GwsBusinessSuite.Application.NewsIntelligence.WebSearchHit>? Archive;
         public string? ArchiveNote;
@@ -738,8 +743,7 @@ else if (_result is { } result && (_source == "all" || _source == "world"))
         }, () => { wider.Web = []; wider.WebNote = "The web search didn't answer just now."; });
         _ = Fill(async () =>
         {
-            if (!WebSearch.IsConfigured) { wider.Documents = []; wider.DocumentsNote = "Web search isn't set up on this server."; return; }
-            wider.Documents = (await WebSearch.SearchAsync(query, 20, token)).Where(r => r.Url.StartsWith("http", StringComparison.Ordinal)).ToList();
+            wider.Documents = await News.SearchReleasedDocumentsAsync(query, WebSearch, token);
         }, () => { wider.Documents = []; wider.DocumentsNote = "The document search didn't answer just now."; });
         _ = Fill(async () => wider.Archive = await Crawler.SearchAsync(query, 15, token),
             () => { wider.Archive = []; wider.ArchiveNote = "The Media Watch archive couldn't be searched just now."; });
