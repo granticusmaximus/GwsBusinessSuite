@@ -21,6 +21,7 @@ public partial class CapturePage : ContentPage
     private readonly OllamaClient _ollama;
     private readonly NativeSessionClient _session;
     private readonly QuickNoteOutbox _outbox;
+    private bool _isStacked;
 
     public CapturePage(OllamaClient ollama, NativeSessionClient session, QuickNoteOutbox outbox)
     {
@@ -28,9 +29,37 @@ public partial class CapturePage : ContentPage
         _ollama = ollama;
         _session = session;
         _outbox = outbox;
+        SizeChanged += OnPageSizeChanged;
 #if !MACCATALYST
         StatusLabel.Text = "Screen capture to text runs in the Mac app.";
 #endif
+    }
+
+    private void OnPageSizeChanged(object? sender, EventArgs e)
+    {
+        if (Width <= 0) return;
+        var shouldStack = Width < 720;
+        if (shouldStack == _isStacked) return;
+        _isStacked = shouldStack;
+
+        if (shouldStack)
+        {
+            PreviewAndEditorGrid.ColumnDefinitions = [new ColumnDefinition(GridLength.Star)];
+            PreviewAndEditorGrid.RowDefinitions = [new RowDefinition(GridLength.Auto), new RowDefinition(GridLength.Auto)];
+            Grid.SetRow(PreviewBorder, 0);
+            Grid.SetColumn(PreviewBorder, 0);
+            Grid.SetRow(TextEditor, 1);
+            Grid.SetColumn(TextEditor, 0);
+        }
+        else
+        {
+            PreviewAndEditorGrid.ColumnDefinitions = [new ColumnDefinition(new GridLength(2, GridUnitType.Star)), new ColumnDefinition(new GridLength(3, GridUnitType.Star))];
+            PreviewAndEditorGrid.RowDefinitions = [new RowDefinition(GridLength.Star)];
+            Grid.SetRow(PreviewBorder, 0);
+            Grid.SetColumn(PreviewBorder, 0);
+            Grid.SetRow(TextEditor, 0);
+            Grid.SetColumn(TextEditor, 1);
+        }
     }
 
     protected override async void OnAppearing()

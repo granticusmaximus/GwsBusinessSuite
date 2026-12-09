@@ -570,8 +570,12 @@
 .tg-tabs {
     display: grid;
     grid-template-columns: repeat(4, minmax(max-content, 1fr));
+    overflow-x: auto;
+    scrollbar-width: none;
     border-bottom: 1px solid rgb(var(--ow-accent-rgb, 127 163 217) / 0.35);
 }
+
+.tg-tabs::-webkit-scrollbar { display: none; }
 
 .tg-tab {
     min-height: 38px;

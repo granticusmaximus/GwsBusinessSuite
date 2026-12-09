@@ -5,53 +5,59 @@
              BackgroundColor="#141210"
              Shell.NavBarIsVisible="False">
 
-    <Grid RowDefinitions="Auto,Auto,*,Auto,Auto,Auto">
+    <Grid RowDefinitions="Auto,*">
 
         <Grid Grid.Row="0" Padding="16,12" ColumnDefinitions="*,Auto" ColumnSpacing="10" BackgroundColor="#1C1917">
             <VerticalStackLayout Grid.Column="0" Spacing="2" VerticalOptions="Center">
                 <Label Text="Screen capture to text (on this Mac)" TextColor="#FAFAF9" FontAttributes="Bold" FontSize="16" />
                 <Label x:Name="StatusLabel" Text="Press Control-Shift-Command-4 and drag over anything on screen - that copies it - then Paste screenshot here. Text is read on this Mac."
-                       TextColor="#A8A29E" FontSize="12" />
+                       TextColor="#A8A29E" FontSize="12" LineBreakMode="WordWrap" />
             </VerticalStackLayout>
-            <Picker x:Name="ModelPicker" Grid.Column="1" Title="Local model" TextColor="#FAFAF9" VerticalOptions="Center" WidthRequest="190" />
+            <Picker x:Name="ModelPicker" Grid.Column="1" Title="Local model" TextColor="#FAFAF9" VerticalOptions="Center" MinimumWidthRequest="140" MaximumWidthRequest="200" />
         </Grid>
 
-        <HorizontalStackLayout Grid.Row="1" Padding="16,10" Spacing="10">
-            <Button Text="Paste screenshot" BackgroundColor="#7FA3D9" TextColor="#1C1917" FontAttributes="Bold" CornerRadius="8" Clicked="OnPasteClicked" />
-            <Button Text="Choose image..." BackgroundColor="#292524" TextColor="#E7E5E4" CornerRadius="8" Clicked="OnChooseClicked" />
-            <Button Text="Copy text" BackgroundColor="#292524" TextColor="#E7E5E4" CornerRadius="8" Clicked="OnCopyClicked" />
-        </HorizontalStackLayout>
+        <ScrollView Grid.Row="1">
+            <Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto">
 
-        <Grid Grid.Row="2" ColumnDefinitions="2*,3*" ColumnSpacing="12" Padding="16,0">
-            <Border Grid.Column="0" Stroke="#292524" BackgroundColor="#1C1917">
-                <Image x:Name="PreviewImage" Aspect="AspectFit" />
-            </Border>
-            <Editor Grid.Column="1" x:Name="TextEditor" TextColor="#FAFAF9" BackgroundColor="#1C1917" FontSize="14"
-                    Placeholder="The text found in the capture appears here - you can edit it." PlaceholderColor="#78716C" AutoSize="Disabled" />
-        </Grid>
+                <FlexLayout Grid.Row="0" Padding="16,10,16,4" Wrap="Wrap" AlignItems="Center" Direction="Row">
+                    <Button Text="Paste screenshot" BackgroundColor="#7FA3D9" TextColor="#1C1917" FontAttributes="Bold" CornerRadius="8" Margin="0,0,10,6" Clicked="OnPasteClicked" />
+                    <Button Text="Choose image..." BackgroundColor="#292524" TextColor="#E7E5E4" CornerRadius="8" Margin="0,0,10,6" Clicked="OnChooseClicked" />
+                    <Button Text="Copy text" BackgroundColor="#292524" TextColor="#E7E5E4" CornerRadius="8" Margin="0,0,0,6" Clicked="OnCopyClicked" />
+                </FlexLayout>
 
-        <Grid Grid.Row="3" Padding="16,10,16,0" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="10">
-            <Entry x:Name="TitleEntry" Placeholder="Note title" PlaceholderColor="#78716C" TextColor="#FAFAF9" BackgroundColor="#1C1917" MaxLength="200" />
-            <HorizontalStackLayout Grid.Column="1" Spacing="4" VerticalOptions="Center">
-                <CheckBox x:Name="DailyNoteCheckBox" Color="#7FA3D9" VerticalOptions="Center" />
-                <Label Text="Today's daily note" TextColor="#E7E5E4" FontSize="12" VerticalOptions="Center" />
-            </HorizontalStackLayout>
-            <Button Grid.Column="2" Text="Save to Sentinel" BackgroundColor="#7FA3D9" TextColor="#0F1720" CornerRadius="8" Clicked="OnSaveClicked" />
-        </Grid>
+                <Grid x:Name="PreviewAndEditorGrid" Grid.Row="1" ColumnDefinitions="2*,3*" ColumnSpacing="12" RowSpacing="12" Padding="16,0">
+                    <Border x:Name="PreviewBorder" Grid.Column="0" Stroke="#292524" BackgroundColor="#1C1917" MinimumHeightRequest="220">
+                        <Image x:Name="PreviewImage" Aspect="AspectFit" />
+                    </Border>
+                    <Editor Grid.Column="1" x:Name="TextEditor" TextColor="#FAFAF9" BackgroundColor="#1C1917" FontSize="14" MinimumHeightRequest="220"
+                            Placeholder="The text found in the capture appears here - you can edit it." PlaceholderColor="#78716C" AutoSize="Disabled" />
+                </Grid>
 
-        <Grid Grid.Row="4" Padding="16,10,16,0" ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="10">
-            <Entry x:Name="QuestionEntry" Placeholder="Ask about this text, e.g. what's the deadline?" PlaceholderColor="#78716C"
-                   TextColor="#FAFAF9" BackgroundColor="#1C1917" Completed="OnAskClicked" />
-            <Button Grid.Column="1" x:Name="AskButton" Text="Ask SentinelGPT" BackgroundColor="#292524" TextColor="#E7E5E4" CornerRadius="8" Clicked="OnAskClicked" />
-            <Label Grid.Row="1" Grid.ColumnSpan="2" x:Name="AnswerLabel" TextColor="#E7E5E4" FontSize="13" Margin="0,6,0,0" />
-        </Grid>
+                <FlexLayout Grid.Row="2" Padding="16,10,16,0" Wrap="Wrap" AlignItems="Center" Direction="Row">
+                    <Entry x:Name="TitleEntry" Placeholder="Note title" PlaceholderColor="#78716C" TextColor="#FAFAF9" BackgroundColor="#1C1917" MaxLength="200"
+                           MinimumWidthRequest="200" FlexLayout.Grow="1" Margin="0,0,10,6" />
+                    <HorizontalStackLayout Spacing="4" VerticalOptions="Center" Margin="0,0,10,6">
+                        <CheckBox x:Name="DailyNoteCheckBox" Color="#7FA3D9" VerticalOptions="Center" />
+                        <Label Text="Today's daily note" TextColor="#E7E5E4" FontSize="12" VerticalOptions="Center" />
+                    </HorizontalStackLayout>
+                    <Button Text="Save to Sentinel" BackgroundColor="#7FA3D9" TextColor="#0F1720" CornerRadius="8" Margin="0,0,0,6" Clicked="OnSaveClicked" />
+                </FlexLayout>
 
-        <Grid Grid.Row="5" Padding="16,10,16,14" ColumnDefinitions="Auto,*,*,*,Auto" ColumnSpacing="8">
-            <Button Grid.Column="0" x:Name="FindContactButton" Text="Find a contact" BackgroundColor="#292524" TextColor="#E7E5E4" CornerRadius="8" Clicked="OnFindContactClicked" />
-            <Entry Grid.Column="1" x:Name="ContactNameEntry" Placeholder="Name" PlaceholderColor="#78716C" TextColor="#FAFAF9" BackgroundColor="#1C1917" />
-            <Entry Grid.Column="2" x:Name="ContactEmailEntry" Placeholder="Email" PlaceholderColor="#78716C" TextColor="#FAFAF9" BackgroundColor="#1C1917" Keyboard="Email" />
-            <Entry Grid.Column="3" x:Name="ContactCompanyEntry" Placeholder="Company" PlaceholderColor="#78716C" TextColor="#FAFAF9" BackgroundColor="#1C1917" />
-            <Button Grid.Column="4" Text="Add to CRM" BackgroundColor="#7FA3D9" TextColor="#0F1720" CornerRadius="8" Clicked="OnAddContactClicked" />
-        </Grid>
+                <Grid Grid.Row="3" Padding="16,10,16,0" ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="10">
+                    <Entry x:Name="QuestionEntry" Placeholder="Ask about this text, e.g. what's the deadline?" PlaceholderColor="#78716C"
+                           TextColor="#FAFAF9" BackgroundColor="#1C1917" Completed="OnAskClicked" />
+                    <Button Grid.Column="1" x:Name="AskButton" Text="Ask SentinelGPT" BackgroundColor="#292524" TextColor="#E7E5E4" CornerRadius="8" Clicked="OnAskClicked" />
+                    <Label Grid.Row="1" Grid.ColumnSpan="2" x:Name="AnswerLabel" TextColor="#E7E5E4" FontSize="13" Margin="0,6,0,0" LineBreakMode="WordWrap" />
+                </Grid>
+
+                <FlexLayout Grid.Row="4" Padding="16,10,16,14" Wrap="Wrap" AlignItems="Center" Direction="Row">
+                    <Button x:Name="FindContactButton" Text="Find a contact" BackgroundColor="#292524" TextColor="#E7E5E4" CornerRadius="8" Margin="0,0,8,8" Clicked="OnFindContactClicked" />
+                    <Entry x:Name="ContactNameEntry" Placeholder="Name" PlaceholderColor="#78716C" TextColor="#FAFAF9" BackgroundColor="#1C1917" MinimumWidthRequest="130" FlexLayout.Grow="1" Margin="0,0,8,8" />
+                    <Entry x:Name="ContactEmailEntry" Placeholder="Email" PlaceholderColor="#78716C" TextColor="#FAFAF9" BackgroundColor="#1C1917" Keyboard="Email" MinimumWidthRequest="150" FlexLayout.Grow="1" Margin="0,0,8,8" />
+                    <Entry x:Name="ContactCompanyEntry" Placeholder="Company" PlaceholderColor="#78716C" TextColor="#FAFAF9" BackgroundColor="#1C1917" MinimumWidthRequest="130" FlexLayout.Grow="1" Margin="0,0,8,8" />
+                    <Button Text="Add to CRM" BackgroundColor="#7FA3D9" TextColor="#0F1720" CornerRadius="8" Margin="0,0,0,8" Clicked="OnAddContactClicked" />
+                </FlexLayout>
+            </Grid>
+        </ScrollView>
     </Grid>
 </ContentPage>

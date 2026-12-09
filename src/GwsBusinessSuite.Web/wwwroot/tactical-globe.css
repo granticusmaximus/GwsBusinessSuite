@@ -266,10 +266,12 @@
     z-index: 20;
     top: 3.6rem;
     right: 1.1rem;
-    width: 560px;
-    height: 420px;
-    min-width: 320px;
-    min-height: 240px;
+    width: min(560px, calc(100% - 2.2rem));
+    height: min(420px, calc(100% - 4.4rem));
+    min-width: min(320px, calc(100% - 2.2rem));
+    min-height: min(240px, calc(100% - 4.4rem));
+    max-width: calc(100% - 2.2rem);
+    max-height: calc(100% - 4.4rem);
     display: flex;
     flex-direction: column;
     background: rgba(5, 8, 10, 0.92);
@@ -692,7 +694,7 @@
 .tg-aircraft-panel {
     top: 3.5rem;
     right: 1rem;
-    width: 340px;
+    width: min(340px, calc(100% - 2rem));
     min-height: 0;
     z-index: 20;
 }

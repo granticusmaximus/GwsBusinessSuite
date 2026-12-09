@@ -79,6 +79,9 @@ public partial class SentinelGptPage : ContentPage
     private string? _workspaceRoot;
     private readonly NativeSessionClient _session;
 
+    private bool _isNarrow;
+    private bool _sidebarOpenOnNarrow;
+
     public SentinelGptPage(
         OllamaClient ollama,
         NativeToolExecutor toolExecutor,
@@ -113,6 +116,45 @@ public partial class SentinelGptPage : ContentPage
         // _sending, so a fast double Enter can't start two turns.
         PromptEditor.SendRequested += (_, _) => OnSendClicked(this, EventArgs.Empty);
         PromptEditor.TextChanged += OnPromptTextChanged;
+        SizeChanged += OnPageSizeChanged;
+    }
+
+    private void OnPageSizeChanged(object? sender, EventArgs e)
+    {
+        if (Width <= 0) return;
+        UpdateResponsiveLayout(Width);
+    }
+
+    private void OnToggleSidebarClicked(object? sender, EventArgs e)
+    {
+        if (!_isNarrow) return;
+        _sidebarOpenOnNarrow = !_sidebarOpenOnNarrow;
+        UpdateResponsiveLayout(Width);
+    }
+
+    private void UpdateResponsiveLayout(double width)
+    {
+        _isNarrow = width < 780;
+        if (_isNarrow)
+        {
+            RootGrid.ColumnDefinitions = [new ColumnDefinition(GridLength.Star)];
+            Grid.SetColumn(SidebarPanel, 0);
+            Grid.SetColumn(MainChatPanel, 0);
+            SidebarPanel.IsVisible = _sidebarOpenOnNarrow;
+            MainChatPanel.IsVisible = true;
+            SidebarToggleButton.IsVisible = true;
+            SidebarToggleButton.Text = _sidebarOpenOnNarrow ? "Close" : "Chats";
+        }
+        else
+        {
+            _sidebarOpenOnNarrow = false;
+            RootGrid.ColumnDefinitions = [new ColumnDefinition(220), new ColumnDefinition(GridLength.Star)];
+            Grid.SetColumn(SidebarPanel, 0);
+            Grid.SetColumn(MainChatPanel, 1);
+            SidebarPanel.IsVisible = true;
+            MainChatPanel.IsVisible = true;
+            SidebarToggleButton.IsVisible = false;
+        }
     }
 
     protected override async void OnAppearing()
@@ -377,6 +419,11 @@ public partial class SentinelGptPage : ContentPage
         if (SelectedModel is { } model)
             _agent = CreateAgent(model);
         HistoryList.SelectedItem = null;
+        if (_isNarrow && _sidebarOpenOnNarrow)
+        {
+            _sidebarOpenOnNarrow = false;
+            UpdateResponsiveLayout(Width);
+        }
     }
 
     private void OnHistorySearchChanged(object? sender, TextChangedEventArgs e) => RefreshHistory(e.NewTextValue);
@@ -1228,6 +1275,11 @@ public partial class SentinelGptPage : ContentPage
             });
         }
         ScrollToLatestMessage();
+        if (_isNarrow && _sidebarOpenOnNarrow)
+        {
+            _sidebarOpenOnNarrow = false;
+            UpdateResponsiveLayout(Width);
+        }
     }
 
     private void ScrollToLatestMessage()

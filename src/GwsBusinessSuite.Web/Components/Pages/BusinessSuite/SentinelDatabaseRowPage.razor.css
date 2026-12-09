@@ -37,9 +37,11 @@
 
 .sentinel-row-page-center .sentinel-row-page-panel {
     top: 5vh;
+    top: 5dvh;
     left: 50%;
     width: min(68rem, calc(100vw - 4rem));
     height: 90vh;
+    height: 90dvh;
     border: 1px solid var(--bs-border-color);
     border-radius: var(--gws-radius-md);
     transform: translateX(-50%);
@@ -59,13 +61,16 @@
     --gws-window-draggable: 1;
     inset: auto;
     top: calc(6vh + var(--gws-window-offset, 0) * 2rem);
+    top: calc(6dvh + var(--gws-window-offset, 0) * 2rem);
     left: calc(50vw - min(70rem, calc(100vw - 3rem)) / 2 + var(--gws-window-offset, 0) * 2rem);
     width: min(70rem, calc(100vw - 3rem));
     height: min(86vh, 60rem);
+    height: min(86dvh, 60rem);
     min-width: min(28rem, calc(100vw - 2rem));
     min-height: 18rem;
     max-width: calc(100vw - 1rem);
     max-height: calc(100vh - 1rem);
+    max-height: calc(100dvh - 1rem);
     overflow: hidden;
     resize: both;
     border: 1px solid var(--bs-border-color);

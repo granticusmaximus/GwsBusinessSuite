@@ -14,7 +14,36 @@ public partial class OfflinePage : ContentPage
         _store = store;
         _outbox = outbox;
         _sync = sync;
+        SizeChanged += OnPageSizeChanged;
         PageView.Source = new HtmlWebViewSource { Html = OfflineStore.Document("Offline pages", "<p>Pick a page on the left.</p>") };
+    }
+
+    private void OnPageSizeChanged(object? sender, EventArgs e)
+    {
+        if (Width <= 0) return;
+        var narrow = Width < 720;
+        if (narrow)
+        {
+            RootGrid.ColumnDefinitions = new ColumnDefinitionCollection(new ColumnDefinition(GridLength.Star));
+            RootGrid.RowDefinitions = new RowDefinitionCollection(new RowDefinition(GridLength.Auto), new RowDefinition(240), new RowDefinition(GridLength.Star));
+            Grid.SetColumnSpan(HeaderGrid, 1);
+            Grid.SetRow(SidebarPanel, 1);
+            Grid.SetColumn(SidebarPanel, 0);
+            Grid.SetRow(ReaderBorder, 2);
+            Grid.SetColumn(ReaderBorder, 0);
+            ReaderBorder.Margin = new Thickness(12, 0, 12, 12);
+        }
+        else
+        {
+            RootGrid.ColumnDefinitions = new ColumnDefinitionCollection(new ColumnDefinition(300), new ColumnDefinition(GridLength.Star));
+            RootGrid.RowDefinitions = new RowDefinitionCollection(new RowDefinition(GridLength.Auto), new RowDefinition(GridLength.Star));
+            Grid.SetColumnSpan(HeaderGrid, 2);
+            Grid.SetRow(SidebarPanel, 1);
+            Grid.SetColumn(SidebarPanel, 0);
+            Grid.SetRow(ReaderBorder, 1);
+            Grid.SetColumn(ReaderBorder, 1);
+            ReaderBorder.Margin = new Thickness(0, 10, 12, 12);
+        }
     }
 
     protected override async void OnAppearing()

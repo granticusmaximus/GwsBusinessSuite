@@ -24,6 +24,7 @@ public partial class VoiceNotesPage : ContentPage
     private DateTimeOffset _recordingStarted;
 #endif
     private string? _savedUrl;
+    private bool _isStacked;
 
     public VoiceNotesPage(OllamaClient ollama, NativeSessionClient session, QuickNoteOutbox outbox)
     {
@@ -32,11 +33,39 @@ public partial class VoiceNotesPage : ContentPage
         _session = session;
         _outbox = outbox;
         TitleEntry.Text = DefaultTitle();
+        SizeChanged += OnPageSizeChanged;
 #if !MACCATALYST
         RecordButton.IsEnabled = false;
         TranscribeFileButton.IsEnabled = false;
         StatusLabel.Text = "Voice notes record on the Mac app; here you can paste a transcript and summarise it.";
 #endif
+    }
+
+    private void OnPageSizeChanged(object? sender, EventArgs e)
+    {
+        if (Width <= 0) return;
+        var shouldStack = Width < 720;
+        if (shouldStack == _isStacked) return;
+        _isStacked = shouldStack;
+
+        if (shouldStack)
+        {
+            EditorsGrid.ColumnDefinitions = [new ColumnDefinition(GridLength.Star)];
+            EditorsGrid.RowDefinitions = [new RowDefinition(GridLength.Auto), new RowDefinition(GridLength.Auto)];
+            Grid.SetRow(TranscriptPanel, 0);
+            Grid.SetColumn(TranscriptPanel, 0);
+            Grid.SetRow(NotesPanel, 1);
+            Grid.SetColumn(NotesPanel, 0);
+        }
+        else
+        {
+            EditorsGrid.ColumnDefinitions = [new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Star)];
+            EditorsGrid.RowDefinitions = [new RowDefinition(GridLength.Star)];
+            Grid.SetRow(TranscriptPanel, 0);
+            Grid.SetColumn(TranscriptPanel, 0);
+            Grid.SetRow(NotesPanel, 0);
+            Grid.SetColumn(NotesPanel, 1);
+        }
     }
 
     protected override async void OnAppearing()

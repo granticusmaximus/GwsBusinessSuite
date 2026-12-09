@@ -31,9 +31,9 @@
         </Style>
     </ContentPage.Resources>
 
-    <Grid ColumnDefinitions="220,*">
+    <Grid x:Name="RootGrid" ColumnDefinitions="220,*">
 
-        <Grid Grid.Column="0" RowDefinitions="Auto,Auto,*" BackgroundColor="#1C1917">
+        <Grid x:Name="SidebarPanel" Grid.Column="0" RowDefinitions="Auto,Auto,*" BackgroundColor="#1C1917">
             <local:FilledButton x:Name="NewChatButton" Grid.Row="0" Text="New chat" Margin="12" Style="{StaticResource AdminAccentControl}"
                     Clicked="OnNewChatClicked" />
             <SearchBar Grid.Row="1" x:Name="HistorySearch" Placeholder="Search chats" TextChanged="OnHistorySearchChanged"
@@ -65,29 +65,31 @@
             </CollectionView>
         </Grid>
 
-        <Grid Grid.Column="1" RowDefinitions="Auto,Auto,Auto,Auto,*,Auto">
+        <Grid x:Name="MainChatPanel" Grid.Column="1" RowDefinitions="Auto,Auto,Auto,Auto,*,Auto">
 
-            <Grid Grid.Row="0" Padding="16,12" ColumnDefinitions="*,Auto,Auto,Auto,Auto,Auto,Auto" ColumnSpacing="10" BackgroundColor="#1C1917">
-                <VerticalStackLayout Grid.Column="0" Spacing="2" VerticalOptions="Center">
+            <FlexLayout Grid.Row="0" Padding="16,12,16,8" Wrap="Wrap" AlignItems="Center" Direction="Row" BackgroundColor="#1C1917">
+                <local:FilledButton x:Name="SidebarToggleButton" Text="Chats" FontSize="12" Padding="8,4" Style="{StaticResource AdminControl}"
+                        IsVisible="False" Margin="0,0,10,4" Clicked="OnToggleSidebarClicked" />
+                <VerticalStackLayout Spacing="2" VerticalOptions="Center" FlexLayout.Grow="1" MinimumWidthRequest="160" Margin="0,0,10,4">
                     <Label Text="SentinelGPT" TextColor="#FAFAF9" FontAttributes="Bold" FontSize="16" />
-                    <Label x:Name="StatusLabel" Text="Connecting to local Ollama..." TextColor="#A8A29E" FontSize="12" />
+                    <Label x:Name="StatusLabel" Text="Connecting to local Ollama..." TextColor="#A8A29E" FontSize="12" LineBreakMode="WordWrap" />
                 </VerticalStackLayout>
-                <HorizontalStackLayout Grid.Column="1" Spacing="6" VerticalOptions="Center">
+                <HorizontalStackLayout Spacing="6" VerticalOptions="Center" Margin="0,0,10,4">
                     <Label Text="Deep analysis" TextColor="#A8A29E" FontSize="12" VerticalOptions="Center" />
                     <Switch x:Name="DeepAnalysisSwitch" Toggled="OnDeepAnalysisToggled" />
                 </HorizontalStackLayout>
-                <local:FilledButton x:Name="FolderButton" Grid.Column="2" Text="Folder" FontSize="12" Padding="8,4" Style="{StaticResource AdminControl}"
-                        ToolTipProperties.Text="Project folder" Clicked="OnToggleWorkspaceRowClicked" />
-                <Picker x:Name="ModelPicker" Grid.Column="3" Title="Local model" TitleColor="#D6D3D1"
-                        TextColor="#FAFAF9" VerticalOptions="Center" WidthRequest="170"
+                <local:FilledButton x:Name="FolderButton" Text="Folder" FontSize="12" Padding="8,4" Style="{StaticResource AdminControl}"
+                        ToolTipProperties.Text="Project folder" Margin="0,0,8,4" Clicked="OnToggleWorkspaceRowClicked" />
+                <Picker x:Name="ModelPicker" Title="Local model" TitleColor="#D6D3D1"
+                        TextColor="#FAFAF9" VerticalOptions="Center" MinimumWidthRequest="130" MaximumWidthRequest="190" Margin="0,0,8,4"
                         SelectedIndexChanged="OnModelChanged" />
-                <local:FilledButton x:Name="ModelsButton" Grid.Column="4" Text="Models" FontSize="12" Padding="8,4" Style="{StaticResource AdminControl}"
-                        ToolTipProperties.Text="Model library" Clicked="OnToggleModelsClicked" />
-                <local:FilledButton x:Name="SettingsButton" Grid.Column="5" Text="Settings" FontSize="12" Padding="8,4" Style="{StaticResource AdminControl}"
-                        Clicked="OnToggleSettingsClicked" />
-                <local:FilledButton x:Name="MemoryButton" Grid.Column="6" Text="Memory" FontSize="12" Padding="8,4" Style="{StaticResource AdminControl}"
-                        Clicked="OnMemoryClicked" />
-            </Grid>
+                <local:FilledButton x:Name="ModelsButton" Text="Models" FontSize="12" Padding="8,4" Style="{StaticResource AdminControl}"
+                        ToolTipProperties.Text="Model library" Margin="0,0,8,4" Clicked="OnToggleModelsClicked" />
+                <local:FilledButton x:Name="SettingsButton" Text="Settings" FontSize="12" Padding="8,4" Style="{StaticResource AdminControl}"
+                        Margin="0,0,8,4" Clicked="OnToggleSettingsClicked" />
+                <local:FilledButton x:Name="MemoryButton" Text="Memory" FontSize="12" Padding="8,4" Style="{StaticResource AdminControl}"
+                        Margin="0,0,0,4" Clicked="OnMemoryClicked" />
+            </FlexLayout>
 
             <Grid x:Name="SettingsRow" Grid.Row="1" Padding="16,10" ColumnDefinitions="*,Auto" ColumnSpacing="8"
                   RowDefinitions="Auto,Auto,Auto,Auto" BackgroundColor="#231F1D" IsVisible="False">
@@ -288,7 +290,7 @@
             <Grid Grid.Row="5" RowDefinitions="Auto,Auto,Auto" BackgroundColor="#1C1917"
                   MaximumWidthRequest="820" HorizontalOptions="Fill">
                 <Border x:Name="CommandMenuPanel" Grid.Row="0" IsVisible="False" Margin="12,0" Padding="6"
-                        HorizontalOptions="Start" WidthRequest="560" MaximumWidthRequest="560"
+                        HorizontalOptions="Fill" MaximumWidthRequest="560"
                         BackgroundColor="{StaticResource AdminRaised}" Stroke="{StaticResource AdminEdge}" StrokeShape="RoundRectangle 12">
                     <CollectionView x:Name="CommandList" HeightRequest="156" SelectionMode="Single" SelectionChanged="OnCommandSelected">
                         <CollectionView.ItemTemplate>

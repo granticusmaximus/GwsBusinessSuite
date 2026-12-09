@@ -10,6 +10,7 @@
     display: grid;
     grid-template-columns: 12.5rem minmax(16rem, 22rem) minmax(0, 1fr);
     height: calc(100vh - 13rem);
+    height: calc(100dvh - 13rem);
     min-height: 30rem;
     border: 1px solid var(--gws-panel-border, var(--bs-border-color));
     border-radius: var(--gws-radius-md);
@@ -350,6 +351,7 @@
     min-width: 13rem;
     max-width: min(21rem, calc(100vw - 16px));
     max-height: calc(100vh - 16px);
+    max-height: calc(100dvh - 16px);
     overflow: auto;
     padding: .35rem 0;
     border: 1px solid var(--gws-panel-border, var(--bs-border-color));
@@ -594,9 +596,9 @@
     .mail-reader { display: none; }
     .mail-shell--reading .mail-folders,
     .mail-shell--reading .mail-list { display: none; }
-    .mail-shell--reading .mail-reader { display: flex; min-height: 70vh; padding: .75rem; }
+    .mail-shell--reading .mail-reader { display: flex; min-height: 70vh; min-height: 70dvh; padding: .75rem; }
     .mail-back { display: inline-block; }
-    .mail-body { min-height: 60vh; }
+    .mail-body { min-height: 60vh; min-height: 60dvh; }
 }
 
 /* Gmail's sidebar, GWS style (21-11-26): menu button, folded icon rail, More, label colours. */
