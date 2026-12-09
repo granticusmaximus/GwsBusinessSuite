@@ -7118,10 +7118,8 @@ a.wiki-live-title:hover { text-decoration: underline; }
 .sentinel-focus-exit:hover, .sentinel-focus-exit:focus-visible { opacity: 1; color: var(--gws-text-strong); }
 @media (pointer: coarse) { .sentinel-focus-exit { min-height: 44px; opacity: 1; } }
 
-/* Reading stats status bar under the page. */
+/* Reading stats status bar under the page (normal flow so it never overlaps editor blocks). */
 .sentinel-reading-stats {
-    position: sticky;
-    bottom: var(--gws-bottom-bar-height);
     margin-top: 1.5rem;
     padding: .35rem 0;
     border-top: 1px solid var(--gws-panel-border);

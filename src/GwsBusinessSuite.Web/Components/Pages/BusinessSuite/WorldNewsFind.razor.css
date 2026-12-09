@@ -81,13 +81,13 @@
 .find-thread-items { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; font-size: var(--gws-type-md); }
 .find-thread-items > li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; overflow-wrap: anywhere; }
 
-/* "Find similar" is a link-sized action in a line of small facts: a full touch target on a phone
-   (28-11-26 audit: 69x20). */
+/* "Find similar", CVE/KEV badges, and KEV news links need full 44px touch targets on coarse-pointer devices. */
 @media (pointer: coarse) {
-    .find-meta a { display: inline-flex; align-items: center; min-height: 44px; }
-}
-@media (pointer: coarse) {
+    .find-meta a,
+    a.find-badge { display: inline-flex; align-items: center; min-height: 44px; }
+    a.find-badge { padding-inline: .75rem; }
     .find-title { padding-block: .6rem; min-height: 44px; }
+    .find-kev-news { display: flex; align-items: center; padding-block: .4rem; min-height: 44px; }
 }
 
 .find-brief-split { display: grid; gap: 12px; }
