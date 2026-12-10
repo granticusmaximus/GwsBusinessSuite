@@ -5,7 +5,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="Microsoft.EntityFrameworkCore" Version="10.0.14" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore" Version="10.0.16" />
     <PackageReference Include="Markdig" Version="1.5.1" />
     <!-- Compiles the C# in generated articles so hallucinated APIs fail loudly instead of
          shipping. A compiler cannot be talked into believing a method exists, which is the one
