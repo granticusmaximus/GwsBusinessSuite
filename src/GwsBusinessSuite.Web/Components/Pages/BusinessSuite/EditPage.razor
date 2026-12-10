@@ -1,5 +1,5 @@
 @page "/admin/pages/edit/{PageId:guid?}"
-@rendermode InteractiveServer
+@rendermode AdminRenderMode.Interactive
 @attribute [Authorize(Policy = "ContributorAccess")]
 @using Microsoft.AspNetCore.Authorization
 @using GwsBusinessSuite.Application.CmsBuilder

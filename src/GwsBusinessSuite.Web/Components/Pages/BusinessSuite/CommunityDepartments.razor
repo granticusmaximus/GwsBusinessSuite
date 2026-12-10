@@ -1,5 +1,5 @@
 @page "/admin/community/departments"
-@rendermode InteractiveServer
+@rendermode AdminRenderMode.Interactive
 @attribute [Authorize(Policy = "AdminOnly")]
 @using GwsBusinessSuite.Application.Community
 @inject ICommunityDirectoryService DirectoryService

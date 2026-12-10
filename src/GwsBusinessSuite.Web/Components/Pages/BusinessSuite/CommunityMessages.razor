@@ -1,6 +1,6 @@
 @page "/admin/community/messages"
 @page "/admin/community/messages/{ThreadId:guid}"
-@rendermode InteractiveServer
+@rendermode AdminRenderMode.Interactive
 @attribute [Authorize(Policy = "PortalAccess")]
 @implements IAsyncDisposable
 @using GwsBusinessSuite.Application.Abstractions

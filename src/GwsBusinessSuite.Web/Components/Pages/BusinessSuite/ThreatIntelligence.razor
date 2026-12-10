@@ -1,5 +1,5 @@
 @page "/admin/threat-intel"
-@rendermode InteractiveServer
+@rendermode AdminRenderMode.Interactive
 @attribute [Authorize(Policy = "AdminOnly")]
 @using GwsBusinessSuite.Application.ThreatIntel
 @inject IOtxThreatIntelService OtxService

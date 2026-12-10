@@ -141,6 +141,7 @@ public static class DependencyInjection
         services.AddSingleton<RecordPresenceTracker>();
         services.AddSingleton<GwsBusinessSuite.Application.Boards.KanbanPresence>();
         services.AddSingleton<WikiDatabaseChangeInterceptor>();
+        services.AddSingleton<SlowQueryInterceptor>();
         services.AddDbContextFactory<ApplicationDbContext>((serviceProvider, options) => options
             // Single queries stay the default, as they always were. Choosing explicitly stops EF's
             // MultipleCollectionIncludeWarning on every query loading two collections (05-11-26);
@@ -151,7 +152,8 @@ public static class DependencyInjection
                 serviceProvider.GetRequiredService<ActivityFeedSaveChangesInterceptor>(),
                 serviceProvider.GetRequiredService<PublicContentCacheInvalidationInterceptor>(),
                 serviceProvider.GetRequiredService<SemanticIndexSaveChangesInterceptor>(),
-                serviceProvider.GetRequiredService<WikiDatabaseChangeInterceptor>()));
+                serviceProvider.GetRequiredService<WikiDatabaseChangeInterceptor>(),
+                serviceProvider.GetRequiredService<SlowQueryInterceptor>()));
         services.AddScoped<IAppDbContext>(sp => sp.GetRequiredService<IDbContextFactory<ApplicationDbContext>>().CreateDbContext());
         services.AddScoped<IAppDbContextFactory, AppDbContextFactory>();
         services.AddScoped<IAdminPortalSummaryService, AdminPortalSummaryService>();

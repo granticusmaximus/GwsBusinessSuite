@@ -1,5 +1,5 @@
 @page "/admin/security-audit"
-@rendermode InteractiveServer
+@rendermode AdminRenderMode.Interactive
 @attribute [Authorize(Policy = "AdminOnly")]
 @using GwsBusinessSuite.Application.SecurityAudit
 @inject ISecurityAuditService SecurityAuditService

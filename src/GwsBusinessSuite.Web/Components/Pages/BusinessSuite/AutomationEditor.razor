@@ -1,5 +1,5 @@
 @page "/admin/automation/{WorkflowId:guid}"
-@rendermode InteractiveServer
+@rendermode AdminRenderMode.Interactive
 @attribute [Authorize(Policy = "ContentAccess")]
 @implements IAsyncDisposable
 @using System.Globalization

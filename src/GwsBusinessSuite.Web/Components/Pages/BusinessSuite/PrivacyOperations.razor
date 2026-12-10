@@ -1,5 +1,5 @@
 @page "/admin/privacy-operations"
-@rendermode InteractiveServer
+@rendermode AdminRenderMode.Interactive
 @attribute [Authorize(Policy = "AdminOnly")]
 @using GwsBusinessSuite.Application.Privacy
 @inject IPrivacyOperationsService PrivacyService

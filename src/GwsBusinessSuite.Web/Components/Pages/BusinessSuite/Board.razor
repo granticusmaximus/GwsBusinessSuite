@@ -1,7 +1,7 @@
 @page "/admin/boards/{DatabaseId:guid}"
 @* No prerender (28-11-26): the server drew every card, then the circuit loaded the board again, and
    until it had, clicks and drops on the drawn cards did nothing (a 782-card board in production). *@
-@rendermode @(new InteractiveServerRenderMode(prerender: false))
+@rendermode AdminRenderMode.Interactive
 @* K9g (31-10-26): authors and contributors open the boards shared with them (LoadAsync checks). *@
 @attribute [Authorize(Policy = "ContentAccess")]
 @implements IAsyncDisposable

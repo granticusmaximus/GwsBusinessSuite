@@ -1,5 +1,5 @@
 @page "/admin/live-show"
-@rendermode @(new InteractiveServerRenderMode(prerender: false))
+@rendermode AdminRenderMode.Interactive
 @attribute [Authorize(Policy = "AdminOnly")]
 @using Microsoft.JSInterop
 @using GwsBusinessSuite.Application.LiveShow

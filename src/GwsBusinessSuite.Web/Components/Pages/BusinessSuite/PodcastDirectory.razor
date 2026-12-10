@@ -1,5 +1,5 @@
 @page "/admin/podcasts"
-@rendermode InteractiveServer
+@rendermode AdminRenderMode.Interactive
 @attribute [Authorize(Policy = "ContributorAccess")]
 @implements IAsyncDisposable
 @using GwsBusinessSuite.Application.Podcasts

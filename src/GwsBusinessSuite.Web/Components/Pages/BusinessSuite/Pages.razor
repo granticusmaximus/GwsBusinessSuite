@@ -3,7 +3,7 @@
    the site is one click away; this full list - creating pages, trash, bulk actions, switching
    sites - stays at /admin/pages/all and is linked from the Site Desk. *@
 @page "/admin/pages/all"
-@rendermode InteractiveServer
+@rendermode AdminRenderMode.Interactive
 @attribute [Authorize(Policy = "ContributorAccess")]
 @using Microsoft.AspNetCore.Authorization
 @using GwsBusinessSuite.Application.CmsBuilder

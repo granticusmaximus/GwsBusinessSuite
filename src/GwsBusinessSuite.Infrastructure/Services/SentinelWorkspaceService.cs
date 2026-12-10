@@ -378,7 +378,12 @@ public sealed class SentinelWorkspaceService(
         // Legacy Markdown blocks link by name: the title or any of the page's aliases.
         var legacyLinks = WikiPageAliases.Parse(target.Aliases).Prepend(target.Title).Select(name => $"[[{name}]]").ToList();
         var backlinks = new List<SentinelBacklink>();
-        var pages = await dbContext.WikiPages.AsNoTracking().OrderBy(scanRow => scanRow.Id).Take(MaxScanPages).ToListAsync(cancellationToken);
+        // Only pages whose content could hold a link to this one (10-12-26): its id, or a legacy
+        // [[name]] link. LIKE is case-insensitive for ASCII, like the match below.
+        var idPattern = $"%{targetPageId}%";
+        var pages = await dbContext.WikiPages.AsNoTracking()
+            .Where(page => EF.Functions.Like(page.BlocksJson, idPattern) || EF.Functions.Like(page.BlocksJson, "%[[%"))
+            .OrderBy(scanRow => scanRow.Id).Take(MaxScanPages).ToListAsync(cancellationToken);
         var accessibleTargets = await GetAccessibleTargetsAsync(
             pages.Select(page => new SentinelAccessTarget(page.Id, IsDatabase: false)),
             username,
@@ -501,7 +506,10 @@ public sealed class SentinelWorkspaceService(
         // written inside another row's page body is not, matching that existing limitation
         // rather than quietly having two different backlink scan depths in the same app.
         var expectedLink = $"rowmention:{wikiDatabaseId}:{rowId}";
-        var pages = await dbContext.WikiPages.AsNoTracking().OrderBy(scanRow => scanRow.Id).Take(MaxScanPages).ToListAsync(cancellationToken);
+        var linkPattern = $"%{expectedLink}%";
+        var pages = await dbContext.WikiPages.AsNoTracking()
+            .Where(page => EF.Functions.Like(page.BlocksJson, linkPattern))
+            .OrderBy(scanRow => scanRow.Id).Take(MaxScanPages).ToListAsync(cancellationToken);
         var accessibleTargets = await GetAccessibleTargetsAsync(
             pages.Select(page => new SentinelAccessTarget(page.Id, IsDatabase: false)),
             username,
@@ -799,7 +807,10 @@ public sealed class SentinelWorkspaceService(
         CancellationToken cancellationToken = default)
     {
         var expectedLink = $"usermention:{NormalizeUsername(username)}";
+        // Only pages with a mention of anyone (10-12-26). Not the username itself: stored JSON
+        // may escape some of its characters (a "+" is \u002B).
         var pages = await dbContext.WikiPages.AsNoTracking()
+            .Where(page => EF.Functions.Like(page.BlocksJson, "%usermention:%"))
             .OrderBy(scanRow => scanRow.Id).Take(MaxScanPages)
             .ToListAsync(cancellationToken);
         var accessibleTargets = await GetAccessibleTargetsAsync(
@@ -831,8 +842,10 @@ public sealed class SentinelWorkspaceService(
         var normalizedUsername = NormalizeUsername(username);
 
         // Open to-dos that mention this user - same bounded, access-filtered page scan as GetMentionsAsync.
+        // Only pages with a to-do block (10-12-26); the rest can't hold one.
+        var toDoPattern = $"%{WikiBlockTypes.ToDo}%";
         var pages = await dbContext.WikiPages.AsNoTracking()
-            .Where(page => page.TrashedAt == null)
+            .Where(page => page.TrashedAt == null && EF.Functions.Like(page.BlocksJson, toDoPattern))
             .OrderBy(scanRow => scanRow.Id).Take(MaxScanPages)
             .ToListAsync(cancellationToken);
         var accessiblePages = await GetAccessibleTargetsAsync(
@@ -855,10 +868,12 @@ public sealed class SentinelWorkspaceService(
         // Rows with a Person property naming this user - Person values are stored the same way
         // as MultiSelect (usernames from the picker, or older free text), matched the same way
         // the editor's picker does (WikiPersonValues).
+        // Only databases with a Person property, and only the row fields the match reads - not
+        // every row's page body (10-12-26: that loaded all ~5,000 rows on every Sentinel load).
         var databases = await dbContext.WikiDatabases.AsNoTracking()
-            .Where(database => database.TrashedAt == null)
+            .Where(database => database.TrashedAt == null
+                && database.Properties.Any(property => property.Type == WikiDatabasePropertyTypes.Person))
             .Include(database => database.Properties)
-            .Include(database => database.Rows)
             .OrderBy(scanRow => scanRow.Id).Take(MaxScanPages)
             .ToListAsync(cancellationToken);
         var accessibleDatabases = await GetAccessibleTargetsAsync(
@@ -866,6 +881,13 @@ public sealed class SentinelWorkspaceService(
             username, SentinelAccessLevels.View, cancellationToken);
         databases = databases.Where(database => accessibleDatabases.Contains(
             new SentinelAccessTarget(database.Id, IsDatabase: true))).ToList();
+        var databaseIds = databases.Select(database => database.Id).ToList();
+        var rowsByDatabase = (await dbContext.WikiDatabaseRows.AsNoTracking()
+                .Where(row => databaseIds.Contains(row.WikiDatabaseId) && row.TrashedAt == null)
+                .OrderBy(row => row.Id)
+                .Select(row => new { row.Id, row.WikiDatabaseId, row.PropertyValuesJson })
+                .ToListAsync(cancellationToken))
+            .ToLookup(row => row.WikiDatabaseId);
 
         foreach (var database in databases)
         {
@@ -875,7 +897,7 @@ public sealed class SentinelWorkspaceService(
             if (personProperties.Count == 0) continue;
 
             var titleProperty = database.Properties.FirstOrDefault(property => property.Type == WikiDatabasePropertyTypes.Title);
-            foreach (var row in database.Rows.Where(row => row.TrashedAt == null))
+            foreach (var row in rowsByDatabase[database.Id])
             {
                 var values = WikiPropertyValues.ParseObject(row.PropertyValuesJson);
                 var isAssignedToMe = personProperties.Any(property =>

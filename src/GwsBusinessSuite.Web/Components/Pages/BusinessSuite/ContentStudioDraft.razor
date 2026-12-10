@@ -1,5 +1,5 @@
 @page "/admin/content-studio/draft/{DraftId:guid}"
-@rendermode InteractiveServer
+@rendermode AdminRenderMode.Interactive
 @attribute [Authorize(Policy = "NativeContentStudioAccess")]
 @using Microsoft.AspNetCore.Authorization
 @implements IAsyncDisposable

@@ -1,6 +1,6 @@
 @page "/admin/mail"
 @* Not prerendered: a prerender would read the mailbox once more for nothing. *@
-@rendermode @(new InteractiveServerRenderMode(prerender: false))
+@rendermode AdminRenderMode.Interactive
 @implements IAsyncDisposable
 @* Everyone signed in to the admin has their own Mail (only ever their own mailbox). *@
 @attribute [Authorize(Policy = "ContentAccess")]

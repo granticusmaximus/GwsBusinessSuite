@@ -1,5 +1,5 @@
 @page "/admin/world-news/events/{EventId}"
-@rendermode InteractiveServer
+@rendermode AdminRenderMode.Interactive
 @attribute [Authorize(Policy = "IntelligenceAccess")]
 @using GwsBusinessSuite.Infrastructure.Services
 @inject WorldNewsService News
