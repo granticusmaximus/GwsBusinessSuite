@@ -24,6 +24,7 @@
 
 <PageTitle>Search World News</PageTitle>
 
+<NewsReaderHost>
 <PageHeader Title="Search news and civic" Icon="bi-search" Description="Search World News, the Media Watch archive, civic records and wider sources.">
     <Actions>
         <a class="btn btn-outline-primary" href="@($"admin/world-news/check{(string.IsNullOrWhiteSpace(_query) ? "" : "?q=" + Uri.EscapeDataString(_query.Trim()))}")">
@@ -652,6 +653,7 @@ else if (_result is { } result && (_source == "all" || _source == "world"))
         </div>
     </section>
 }
+</NewsReaderHost>
 
 @code {
     [SupplyParameterFromQuery(Name = "q")] public string? QueryParameter { get; set; }

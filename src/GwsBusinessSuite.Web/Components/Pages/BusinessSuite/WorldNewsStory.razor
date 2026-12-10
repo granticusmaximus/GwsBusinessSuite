@@ -24,9 +24,11 @@
 </PageHeader>
 
 @* story-page: the jump strip sticks under the admin bar here (WorldNewsStory.razor.css, app.css). *@
+<NewsReaderHost>
 <div class="story-page">
     <WorldNewsStoryView EventId="@EventId" />
 </div>
+</NewsReaderHost>
 
 @code {
     [Parameter] public string EventId { get; set; } = string.Empty;

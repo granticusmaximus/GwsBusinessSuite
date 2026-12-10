@@ -1,0 +1,24 @@
+@using GwsBusinessSuite.Application.NewsIntelligence
+@* Opens the news reader at page level (10-12-26). A report inside a scrolling, sticky pane (World
+   News' story pane) opened its reader there, and the pane clipped it and let the story list paint
+   over it. Pages wrap their content in this; WorldNewsReportText opens the reader here instead. *@
+<CascadingValue Value="this" IsFixed="true">
+    @ChildContent
+</CascadingValue>
+<NewsReader Item="_item" StartTranslated="_translated" OnClose="Close" />
+
+@code {
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+
+    private NewsItemDto? _item;
+    private bool _translated;
+
+    public void Open(NewsItemDto item, bool translated)
+    {
+        _item = item;
+        _translated = translated;
+        StateHasChanged();
+    }
+
+    private void Close() => _item = null;
+}

@@ -21,6 +21,7 @@
 @* World News (design pass 12-11-26): three tabs in the reader's words, one search box that also
    opens the report archive, kind chips on every tab, and rows that say what, where and how widely
    covered. State lives in the address (WorldNewsBrowse.Url), mirrored by js/world-news.js. *@
+<NewsReaderHost>
 <div class="world-news-page" @ref="_root">
 <PageHeader Title="World News" Icon="bi-globe-europe-africa"
             Description="What newsrooms around the world are reporting, each story's coverage grouped across languages.">
@@ -929,6 +930,7 @@ else
         </div>
     </div>
 }
+</NewsReaderHost>
 
 @code {
     private static readonly WorldNewsTab[] Tabs = [WorldNewsTab.Today, WorldNewsTab.Developing, WorldNewsTab.Latest, WorldNewsTab.Watched];

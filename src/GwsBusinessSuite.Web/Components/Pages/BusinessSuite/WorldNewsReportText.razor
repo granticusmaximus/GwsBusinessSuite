@@ -21,7 +21,7 @@
 {
     <div class="news-report-actions d-flex flex-wrap gap-2 align-items-center">
         <button type="button" class="btn btn-sm btn-primary" aria-label="@($"Read in World News: {Report.DisplayTitle}")"
-                @onclick="() => _reading = WatchedNews.ToNewsItem(Report) with { Url = href }">
+                @onclick="() => Read(WatchedNews.ToNewsItem(Report) with { Url = href })">
             <i class="bi bi-book me-1" aria-hidden="true"></i>Read in World News
         </button>
         <a class="btn btn-sm btn-link" href="@href" target="_blank" rel="noopener noreferrer nofollow"
@@ -29,10 +29,22 @@
             Open publisher site <i class="bi bi-box-arrow-up-right ms-1" aria-hidden="true"></i>
         </a>
     </div>
-    <NewsReader Item="_reading" StartTranslated="@(!IsEnglish)" OnClose="() => _reading = null" />
+    @if (ReaderHost is null)
+    {
+        <NewsReader Item="_reading" StartTranslated="@(!IsEnglish)" OnClose="() => _reading = null" />
+    }
 }
 
 @code {
+    // The page's reader, when the page has one: a reader opened inside a story pane is clipped by it.
+    [CascadingParameter] private NewsReaderHost? ReaderHost { get; set; }
+
+    private void Read(NewsItemDto item)
+    {
+        if (ReaderHost is not null) ReaderHost.Open(item, translated: !IsEnglish);
+        else _reading = item;
+    }
+
     [Parameter, EditorRequired] public WorldArticle Report { get; set; } = default!;
     [Parameter] public string? Href { get; set; }
 
