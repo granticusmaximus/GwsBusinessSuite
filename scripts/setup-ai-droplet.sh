@@ -23,6 +23,11 @@
 #      every minute it asks Ollama for its version; three misses in a row, or five minutes of
 #      heavy memory stalls, restart it. At most one restart per 10 minutes, logged as
 #      gws-ollama-watchdog in the journal.
+#   4. Prompt cache (10-12-26). Ollama 0.40 runs llama.cpp's llama-server, which keeps the state of
+#      past prompts in RAM to reuse their shared starts, up to 8192 MiB by default: more than the
+#      7G limit with the ~3.6 GB chat runner and ~0.7 GB embedding runner loaded. Each new
+#      background prompt added ~60-280 MiB until the kernel killed Ollama, about once an hour
+#      (30 kills on 09/10-12-26). LLAMA_ARG_CACHE_RAM caps the cache at 1024 MiB.
 set -euo pipefail
 
 HOST_IP="${1:?usage: setup-ai-droplet.sh <ai-private-ip> [--prune]}"
@@ -48,6 +53,7 @@ Environment=OLLAMA_KEEP_ALIVE=-1
 Environment=OLLAMA_NUM_PARALLEL=1
 Environment=OLLAMA_MAX_LOADED_MODELS=2
 Environment=OLLAMA_CONTEXT_LENGTH=8192
+Environment=LLAMA_ARG_CACHE_RAM=1024
 MemoryHigh=infinity
 MemoryMax=7G
 MemorySwapMax=512M
@@ -80,8 +86,10 @@ if [ "$PRUNE" = "--prune" ]; then
     ollama rm "$installed" || true
   done
 fi
-# Loads the everyday model now, so the first request after setup doesn't wait for it.
-curl -sf -m 300 "$OLLAMA_URL/api/generate" -d '{"model":"llama3.2","keep_alive":-1}' >/dev/null || true
+# Loads the everyday model now, so the first request after setup doesn't wait for it. That's
+# sentinelgpt, the model production asks for (04-12-26): loading llama3.2 as well starts a
+# second ~3.5 GB runner of the same weights, and two of them don't fit under MemoryMax.
+curl -sf -m 300 "$OLLAMA_URL/api/generate" -d '{"model":"sentinelgpt","keep_alive":-1}' >/dev/null || true
 
 echo "== 3. Watchdog"
 cat > /usr/local/bin/gws-ollama-watchdog <<EOF
