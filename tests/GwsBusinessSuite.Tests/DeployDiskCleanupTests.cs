@@ -27,4 +27,18 @@ public sealed class DeployDiskCleanupTests
         script.Should().Contain("gwssuite-web:*|mcr.microsoft.com/dotnet/*");
         script.Should().NotContain("volume prune").And.NotContain("system prune").And.NotContain("image prune -a");
     }
+
+    // 10-12-26, later: --max-used-space skips cache records other records share (114 of 128 GB),
+    // so the disk reached 100% during a deploy whose build started with more than 5 GB free.
+    [Fact]
+    public void BuildCache_ShouldBeClearedByAgeAndDiskUse_NotOnlyByTheCap()
+    {
+        var script = Read("scripts/cleanup-server.sh");
+        script.Should().Contain("docker builder prune -af --filter \"until=$CACHE_MAX_AGE\"");
+        script.Should().Contain("\"$used_percent\" -ge \"$CACHE_CLEAR_AT_PERCENT\"");
+
+        var deploy = Read(".github/workflows/deploy.yml");
+        deploy.Should().NotContain("-lt 5242880");
+        System.Text.RegularExpressions.Regex.Matches(deploy, @"-lt 31457280 \]").Count.Should().Be(2);
+    }
 }

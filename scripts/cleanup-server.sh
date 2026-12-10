@@ -17,6 +17,8 @@ set -uo pipefail
 
 APPLY=false
 CACHE_CAP="${GWS_BUILD_CACHE_CAP:-10gb}"
+CACHE_MAX_AGE="${GWS_BUILD_CACHE_MAX_AGE:-48h}"
+CACHE_CLEAR_AT_PERCENT="${GWS_BUILD_CACHE_CLEAR_AT_PERCENT:-60}"
 JOURNAL_CAP="${GWS_JOURNAL_CAP:-300M}"
 MIN_IMAGE_AGE_HOURS=24
 REMOVE_VOLUMES=()
@@ -50,8 +52,17 @@ say "Disk before: $(disk)"
 $APPLY || say "Dry run: nothing is removed. Add --apply to clean up."
 
 say ""
-say "1. Docker build cache: capped at $CACHE_CAP (recent layers stay, so builds stay fast)"
+say "1. Docker build cache: capped at $CACHE_CAP, nothing unused for $CACHE_MAX_AGE, all of it past ${CACHE_CLEAR_AT_PERCENT}% disk"
+# --max-used-space only counts cache records no other record shares. On 10-12-26 the cache held
+# 128 GB, 114 GB of it shared, so the cap left it alone and the disk filled to 100% mid-deploy.
+# The age filter removes shared records too, and a full clear is the backstop.
 run docker builder prune -f --max-used-space "$CACHE_CAP"
+run docker builder prune -af --filter "until=$CACHE_MAX_AGE"
+used_percent=$(df -P "$docker_root" 2>/dev/null | awk 'NR==2 {gsub("%", "", $5); print $5}')
+if [ -n "$used_percent" ] && [ "$used_percent" -ge "$CACHE_CLEAR_AT_PERCENT" ]; then
+  say "Disk is ${used_percent}% full: clearing the whole build cache (the next build starts from scratch)."
+  run docker builder prune -af
+fi
 
 say ""
 say "2. Stopped containers, dangling images, unused networks"

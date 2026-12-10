@@ -119,8 +119,10 @@ jobs:
             docker_root=$(docker info --format '{{.DockerRootDir}}' 2>/dev/null || echo /var/lib/docker)
             avail_kb=$(df -Pk "$docker_root" 2>/dev/null | awk 'NR==2 {print $4}')
             # Unknown free space (df failed) skips the emergency prune rather than forcing it.
-            if [ -n "$avail_kb" ] && [ "$avail_kb" -lt 5242880 ]; then
-              echo "Less than 5 GB free: clearing the whole build cache before building."
+            # 30 GB: one build adds up to ~14 GB of cache, and on 10-12-26 a build that started
+            # above the old 5 GB line left the disk with 670 MB.
+            if [ -n "$avail_kb" ] && [ "$avail_kb" -lt 31457280 ]; then
+              echo "Less than 30 GB free: clearing the whole build cache before building."
               docker builder prune -af >/dev/null 2>&1 || true
             fi
 
@@ -310,8 +312,10 @@ jobs:
             docker_root=$(docker info --format '{{.DockerRootDir}}' 2>/dev/null || echo /var/lib/docker)
             avail_kb=$(df -Pk "$docker_root" 2>/dev/null | awk 'NR==2 {print $4}')
             # Unknown free space (df failed) skips the emergency prune rather than forcing it.
-            if [ -n "$avail_kb" ] && [ "$avail_kb" -lt 5242880 ]; then
-              echo "Less than 5 GB free: clearing the whole build cache."
+            # 30 GB: one build adds up to ~14 GB of cache, and on 10-12-26 a build that started
+            # above the old 5 GB line left the disk with 670 MB.
+            if [ -n "$avail_kb" ] && [ "$avail_kb" -lt 31457280 ]; then
+              echo "Less than 30 GB free: clearing the whole build cache."
               docker builder prune -af || true
             fi
 
