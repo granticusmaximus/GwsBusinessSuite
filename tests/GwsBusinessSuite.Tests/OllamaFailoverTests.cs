@@ -293,7 +293,8 @@ public sealed class OllamaFailoverTests
 
         for (var i = 0; i < OllamaFailoverMonitor.DownAfterMisses; i++) await monitor.ProbeOnceAsync(CancellationToken.None);
         monitor.PrimaryUp.Should().BeFalse();
-        log.Reminders.Should().Be(0, "the drop itself has its own warning");
+        log.Reminders.Should().Be(0, "the first hour down is routine (power gate, sleep)");
+        log.Warnings.Should().Be(0, "the Mac going quiet is logged as information, not a warning");
 
         time.Advance(TimeSpan.FromMinutes(61));
         await monitor.ProbeOnceAsync(CancellationToken.None);
@@ -330,13 +331,15 @@ public sealed class OllamaFailoverTests
     private sealed class WarningLog : Microsoft.Extensions.Logging.ILogger<OllamaFailoverMonitor>
     {
         public int Reminders { get; private set; }
+        public int Warnings { get; private set; }
         public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
         public bool IsEnabled(Microsoft.Extensions.Logging.LogLevel logLevel) => true;
         public void Log<TState>(Microsoft.Extensions.Logging.LogLevel logLevel, Microsoft.Extensions.Logging.EventId eventId, TState state,
             Exception? exception, Func<TState, Exception?, string> formatter)
         {
-            if (logLevel == Microsoft.Extensions.Logging.LogLevel.Warning && formatter(state, exception).Contains("has been unreachable", StringComparison.Ordinal))
-                Reminders++;
+            if (logLevel != Microsoft.Extensions.Logging.LogLevel.Warning) return;
+            Warnings++;
+            if (formatter(state, exception).Contains("has been unreachable", StringComparison.Ordinal)) Reminders++;
         }
     }
 

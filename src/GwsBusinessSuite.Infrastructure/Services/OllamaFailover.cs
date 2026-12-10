@@ -107,7 +107,10 @@ public sealed class OllamaFailoverMonitor : BackgroundService
             _primary = CircuitState.ForcedDown(_time.GetUtcNow());
             lost = _primaryLost;
         }
-        _logger.LogWarning(error, "SentinelGPT's Mac stopped answering; the AI droplet takes over until it's back");
+        // Information, not a warning: the Mac's power gate stops Ollama after 3 idle minutes and the
+        // Mac sleeps, so this is routine (83 warnings in 36 h on 09/10-12-26 buried real issues).
+        // A Mac that stays down gets the hourly warning in RemindWhileMacDown.
+        _logger.LogInformation(error, "SentinelGPT's Mac stopped answering; the AI droplet takes over until it's back");
         lost.Cancel();
         Raise(false);
     }
@@ -177,7 +180,7 @@ public sealed class OllamaFailoverMonitor : BackgroundService
         }
         if (cameBack == false)
         {
-            _logger.LogWarning("SentinelGPT's Mac stopped answering; the AI droplet takes over until it's back");
+            _logger.LogInformation("SentinelGPT's Mac stopped answering; the AI droplet takes over until it's back");
             lost!.Cancel();
             Raise(false);
         }

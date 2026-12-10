@@ -1,0 +1,30 @@
+using FluentAssertions;
+
+namespace GwsBusinessSuite.Tests;
+
+// 10-12-26: the droplet's disk reached 88% with ~99 GB of Docker build cache, because the deploy
+// pruned with --reserved-space (a floor to keep), never a cap. The deploy caps the cache and runs
+// scripts/cleanup-server.sh after each release; the script never removes the app's data.
+public sealed class DeployDiskCleanupTests
+{
+    private static readonly string RepoRoot = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../.."));
+    private static string Read(string path) => File.ReadAllText(Path.Combine(RepoRoot, path));
+
+    [Fact]
+    public void Deploy_ShouldCapTheBuildCacheAndRunTheCleanupScript()
+    {
+        var deploy = Read(".github/workflows/deploy.yml");
+        deploy.Should().Contain("prune -f --max-used-space").And.NotContain("prune -f --reserved-space");
+        deploy.Should().Contain("bash scripts/cleanup-server.sh --apply || true");
+    }
+
+    [Fact]
+    public void CleanupScript_ShouldBeDryRunByDefaultAndProtectTheAppsData()
+    {
+        var script = Read("scripts/cleanup-server.sh");
+        script.Should().Contain("APPLY=false");
+        script.Should().Contain("*gwssuite-data|*gwssuite-backups");
+        script.Should().Contain("gwssuite-web:*|mcr.microsoft.com/dotnet/*");
+        script.Should().NotContain("volume prune").And.NotContain("system prune").And.NotContain("image prune -a");
+    }
+}

@@ -175,14 +175,23 @@
     // The parent re-renders often; the list is fetched only when the workspace changes.
     protected override async Task OnParametersSetAsync()
     {
-        if (_loaded && _loadedFor == Current?.Id) return;
+        if (_loaded && _loadedFor == Current?.Id && _loadedUser == Username) return;
         _loaded = true;
         _loadedFor = Current?.Id;
+        _loadedUser = Username;
         await ReloadAsync();
     }
 
+    private string? _loadedUser;
+
     private async Task ReloadAsync()
     {
+        // No signed-in person (the circuit outlived its sign-in): nothing to list.
+        if (Username is "unknown" or "")
+        {
+            _mine = [];
+            return;
+        }
         try { _mine = await Workspaces.ListMineAsync(Username); }
         catch (InvalidOperationException ex) { Logger.LogWarning(ex, "Listing workspaces failed."); _mine = []; }
     }

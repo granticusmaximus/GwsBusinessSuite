@@ -112,8 +112,9 @@ jobs:
             # disk is getting full - a build that runs out of space fails half-way (2026-08-29).
             docker container prune -f >/dev/null 2>&1 || true
             docker image prune -f >/dev/null 2>&1 || true
-            docker builder prune -f --reserved-space 8gb >/dev/null 2>&1 \
-              || docker builder prune -f --keep-storage 8gb >/dev/null 2>&1 \
+            # --max-used-space caps the cache. --reserved-space (used until 10-12-26) is a floor
+            # to keep, not a cap, so the cache grew to ~99 GB and the disk reached 88%.
+            docker builder prune -f --max-used-space 10gb >/dev/null 2>&1 \
               || docker builder prune -f --filter until=168h >/dev/null 2>&1 || true
             docker_root=$(docker info --format '{{.DockerRootDir}}' 2>/dev/null || echo /var/lib/docker)
             avail_kb=$(df -Pk "$docker_root" 2>/dev/null | awk 'NR==2 {print $4}')
@@ -302,8 +303,9 @@ jobs:
             docker container prune -f || true
             docker image prune -f || true
             docker network prune -f || true
-            docker builder prune -f --reserved-space 8gb >/dev/null 2>&1 \
-              || docker builder prune -f --keep-storage 8gb >/dev/null 2>&1 \
+            # --max-used-space caps the cache. --reserved-space (used until 10-12-26) is a floor
+            # to keep, not a cap, so the cache grew to ~99 GB and the disk reached 88%.
+            docker builder prune -f --max-used-space 10gb >/dev/null 2>&1 \
               || docker builder prune -f --filter until=168h >/dev/null 2>&1 || true
             docker_root=$(docker info --format '{{.DockerRootDir}}' 2>/dev/null || echo /var/lib/docker)
             avail_kb=$(df -Pk "$docker_root" 2>/dev/null | awk 'NR==2 {print $4}')
@@ -437,6 +439,9 @@ jobs:
               esac
             done
             docker image prune -f
+            # Everything else that builds up (unused images, build cache past its cap, old journal):
+            # see scripts/cleanup-server.sh. Never fails the deploy.
+            bash scripts/cleanup-server.sh --apply || true
 
       # The SSH step above only checks http://localhost/health/ready *from inside the
       # droplet* - it can't see DNS, Cloudflare, or TLS termination, and it only proves the

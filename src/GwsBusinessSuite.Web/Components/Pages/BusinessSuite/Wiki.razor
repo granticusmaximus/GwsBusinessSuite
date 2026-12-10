@@ -3417,6 +3417,15 @@
 
     private async Task LoadCurrentWorkspaceAsync()
     {
+        // A circuit whose sign-in has run out has no person to look up (12 warnings a day in
+        // production, 09/10-12-26); the page's next request sends them to sign in.
+        if (CurrentUsername is "unknown" or "")
+        {
+            _workspace = null;
+            _myWorkspaces = [];
+            ApplyWorkspaceScope();
+            return;
+        }
         try
         {
             _workspace = await WorkspaceManager.GetCurrentAsync(CurrentUsername);
