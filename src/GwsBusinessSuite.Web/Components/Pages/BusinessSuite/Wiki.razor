@@ -3876,11 +3876,6 @@
             _windowNavigationRegistration = Navigator.RegisterLocationChangingHandler(KeepWindowNavigationAsync);
         }
 
-        if (SelectedPageId != _keptOfflineLoadedFor)
-        {
-            await RefreshKeptOfflineAsync();
-            StateHasChanged();
-        }
         // Fill the title box when a different page has been loaded (see the textarea's comment).
         if (_titleAppliedVersion != _titleSnapshotVersion && _titleInput.Context is not null)
         {
@@ -3983,6 +3978,21 @@
             _pendingRevealBlockId = null;
             await _blockEditorModule.InvokeVoidAsync("revealBlock", _blockEditorContainer, revealBlockId.ToString());
         }
+
+        // Everything below waits until the editor above has drawn the page (10-12-26).
+        var redraw = false;
+        if (SelectedPageId != _keptOfflineLoadedFor)
+        {
+            await RefreshKeptOfflineAsync();
+            redraw = true;
+        }
+        if (_pageExtrasPendingFor is { } extrasPageId)
+        {
+            _pageExtrasPendingFor = null;
+            await LoadPageExtrasAsync(extrasPageId);
+            redraw = true;
+        }
+        if (redraw) StateHasChanged();
     }
 
     private Task<string> CurrentUserNameAsync() => CurrentUserAccessor.GetCurrentUsernameAsync();
@@ -3999,6 +4009,23 @@
         MyWork = (await SentinelWorkspaceService.GetMyWorkAsync(CurrentUsername)).ToList();
         NeedsReview = (await PageVerificationService.ListNeedsReviewAsync(CurrentUsername)).ToList();
         SavedSearches = (await SentinelWorkspaceService.ListSavedSearchesAsync(CurrentUsername)).ToList();
+        _sidebarListsLoadedAt = DateTimeOffset.UtcNow;
+    }
+
+    // Opening a page or database (10-12-26): Mentions, My Work and Needs review each read every
+    // page's full content, and none depends on what's open, so they refresh at most once a
+    // minute from here. Recents (what was just opened) always refresh.
+    private DateTimeOffset _sidebarListsLoadedAt = DateTimeOffset.MinValue;
+    private static readonly TimeSpan SidebarListsRefreshInterval = TimeSpan.FromMinutes(1);
+
+    private async Task RefreshNavigationAfterOpenAsync()
+    {
+        if (DateTimeOffset.UtcNow - _sidebarListsLoadedAt >= SidebarListsRefreshInterval)
+        {
+            await LoadWorkspaceNavigationAsync();
+            return;
+        }
+        Navigation = await SentinelWorkspaceService.GetNavigationAsync(CurrentUsername);
     }
 
     private async Task SaveCurrentSearchAsync()
@@ -4605,7 +4632,7 @@
         StatusMessage = string.Empty;
         ErrorMessage = string.Empty;
         await SentinelWorkspaceService.RecordOpenedAsync(CurrentUsername, wikiDatabaseId, true);
-        await LoadWorkspaceNavigationAsync();
+        await RefreshNavigationAfterOpenAsync();
     }
 
     // An open-task item opens the page it lives on directly. An assigned-row item opens the
@@ -4842,7 +4869,9 @@
 
         try
         {
-            if (!await CanAccessPageOrDatabaseAsync(wikiPageId, isDatabase: false, SentinelAccessLevels.View))
+            // Each check reads the whole Sentinel tree; Edit implies View, so most opens need one.
+            var canEdit = await CanAccessPageOrDatabaseAsync(wikiPageId, isDatabase: false, SentinelAccessLevels.Edit);
+            if (!canEdit && !await CanAccessPageOrDatabaseAsync(wikiPageId, isDatabase: false, SentinelAccessLevels.View))
             {
                 ErrorMessage = "You don't have access to this Sentinel page.";
                 _accessRequestTarget = (wikiPageId, false);
@@ -4871,7 +4900,7 @@
             _suggesting = false;
             _suggestionBaseline = null;
             _suggestionNote = string.Empty;
-            _canEditPage = await CanAccessPageOrDatabaseAsync(page.Id, isDatabase: false, SentinelAccessLevels.Edit);
+            _canEditPage = canEdit;
             _editLockedBy = page.EditLockedBy;
             _editLockedAtUnix = page.EditLockedAtUnix;
             _mobileWorkspaceNavOpen = false;
@@ -4880,7 +4909,6 @@
             SelectedDatabaseId = null;
             LeaveCursorTracking();
             SelectedPageId = page.Id;
-            await TrackTabAsync(new SentinelTab(page.Id, false));
             // SentinelGPT's agent: "this page" is the one open here (the panel still reads the text on screen).
             Assistant.Set(new GwsBusinessSuite.Application.Assistant.AssistantPageContext("Sentinel", "Sentinel page", page.Title, RecordId: page.Id.ToString()));
             _dailyNoteDate = DailyNotes.DateFromSystemKey(page.SystemKey);
@@ -4909,23 +4937,11 @@
             DiffRevisionKey = null;
             StatusMessage = $"Opened Sentinel page '{(string.IsNullOrWhiteSpace(page.Title) ? "Untitled" : page.Title)}'.";
             ErrorMessage = string.Empty;
+            // Tabs, history, backlinks and recents load in OnAfterRenderAsync once the editor has
+            // drawn the page (10-12-26). SQLite runs these queries synchronously on the circuit,
+            // and backlinks read every page, so loading them here held the page's content back.
+            _pageExtrasPendingFor = page.Id;
             await InvokeAsync(StateHasChanged);
-
-            // Opening the document must not depend on recents, backlinks, or history. Those
-            // secondary panels are useful, but a failure in one of them should never make an
-            // imported Notion page appear unopenable.
-            try
-            {
-                await InsightsService.RecordViewAsync(page.Id, CurrentUsername);
-                await LoadHistoryAsync(page.Id);
-                Backlinks = (await SentinelWorkspaceService.GetBacklinksAsync(page.Id, CurrentUsername)).ToList();
-                await SentinelWorkspaceService.RecordOpenedAsync(CurrentUsername, page.Id, false);
-                await LoadWorkspaceNavigationAsync();
-            }
-            catch (Exception ex)
-            {
-                Logger.LogWarning(ex, "Opened Sentinel page {WikiPageId}, but secondary page data could not be loaded.", page.Id);
-            }
         }
         catch (Exception ex)
         {
@@ -4961,6 +4977,31 @@
         await LoadTreeAsync(selectFirstPage: false);
         await LoadWorkspaceNavigationAsync();
         StatusMessage = "Notion workspace restored into Sentinel.";
+    }
+
+    private Guid? _pageExtrasPendingFor;
+
+    // Opening the document must not depend on recents, backlinks, or history. Those secondary
+    // panels are useful, but a failure in one of them should never make an imported Notion page
+    // appear unopenable.
+    private async Task LoadPageExtrasAsync(Guid pageId)
+    {
+        try
+        {
+            await TrackTabAsync(new SentinelTab(pageId, false));
+            await InsightsService.RecordViewAsync(pageId, CurrentUsername);
+            if (SelectedPageId != pageId) return;
+            await LoadHistoryAsync(pageId);
+            var backlinks = (await SentinelWorkspaceService.GetBacklinksAsync(pageId, CurrentUsername)).ToList();
+            if (SelectedPageId != pageId) return;
+            Backlinks = backlinks;
+            await SentinelWorkspaceService.RecordOpenedAsync(CurrentUsername, pageId, false);
+            await RefreshNavigationAfterOpenAsync();
+        }
+        catch (Exception ex) when (ex is not JSDisconnectedException)
+        {
+            Logger.LogWarning(ex, "Opened Sentinel page {WikiPageId}, but secondary page data could not be loaded.", pageId);
+        }
     }
 
     private async Task LoadHistoryAsync(Guid wikiPageId)
