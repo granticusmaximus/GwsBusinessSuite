@@ -1,6 +1,6 @@
 @page "/admin/world-news/desk"
 @rendermode InteractiveServer
-@attribute [Authorize(Policy = "IntelligenceAccess")]
+@attribute [Authorize(Policy = "AdminOnly")]
 @using Microsoft.AspNetCore.Authorization
 @using GwsBusinessSuite.Application.Abstractions
 @using GwsBusinessSuite.Infrastructure.Services

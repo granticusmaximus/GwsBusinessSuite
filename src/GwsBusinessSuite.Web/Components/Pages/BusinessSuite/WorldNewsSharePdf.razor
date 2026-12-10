@@ -6,6 +6,8 @@
 @inject IJSRuntime JS
 @inject ILogger<WorldNewsSharePdf> Logger
 
+@if (_isAdmin)
+{
 <div>
     <button type="button" class="btn btn-sm btn-outline-secondary" disabled="@_busy" @onclick="ShareAsync">
         <i class="bi bi-share me-1" aria-hidden="true"></i>@(_busy ? "Preparing translations…" : "Share PDF link")
@@ -24,15 +26,22 @@
         </div>
     }
 </div>
+}
 
 @code {
     [Parameter, EditorRequired] public string EventId { get; set; } = string.Empty;
+    // Anyone with a public link can read it, so only Admins create one (Shared PDFs is AdminOnly too).
+    [CascadingParameter] private Task<AuthenticationState>? AuthState { get; set; }
+    private bool _isAdmin;
+
+    protected override async Task OnInitializedAsync() => _isAdmin = AuthState is not null && (await AuthState).User.IsInRole(GwsBusinessSuite.Domain.Entities.AppRoles.Admin);
     private bool _busy;
     private string? _message;
     private string? _url;
 
     private async Task ShareAsync()
     {
+        if (!_isAdmin) return;
         _busy = true;
         _message = "Preparing a public snapshot. This may take several minutes; anyone with the link can read it.";
         _url = null;

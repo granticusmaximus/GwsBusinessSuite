@@ -74,7 +74,7 @@ else
                           (TabCoverage, "Coverage", _story.Outlets.Count),
                           (TabTrust, "Trust", null),
                           (TabDesk, "Desk", null),
-                      })
+                      }.Where(tab => _isAdmin || tab.Item1 != TabDesk))
             {
                 var on = _tab == key;
                 <button type="button" role="tab" class="@(on ? "is-active" : null)" aria-selected="@(on ? "true" : "false")" @onclick="() => _tab = key">
@@ -285,7 +285,7 @@ else
         }
 
         @* The desk (World News trust plan B1/B2/N1-N3, 13-11-26): evidence, checklist, budget, draft. *@
-        @if (_tab == TabDesk)
+        @if (_tab == TabDesk && _isAdmin)
         {
         <section class="story-desk" aria-label="The desk">
             <div class="story-desk-actions">
@@ -855,6 +855,9 @@ else
     public const string TabTrust = "trust";
     public const string TabDesk = "desk";
     private string _tab = TabSummary;
+    // The desk (budget, drafts, sign-offs) is the Admin newsroom; WorldNewsDeskService enforces it too.
+    [CascadingParameter] private Task<AuthenticationState>? AuthState { get; set; }
+    private bool _isAdmin;
     private int? _spreadAt;
     private string? _catchUp;
     private string? _catchUpProblem;
@@ -962,7 +965,7 @@ else
 
     private async Task AddToBudgetAsync()
     {
-        if (_story is null || _username is null) return;
+        if (_story is null || _username is null || !_isAdmin) return;
         var item = new BudgetItem(_story.Event.Id, _story.Event.Headline ?? _story.Event.Title, _username, "watching", "Verify", DateTimeOffset.UtcNow, _username);
         await Task.Run(() => News.Store.SetBudgetItem(item));
         _onBudget = true;
@@ -977,7 +980,7 @@ else
             await using var scope = ScopeFactory.CreateAsyncScope();
             _draftId = await scope.ServiceProvider.GetRequiredService<WorldNewsDeskService>().CreateDraftAsync(_story, _board, _username);
         }
-        catch (Exception ex) when (ex is InvalidOperationException or Microsoft.EntityFrameworkCore.DbUpdateException)
+        catch (Exception ex) when (ex is InvalidOperationException or UnauthorizedAccessException or Microsoft.EntityFrameworkCore.DbUpdateException)
         {
             _deskError = "The draft couldn't be saved: " + ex.Message;
         }
@@ -1022,6 +1025,7 @@ else
         _analysisError = null;
         if (_username is null)
         {
+            _isAdmin = AuthState is not null && (await AuthState).User.IsInRole(GwsBusinessSuite.Domain.Entities.AppRoles.Admin);
             var username = await CurrentUserAccessor.GetCurrentUsernameAsync();
             _username = string.IsNullOrWhiteSpace(username) ? null : username;
         }

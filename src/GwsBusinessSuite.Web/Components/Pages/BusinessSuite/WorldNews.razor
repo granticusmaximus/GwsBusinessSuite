@@ -55,9 +55,12 @@
                 <i class="bi bi-three-dots me-1" aria-hidden="true"></i>More
             </button>
             <ul class="dropdown-menu dropdown-menu-end">
+                @if (_isAdmin)
+                {
                 <li><a class="dropdown-item" href="admin/world-news/desk" title="The story budget and the tips readers have sent"><i class="bi bi-journal-text me-2" aria-hidden="true"></i>Desk</a></li>
                 <li><a class="dropdown-item" href="admin/world-news/sources" title="Every feed's health, the crawl's numbers and where coverage is thin"><i class="bi bi-broadcast me-2" aria-hidden="true"></i>Sources</a></li>
                 <li><a class="dropdown-item" href="admin/world-news/shared-pdfs"><i class="bi bi-share me-2" aria-hidden="true"></i>Shared PDFs</a></li>
+                }
                 <li><a class="dropdown-item" href="admin/world-news/methodology" title="How stories are labelled, and how well the labels hold up"><i class="bi bi-clipboard-check me-2" aria-hidden="true"></i>Methodology</a></li>
                 <li><a class="dropdown-item" href="admin/world-news/front-pages" title="What each country's own outlets lead with, side by side"><i class="bi bi-newspaper me-2" aria-hidden="true"></i>Front pages</a></li>
                 <li>
@@ -83,7 +86,7 @@
     </Actions>
     <Filters>
         <div class="world-news-tabs" role="tablist" aria-label="World News">
-            @foreach (var tab in Tabs)
+            @foreach (var tab in VisibleTabs)
             {
                 <button type="button" role="tab" class="world-news-tab @(_view == tab ? "is-active" : "")"
                         aria-selected="@(_view == tab ? "true" : "false")" @onclick="() => ShowAsync(tab)">@WorldNewsBrowse.TabLabel(tab)</button>
@@ -929,6 +932,10 @@ else
 
 @code {
     private static readonly WorldNewsTab[] Tabs = [WorldNewsTab.Today, WorldNewsTab.Developing, WorldNewsTab.Latest, WorldNewsTab.Watched];
+    // Watched topics are one Admin-managed list (Watched topics page), so only Admins see that tab.
+    [CascadingParameter] private Task<AuthenticationState>? AuthState { get; set; }
+    private bool _isAdmin;
+    private IEnumerable<WorldNewsTab> VisibleTabs => _isAdmin ? Tabs : Tabs.Where(tab => tab != WorldNewsTab.Watched);
     private static readonly IReadOnlyList<string> ChipKinds = SituationKinds.All.Where(kind => kind != SituationKinds.Other).ToList();
     // The page's own two-pane breakpoint (@container gws-main 900px in WorldNews.razor.css).
     private const int TwoPaneWidth = 900;
@@ -1216,6 +1223,7 @@ else
     protected override async Task OnInitializedAsync()
     {
         News.Changed += OnNewsChanged;
+        _isAdmin = AuthState is not null && (await AuthState).User.IsInRole(GwsBusinessSuite.Domain.Entities.AppRoles.Admin);
         _username = await CurrentUserAccessor.GetCurrentUsernameAsync();
         _surgeAlerts = !string.IsNullOrWhiteSpace(_username) && await Task.Run(() => News.Store.IsWatchingSurges(_username));
         await LoadWatchedAsync();
@@ -1256,6 +1264,7 @@ else
     private void ApplyQuery()
     {
         _view = WorldNewsBrowse.ParseTab(ViewQuery, EventQuery, SituationId);
+        if (_view == WorldNewsTab.Watched && !_isAdmin) _view = WorldNewsTab.Today;
         _filter = TextQuery?.Trim() ?? string.Empty;
         _rangeHours = WorldNewsBrowse.RangeFor(_view, int.TryParse(RangeQuery, out var hours) ? hours : 0);
         _kind = KindQuery is { } kind && ChipKinds.Contains(kind) ? kind : string.Empty;
@@ -1311,6 +1320,12 @@ else
     private async Task LoadWatchedStoriesAsync()
     {
         _watchedError = null;
+        if (!_isAdmin)
+        {
+            _topics = [];
+            _watched = [];
+            return;
+        }
         try
         {
             _topics = (await NewsIntel.ListTopicsAsync()).Where(topic => topic.IsActive)
@@ -1356,6 +1371,7 @@ else
 
     private async Task ShowAsync(WorldNewsTab view)
     {
+        if (view == WorldNewsTab.Watched && !_isAdmin) return;
         // Watched and Latest each open their own stories, so a story open in one doesn't follow to the other.
         if (view != _view && (view == WorldNewsTab.Watched || _view == WorldNewsTab.Watched)) ClearSelection();
         // Today always opens on "right now"; the other tabs keep a range they share.

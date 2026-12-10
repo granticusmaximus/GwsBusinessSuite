@@ -66,7 +66,10 @@ public sealed class PortalSessionCookieTests
         };
         var login = await client.GetAsync("/signin");
         login.StatusCode.Should().Be(HttpStatusCode.OK);
-        login.Headers.GetValues("Set-Cookie").Single().Should().NotContain("expires=", "login issues a session cookie");
+        var setCookie = login.Headers.GetValues("Set-Cookie").Single();
+        setCookie.Should().Contain("expires=", "the session must survive quitting and relaunching a Mac app");
+        var expires = DateTimeOffset.Parse(setCookie.Split("expires=", 2)[1].Split(';', 2)[0], System.Globalization.CultureInfo.InvariantCulture);
+        expires.Should().BeCloseTo(clock.Now + TimeSpan.FromHours(8), TimeSpan.FromSeconds(2));
         var cookie = login.Headers.GetValues("Set-Cookie").Single().Split(';', 2)[0];
         client.DefaultRequestHeaders.Add("Cookie", cookie);
 

@@ -203,6 +203,13 @@ public partial class MainPage : ContentPage
     private async Task StartPasswordSignInAsync()
     {
 #if MACCATALYST
+        // A session kept from the last launch (the cookie lasts 8 hours) signs the web view in
+        // already, so don't ask for the password again on every relaunch.
+        if (await HasLiveSessionCookieAsync())
+        {
+            WorkspaceView.Source = WorkspaceStartUrl;
+            return;
+        }
         var deviceSecret = await _deviceSecretStore.GetAsync();
         if (!string.IsNullOrWhiteSpace(deviceSecret) && await TryDeviceLoginAsync(deviceSecret) is { } signInUrl)
         {
@@ -235,6 +242,18 @@ public partial class MainPage : ContentPage
             WKWebsiteDataType.ServiceWorkerRegistrations
         });
         return WKWebsiteDataStore.DefaultDataStore.RemoveDataOfTypesAsync(cacheTypes, NSDate.DistantPast);
+    }
+
+    // The staff sign-in cookie (ASP.NET's default name, possibly chunked) for this server, unexpired.
+    private static async Task<bool> HasLiveSessionCookieAsync()
+    {
+        if (!Uri.TryCreate(AppEndpoints.BaseUrl, UriKind.Absolute, out var baseUri)) return false;
+        var cookies = await WKWebsiteDataStore.DefaultDataStore.HttpCookieStore.GetAllCookiesAsync();
+        var now = DateTime.UtcNow;
+        return cookies.Any(c =>
+            c.Name.StartsWith(".AspNetCore.Cookies", StringComparison.Ordinal)
+            && baseUri.Host.EndsWith(c.Domain.TrimStart('.'), StringComparison.OrdinalIgnoreCase)
+            && c.ExpiresDate is { } expires && ((DateTime)expires).ToUniversalTime() > now);
     }
 
     // Native prompts, not custom XAML - kept intentionally minimal since this is opt-in,

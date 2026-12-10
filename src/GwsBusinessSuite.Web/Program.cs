@@ -571,50 +571,6 @@ using (var scope = app.Services.CreateScope())
             }
         }
     });
-    await TrySeedStepAsync("EnsureIntelligenceAccounts", async () =>
-    {
-        var hasher = scope.ServiceProvider.GetRequiredService<IPasswordHasher<AppUser>>();
-        (string Username, string LegacyEmail)[] accounts =
-        [
-            ("traumamama", "traumamama7@gmail.com"),
-            ("earlmccreary", "earlmccreary@gmail.com")
-        ];
-        var changed = 0;
-        foreach (var (username, legacyEmail) in accounts)
-        {
-            var existing = await dbContext.AppUsers.FirstOrDefaultAsync(u => u.Username == username);
-            if (existing is not null) continue;
-
-            var legacy = await dbContext.AppUsers.FirstOrDefaultAsync(u => u.Username == legacyEmail);
-            if (legacy is not null)
-            {
-                legacy.Username = username;
-                legacy.Role = AppRoles.Intelligence;
-                legacy.IsActive = true;
-                legacy.FailedLoginAttempts = 0;
-                legacy.LockoutEndAt = null;
-                legacy.PasswordHash = hasher.HashPassword(legacy, "Electron#B@m");
-                changed++;
-                continue;
-            }
-
-            var account = new AppUser
-            {
-                Username = username,
-                Role = AppRoles.Intelligence,
-                IsActive = true,
-                CreatedBy = "system"
-            };
-            account.PasswordHash = hasher.HashPassword(account, "Electron#B@m");
-            dbContext.AppUsers.Add(account);
-            changed++;
-        }
-        if (changed > 0)
-        {
-            await dbContext.SaveChangesAsync();
-            app.Logger.LogInformation("Seeded/updated {Count} Intelligence account(s).", changed);
-        }
-    });
     // E-001 workspaces (03-12-26): everyone gets a personal workspace before the first request, and
     // whoever their content is already shared with joins it as a member, so no share stops working.
     await TrySeedStepAsync("EnsureSentinelPersonalWorkspaces", async () =>

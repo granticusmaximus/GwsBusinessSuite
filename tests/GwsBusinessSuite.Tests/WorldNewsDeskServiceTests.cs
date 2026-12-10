@@ -32,6 +32,7 @@ public sealed class WorldNewsDeskServiceTests : IAsyncLifetime
             new AppUser { Username = "ana", Role = AppRoles.Admin },
             new AppUser { Username = "ben", Role = AppRoles.Admin },
             new AppUser { Username = "cat", Role = AppRoles.Author },
+            new AppUser { Username = "intel", Role = AppRoles.Intelligence },
             new AppUser { Username = "off", Role = AppRoles.Admin, IsActive = false });
         await _db.SaveChangesAsync();
         _store.SeedEvent("s1", "e1", "Quake hits Tokyo", ["A", "B"], WorldNewsTestStore.Now);
@@ -63,6 +64,7 @@ public sealed class WorldNewsDeskServiceTests : IAsyncLifetime
 
     [Theory]
     [InlineData("cat")]
+    [InlineData("intel")]
     [InlineData("off")]
     [InlineData("unknown")]
     public async Task NewsDesk_ShouldDenyNotesAndHandoversToPeopleWithoutDeskAccess(string username)
@@ -90,8 +92,12 @@ public sealed class WorldNewsDeskServiceTests : IAsyncLifetime
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => _desk.PinDossierItemAsync("e1", Dossiers.Note, "Private note", null, "", username));
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => _desk.UnpinDossierItemAsync("e1", "item", username));
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => _desk.ExportDossierPdfAsync("e1", username));
+        var story = _news.Story("e1", "ana", readableOnly: false);
+        Assert.NotNull(story);
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => _desk.CreateDraftAsync(story, null, username));
 
         Assert.Empty(_news.Store.DeskNotes("e1"));
+        Assert.Empty(_db.Articles);
     }
 
     [Fact]
