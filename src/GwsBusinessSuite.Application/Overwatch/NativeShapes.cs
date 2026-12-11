@@ -447,6 +447,8 @@ public static class NativeShapes
             "setAircraft" when !string.IsNullOrWhiteSpace(Text(item, "emergency")) => new("airplane.circle.fill", MarkerTone.Red, true),
             // A ship whose name matches a sanctioned vessel (04-12-26).
             "setShips" when !string.IsNullOrWhiteSpace(Text(item, "sanctioned")) => new("exclamationmark.octagon.fill", MarkerTone.Red, true),
+            // A ship that went silent under way (11-12-26).
+            "setShips" when !string.IsNullOrWhiteSpace(Text(item, "dark")) => new("wifi.slash", MarkerTone.Gray, true),
             "setAircraft" => new("airplane", MarkerTone.Cyan),
             "setShips" => ShipMarker(type),
             "setWorldNews" => new("newspaper.fill", MarkerTone.Purple),

@@ -512,6 +512,13 @@
     background: var(--gws-neu-well);
 }
 
+.threat-intel ::deep .threat-cases-grade {
+    width: auto;
+    max-width: 16rem;
+    padding-block: 0;
+    font-size: var(--gws-type-xs);
+}
+
 .threat-intel ::deep .threat-cases-input {
     flex: 1 1 14rem;
     max-width: 28rem;
@@ -633,4 +640,10 @@
 /* "Explain with AI" (04-12-26): keep the model's line breaks. */
 .threat-intel-explanation-text {
     white-space: pre-wrap;
+}
+
+/* Inline forms: the button keeps its one-line label at narrow widths (Mac app, 1024: "Che/ck") */
+.threat-intel ::deep form.d-flex > .btn {
+    flex: none;
+    white-space: nowrap;
 }

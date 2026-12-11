@@ -400,6 +400,24 @@ public sealed class ThreatCaseService(
     private Task<ThreatCase?> FindTrackedAsync(Guid caseId, string username, CancellationToken cancellationToken) =>
         dbContext.ThreatCases.FirstOrDefaultAsync(c => c.Id == caseId && c.CreatedBy == username, cancellationToken);
 
+    public async Task<bool> SetGradeAsync(Guid caseId, Guid entryId, string? grade, string username, CancellationToken cancellationToken = default)
+    {
+        (char Reliability, int Credibility)? parsed = null;
+        if (!string.IsNullOrWhiteSpace(grade))
+        {
+            if (AdmiraltyGrade.Parse(grade) is not { } valid) return false;
+            parsed = valid;
+        }
+        var entity = await FindTrackedAsync(caseId, username, cancellationToken);
+        if (entity is null) return false;
+        var entry = await dbContext.ThreatCaseEntries.FirstOrDefaultAsync(e => e.Id == entryId && e.CaseId == caseId, cancellationToken);
+        if (entry is null || entry.Kind == ThreatCaseEntryKinds.Hypothesis) return false;
+        entry.Reliability = parsed?.Reliability.ToString();
+        entry.Credibility = parsed?.Credibility;
+        await TouchAsync(entity, username, cancellationToken);
+        return true;
+    }
+
     public async Task<StixImportResult?> ImportStixAsync(string json, string username, CancellationToken cancellationToken = default)
     {
         if (json.Length > ThreatCaseStix.MaxImportBytes || ThreatCaseStix.Parse(json) is not { } bundle) return null;
@@ -454,7 +472,8 @@ public sealed class ThreatCaseService(
         new(c.Id, c.Title, c.Description, c.Status, count, c.CreatedAt, c.UpdatedAt, c.ExportedWikiPageId);
 
     private static ThreatCaseEntryView ToView(ThreatCaseEntry e) =>
-        new(e.Id, e.Kind, e.Title, e.Body, e.IndicatorKind, e.InvestigationId, e.Verdict, e.Sha256, e.SizeBytes, e.Url, e.CreatedAt);
+        new(e.Id, e.Kind, e.Title, e.Body, e.IndicatorKind, e.InvestigationId, e.Verdict, e.Sha256, e.SizeBytes, e.Url, e.CreatedAt,
+            e.Reliability is { } r && e.Credibility is { } c ? $"{r}{c}" : null);
 
     private static string Truncate(string value, int max) => value.Length <= max ? value : value[..max];
 }

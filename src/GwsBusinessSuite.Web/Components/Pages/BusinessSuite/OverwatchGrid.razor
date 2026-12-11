@@ -5821,6 +5821,7 @@
     // Sanctioned vessel names (04-12-26), loaded in the background the first time ships are shown
     // (the three lists take about 30 seconds); flags appear from the next ship refresh.
     private IReadOnlyDictionary<string, GwsBusinessSuite.Application.ThreatIntel.SanctionsMatch>? _listedVessels;
+    private IReadOnlyDictionary<long, GwsBusinessSuite.Application.ThreatIntel.SanctionsMatch>? _listedImos;
     private bool _listedVesselsLoading;
 
     private void LoadListedVesselsInBackground()
@@ -5829,7 +5830,11 @@
         _listedVesselsLoading = true;
         _ = Task.Run(async () =>
         {
-            try { _listedVessels = await Sanctions.ListedVesselsAsync(); }
+            try
+            {
+                _listedVessels = await Sanctions.ListedVesselsAsync();
+                _listedImos = await Sanctions.ListedVesselImosAsync();
+            }
             catch (Exception ex) when (ex is not OperationCanceledException) { Logger.LogInformation(ex, "Sanctioned vessel names couldn't be loaded for the ships layer"); }
             finally { _listedVesselsLoading = false; }
         });
@@ -5837,6 +5842,11 @@
 
     private GwsBusinessSuite.Application.ThreatIntel.SanctionsMatch? SanctionedVessel(string? name) =>
         _listedVessels is { } listed && listed.TryGetValue(GwsBusinessSuite.Infrastructure.Services.SanctionsService.VesselKey(name), out var match) ? match : null;
+
+    // The IMO number (unit 17, 11-12-26) names the hull itself; a name alone is only a lead.
+    private string? SanctionLabel(GwsBusinessSuite.Application.LiveLayers.Ship ship) =>
+        ship.Imo is { } imo && _listedImos is { } imos && imos.TryGetValue(imo, out var byImo) ? $"{byImo.List} SANCTIONS · IMO {imo}"
+        : SanctionedVessel(ship.Name) is { } byName ? $"{byName.List} SANCTIONS (NAME)" : null;
 
     private async Task PushShipsAsync()
     {
@@ -5848,15 +5858,29 @@
             if (!_shipsOn) return;
             RecordTracks(GwsBusinessSuite.Application.LiveLayers.LiveTrackKinds.Ship, result.Ships.Select(v => new GwsBusinessSuite.Application.LiveLayers.LiveTrack(GwsBusinessSuite.Application.LiveLayers.LiveTrackKinds.Ship, v.Mmsi.ToString(System.Globalization.CultureInfo.InvariantCulture),
                 string.IsNullOrWhiteSpace(v.Name) ? $"MMSI {v.Mmsi}" : v.Name, v.Latitude, v.Longitude, v.HeadingDegrees ?? v.CourseDegrees, v.SeenAt)));
-            await JS.InvokeVoidAsync("tacticalGlobe.setShips", "tg-viewport", result.Ships.Select(s => new
+            var dark = result.Dark ?? [];
+            var rows = result.Ships.Select(s => (Ship: s, Sanctioned: SanctionLabel(s), Dark: (string?)null))
+                .Concat(dark.Select(d => (Ship: d.Ship, Sanctioned: SanctionLabel(d.Ship), Dark: (string?)$"AIS SILENT {Math.Floor(d.Silent.TotalHours):0} H")))
+                .ToList();
+            // The Mac's native map shows text only as a callout (at most three, OverwatchCallouts):
+            // the flagged ships, IMO matches first, so it says what the web's labels say.
+            var flaggedRows = rows.Where(r => r.Sanctioned is not null || r.Dark is not null).GroupBy(r => r.Ship.Mmsi).ToDictionary(g => g.Key, g => g.First());
+            int Rank(long mmsi) => flaggedRows[mmsi].Sanctioned?.Contains("IMO", StringComparison.Ordinal) == true ? 3 : flaggedRows[mmsi].Sanctioned is not null ? 2 : 1;
+            var callouts = GwsBusinessSuite.Application.Overwatch.OverwatchCallouts.Pick(flaggedRows.Keys, Rank,
+                mmsi => -flaggedRows[mmsi].Ship.SeenAt.ToUnixTimeSeconds());
+            await JS.InvokeVoidAsync("tacticalGlobe.setShips", "tg-viewport", rows.Select(r => new
             {
-                id = s.Mmsi, name = s.Name, lat = s.Latitude, lon = s.Longitude, speedKnots = s.SpeedKnots,
-                heading = s.HeadingDegrees ?? s.CourseDegrees, type = s.ShipType, destination = s.Destination,
-                sanctioned = SanctionedVessel(s.Name) is { } listed ? $"{listed.List} SANCTIONS" : null
+                id = r.Ship.Mmsi, name = r.Ship.Name, lat = r.Ship.Latitude, lon = r.Ship.Longitude, speedKnots = r.Ship.SpeedKnots,
+                heading = r.Ship.HeadingDegrees ?? r.Ship.CourseDegrees, type = r.Ship.ShipType, destination = r.Ship.Destination, imo = r.Ship.Imo,
+                sanctioned = r.Sanctioned, dark = r.Dark,
+                callout = callouts.Contains(r.Ship.Mmsi) ? $"{r.Ship.Name} · {r.Sanctioned ?? r.Dark}" : null
             }));
-            var flagged = result.Ships.Where(s => SanctionedVessel(s.Name) is not null).Select(s => s.Name).Distinct().ToList();
+            var confirmed = result.Ships.Concat(dark.Select(d => d.Ship)).Where(s => SanctionLabel(s)?.Contains("IMO", StringComparison.Ordinal) == true).Select(s => s.Name).Distinct().ToList();
+            var flagged = result.Ships.Where(s => SanctionLabel(s)?.EndsWith("(NAME)", StringComparison.Ordinal) == true).Select(s => s.Name).Distinct().ToList();
             _shipSummary = result.Note ?? $"SHIPS {result.Ships.Count} (updated {DateTimeOffset.Now.ToGwsTime()})"
-                + (flagged.Count > 0 ? $" · NAME MATCHES A SANCTIONED VESSEL: {string.Join(", ", flagged.Take(3))}{(flagged.Count > 3 ? "…" : "")} (check the IMO number)" : "");
+                + (confirmed.Count > 0 ? $" · SANCTIONED (IMO MATCH): {string.Join(", ", confirmed.Take(3))}{(confirmed.Count > 3 ? "…" : "")}" : "")
+                + (flagged.Count > 0 ? $" · NAME MATCHES A SANCTIONED VESSEL: {string.Join(", ", flagged.Take(3))}{(flagged.Count > 3 ? "…" : "")} (check the IMO number)" : "")
+                + (dark.Count > 0 ? $" · {dark.Count} WENT SILENT UNDER WAY (AIS gap or out of receiver range)" : "");
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

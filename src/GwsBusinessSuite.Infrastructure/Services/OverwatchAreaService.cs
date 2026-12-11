@@ -39,7 +39,8 @@ public sealed class OverwatchAreaService(
     ILogger<OverwatchAreaService> logger,
     IncidentCaptureService? captures = null,
     WorldNewsMapService? worldNews = null,
-    SignalConvergenceService? convergence = null)
+    SignalConvergenceService? convergence = null,
+    InternetOutageService? internet = null)
 {
     public const int MaxAreasPerUser = 20;
     private const int MaxSeenKeys = 2000;
@@ -163,6 +164,9 @@ public sealed class OverwatchAreaService(
         if (area.WatchIncidents) items.AddRange(IncidentItems(await incidents.GetIncidentsInBoundingBoxAsync(bounds, ct), area.MinSeverity));
         if (area.WatchWeather) items.AddRange(WeatherItems(await weatherAlerts.GetActiveAlertsAsync(bounds, ct), area.MinSeverity));
         if (area.WatchHazards) items.AddRange(HazardItems((await hazards.GetHazardsAsync(bounds, ct)).Features, area.MinSeverity));
+        // Internet outages and censorship whose country centre is in the area (11-12-26, unit 16).
+        if (area.WatchHazards && internet is not null)
+            items.AddRange(HazardItems(InternetItems(bounds, [.. await internet.GetAsync(ct), .. await internet.GetCensorshipAsync(ct)]), area.MinSeverity));
         var news = area.WatchNews && worldNews is not null
             ? NewsItems(worldNews.Signals(bounds, timeProvider.GetUtcNow() - WorldNewsMapService.Window, SituationKinds.Operational), area.MinSeverity).ToList()
             : [];
@@ -273,6 +277,9 @@ public sealed class OverwatchAreaService(
             .Select(s => (Signal: s, Severity: s.Surge is null ? "moderate" : "major"))
             .Where(x => PassesSeverity(x.Severity, minSeverity))
             .Select(x => new OverwatchAreaItem($"news:{x.Signal.SituationId}", $"Reported news: {x.Signal.Title}", x.Severity));
+
+    public static IEnumerable<HazardFeature> InternetItems(BoundingBox bounds, IEnumerable<HazardFeature> features) =>
+        features.Where(f => bounds.Contains(f.Latitude, f.Longitude));
 
     public static IEnumerable<OverwatchAreaItem> HazardItems(IEnumerable<HazardFeature> list, string minSeverity) =>
         list.Where(h => PassesSeverity(h.Severity, minSeverity))

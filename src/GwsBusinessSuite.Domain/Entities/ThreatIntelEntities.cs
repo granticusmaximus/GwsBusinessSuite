@@ -110,6 +110,10 @@ public sealed class ThreatCaseEntry : AuditableEntity
     public string? Sha256 { get; set; }
     public long? SizeBytes { get; set; }
     public string? Url { get; set; }
+    // Admiralty grade (11-12-26, intelligence unit 15): source reliability A-F and information
+    // credibility 1-6, set by the analyst.
+    public string? Reliability { get; set; }
+    public int? Credibility { get; set; }
 }
 
 public static class ThreatCaseEntryKinds

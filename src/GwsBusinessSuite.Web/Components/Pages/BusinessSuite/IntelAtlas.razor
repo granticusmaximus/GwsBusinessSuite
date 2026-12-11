@@ -6,6 +6,7 @@
 @inject IIntelGraphService Graph
 @inject ICurrentUserAccessor CurrentUserAccessor
 @inject IJSRuntime JS
+@inject GwsBusinessSuite.Infrastructure.Services.OverwatchAreaService OverwatchAreas
 
 @* The Atlas (11-12-26, design-system/README.md "Intelligence"): map and time first. People and
    organisations in your graph at their country's centre (places by name), layer toggles, a
@@ -19,6 +20,10 @@
                 <i class="atlas-dot atlas-dot-@css"></i>@label (@_pins.Count(p => p.Kind == kind))
             </label>
         }
+        <label class="atlas-layer">
+            <input type="checkbox" checked="@_areasShown" @onchange="ToggleAreasAsync" />
+            <i class="atlas-dot atlas-dot-area"></i>Your watched areas (@_areas.Count)
+        </label>
         <span class="small text-secondary">@_pins.Count placed · pins sit at the country's centre</span>
     </div>
 
@@ -43,6 +48,23 @@
             </aside>
         }
     </div>
+
+    @if (_areas.Count > 0)
+    {
+        @* Overwatch's watched areas (unit 16, 11-12-26): each opens framed in Overwatch, which
+           full-loads (its CSP). Save one there from any view; it's checked through the day. *@
+        <ul class="atlas-areas" aria-label="Your watched areas">
+            @foreach (var area in _areas)
+            {
+                <li><a href="admin/osint?area=@area.Id" data-enhance-nav="false">@area.Name</a>
+                    <span class="atlas-meta">@string.Join(", ", AreaWatches(area))@(area.LastCheckedAt is { } at ? $" · checked {at.ToLocalGwsDateTime()}" : "")</span></li>
+            }
+        </ul>
+    }
+    else
+    {
+        <p class="small text-secondary mb-0">No watched areas yet. In Overwatch, frame an area and save it under AREAS to have it checked through the day and briefed on request.</p>
+    }
 
     <section class="atlas-lanes" aria-label="Evidence over time, one lane per question">
         <div class="atlas-lanes-head">
@@ -99,12 +121,16 @@
     private IReadOnlyList<IntelMapPin> _pins = [];
     private readonly HashSet<string> _shown = [IntelEntityKinds.Person, IntelEntityKinds.Organisation, IntelEntityKinds.Place];
     private IntelNeighbourhood? _card;
+    private IReadOnlyList<GwsBusinessSuite.Infrastructure.Services.OverwatchAreaView> _areas = [];
+    private bool _areasShown = true;
     private Guid? _drawnFocus;
     private bool _drawn;
 
     protected override async Task OnInitializedAsync()
     {
-        _pins = await Graph.MapAsync(await CurrentUserAccessor.GetCurrentUsernameAsync());
+        var username = await CurrentUserAccessor.GetCurrentUsernameAsync();
+        _pins = await Graph.MapAsync(username);
+        _areas = await OverwatchAreas.ListAreasAsync(username);
         if (FocusEntity is { } id) await LoadCardAsync(id);
     }
 
@@ -147,6 +173,21 @@
         await DrawAsync();
     }
 
+    private async Task ToggleAreasAsync()
+    {
+        _areasShown = !_areasShown;
+        await DrawAsync();
+    }
+
+    private static IEnumerable<string> AreaWatches(GwsBusinessSuite.Infrastructure.Services.OverwatchAreaView area)
+    {
+        if (area.WatchIncidents) yield return "incidents";
+        if (area.WatchWeather) yield return "weather";
+        if (area.WatchHazards) yield return "hazards and internet";
+        if (area.WatchNews) yield return "news";
+        if (area.WatchConvergence) yield return "convergence";
+    }
+
     private async Task DrawAsync()
     {
         if (_module is null) return;
@@ -155,7 +196,11 @@
             id = p.EntityId.ToString(), name = p.Name, kind = p.Kind, country = p.Country, lat = p.Latitude, lon = p.Longitude,
             css = IntelWatchFloor.Css(p.Kind)
         });
-        await _module.InvokeVoidAsync("render", _map, _self, JsonSerializer.Serialize(pins), FocusEntity?.ToString());
+        var areas = _areasShown
+            ? _areas.Select(a => new { id = a.Id.ToString(), name = a.Name, north = a.Bounds.North, south = a.Bounds.South, east = a.Bounds.East, west = a.Bounds.West })
+                .Cast<object>().ToList()
+            : [];
+        await _module.InvokeVoidAsync("render", _map, _self, JsonSerializer.Serialize(pins), FocusEntity?.ToString(), JsonSerializer.Serialize(areas));
     }
 
     private static string LaneX(DateTimeOffset at)

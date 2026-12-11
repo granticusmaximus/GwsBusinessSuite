@@ -33,6 +33,9 @@ public interface IThreatCaseService
     Task<EvidenceFile?> OpenEvidenceAsync(Guid caseId, Guid entryId, string username, CancellationToken cancellationToken = default);
     Task<Guid?> ExportToSentinelAsync(Guid caseId, bool maskIndicators, string username, CancellationToken cancellationToken = default);
 
+    // Grades an entry on the Admiralty scale ("B2"); null or empty clears it. False for a bad grade.
+    Task<bool> SetGradeAsync(Guid caseId, Guid entryId, string? grade, string username, CancellationToken cancellationToken = default);
+
     // Opens a new case from a STIX 2.1 bundle (ThreatCaseStix.Parse); null when it isn't one.
     Task<StixImportResult?> ImportStixAsync(string json, string username, CancellationToken cancellationToken = default);
 }
@@ -58,7 +61,7 @@ public sealed record ThreatCaseSummary(Guid Id, string Title, string? Descriptio
 
 public sealed record ThreatCaseEntryView(
     Guid Id, string Kind, string Title, string? Body, string? IndicatorKind, Guid? InvestigationId,
-    string? Verdict, string? Sha256, long? SizeBytes, string? Url, DateTimeOffset CreatedAt);
+    string? Verdict, string? Sha256, long? SizeBytes, string? Url, DateTimeOffset CreatedAt, string? Grade = null);
 
 public sealed record ThreatCaseLinkView(Guid HypothesisId, Guid EntryId, bool Supports);
 

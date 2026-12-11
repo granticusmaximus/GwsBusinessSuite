@@ -60,6 +60,9 @@
     gap: var(--gws-step-2);
 }
 
+/* The button keeps its label on one line beside a long question (Mac window check 11-12-26). */
+.intel-question-form .btn { flex: none; white-space: nowrap; }
+
 @container gws-main (max-width: 640px) {
     .intel-question-form { flex-direction: column; }
 }

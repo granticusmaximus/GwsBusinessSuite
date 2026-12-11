@@ -79,6 +79,13 @@ public static partial class ThreatCaseStix
                     break;
             }
             if (item["type"]!.GetValue<string>() == "note") item["object_refs"] = new JsonArray(reportId);
+            // The Admiralty grade (unit 15): STIX confidence on objects that carry one, plus a label.
+            if (entry.Grade is { } grade && item["type"]!.GetValue<string>() is not ("file" or "url"))
+            {
+                if (AdmiraltyGrade.StixConfidence(grade) is { } confidence) item["confidence"] = confidence;
+                item["labels"] = item["labels"] is JsonArray labels ? labels : new JsonArray();
+                ((JsonArray)item["labels"]!).Add("admiralty:" + grade);
+            }
             entryRefs[entry.Id] = item["id"]!.GetValue<string>();
             objects.Add(item);
             refs.Add(item["id"]!.GetValue<string>());

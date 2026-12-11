@@ -3,7 +3,7 @@
 // coloured by kind through CSS classes (IntelAtlas.razor.css), so both themes apply. Clicking a
 // pin tells .NET which entity was picked.
 
-export function render(container, dotNetRef, pinsJson, focusId) {
+export function render(container, dotNetRef, pinsJson, focusId, areasJson) {
     if (!window.L) {
         container.textContent = 'The map library failed to load.';
         return;
@@ -24,6 +24,17 @@ export function render(container, dotNetRef, pinsJson, focusId) {
     }
 
     const points = [];
+    // Overwatch's watched areas (11-12-26): a rectangle each; a click opens it framed in Overwatch,
+    // which has to full-load (its CSP), so this is a real navigation.
+    for (const area of JSON.parse(areasJson || '[]')) {
+        const box = [[area.south, area.west], [area.north, area.east]];
+        const rect = window.L.rectangle(box, { className: 'intel-area', weight: 2 }).addTo(container.__intelLayer);
+        const tip = document.createElement('span');
+        tip.textContent = `${area.name} · watched area`;
+        rect.bindTooltip(tip);
+        rect.on('click', () => { window.location.href = `admin/osint?area=${encodeURIComponent(area.id)}`; });
+        points.push(box[0], box[1]);
+    }
     for (const pin of pins) {
         const focused = pin.id === focusId;
         const marker = window.L.circleMarker([pin.lat, pin.lon], {

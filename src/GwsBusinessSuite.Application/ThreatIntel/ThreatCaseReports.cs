@@ -58,6 +58,7 @@ public static class ThreatCaseReports
                 indicatorKind = e.IndicatorKind,
                 detail = Show(e.Body),
                 verdict = e.Verdict,
+                grade = e.Grade,
                 sha256 = e.Sha256,
                 added = e.CreatedAt,
             }),

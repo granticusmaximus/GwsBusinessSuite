@@ -248,6 +248,38 @@ public sealed class ThreatCaseTests : IAsyncLifetime
         (await ledger.ListAsync("someone-else")).Should().BeEmpty();
     }
 
+    [Fact]
+    public async Task Grades_AreOwnerOnly_ValidatedAndCleared_AndImportOpensACase()
+    {
+        var c = await _service.CreateAsync("Graded", null, "grant");
+        var note = await _service.AddNoteAsync(c.Id, "Tip from a contact", null, "grant");
+        var hypothesis = await _service.AddHypothesisAsync(c.Id, "It's a botnet", "grant");
+
+        (await _service.SetGradeAsync(c.Id, note!.Id, "b2", "grant")).Should().BeTrue();
+        (await _service.GetAsync(c.Id, "grant"))!.Entries.Single(e => e.Id == note.Id).Grade.Should().Be("B2");
+        (await _service.SetGradeAsync(c.Id, note.Id, "G7", "grant")).Should().BeFalse("not an Admiralty grade");
+        (await _service.SetGradeAsync(c.Id, note.Id, "A1", "someone-else")).Should().BeFalse("only the owner grades");
+        (await _service.SetGradeAsync(c.Id, hypothesis!.Id, "A1", "grant")).Should().BeFalse("hypotheses are judged, not graded");
+        (await _service.SetGradeAsync(c.Id, note.Id, null, "grant")).Should().BeTrue();
+        (await _service.GetAsync(c.Id, "grant"))!.Entries.Single(e => e.Id == note.Id).Grade.Should().BeNull();
+
+        const string bundle = """
+            {"type":"bundle","id":"bundle--1","objects":[
+              {"type":"report","name":"From MISP","description":"Shared"},
+              {"type":"indicator","name":"C2","pattern":"[ipv4-addr:value = '203.0.113.9']","pattern_type":"stix"},
+              {"type":"note","abstract":"Context","content":"Seen twice"}]}
+            """;
+        var imported = await _service.ImportStixAsync(bundle, "grant");
+        imported.Should().NotBeNull();
+        imported!.Indicators.Should().Be(1);
+        imported.Notes.Should().Be(1);
+        var opened = (await _service.GetAsync(imported.Case.Id, "grant"))!;
+        opened.Case.Title.Should().Be("From MISP");
+        opened.Entries.Should().Contain(e => e.Kind == "indicator" && e.Title == "203.0.113.9" && e.IndicatorKind == "IpAddress");
+        (await _service.GetAsync(imported.Case.Id, "someone-else")).Should().BeNull();
+        (await _service.ImportStixAsync("not a bundle", "grant")).Should().BeNull();
+    }
+
     private sealed class Factory(SqliteConnection connection) : IDbContextFactory<ApplicationDbContext>
     {
         public ApplicationDbContext CreateDbContext() => new(new DbContextOptionsBuilder<ApplicationDbContext>().UseSqlite(connection).Options);

@@ -506,6 +506,7 @@ window.tacticalGlobe = (function () {
                 return item && item.emergency && String(item.emergency).trim() ? macStyle('airplane.circle.fill', 'Red', true) : macStyle('airplane', 'Cyan');
             case 'setShips':
                 if (item && item.sanctioned) return macStyle('exclamationmark.octagon.fill', 'Red', true);
+                if (item && item.dark) return macStyle('wifi.slash', 'Gray', true);
                 switch (type) {
                     case 'sailing': case 'pleasure craft': return macStyle('sailboat.fill', 'Orange');
                     case 'cargo': case 'tanker': return macStyle('shippingbox.fill', 'Orange');
@@ -2752,7 +2753,7 @@ window.tacticalGlobe = (function () {
             const pin = macPin('setShips', ship, { callout: null });
             billboards.add({
                 position: position, image: pin.image, width: pin.width, height: pin.height, color: pin.color,
-                rotation: hasHeading && !ship.sanctioned ? -Cesium.Math.toRadians(Number(ship.heading)) : 0, alignedAxis: Cesium.Cartesian3.ZERO,
+                rotation: hasHeading && !ship.sanctioned && !ship.dark ? -Cesium.Math.toRadians(Number(ship.heading)) : 0, alignedAxis: Cesium.Cartesian3.ZERO,
                 disableDepthTestDistance: 0
             });
             // A name matching a sanctioned vessel (04-12-26) is labelled with the list it's on.
@@ -2761,6 +2762,14 @@ window.tacticalGlobe = (function () {
                     position: position, text: (ship.name || 'VESSEL') + ' \u00b7 ' + ship.sanctioned,
                     font: '600 12px system-ui, sans-serif', fillColor: Cesium.Color.WHITE,
                     showBackground: true, backgroundColor: Cesium.Color.fromCssColorString('#b42318').withAlpha(0.9),
+                    pixelOffset: new Cesium.Cartesian2(0, -24), disableDepthTestDistance: Number.POSITIVE_INFINITY
+                });
+            } else if (ship.dark) {
+                // Heard under way, then silent while we kept listening (11-12-26): its last known spot.
+                labels.add({
+                    position: position, text: (ship.name || 'VESSEL') + ' \u00b7 ' + ship.dark,
+                    font: '600 12px system-ui, sans-serif', fillColor: Cesium.Color.WHITE,
+                    showBackground: true, backgroundColor: Cesium.Color.fromCssColorString('#44403c').withAlpha(0.9),
                     pixelOffset: new Cesium.Cartesian2(0, -24), disableDepthTestDistance: Number.POSITIVE_INFINITY
                 });
             }

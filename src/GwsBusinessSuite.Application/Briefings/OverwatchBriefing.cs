@@ -101,6 +101,27 @@ public static partial class OverwatchBriefing
         return facts with { Facts = combined };
     }
 
+    // Unit 16 (11-12-26): what the newer layers say about the area: country-wide internet outages and
+    // censorship (IODA, OONI) whose country centre is in view, and ships that went silent under way.
+    public static BriefingFacts AddNetworkAndDarkShips(BriefingFacts facts, BoundingBox bounds,
+        IEnumerable<HazardFeature> internet, IEnumerable<DarkShip> darkShips)
+    {
+        var combined = facts.Facts.ToList();
+        void Add(string kind, string text, double latitude, double longitude) =>
+            combined.Add(new BriefingFact(combined.Count + 1, kind, text, latitude, longitude));
+        foreach (var item in internet.Where(i => bounds.Contains(i.Latitude, i.Longitude))
+                     .OrderByDescending(i => i.Severity == "major").ThenBy(i => i.Id, StringComparer.Ordinal).Take(MaxLiveSensors))
+            Add(item.Id.StartsWith("ooni-", StringComparison.Ordinal) ? "censorship" : "internet-outage", $"{item.Title}: {item.Detail}", item.Latitude, item.Longitude);
+        foreach (var dark in darkShips.Where(d => bounds.Contains(d.Ship.Latitude, d.Ship.Longitude)).Take(MaxLiveSensors))
+        {
+            var name = string.IsNullOrWhiteSpace(dark.Ship.Name) ? dark.Ship.Mmsi.ToString(CultureInfo.InvariantCulture) : dark.Ship.Name;
+            Add("dark-vessel", string.Create(CultureInfo.InvariantCulture,
+                $"AIS went silent: {name} was under way at {dark.Ship.SpeedKnots:0} kt and hasn't reported for {Math.Floor(dark.Silent.TotalHours):0} h (last at {dark.Ship.SeenAt.ToLocalGwsDateTime()}); a gap or out of receiver range, not proof of anything."),
+                dark.Ship.Latitude, dark.Ship.Longitude);
+        }
+        return facts with { Facts = combined };
+    }
+
     private static void AddCommon(FactList builder, DateTimeOffset at, IEnumerable<WeatherAlert> alerts,
         IEnumerable<HazardFeature> hazards, IEnumerable<OverwatchCameraWatchState> cameras)
     {

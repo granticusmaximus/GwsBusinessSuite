@@ -650,7 +650,7 @@
                     <form class="threat-intel-search" @onsubmit="InvestigateAsync">
                         <input class="form-control threat-intel-omnibox" placeholder="IP, domain, URL, email, hash, CVE, ASN, IP range or crypto address"
                                aria-label="Indicator to investigate" aria-describedby="ti-detected"
-                               value="@_investigateTarget" @oninput="e => _investigateTarget = e.Value?.ToString() ?? string.Empty" />
+                               @bind="_investigateTarget" @bind:event="oninput" />
                         <span id="ti-detected" class="threat-intel-kind @(DetectedKind is null ? "is-unknown" : "")" aria-live="polite">
                             @(string.IsNullOrWhiteSpace(_investigateTarget) ? "Any indicator" : DetectedKind ?? "Not recognised")
                         </span>

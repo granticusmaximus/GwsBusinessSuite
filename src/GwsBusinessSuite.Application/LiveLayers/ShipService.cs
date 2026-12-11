@@ -8,9 +8,12 @@ using Microsoft.Extensions.Logging;
 namespace GwsBusinessSuite.Application.LiveLayers;
 
 public sealed record Ship(long Mmsi, string Name, double Latitude, double Longitude, double? SpeedKnots,
-    double? CourseDegrees, double? HeadingDegrees, string? ShipType, string? Destination, DateTimeOffset SeenAt);
+    double? CourseDegrees, double? HeadingDegrees, string? ShipType, string? Destination, DateTimeOffset SeenAt, long? Imo = null);
 
-public sealed record ShipResult(IReadOnlyList<Ship> Ships, string? Note);
+// Dark: a ship heard moving here that has since gone quiet while we kept listening (unit 17).
+public sealed record ShipResult(IReadOnlyList<Ship> Ships, string? Note, IReadOnlyList<DarkShip>? Dark = null);
+
+public sealed record DarkShip(Ship Ship, TimeSpan Silent);
 
 // Live ships for the Overwatch globe. Key-less by default (13-11-26): Finland's open AIS (Fintraffic
 // Digitraffic, CC BY 4.0) covers the Baltic, read as a snapshot at most once a minute. With
@@ -31,7 +34,8 @@ public sealed class ShipService(string? apiKey, ILogger<ShipService> logger, Tim
     private readonly SemaphoreSlim _openAisGate = new(1, 1);
     private IReadOnlyList<Ship> _openAisShips = [];
     private DateTimeOffset _openAisAt = DateTimeOffset.MinValue;
-    private IReadOnlyDictionary<long, (string? Name, string? Type, string? Destination)> _openAisVessels = new Dictionary<long, (string?, string?, string?)>();
+    private IReadOnlyList<Ship> _openAisRecent = [];
+    private IReadOnlyDictionary<long, (string? Name, string? Type, string? Destination, long? Imo)> _openAisVessels = new Dictionary<long, (string?, string?, string?, long?)>();
     private DateTimeOffset _openAisVesselsAt = DateTimeOffset.MinValue;
 
     private const string StreamUrl = "wss://stream.aisstream.io/v0/stream";
@@ -40,13 +44,19 @@ public sealed class ShipService(string? apiKey, ILogger<ShipService> logger, Tim
     public const int MaxAreas = 4;
     private static readonly TimeSpan AreaIdle = TimeSpan.FromMinutes(5);
     private static readonly TimeSpan ShipStale = TimeSpan.FromMinutes(30);
+    // A moving ship reports every few seconds and an anchored one every few minutes, so an hour of
+    // silence from one last seen under way is a gap; after a day it's simply gone.
+    public static readonly TimeSpan DarkAfter = TimeSpan.FromHours(1);
+    public static readonly TimeSpan DarkWindow = TimeSpan.FromHours(24);
+    public const double DarkMinKnots = 3;
+    public const int MaxDark = 50;
     private static readonly TimeSpan FirstDataWait = TimeSpan.FromSeconds(6);
     private static readonly TimeSpan ReconnectDelay = TimeSpan.FromSeconds(15);
 
     private readonly ConcurrentDictionary<long, Ship> _ships = new();
     // Static data (name, type, destination) can arrive before or after a position.
-    private readonly ConcurrentDictionary<long, (string? Name, string? Type, string? Destination)> _details = new();
-    private readonly Dictionary<string, (BoundingBox Box, DateTimeOffset LastAsked)> _areas = [];
+    private readonly ConcurrentDictionary<long, (string? Name, string? Type, string? Destination, long? Imo)> _details = new();
+    private readonly Dictionary<string, (BoundingBox Box, DateTimeOffset LastAsked, DateTimeOffset Since)> _areas = [];
     private readonly Lock _gate = new();
     private CancellationTokenSource? _runCts;
     private TaskCompletionSource _subscriptionChanged = NewSignal();
@@ -72,7 +82,7 @@ public sealed class ShipService(string? apiKey, ILogger<ShipService> logger, Tim
         string? note = ships.Count == 0
             ? _connectionProblem ?? "No ships reporting here yet (positions arrive over the next few minutes)."
             : null;
-        return new ShipResult(ships, note);
+        return new ShipResult(ships, note, DarkIn(bounds));
     }
 
     // Without a key: Finland's open AIS, for the Baltic only.
@@ -100,7 +110,8 @@ public sealed class ShipService(string? apiKey, ILogger<ShipService> logger, Tim
             {
                 try
                 {
-                    _openAisShips = ParseOpenAisLocations(await openAis.GetStringAsync(OpenAisLocations, ct), _openAisVessels, now - ShipStale);
+                    _openAisRecent = ParseOpenAisLocations(await openAis.GetStringAsync(OpenAisLocations, ct), _openAisVessels, now - DarkWindow);
+                    _openAisShips = _openAisRecent.Where(ship => ship.SeenAt >= now - ShipStale).ToList();
                     _openAisAt = now;
                 }
                 catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException && !ct.IsCancellationRequested)
@@ -114,8 +125,35 @@ public sealed class ShipService(string? apiKey, ILogger<ShipService> logger, Tim
         var ships = _openAisShips.Where(ship => ship.Latitude <= bounds.North && ship.Latitude >= bounds.South
                 && ship.Longitude <= bounds.East && ship.Longitude >= bounds.West)
             .OrderByDescending(ship => ship.SeenAt).Take(MaxShips).ToList();
-        return new ShipResult(ships, ships.Count == 0 ? "No ships reporting here in Finland's open AIS." : null);
+        // Finland's receivers cover these waters all the time, so anyone's silence there counts.
+        var dark = FindDark(_openAisRecent.Where(ship => Inside(bounds, ship)), timeProvider.GetUtcNow(), _ => DateTimeOffset.MinValue);
+        return new ShipResult(ships, ships.Count == 0 ? "No ships reporting here in Finland's open AIS." : null, dark);
     }
+
+    // Ships last heard under way (DarkMinKnots or faster) that have been silent DarkAfter to
+    // DarkWindow, counted only where we have been listening since before their last report: with
+    // aisstream we only hear the areas someone is looking at, and silence from an area nobody
+    // asked about means nothing. Out of a receiver's range looks the same, so it's a lead.
+    public static IReadOnlyList<DarkShip> FindDark(IEnumerable<Ship> ships, DateTimeOffset now, Func<Ship, DateTimeOffset?> listeningSince) =>
+        ships.Where(ship => ship.SpeedKnots >= DarkMinKnots
+                && now - ship.SeenAt >= DarkAfter && now - ship.SeenAt <= DarkWindow
+                && listeningSince(ship) is { } since && since <= ship.SeenAt)
+            .OrderBy(ship => ship.SeenAt).ThenBy(ship => ship.Mmsi)
+            .Take(MaxDark)
+            .Select(ship => new DarkShip(ship, now - ship.SeenAt))
+            .ToList();
+
+    // Dark ships inside the box, from the aisstream store.
+    public IReadOnlyList<DarkShip> DarkIn(BoundingBox bounds)
+    {
+        List<(BoundingBox Box, DateTimeOffset Since)> areas;
+        lock (_gate) areas = _areas.Values.Select(area => (area.Box, area.Since)).ToList();
+        return FindDark(_ships.Values.Where(ship => Inside(bounds, ship)), timeProvider.GetUtcNow(),
+            ship => areas.Where(area => Inside(area.Box, ship)).Select(area => (DateTimeOffset?)area.Since).Min());
+    }
+
+    private static bool Inside(BoundingBox box, Ship ship) =>
+        ship.Latitude <= box.North && ship.Latitude >= box.South && ship.Longitude <= box.East && ship.Longitude >= box.West;
 
     private static bool Overlaps(BoundingBox a, BoundingBox b) =>
         a.South <= b.North && a.North >= b.South && a.West <= b.East && a.East >= b.West;
@@ -124,7 +162,7 @@ public sealed class ShipService(string? apiKey, ILogger<ShipService> logger, Tim
     // "properties":{"sog","cog","heading","timestampExternal"(ms)}}]}. 102.3 knots, 360° course and
     // 511° heading mean "not available".
     public static IReadOnlyList<Ship> ParseOpenAisLocations(string json,
-        IReadOnlyDictionary<long, (string? Name, string? Type, string? Destination)> vessels, DateTimeOffset notBefore)
+        IReadOnlyDictionary<long, (string? Name, string? Type, string? Destination, long? Imo)> vessels, DateTimeOffset notBefore)
     {
         var ships = new List<Ship>();
         using var doc = JsonDocument.Parse(json);
@@ -143,21 +181,22 @@ public sealed class ShipService(string? apiKey, ILogger<ShipService> logger, Tim
                 Num(props, "sog") is { } sog and < 102.2 ? sog : null,
                 Num(props, "cog") is { } cog and < 360 ? cog : null,
                 Num(props, "heading") is { } heading and < 360 ? heading : null,
-                details.Type, details.Destination, seen));
+                details.Type, details.Destination, seen, details.Imo));
         }
         return ships;
     }
 
-    // Digitraffic /api/ais/v1/vessels: [{"mmsi","name","shipType","destination"}].
-    public static IReadOnlyDictionary<long, (string? Name, string? Type, string? Destination)> ParseOpenAisVessels(string json)
+    // Digitraffic /api/ais/v1/vessels: [{"mmsi","imo","name","shipType","destination"}].
+    public static IReadOnlyDictionary<long, (string? Name, string? Type, string? Destination, long? Imo)> ParseOpenAisVessels(string json)
     {
-        var vessels = new Dictionary<long, (string?, string?, string?)>();
+        var vessels = new Dictionary<long, (string?, string?, string?, long?)>();
         using var doc = JsonDocument.Parse(json);
         if (doc.RootElement.ValueKind != JsonValueKind.Array) return vessels;
         foreach (var vessel in doc.RootElement.EnumerateArray())
         {
             if (Num(vessel, "mmsi") is not { } mmsi) continue;
-            vessels[(long)mmsi] = (Clean(Str(vessel, "name")), Num(vessel, "shipType") is { } type ? ShipTypeName((int)type) : null, Clean(Str(vessel, "destination")));
+            vessels[(long)mmsi] = (Clean(Str(vessel, "name")), Num(vessel, "shipType") is { } type ? ShipTypeName((int)type) : null, Clean(Str(vessel, "destination")),
+                Num(vessel, "imo") is { } imo and >= 1_000_000 and <= 9_999_999 ? (long)imo : null);
         }
         return vessels;
     }
@@ -172,8 +211,8 @@ public sealed class ShipService(string? apiKey, ILogger<ShipService> logger, Tim
         var now = timeProvider.GetUtcNow();
         lock (_gate)
         {
-            var isNew = !_areas.ContainsKey(key);
-            _areas[key] = (box, now);
+            var isNew = !_areas.TryGetValue(key, out var existing);
+            _areas[key] = (box, now, isNew ? now : existing.Since);
             var changed = isNew;
             foreach (var stale in _areas.Where(area => now - area.Value.LastAsked > AreaIdle).Select(area => area.Key).ToList())
                 changed |= _areas.Remove(stale);
@@ -357,12 +396,12 @@ public sealed class ShipService(string? apiKey, ILogger<ShipService> logger, Tim
 
         if (parsed.IsStatic)
         {
-            _details[parsed.Mmsi] = (parsed.Name, parsed.ShipType, parsed.Destination);
+            _details[parsed.Mmsi] = (parsed.Name, parsed.ShipType, parsed.Destination, parsed.Imo);
             if (_ships.TryGetValue(parsed.Mmsi, out var known))
                 _ships[parsed.Mmsi] = known with
                 {
                     Name = string.IsNullOrWhiteSpace(parsed.Name) ? known.Name : parsed.Name,
-                    ShipType = parsed.ShipType, Destination = parsed.Destination
+                    ShipType = parsed.ShipType, Destination = parsed.Destination, Imo = parsed.Imo ?? known.Imo
                 };
             return;
         }
@@ -372,19 +411,22 @@ public sealed class ShipService(string? apiKey, ILogger<ShipService> logger, Tim
             : !string.IsNullOrWhiteSpace(parsed.Name) ? parsed.Name
             : parsed.Mmsi.ToString(System.Globalization.CultureInfo.InvariantCulture);
         _ships[parsed.Mmsi] = new Ship(parsed.Mmsi, name, lat, lon, parsed.SpeedKnots, parsed.CourseDegrees,
-            parsed.HeadingDegrees, details.Type, details.Destination, timeProvider.GetUtcNow());
+            parsed.HeadingDegrees, details.Type, details.Destination, timeProvider.GetUtcNow(), details.Imo);
 
-        // Bound the store: drop ships nobody has heard from in a while.
+        // Bound the store: drop ships nobody has heard from in a day (kept that long to spot dark
+        // ones), then the longest-silent if it's still too big.
         if (_ships.Count > 20_000)
         {
-            var cutoff = timeProvider.GetUtcNow() - ShipStale;
+            var cutoff = timeProvider.GetUtcNow() - DarkWindow;
             foreach (var stale in _ships.Where(ship => ship.Value.SeenAt < cutoff).Select(ship => ship.Key).ToList())
                 _ships.TryRemove(stale, out _);
+            foreach (var oldest in _ships.OrderBy(ship => ship.Value.SeenAt).Take(Math.Max(0, _ships.Count - 15_000)).Select(ship => ship.Key).ToList())
+                _ships.TryRemove(oldest, out _);
         }
     }
 
     public sealed record AisMessage(long Mmsi, bool IsStatic, string? Name, double? Latitude, double? Longitude,
-        double? SpeedKnots, double? CourseDegrees, double? HeadingDegrees, string? ShipType, string? Destination);
+        double? SpeedKnots, double? CourseDegrees, double? HeadingDegrees, string? ShipType, string? Destination, long? Imo = null);
 
     // aisstream message: { MessageType, MetaData: { MMSI, ShipName, latitude, longitude }, Message: { <MessageType>: {...} } }.
     public static AisMessage? ParseMessage(string json)
@@ -406,7 +448,7 @@ public sealed class ShipService(string? apiKey, ILogger<ShipService> logger, Tim
             if (body is not { } s) return null;
             var shipType = Num(s, "Type") is { } code ? ShipTypeName((int)code) : null;
             return new AisMessage((long)id, true, Clean(Str(s, "Name")) ?? metaName, null, null, null, null, null,
-                shipType, Clean(Str(s, "Destination")));
+                shipType, Clean(Str(s, "Destination")), Num(s, "ImoNumber") is { } imo and >= 1_000_000 and <= 9_999_999 ? (long)imo : null);
         }
         if (type is not ("PositionReport" or "StandardClassBPositionReport") || body is not { } p) return null;
 

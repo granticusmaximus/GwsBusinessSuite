@@ -15,6 +15,11 @@ public interface ISanctionsService
     // Vessels on the lists (OFAC type "vessel", UK designation type "Ship"), keyed by VesselKey of
     // each name and alias, for Overwatch's ships layer (04-12-26). The first call loads the lists.
     Task<IReadOnlyDictionary<string, SanctionsMatch>> ListedVesselsAsync(CancellationToken cancellationToken = default);
+
+    // Listed vessels by IMO number (OFAC remarks "IMO 9116412", the UK list's "IMO number"), the
+    // ship's permanent hull number (11-12-26, intelligence unit 17). An IMO match names the ship
+    // itself; a name match is only a lead, since names repeat and get changed.
+    Task<IReadOnlyDictionary<long, SanctionsMatch>> ListedVesselImosAsync(CancellationToken cancellationToken = default);
 }
 
 public sealed record SanctionsMatch(string List, string Name, string? Type, string? Programme, string? Reference, string Url, bool ExactName);

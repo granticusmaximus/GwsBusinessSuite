@@ -283,6 +283,8 @@ public sealed class IntelligenceGraphTests : IAsyncDisposable
         public Task<IReadOnlyList<SanctionsMatch>> FindAddressAsync(string address, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<SanctionsMatch>>([]);
         public Task<IReadOnlyDictionary<string, SanctionsMatch>> ListedVesselsAsync(CancellationToken cancellationToken = default) =>
             Task.FromResult<IReadOnlyDictionary<string, SanctionsMatch>>(new Dictionary<string, SanctionsMatch>());
+        public Task<IReadOnlyDictionary<long, SanctionsMatch>> ListedVesselImosAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyDictionary<long, SanctionsMatch>>(new Dictionary<long, SanctionsMatch>());
     }
 
     private sealed class NoOrganisations : IOrganisationIntelService

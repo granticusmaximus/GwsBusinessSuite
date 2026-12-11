@@ -925,16 +925,18 @@ app.MapGet("/admin/threat-intel/cases/{caseId:guid}/report.{format}", async (
     CancellationToken cancellationToken) =>
 {
     var username = httpContext.User.Identity?.Name ?? string.Empty;
-    if (format is not ("pdf" or "csv" or "json" or "stix")) return Results.NotFound();
+    if (format is not ("pdf" or "csv" or "json" or "stix" or "intsum")) return Results.NotFound();
     var detail = await cases.GetAsync(caseId, username, cancellationToken);
     if (detail is null) return Results.NotFound();
     var mask = masked ?? true;
-    var name = GwsBusinessSuite.Application.ThreatIntel.ThreatCaseReports.FileName(detail.Case, format == "stix" ? "stix.json" : format);
+    var name = GwsBusinessSuite.Application.ThreatIntel.ThreatCaseReports.FileName(detail.Case, format switch { "stix" => "stix.json", "intsum" => "intsum.md", _ => format });
     return format switch
     {
         "pdf" => Results.File(GwsBusinessSuite.Infrastructure.Services.ThreatCasePdf.Render(detail, mask, username, timeProvider.GetUtcNow()), "application/pdf", name),
         // STIX 2.1 (11-12-26) is always unmasked: it's for MISP, OpenCTI or a SIEM to act on.
         "stix" => Results.File(System.Text.Encoding.UTF8.GetBytes(GwsBusinessSuite.Application.ThreatIntel.ThreatCaseStix.Export(detail, username, timeProvider.GetUtcNow())), GwsBusinessSuite.Application.ThreatIntel.ThreatCaseStix.ContentType, name),
+        // The intelligence summary (11-12-26): masked or not as the box says.
+        "intsum" => Results.File(System.Text.Encoding.UTF8.GetBytes(GwsBusinessSuite.Application.ThreatIntel.ThreatCaseIntsum.Build(detail, username, timeProvider.GetUtcNow(), mask)), "text/markdown; charset=utf-8", name),
         "csv" => Results.File(System.Text.Encoding.UTF8.GetPreamble().Concat(System.Text.Encoding.UTF8.GetBytes(GwsBusinessSuite.Application.ThreatIntel.ThreatCaseReports.Csv(detail, mask))).ToArray(), "text/csv", name),
         _ => Results.File(System.Text.Encoding.UTF8.GetBytes(GwsBusinessSuite.Application.ThreatIntel.ThreatCaseReports.Json(detail, mask)), "application/json", name),
     };

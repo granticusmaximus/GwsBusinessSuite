@@ -51,7 +51,8 @@ public sealed class OverwatchBriefingService(
     IOptions<ContentStudioOptions>? contentStudioOptions = null,
     IOllamaService? ollama = null,
     AircraftService? aircraftService = null,
-    ShipService? shipService = null)
+    ShipService? shipService = null,
+    InternetOutageService? internet = null)
 {
     public const int MaxConvergences = 2;
 
@@ -103,6 +104,13 @@ public sealed class OverwatchBriefingService(
         var facts = AddWorldNews(OverwatchBriefing.ForArea(scope, now, incidentList, alertList, hazardList, cameras), bounds);
         facts = OverwatchBriefing.AddSensorContext(facts, bounds,
             aircraftTask.Result.Aircraft, shipsTask.Result.Ships, aircraftTask.Result.Note, shipsTask.Result.Note);
+        if (internet is not null)
+        {
+            var outages = await Safely(() => internet.GetAsync(ct), [], "internet outages");
+            var censorship = await Safely(() => internet.GetCensorshipAsync(ct), [], "censorship");
+            facts = OverwatchBriefing.AddNetworkAndDarkShips(facts, bounds, [.. outages, .. censorship], shipsTask.Result.Dark ?? []);
+        }
+        else facts = OverwatchBriefing.AddNetworkAndDarkShips(facts, bounds, [], shipsTask.Result.Dark ?? []);
         return convergence is null ? facts : AddConvergence(facts, await Safely(() => convergence.GetAsync(bounds, ct), [], "convergence"));
     }
 

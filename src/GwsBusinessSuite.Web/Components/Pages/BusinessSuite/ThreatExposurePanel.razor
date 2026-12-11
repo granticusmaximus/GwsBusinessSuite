@@ -94,9 +94,9 @@
                 </p>
                 <form class="d-flex flex-wrap gap-2 mb-3" @onsubmit="AddAssetAsync">
                     <input class="form-control form-control-sm threat-exposure-input" placeholder="grantwatson.dev or a server IP" aria-label="Domain or IP to watch"
-                           value="@_newAsset" @oninput="e => _newAsset = e.Value?.ToString() ?? string.Empty" />
+                           @bind="_newAsset" @bind:event="oninput" />
                     <input class="form-control form-control-sm threat-exposure-label" placeholder="Label (optional)" aria-label="Label"
-                           value="@_newAssetLabel" @oninput="e => _newAssetLabel = e.Value?.ToString() ?? string.Empty" />
+                           @bind="_newAssetLabel" @bind:event="oninput" />
                     <button type="submit" class="btn btn-sm btn-outline-primary" disabled="@string.IsNullOrWhiteSpace(_newAsset)">Watch</button>
                 </form>
                 @if (_assets.Count == 0)
@@ -134,7 +134,7 @@
                 <p class="small text-secondary">SPF, DKIM, DMARC, MTA-STS and TLS reporting for any mail domain. Watched domains are re-checked automatically.</p>
                 <form class="d-flex gap-2 mb-3" @onsubmit="CheckEmailAsync">
                     <input class="form-control form-control-sm" placeholder="gwsapp.net" aria-label="Mail domain to check"
-                           value="@_emailDomain" @oninput="e => _emailDomain = e.Value?.ToString() ?? string.Empty" />
+                           @bind="_emailDomain" @bind:event="oninput" />
                     <button type="submit" class="btn btn-sm btn-outline-primary" disabled="@(_emailChecking || string.IsNullOrWhiteSpace(_emailDomain))">
                         @(_emailChecking ? "Checking…" : "Check")
                     </button>
@@ -180,13 +180,13 @@
                 </p>
                 <form class="row g-2 mb-3" @onsubmit="AddStackItemAsync">
                     <div class="col-sm-6"><input class="form-control form-control-sm" placeholder="Name, e.g. Ollama" aria-label="Software name"
-                           value="@_stackName" @oninput="e => _stackName = e.Value?.ToString() ?? string.Empty" /></div>
+                           @bind="_stackName" @bind:event="oninput" /></div>
                     <div class="col-sm-6"><input class="form-control form-control-sm" placeholder="Keywords (comma-separated, optional)" aria-label="Search keywords"
-                           value="@_stackKeywords" @oninput="e => _stackKeywords = e.Value?.ToString() ?? string.Empty" /></div>
+                           @bind="_stackKeywords" @bind:event="oninput" /></div>
                     <div class="col-sm-5"><input class="form-control form-control-sm" placeholder="KEV vendor (optional)" aria-label="Vendor"
-                           value="@_stackVendor" @oninput="e => _stackVendor = e.Value?.ToString() ?? string.Empty" /></div>
+                           @bind="_stackVendor" @bind:event="oninput" /></div>
                     <div class="col-sm-5"><input class="form-control form-control-sm" placeholder="KEV product (optional)" aria-label="Product"
-                           value="@_stackProduct" @oninput="e => _stackProduct = e.Value?.ToString() ?? string.Empty" /></div>
+                           @bind="_stackProduct" @bind:event="oninput" /></div>
                     <div class="col-sm-2 d-grid"><button type="submit" class="btn btn-sm btn-outline-primary" disabled="@string.IsNullOrWhiteSpace(_stackName)">Add</button></div>
                 </form>
                 <div class="d-flex flex-wrap gap-1 mb-3">
@@ -232,7 +232,7 @@
                         </div>
                         <div class="d-flex flex-wrap gap-2 align-items-center">
                             <input class="form-control form-control-sm threat-exposure-input" type="email" placeholder="you@example.com" aria-label="Digest email address"
-                                   value="@_digestRecipient" @oninput="e => _digestRecipient = e.Value?.ToString() ?? string.Empty" />
+                                   @bind="_digestRecipient" @bind:event="oninput" />
                             <label class="small text-secondary" for="digest-hour">at</label>
                             <select id="digest-hour" class="form-select form-select-sm w-auto" value="@_digestHour" @onchange="e => _digestHour = int.TryParse(e.Value?.ToString(), out var h) ? h : 7">
                                 @for (var hour = 0; hour < 24; hour++)

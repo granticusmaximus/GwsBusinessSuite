@@ -26,7 +26,10 @@ public sealed partial class SanctionsService(
     private const int MaxResults = 25;
     private static readonly SemaphoreSlim LoadGate = new(1, 1);
 
-    internal sealed record Entry(string List, string Name, string[] Tokens, string? Type, string? Programme, string? Reference, string Url);
+    internal sealed record Entry(string List, string Name, string[] Tokens, string? Type, string? Programme, string? Reference, string Url)
+    {
+        public long? Imo { get; init; }
+    }
     internal sealed record Index(List<Entry> Entries, Dictionary<string, List<Entry>> Addresses);
 
     public async Task<IReadOnlyList<SanctionsMatch>> SearchAsync(string name, CancellationToken cancellationToken = default)
@@ -55,6 +58,43 @@ public sealed partial class SanctionsService(
         var vessels = VesselIndex(index.Entries);
         _vessels = (index, vessels);
         return vessels;
+    }
+
+    private (Index Source, IReadOnlyDictionary<long, SanctionsMatch> Imos)? _imos;
+
+    public async Task<IReadOnlyDictionary<long, SanctionsMatch>> ListedVesselImosAsync(CancellationToken cancellationToken = default)
+    {
+        var index = await LoadAsync(cancellationToken);
+        if (_imos is { } known && ReferenceEquals(known.Source, index)) return known.Imos;
+        var imos = VesselImoIndex(index.Entries);
+        _imos = (index, imos);
+        return imos;
+    }
+
+    internal static IReadOnlyDictionary<long, SanctionsMatch> VesselImoIndex(IEnumerable<Entry> entries)
+    {
+        var imos = new Dictionary<long, SanctionsMatch>();
+        foreach (var entry in entries)
+            if (entry.Imo is { } imo) imos.TryAdd(imo, ToMatch(entry, exact: true));
+        return imos;
+    }
+
+    // An IMO number is seven digits whose last is a check digit (weights 7..2 on the first six).
+    public static bool IsValidImo(long imo)
+    {
+        if (imo is < 1_000_000 or > 9_999_999) return false;
+        var digits = imo.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        var sum = 0;
+        for (var i = 0; i < 6; i++) sum += (digits[i] - '0') * (7 - i);
+        return sum % 10 == digits[6] - '0';
+    }
+
+    internal static long? ImoIn(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return null;
+        foreach (Match match in ImoPattern().Matches(text))
+            if (long.TryParse(match.Groups[1].Value, out var imo) && IsValidImo(imo)) return imo;
+        return null;
     }
 
     // An AIS name and a listed name compare as their words: upper case, no punctuation or accents.
@@ -176,7 +216,7 @@ public sealed partial class SanctionsService(
             if (row.Count < 4 || row[1] is "" or "-0-") continue;
             var entNum = row[0].Trim();
             data.Entries.Add(NewEntry("OFAC", row[1], Clean(row[2]) ?? "Entity", OfacProgrammes(row[3]), entNum,
-                $"https://sanctionssearch.ofac.treas.gov/Details.aspx?id={entNum}"));
+                $"https://sanctionssearch.ofac.treas.gov/Details.aspx?id={entNum}") with { Imo = row.Count > 11 ? ImoIn(row[11]) : null });
             if (row.Count > 11) AddAddresses(data, entNum, row[11]);
         }
         return data;
@@ -230,7 +270,7 @@ public sealed partial class SanctionsService(
             var name = string.Join(' ', parts);
             if (name.Length == 0) continue;
             data.Entries.Add(NewEntry("UK", name, Clean(Field("Designation Type")), Clean(Field("Regime Name")), Clean(Field("Unique ID")),
-                "https://www.gov.uk/government/publications/the-uk-sanctions-list"));
+                "https://www.gov.uk/government/publications/the-uk-sanctions-list") with { Imo = ImoIn("IMO " + Field("IMO number")) });
         }
         return data;
     }
@@ -304,4 +344,7 @@ public sealed partial class SanctionsService(
 
     [GeneratedRegex(@"Digital Currency Address - [A-Z0-9]{2,6} ([A-Za-z0-9]{20,100})")]
     private static partial Regex DigitalCurrencyAddress();
+
+    [GeneratedRegex(@"\bIMO\s*(?:number|no\.?)?\s*:?\s*(\d{7})\b", RegexOptions.IgnoreCase)]
+    private static partial Regex ImoPattern();
 }

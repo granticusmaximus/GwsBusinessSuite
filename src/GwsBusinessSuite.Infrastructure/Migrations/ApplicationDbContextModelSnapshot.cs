@@ -10617,6 +10617,9 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<int?>("Credibility")
+                        .HasColumnType("INTEGER");
+
                     b.Property<string>("IndicatorKind")
                         .HasColumnType("TEXT");
 
@@ -10625,6 +10628,9 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
 
                     b.Property<string>("Kind")
                         .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Reliability")
                         .HasColumnType("TEXT");
 
                     b.Property<string>("Sha256")

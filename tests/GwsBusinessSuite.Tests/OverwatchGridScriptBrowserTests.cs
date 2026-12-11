@@ -241,6 +241,38 @@ public sealed class OverwatchGridScriptBrowserTests(PlaywrightBrowserFixture fix
     private static readonly Lazy<string> HoloLand = new(() => File.ReadAllText(Path.Combine(
         Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../..")), "src/GwsBusinessSuite.Web/wwwroot/data/overwatch-land.json")));
 
+    // Intelligence units 13 and 17 (11-12-26): sanctioned and dark ships and OONI censorship reach the
+    // Mac app's Apple map with what it needs to say so (a callout, the "dark" flag, the OONI marker),
+    // and the Cesium globe the Mac runs when WebGL works draws them without an error.
+    [Fact]
+    public async Task MacApp_ShowsSanctionedAndDarkShipsAndCensorship_OnBothMaps()
+    {
+        const string ships = """
+            [{ id: 1, name: 'ADRIAN DARYA 1', lat: 36.1, lon: -5.3, heading: 90, type: 'tanker', imo: 9116412, sanctioned: 'OFAC SANCTIONS · IMO 9116412', dark: null, callout: 'ADRIAN DARYA 1 · OFAC SANCTIONS · IMO 9116412' },
+             { id: 2, name: 'NORTHERN STAR', lat: 36.2, lon: -5.2, heading: 45, type: 'cargo', imo: null, sanctioned: null, dark: 'AIS SILENT 3 H', callout: 'NORTHERN STAR · AIS SILENT 3 H' },
+             { id: 3, name: 'PLAIN', lat: 36.3, lon: -5.1, heading: 10, type: 'cargo', imo: null, sanctioned: null, dark: null, callout: null }]
+            """;
+        const string censorship = """
+            [{ id: 'ooni-RU', kind: 'internet', title: 'Censorship - Russia', detail: 'Russia blocked Telegram (since 20-03-26) · OONI', lat: 55.7, lon: 37.6, severity: 'moderate', url: 'https://explorer.ooni.org/findings/x' }]
+            """;
+
+        var (apple, appleErrors) = await OpenHarnessAsync(fixture.Browser, macApp: true);
+        await InitAsync(apple);
+        await apple.EvaluateAsync($"() => {{ window.tacticalGlobe.setShips('tg-viewport', {ships}); window.tacticalGlobe.setInternetOutages({censorship}); }}");
+        var sent = await apple.EvaluateAsync<string>("() => JSON.stringify(window.__nativeMessages.filter(m => m.operation === 'setShips' || m.operation === 'setInternetOutages'))");
+        sent.Should().Contain("\"dark\":\"AIS SILENT 3 H\"").And.Contain("\"callout\":\"ADRIAN DARYA 1 · OFAC SANCTIONS · IMO 9116412\"")
+            .And.Contain("\"callout\":\"NORTHERN STAR · AIS SILENT 3 H\"").And.Contain("Censorship - Russia");
+        appleErrors.Should().BeEmpty();
+        await apple.CloseAsync();
+
+        var (globe, globeErrors) = await OpenHarnessAsync(fixture.Browser, macApp: true, nativeMap: false);
+        await InitAsync(globe);
+        await globe.EvaluateAsync($"() => {{ window.tacticalGlobe.setShips('tg-viewport', {ships}); window.tacticalGlobe.setInternetOutages({censorship}); }}");
+        await globe.WaitForTimeoutAsync(300);
+        globeErrors.Should().BeEmpty("the globe draws flagged ships and censorship without an error");
+        await globe.CloseAsync();
+    }
+
     // 20-11-26 (Grant: Mac Overwatch identical in everything): where WebKit can link WebGL shaders, the
     // Mac app runs the same Cesium globe, not the Apple map.
     [Fact]
