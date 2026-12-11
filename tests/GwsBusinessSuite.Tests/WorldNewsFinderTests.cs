@@ -9,6 +9,28 @@ public sealed class WorldNewsFinderTests : IDisposable
     private readonly string _folder = Directory.CreateTempSubdirectory("wn-find-").FullName;
 
     [Fact]
+    public void WiderTerms_ShouldKeepAQuestionsKeyWords_AndDropOperators()
+    {
+        WorldNewsFinder.WiderTerms("what is happening with the steel tariffs this week?").Should().Be("steel tariffs");
+        WorldNewsFinder.WiderTerms("drone strikes country:Ukraine days:7").Should().Be("drone strikes");
+    }
+
+    [Theory]
+    [InlineData("steel tariffs", "Trump raises tariff on imported steel", true)]
+    [InlineData("steel tariffs", "THE ADAM AND EVE STORY", false)]
+    [InlineData("steel tariffs", "Steel prices soar", false)]
+    [InlineData("hack", "Hospital systems hacked overnight", true)]
+    [InlineData("CVE-2026-1234", "Patch for cve-2026-1234 released", true)]
+    [InlineData("port strike Savannah Georgia", "Dockworkers strike at the Savannah port", true)]
+    [InlineData("port strike Savannah Georgia", "Georgia lawmakers meet", false)]
+    public void Mentions_ShouldKeepOnlyResultsThatNameTheSearch(string terms, string title, bool expected) =>
+        WorldNewsFinder.Mentions(terms, title, null).Should().Be(expected);
+
+    [Fact]
+    public void Mentions_ShouldMatchAtWordStarts_NotInsideOtherWords() =>
+        WorldNewsFinder.Mentions("war", "Coach wins award").Should().BeFalse();
+
+    [Fact]
     public void Merge_ShouldRankBySimilarity_LiftedByMatchingReports_ThenWordOnlyStories()
     {
         var merged = WorldNewsFinder.Merge(

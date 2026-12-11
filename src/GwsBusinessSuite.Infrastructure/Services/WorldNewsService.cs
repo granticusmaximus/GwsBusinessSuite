@@ -94,7 +94,7 @@ public sealed partial class WorldNewsService : IDisposable
             // Wikipedia's Current events portal as an early signal (World News trust plan 1.19).
             ReadWikipediaCurrentEvents = configuration.GetValue("WorldNews:ReadWikipediaCurrentEvents", true),
             GdeltQueries = configuredGdelt is { Length: > 0 } ? configuredGdelt
-                : ["cyberattack OR ransomware", "earthquake OR flood OR wildfire", "ceasefire OR sanctions OR treaty", "central bank OR inflation OR tariff", "election OR parliament OR legislation OR diplomacy"],
+                : ["(cyberattack OR ransomware)", "(earthquake OR flood OR wildfire)", "(ceasefire OR sanctions OR treaty)", "(\"central bank\" OR inflation OR tariff)", "(election OR parliament OR legislation OR diplomacy)"],
             EmbedElsewhere = () => EmbedRelayActive(DateTimeOffset.UtcNow),
             FollowUpQueries = FollowUpSearches,
             AddedOutlets = () => Store.CustomFeeds(),

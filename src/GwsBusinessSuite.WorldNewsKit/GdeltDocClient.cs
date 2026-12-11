@@ -27,6 +27,19 @@ public sealed class GdeltDocClient(HttpClient http, TimeProvider time, Func<Time
 
     public bool IsCoolingDown => time.GetUtcNow() < _coolingUntil;
 
+    // GDELT refuses OR'd terms outside parentheses ("Queries containing OR'd terms must be
+    // surrounded by ()", as plain text with HTTP 200), and the refusal still uses a paced request.
+    // A query with OR and no parentheses is wrapped, and a several-word alternative quoted as a
+    // phrase: "central bank OR inflation" -> ("central bank" OR inflation) (10-12-26).
+    public static string Normalize(string query)
+    {
+        var text = query.Trim();
+        if (text.Contains('(') || !text.Split(' ', StringSplitOptions.RemoveEmptyEntries).Contains("OR")) return text;
+        var parts = text.Split(" OR ", StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(part => part.Contains(' ') && !part.Contains('"') ? $"\"{part}\"" : part);
+        return "(" + string.Join(" OR ", parts) + ")";
+    }
+
     // Articles GDELT has seen since `since` (at most a day back, 250 per call, newest first).
     public Task<GdeltResult> SearchAsync(string query, DateTimeOffset since, CancellationToken ct) =>
         SearchAsync(query, since, ct, MaxLookback, "datedesc", 250);
@@ -44,7 +57,7 @@ public sealed class GdeltDocClient(HttpClient http, TimeProvider time, Func<Time
             var now = time.GetUtcNow();
             var start = since < now - maxLookback ? now - maxLookback : since;
             var url = string.Create(CultureInfo.InvariantCulture,
-                $"{Url}?query={Uri.EscapeDataString(query)}&mode=artlist&maxrecords={Math.Clamp(maxRecords, 1, 250)}&format=json&sort={Uri.EscapeDataString(sort)}&startdatetime={start.UtcDateTime:yyyyMMddHHmmss}");
+                $"{Url}?query={Uri.EscapeDataString(Normalize(query))}&mode=artlist&maxrecords={Math.Clamp(maxRecords, 1, 250)}&format=json&sort={Uri.EscapeDataString(sort)}&startdatetime={start.UtcDateTime:yyyyMMddHHmmss}");
             using var response = await http.GetAsync(url, ct);
             _lastCall = time.GetUtcNow();
             if (response.StatusCode == HttpStatusCode.TooManyRequests)
@@ -54,7 +67,13 @@ public sealed class GdeltDocClient(HttpClient http, TimeProvider time, Func<Time
             }
             var body = await response.Content.ReadAsStringAsync(ct);
             if (!response.IsSuccessStatusCode) return new([], $"GDELT answered HTTP {(int)response.StatusCode}.");
-            // GDELT reports a bad query as plain text with HTTP 200.
+            // GDELT reports a bad query as plain text with HTTP 200, and asks for fewer requests the
+            // same way ("Please limit requests to one every 5 seconds"), not only with a 429.
+            if (body.Contains("limit requests", StringComparison.OrdinalIgnoreCase))
+            {
+                _coolingUntil = _lastCall + Cooldown;
+                return new([], "GDELT asked for fewer requests; it's paused for a while.");
+            }
             if (!body.TrimStart().StartsWith('{')) return new([], "GDELT: " + body.Trim()[..Math.Min(200, body.Trim().Length)]);
             return new(Parse(body), null);
         }

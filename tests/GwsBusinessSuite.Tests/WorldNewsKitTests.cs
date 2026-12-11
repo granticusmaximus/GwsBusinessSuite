@@ -128,6 +128,28 @@ public sealed class WorldNewsKitTests : IDisposable
     }
 
     [Fact]
+    public async Task Gdelt_ShouldPause_WhenTheSlowDownComesAsPlainTextWithOk()
+    {
+        var time = new ManualTime(Now);
+        var handler = new FakeHttp(_ => (HttpStatusCode.OK, "Please limit requests to one every 5 seconds or contact us."));
+        var client = new GdeltDocClient(new HttpClient(handler), time, (wait, _) => { time.Advance(wait); return Task.CompletedTask; });
+
+        (await client.SearchAsync("flood", Now, CancellationToken.None)).Note.Should().Contain("paused");
+        client.IsCoolingDown.Should().BeTrue();
+        (await client.SearchAsync("fire", Now, CancellationToken.None)).Note.Should().Contain("paused");
+        handler.Urls.Should().ContainSingle("nothing is sent while paused");
+    }
+
+    [Theory]
+    [InlineData("cyberattack OR ransomware", "(cyberattack OR ransomware)")]
+    [InlineData("central bank OR inflation OR tariff", "(\"central bank\" OR inflation OR tariff)")]
+    [InlineData("(drone OR missile) strike", "(drone OR missile) strike")]
+    [InlineData("\"port strike\" OR walkout", "(\"port strike\" OR walkout)")]
+    [InlineData("Oregon flood", "Oregon flood")]
+    public void Gdelt_ShouldWrapOrdTermsInParentheses(string query, string sent) =>
+        GdeltDocClient.Normalize(query).Should().Be(sent);
+
+    [Fact]
     public void Clusterer_ShouldGroupByMeaning_WithinTheWindow()
     {
         var flood = new[] { 1f, 0.1f, 0f };

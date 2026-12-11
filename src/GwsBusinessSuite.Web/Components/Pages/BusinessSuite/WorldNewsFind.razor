@@ -735,23 +735,27 @@ else if (_result is { } result && (_source == "all" || _source == "world"))
         _worldwideShown = 25;
         _showAllThreads = false;
         var token = _cts.Token;
+        // The other sources get the key words, and keep only results that name them (10-12-26).
+        var terms = WorldNewsFinder.WiderTerms(query);
         _ = Fill(async () => wider.Worldwide = await News.WorldwideAsync(query, _days, token),
             () => wider.Worldwide = new WorldwideResult([], "GDELT couldn't be reached just now."));
         _ = Fill(async () =>
         {
             if (!WebSearch.IsConfigured) { wider.Web = []; wider.WebNote = "Web search isn't set up on this server."; return; }
             // "!news" asks the search engine for its news category.
-            wider.Web = (await WebSearch.SearchAsync("!news " + query, 15, token)).Where(r => r.Url.StartsWith("http", StringComparison.Ordinal)).ToList();
+            wider.Web = (await WebSearch.SearchAsync("!news " + terms, 15, token))
+                .Where(r => r.Url.StartsWith("http", StringComparison.Ordinal) && WorldNewsFinder.Mentions(terms, r.Title, r.Content)).ToList();
         }, () => { wider.Web = []; wider.WebNote = "The web search didn't answer just now."; });
         _ = Fill(async () =>
         {
-            wider.Documents = await News.SearchReleasedDocumentsAsync(query, WebSearch, token);
+            wider.Documents = (await News.SearchReleasedDocumentsAsync(terms, WebSearch, token))
+                .Where(d => WorldNewsFinder.Mentions(terms, d.Title, d.Snippet)).ToList();
         }, () => { wider.Documents = []; wider.DocumentsNote = "The document search didn't answer just now."; });
-        _ = Fill(async () => wider.Archive = await Crawler.SearchAsync(query, 15, token),
+        _ = Fill(async () => wider.Archive = (await Crawler.SearchAsync(terms, 15, token)).Where(h => WorldNewsFinder.Mentions(terms, h.Title, h.Snippet)).ToList(),
             () => { wider.Archive = []; wider.ArchiveNote = "The Media Watch archive couldn't be searched just now."; });
-        _ = Fill(async () => wider.Bills = await Civic.SearchGeorgiaBillsAsync(query, token),
+        _ = Fill(async () => wider.Bills = (await Civic.SearchGeorgiaBillsAsync(terms, token)).Where(b => WorldNewsFinder.Mentions(terms, b.Label, b.Caption)).ToList(),
             () => { wider.Bills = []; wider.BillNote = "Georgia bills couldn't be searched just now."; });
-        _ = Fill(async () => wider.Meetings = await Civic.SearchMeetingDocumentsAsync(query, token),
+        _ = Fill(async () => wider.Meetings = await Civic.SearchMeetingDocumentsAsync(terms, token),
             () => { wider.Meetings = []; wider.MeetingNote = "Meeting papers couldn't be searched just now."; });
         if (IsCyberOnly || WorldNewsFinder.IsCyberQuery(query))
         {

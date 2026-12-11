@@ -158,6 +158,38 @@ public static partial class WorldNewsFinder
             : word.Count(char.IsLetterOrDigit) >= 4 && word.All(char.IsLetterOrDigit) ? word + "*" : word));
     }
 
+    // What the wider sources (documents, web, archive, civic records) are asked for (10-12-26):
+    // a question's key words, otherwise what was typed, without the operators (country:, days:).
+    // Handing them the whole question made the Internet Archive answer "what is happening with
+    // steel tariffs this week" with CIA reading-room files about Adam and Eve.
+    public static string WiderTerms(string query)
+    {
+        var parsed = ParsePrompt(query);
+        return parsed.SearchTerms.Length > 0 ? parsed.SearchTerms : parsed.Query;
+    }
+
+    // Whether a wider result is about the search: its title and summary name the search's key
+    // words (all of one or two, most of more). A word also matches its longer forms and a plural
+    // its singular (tariffs -> tariff, hack -> hacked). With no key words, everything passes.
+    public static bool Mentions(string terms, params string?[] texts)
+    {
+        var words = KeyWords(terms);
+        if (words.Count == 0) return true;
+        var text = string.Join(' ', texts.Where(t => !string.IsNullOrWhiteSpace(t)));
+        if (text.Length == 0) return false;
+        var found = words.Count(word => Regex.IsMatch(text, $@"(?<![\p{{L}}\p{{N}}]){Regex.Escape(word)}", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant));
+        return words.Count <= 2 ? found == words.Count : found >= (int)Math.Ceiling(words.Count * 0.6);
+    }
+
+    private static List<string> KeyWords(string terms) =>
+        GdeltToken().Matches(terms ?? string.Empty)
+            .SelectMany(m => m.Value.Trim('"').Split(' ', StringSplitOptions.RemoveEmptyEntries))
+            .Select(w => w.Trim('?', '!', '.', ',', ':', ';', '(', ')', '"', '\'', '*'))
+            .Where(w => Cve().IsMatch(w) || (w.Length >= 3 && w.Any(char.IsLetterOrDigit) && !PromptStopWords.Contains(w) && w is not ("AND" or "OR" or "NOT")))
+            .Select(w => w.Length > 4 && w.EndsWith("s", StringComparison.OrdinalIgnoreCase) && !w.EndsWith("ss", StringComparison.OrdinalIgnoreCase) ? w[..^1] : w)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
     // The words as GDELT's DOC API takes them: it refuses words under three letters and some
     // punctuation, so those are dropped; quoted phrases and OR are kept; a CVE id is quoted.
     public static string? GdeltQuery(string query)
