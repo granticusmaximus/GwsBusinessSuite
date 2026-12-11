@@ -1,0 +1,180 @@
+@using GwsBusinessSuite.Application.Intelligence
+@using GwsBusinessSuite.Application.AdminPortal
+@using GwsBusinessSuite.Domain.Entities
+@using System.Text.Json
+@implements IAsyncDisposable
+@inject IIntelGraphService Graph
+@inject ICurrentUserAccessor CurrentUserAccessor
+@inject IJSRuntime JS
+
+@* The Atlas (11-12-26, design-system/README.md "Intelligence"): map and time first. People and
+   organisations in your graph at their country's centre (places by name), layer toggles, a
+   floating card for the one you pick, and one timeline lane per standing question underneath. *@
+<div class="atlas">
+    <div class="atlas-layers" role="group" aria-label="Layers">
+        @foreach (var (kind, label, css) in Layers)
+        {
+            <label class="atlas-layer">
+                <input type="checkbox" checked="@_shown.Contains(kind)" @onchange="() => ToggleAsync(kind)" />
+                <i class="atlas-dot atlas-dot-@css"></i>@label (@_pins.Count(p => p.Kind == kind))
+            </label>
+        }
+        <span class="small text-secondary">@_pins.Count placed · pins sit at the country's centre</span>
+    </div>
+
+    <div class="atlas-stage">
+        <div class="atlas-map" @ref="_map" role="img" aria-label="@($"Map of {_pins.Count} people, organisations and places in your graph; the same is listed below.")"></div>
+        @if (_card is { } card)
+        {
+            <aside class="atlas-card" aria-label="Picked entity">
+                <div class="atlas-card-head">
+                    <strong>@card.Entity.Name</strong>
+                    <button type="button" class="btn-close" aria-label="Close" @onclick="CloseAsync"></button>
+                </div>
+                <div class="small text-secondary">@card.Entity.Kind@(_pins.FirstOrDefault(p => p.EntityId == card.Entity.Id) is { } pin ? $" · {pin.Country}" : "")</div>
+                <ul class="atlas-card-facts">
+                    @foreach (var fact in card.Facts.Take(8))
+                    {
+                        var other = fact.ObjectId is { } oid ? card.Neighbours.FirstOrDefault(n => n.Id == oid) : null;
+                        <li>@IntelPaths.Words(fact.Relation) <strong>@(other?.Name ?? fact.Value)</strong> <span class="atlas-meta">@fact.Source</span></li>
+                    }
+                </ul>
+                <button type="button" class="btn btn-sm btn-outline-primary" @onclick="() => OnSwitch.InvokeAsync(IntelViews.Floor)">Open in the Watch Floor</button>
+            </aside>
+        }
+    </div>
+
+    <section class="atlas-lanes" aria-label="Evidence over time, one lane per question">
+        <div class="atlas-lanes-head">
+            <h3 class="h6 mb-0">Evidence over the last @LaneDays days</h3>
+            <span class="atlas-meta">@DateTimeOffset.Now.AddDays(-LaneDays).ToString("dd-MM-yy") → today</span>
+        </div>
+        @if (!Requirements.Any(r => r.Status != IntelRequirementStatus.Closed))
+        {
+            <p class="small text-secondary mb-0">No open questions yet.</p>
+        }
+        @foreach (var requirement in Requirements.Where(r => r.Status != IntelRequirementStatus.Closed))
+        {
+            var dots = Alerts.Where(a => a.RequirementId == requirement.Id && a.CreatedAt >= DateTimeOffset.UtcNow.AddDays(-LaneDays)).ToList();
+            <div class="atlas-lane">
+                <div class="atlas-lane-label">@requirement.Question <span class="atlas-meta">@dots.Count in view</span></div>
+                <svg viewBox="0 0 1000 20" role="img" aria-label="@($"{dots.Count} evidence items for this question in the last {LaneDays} days")">
+                    <line x1="0" y1="10" x2="1000" y2="10" class="atlas-lane-axis" />
+                    @foreach (var dot in dots)
+                    {
+                        <circle cx="@LaneX(dot.CreatedAt)" cy="10" r="5" class="atlas-lane-dot @(dot.IsRead ? "" : "is-unread")"><title>@dot.Title</title></circle>
+                    }
+                </svg>
+            </div>
+        }
+    </section>
+
+    <details class="atlas-list">
+        <summary>Everything on the map as a list</summary>
+        <ul>
+            @foreach (var pin in _pins.Where(p => _shown.Contains(p.Kind)).OrderBy(p => p.Country).ThenBy(p => p.Name))
+            {
+                <li><button type="button" class="btn btn-sm btn-link p-0" @onclick="() => PickAsync(pin.EntityId.ToString())">@pin.Name</button> <span class="atlas-meta">@pin.Kind · @pin.Country</span></li>
+            }
+        </ul>
+    </details>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<IntelRequirementView> Requirements { get; set; } = [];
+    [Parameter, EditorRequired] public IReadOnlyList<IntelAlertView> Alerts { get; set; } = [];
+    [Parameter] public Guid? FocusEntity { get; set; }
+    [Parameter] public EventCallback<Guid?> OnFocusEntity { get; set; }
+    [Parameter] public EventCallback<string> OnSwitch { get; set; }
+
+    private const int LaneDays = 90;
+    private static readonly (string Kind, string Label, string Css)[] Layers =
+    [
+        (IntelEntityKinds.Person, "People", "person"), (IntelEntityKinds.Organisation, "Organisations", "organisation"), (IntelEntityKinds.Place, "Places", "place")
+    ];
+
+    private ElementReference _map;
+    private IJSObjectReference? _module;
+    private DotNetObjectReference<IntelAtlas>? _self;
+    private IReadOnlyList<IntelMapPin> _pins = [];
+    private readonly HashSet<string> _shown = [IntelEntityKinds.Person, IntelEntityKinds.Organisation, IntelEntityKinds.Place];
+    private IntelNeighbourhood? _card;
+    private Guid? _drawnFocus;
+    private bool _drawn;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _pins = await Graph.MapAsync(await CurrentUserAccessor.GetCurrentUsernameAsync());
+        if (FocusEntity is { } id) await LoadCardAsync(id);
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            _module = await JS.InvokeAsync<IJSObjectReference>("import", "./js/intelAtlas.js");
+            _self = DotNetObjectReference.Create(this);
+        }
+        if (_module is not null && (!_drawn || _drawnFocus != FocusEntity))
+        {
+            _drawn = true;
+            _drawnFocus = FocusEntity;
+            await DrawAsync();
+        }
+    }
+
+    [JSInvokable]
+    public async Task PickAsync(string id)
+    {
+        if (!Guid.TryParse(id, out var entityId)) return;
+        await LoadCardAsync(entityId);
+        await OnFocusEntity.InvokeAsync(entityId);
+        StateHasChanged();
+    }
+
+    private async Task LoadCardAsync(Guid id) =>
+        _card = await Graph.NeighbourhoodAsync(await CurrentUserAccessor.GetCurrentUsernameAsync(), id);
+
+    private async Task CloseAsync()
+    {
+        _card = null;
+        await OnFocusEntity.InvokeAsync(null);
+    }
+
+    private async Task ToggleAsync(string kind)
+    {
+        if (!_shown.Remove(kind)) _shown.Add(kind);
+        await DrawAsync();
+    }
+
+    private async Task DrawAsync()
+    {
+        if (_module is null) return;
+        var pins = _pins.Where(p => _shown.Contains(p.Kind)).Select(p => new
+        {
+            id = p.EntityId.ToString(), name = p.Name, kind = p.Kind, country = p.Country, lat = p.Latitude, lon = p.Longitude,
+            css = IntelWatchFloor.Css(p.Kind)
+        });
+        await _module.InvokeVoidAsync("render", _map, _self, JsonSerializer.Serialize(pins), FocusEntity?.ToString());
+    }
+
+    private static string LaneX(DateTimeOffset at)
+    {
+        var share = 1 - (DateTimeOffset.UtcNow - at).TotalDays / LaneDays;
+        return IntelGraphLayout.Number(Math.Clamp(share, 0, 1) * 1000);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        try
+        {
+            if (_module is not null)
+            {
+                await _module.InvokeVoidAsync("dispose", _map);
+                await _module.DisposeAsync();
+            }
+        }
+        catch (JSDisconnectedException) { /* the circuit is gone; nothing to tidy */ }
+        _self?.Dispose();
+    }
+}

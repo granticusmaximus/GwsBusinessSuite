@@ -13,7 +13,8 @@ namespace GwsBusinessSuite.Infrastructure.Services.Intelligence;
 public sealed class IntelWatchService(
     IDbContextFactory<ApplicationDbContext> factory,
     TimeProvider time,
-    IntelAlertNotifier? notifier = null) : IIntelWatchService, IIntelTripwires
+    IntelAlertNotifier? notifier = null,
+    IIntelLedger? ledger = null) : IIntelWatchService, IIntelTripwires
 {
     public const string SamePerson = "same_person_as";
     private const int MaxEdges = 50_000;
@@ -53,6 +54,7 @@ public sealed class IntelWatchService(
         var row = new IntelRequirement { Question = Clip(text, 500), CreatedBy = owner, CreatedAt = time.GetUtcNow() };
         db.IntelRequirements.Add(row);
         await db.SaveChangesAsync(cancellationToken);
+        await LogAsync(owner, IntelLedgerKinds.Question, $"Asked: {row.Question}", row.Question, row.Id, cancellationToken);
         return row.Id;
     }
 
@@ -70,6 +72,9 @@ public sealed class IntelWatchService(
         row.UpdatedAt = now;
         row.UpdatedBy = owner;
         await db.SaveChangesAsync(cancellationToken);
+        var words = row.Likelihood is { } said ? Likelihood.Describe(said) : "not assessed";
+        await LogAsync(owner, IntelLedgerKinds.Assessment, $"Assessed “{row.Question}”: {words}, {row.Status}",
+            JsonSerializer.Serialize(new { row.Likelihood, row.Assessment, row.Status }), row.Id, cancellationToken);
     }
 
     public async Task DeleteRequirementAsync(string owner, Guid requirementId, CancellationToken cancellationToken = default)
@@ -81,6 +86,7 @@ public sealed class IntelWatchService(
         db.IntelWatches.RemoveRange(await db.IntelWatches.Where(w => w.CreatedBy == owner && w.RequirementId == requirementId).ToListAsync(cancellationToken));
         db.IntelRequirements.Remove(row);
         await db.SaveChangesAsync(cancellationToken);
+        await LogAsync(owner, IntelLedgerKinds.Question, $"Deleted the question “{row.Question}” with its indicators and evidence", row.Question, row.Id, cancellationToken);
     }
 
     public async Task<IReadOnlyList<IntelWatchView>> WatchesAsync(string owner, CancellationToken cancellationToken = default)
@@ -126,6 +132,8 @@ public sealed class IntelWatchService(
         watch.CreatedAt = now;
         db.IntelWatches.Add(watch);
         await db.SaveChangesAsync(cancellationToken);
+        await LogAsync(owner, IntelLedgerKinds.Watch, $"Watching {watch.Label}" + (watch.RequirementId is null ? string.Empty : " for a standing question"),
+            JsonSerializer.Serialize(new { watch.Kind, watch.EntityId, watch.Text, watch.Relation, watch.Hops, watch.RequirementId }), watch.Id, cancellationToken);
 
         // What the graph already knows counts as evidence at once, stored as read.
         var recent = (await db.IntelFacts.AsNoTracking().Where(f => f.CreatedBy == owner).ToListAsync(cancellationToken))
@@ -146,6 +154,7 @@ public sealed class IntelWatchService(
         db.IntelAlerts.RemoveRange(await db.IntelAlerts.Where(a => a.CreatedBy == owner && a.WatchId == watchId).ToListAsync(cancellationToken));
         db.IntelWatches.Remove(watch);
         await db.SaveChangesAsync(cancellationToken);
+        await LogAsync(owner, IntelLedgerKinds.Watch, $"Stopped watching {watch.Label}", watch.Label, watch.Id, cancellationToken);
     }
 
     public async Task<IReadOnlyList<IntelAlertView>> AlertsAsync(string owner, Guid? requirementId = null, bool unreadOnly = false, int limit = 100,
@@ -289,6 +298,8 @@ public sealed class IntelWatchService(
         if (alerts.Count == 0) return [];
         db.IntelAlerts.AddRange(alerts);
         await db.SaveChangesAsync(cancellationToken);
+        foreach (var alert in alerts)
+            await LogAsync(owner, IntelLedgerKinds.Alert, alert.Title, $"{alert.FactId}|{alert.Explanation}", alert.Id, cancellationToken);
         return alerts;
     }
 
@@ -345,6 +356,9 @@ public sealed class IntelWatchService(
         var step = new IntelPathStepView(Name(names, subject), IntelPaths.Words(relation), to);
         return ($"{step.From} {step.Relation} {step.To}".Trim(), step);
     }
+
+    private Task LogAsync(string owner, string kind, string summary, string payload, Guid subject, CancellationToken cancellationToken) =>
+        ledger is null ? Task.CompletedTask : ledger.AppendAsync(owner, kind, summary, payload, subject.ToString(), cancellationToken);
 
     private static string Name(IReadOnlyDictionary<Guid, string> names, Guid id) => names.GetValueOrDefault(id, "an entity");
 

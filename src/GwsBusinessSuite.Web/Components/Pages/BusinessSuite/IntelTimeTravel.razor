@@ -1,0 +1,95 @@
+@using GwsBusinessSuite.Application.Intelligence
+@using System.Globalization
+@inject IIntelGraphService Graph
+@inject ICurrentUserAccessor CurrentUserAccessor
+
+@* Time travel on the graph (G7, 11-12-26): what you knew about something at a moment. Facts
+   learned later are left out; facts that were no longer true then are marked. *@
+<div class="intel-travel">
+    <div class="intel-travel-controls">
+        <div>
+            <label class="form-label small" for="travel-find">Person, organisation or thing</label>
+            <input id="travel-find" class="form-control form-control-sm" maxlength="120" autocomplete="off"
+                   @bind="_find" @bind:event="oninput" @bind:after="FindAsync" placeholder="A name in your graph" />
+            @if (_picked is null && _matches.Count > 0)
+            {
+                <ul class="intel-travel-matches">
+                    @foreach (var match in _matches)
+                    {
+                        <li><button type="button" class="btn btn-sm btn-link p-0" @onclick="() => PickAsync(match)">@match.Name</button> <span class="text-secondary small">· @match.Kind</span></li>
+                    }
+                </ul>
+            }
+        </div>
+        <div>
+            <label class="form-label small" for="travel-at">As of</label>
+            <input id="travel-at" class="form-control form-control-sm" type="datetime-local" @bind="_at" @bind:event="oninput" @bind:after="LoadAsync" />
+        </div>
+        @if (_at is not null)
+        {
+            <button type="button" class="btn btn-sm btn-link" @onclick="NowAsync">Back to now</button>
+        }
+    </div>
+
+    @if (_hood is { } hood)
+    {
+        <p class="intel-travel-asof @(_at is null ? "" : "is-past")">
+            @(_at is null ? "Now" : "As of " + hood.AsOf.ToLocalTime().ToString("dd-MM-yy HH:mm")): what you knew about <strong>@hood.Entity.Name</strong>
+        </p>
+        @if (hood.Facts.Count == 0)
+        {
+            <p class="small text-secondary mb-0">Nothing was known about it then.</p>
+        }
+        else
+        {
+            <ul class="intel-travel-facts">
+                @foreach (var fact in hood.Facts)
+                {
+                    var other = fact.ObjectId is { } oid ? hood.Neighbours.FirstOrDefault(n => n.Id == oid) : null;
+                    var subject = fact.SubjectId == hood.Entity.Id ? hood.Entity.Name : hood.Neighbours.FirstOrDefault(n => n.Id == fact.SubjectId)?.Name ?? "an entity";
+                    <li class="@(fact.ValidAtMoment ? "" : "is-stale")">
+                        <span>@subject @IntelPaths.Words(fact.Relation) <strong>@(other?.Name ?? fact.Value)</strong></span>
+                        @if (!fact.ValidAtMoment) { <span class="intel-travel-chip">not true then</span> }
+                        <span class="intel-travel-source" title="SHA-256 of what the source returned: @fact.ContentSha256">@fact.Source · learned @fact.LearnedAt.ToLocalTime().ToString("dd-MM-yy HH:mm") · read @fact.ContentSha256[..12]</span>
+                    </li>
+                }
+            </ul>
+        }
+    }
+</div>
+
+@code {
+    private string _find = string.Empty;
+    private IReadOnlyList<IntelEntityView> _matches = [];
+    private IntelEntityView? _picked;
+    private DateTime? _at;
+    private IntelNeighbourhood? _hood;
+
+    private async Task FindAsync()
+    {
+        _picked = null;
+        _hood = null;
+        _matches = _find.Trim().Length < 2 ? [] : await Graph.FindEntitiesAsync(await CurrentUserAccessor.GetCurrentUsernameAsync(), _find, 8);
+    }
+
+    private async Task PickAsync(IntelEntityView entity)
+    {
+        _picked = entity;
+        _find = entity.Name;
+        _matches = [];
+        await LoadAsync();
+    }
+
+    private async Task NowAsync()
+    {
+        _at = null;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        if (_picked is null) return;
+        DateTimeOffset? moment = _at is { } local ? new DateTimeOffset(local, TimeZoneInfo.Local.GetUtcOffset(local)) : null;
+        _hood = await Graph.NeighbourhoodAsync(await CurrentUserAccessor.GetCurrentUsernameAsync(), _picked.Id, moment);
+    }
+}

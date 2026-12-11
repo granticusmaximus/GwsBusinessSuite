@@ -13,6 +13,15 @@ public static class UserPreferenceKeys
     public const string Density = "density";
     // Whether the person has answered the one-time compact-layout offer (T5, 06-11-26).
     public const string DensityOffer = "density-offer";
+    // Which intelligence view the person works in (11-12-26): The Brief, Watch Floor or Atlas.
+    public const string IntelView = "intel-view";
+}
+
+public static class IntelViews
+{
+    public const string Brief = "brief";
+    public const string Floor = "floor";
+    public const string Atlas = "atlas";
 }
 
 public static class DensityOffers
@@ -33,7 +42,8 @@ public static class UserPreferenceRules
     private static readonly Dictionary<string, string[]> Values = new(StringComparer.Ordinal)
     {
         [UserPreferenceKeys.Density] = [Densities.Comfortable, Densities.Compact],
-        [UserPreferenceKeys.DensityOffer] = [DensityOffers.Unanswered, DensityOffers.Answered]
+        [UserPreferenceKeys.DensityOffer] = [DensityOffers.Unanswered, DensityOffers.Answered],
+        [UserPreferenceKeys.IntelView] = [IntelViews.Brief, IntelViews.Floor, IntelViews.Atlas]
     };
 
     // A family of keys whose values can't be listed: each board's filters (Boards K3), a small JSON

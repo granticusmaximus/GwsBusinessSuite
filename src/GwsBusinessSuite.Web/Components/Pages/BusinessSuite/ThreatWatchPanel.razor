@@ -1,7 +1,10 @@
 @using GwsBusinessSuite.Application.Intelligence
 @using GwsBusinessSuite.Domain.Entities
+@using GwsBusinessSuite.Application.AdminPortal
 @inject IIntelWatchService Watches
 @inject IIntelBriefService Briefs
+@inject IIntelForecastService Forecasts
+@inject GwsBusinessSuite.Application.AdminPortal.IUserPreferenceService Preferences
 @inject ICurrentUserAccessor CurrentUserAccessor
 @inject ILogger<ThreatWatchPanel> Logger
 
@@ -15,6 +18,27 @@
 else
 {
 <div class="intel-watch">
+    <nav class="intel-views" aria-label="Choose a view">
+        @foreach (var (key, label, icon, hint) in Views)
+        {
+            <button type="button" class="intel-view @(_view == key ? "is-active" : "")" aria-pressed="@(_view == key ? "true" : "false")" title="@hint" @onclick="() => SwitchAsync(key)">
+                <i class="bi @icon me-1" aria-hidden="true"></i>@label
+            </button>
+        }
+        <span class="small text-secondary">Your choice is remembered.</span>
+    </nav>
+
+    @if (_view == IntelViews.Floor)
+    {
+        <IntelWatchFloor Requirements="_requirements" Watches="_watches" Alerts="_alerts" FocusQuestion="_focusQuestion" FocusEntity="_focusEntity"
+                         OnFocus="FocusAsync" OnSwitch="SwitchAsync" OnRead="MarkReadAsync" />
+    }
+    else if (_view == IntelViews.Atlas)
+    {
+        <IntelAtlas Requirements="_requirements" Alerts="_alerts" FocusEntity="_focusEntity" OnFocusEntity="FocusEntityAsync" OnSwitch="SwitchAsync" />
+    }
+    else
+    {
     <section class="card border-0 shadow-sm">
         <div class="card-body d-flex flex-column gap-3">
             <div class="intel-head">
@@ -126,6 +150,14 @@ else
                             <h3 class="h6 mb-0">Evidence</h3>
                             <IntelAlertList Alerts="_questionAlerts" OnRead="MarkReadAsync" EmptyText="Nothing caught for this question yet." />
 
+                            <h3 class="h6 mb-0">Forecasts</h3>
+                            <IntelForecasts RequirementId="requirement.Id" OnChanged="LoadScoresAsync" />
+
+                            <div class="d-flex flex-wrap gap-2">
+                                <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => SwitchAsync(IntelViews.Floor)"><i class="bi bi-diagram-3 me-1" aria-hidden="true"></i>See it in the Watch Floor</button>
+                                <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => SwitchAsync(IntelViews.Atlas)"><i class="bi bi-globe2 me-1" aria-hidden="true"></i>See it on the Atlas</button>
+                            </div>
+
                             <div>
                                 <button type="button" class="btn btn-sm @(_confirmDelete == requirement.Id ? "btn-danger" : "btn-outline-danger")" @onclick="() => DeleteQuestionAsync(requirement)">
                                     @(_confirmDelete == requirement.Id ? "Delete the question, its indicators and evidence" : "Delete question")
@@ -135,6 +167,16 @@ else
                     }
                 </article>
             }
+        </div>
+    </section>
+
+    <section class="card border-0 shadow-sm">
+        <div class="card-body d-flex flex-column gap-3">
+            <div>
+                <h2 class="h5 mb-1"><i class="bi bi-bullseye me-1" aria-hidden="true"></i>Whose judgement to trust</h2>
+                <p class="small text-secondary mb-0">Forecasts on your questions, yours and SentinelGPT's, scored once they're settled.</p>
+            </div>
+            <IntelForecastScores Scores="_scores" />
         </div>
     </section>
 
@@ -161,13 +203,52 @@ else
                 }
             </div>
             <IntelAlertList Alerts="_alerts" OnRead="MarkReadAsync" EmptyText="Nothing caught yet. Alerts appear when a new fact touches something you watch." />
+            <details class="intel-grade-key">
+                <summary>Source grades key</summary>
+                <p class="small mb-1">A letter for how reliable the source has been, a number for how well the item is confirmed (Admiralty scale).</p>
+                <ul class="small mb-0">
+                    <li><code>A</code> completely reliable · <code>B</code> usually reliable · <code>C</code> fairly reliable · <code>D</code> not usually reliable · <code>E</code> unreliable · <code>F</code> can't be judged</li>
+                    <li><code>1</code> confirmed by other sources · <code>2</code> probably true · <code>3</code> possibly true · <code>4</code> doubtful · <code>5</code> improbable · <code>6</code> can't be judged</li>
+                </ul>
+            </details>
         </div>
     </section>
+
+    <section class="card border-0 shadow-sm">
+        <div class="card-body d-flex flex-column gap-3">
+            <div>
+                <h2 class="h5 mb-1"><i class="bi bi-clock-history me-1" aria-hidden="true"></i>Your graph, as of</h2>
+                <p class="small text-secondary mb-0">Pick something and a moment to see exactly what you knew about it then.</p>
+            </div>
+            <IntelTimeTravel />
+        </div>
+    </section>
+
+    <section class="card border-0 shadow-sm">
+        <div class="card-body d-flex flex-column gap-3">
+            <div>
+                <h2 class="h5 mb-1"><i class="bi bi-link-45deg me-1" aria-hidden="true"></i>Proof log</h2>
+                <p class="small text-secondary mb-0">Every search, read, decision, assessment, alert, brief, forecast and case evidence file, chained by hash so any change shows.</p>
+            </div>
+            <IntelProofLog />
+        </div>
+    </section>
+    }
 </div>
 }
 
 @code {
     private static readonly double[] Bands = [0.03, 0.12, 0.33, 0.5, 0.68, 0.88, 0.97];
+    private static readonly (string Key, string Label, string Icon, string Hint)[] Views =
+    [
+        (IntelViews.Brief, "The Brief", "bi-file-earmark-text", "Document first: the bottom line, your questions and forecasts"),
+        (IntelViews.Floor, "Watch Floor", "bi-diagram-3", "Graph first: questions, the link graph and alerts side by side"),
+        (IntelViews.Atlas, "Atlas", "bi-globe2", "Map and time first: where things are and when evidence came in")
+    ];
+
+    private string _view = IntelViews.Brief;
+    private Guid? _focusQuestion;
+    private Guid? _focusEntity;
 
     private bool _loading = true;
     private bool _writing;
@@ -179,6 +260,7 @@ else
     private IReadOnlyList<IntelWatchView> _watches = [];
     private IReadOnlyList<IntelAlertView> _alerts = [];
     private IReadOnlyList<IntelAlertView> _questionAlerts = [];
+    private IReadOnlyList<ForecasterScore> _scores = [];
     private string _question = string.Empty;
     private Guid? _openQuestion;
     private Guid? _confirmDelete;
@@ -189,9 +271,11 @@ else
     protected override async Task OnInitializedAsync()
     {
         _owner = await CurrentUserAccessor.GetCurrentUsernameAsync();
+        _view = await Preferences.GetAsync(_owner, UserPreferenceKeys.IntelView);
         _briefs = await Briefs.ListAsync(_owner);
         _brief = await Briefs.GetAsync(_owner);
         await ReloadAsync();
+        await LoadScoresAsync();
         _loading = false;
     }
 
@@ -202,6 +286,32 @@ else
         _alerts = await Watches.AlertsAsync(_owner, limit: 100);
         if (_openQuestion is { } id) _questionAlerts = await Watches.AlertsAsync(_owner, id);
     }
+
+    // The view is kept per person; the question or entity in focus carries across views.
+    private async Task SwitchAsync(string view)
+    {
+        if (view == _view) return;
+        _view = view;
+        await Preferences.SetAsync(_owner, UserPreferenceKeys.IntelView, view);
+        if (view == IntelViews.Brief && _focusQuestion is { } question && _openQuestion != question
+            && _requirements.FirstOrDefault(r => r.Id == question) is { } open)
+            await ToggleQuestionAsync(open);
+    }
+
+    private Task FocusAsync((Guid? Question, Guid? Entity) focus)
+    {
+        _focusQuestion = focus.Question;
+        _focusEntity = focus.Entity;
+        return Task.CompletedTask;
+    }
+
+    private Task FocusEntityAsync(Guid? entity)
+    {
+        _focusEntity = entity;
+        return Task.CompletedTask;
+    }
+
+    private async Task LoadScoresAsync() => _scores = await Forecasts.ScoresAsync(_owner);
 
     private async Task PickBriefAsync(ChangeEventArgs e)
     {
@@ -242,6 +352,7 @@ else
         _confirmDelete = null;
         if (_openQuestion == requirement.Id) { _openQuestion = null; return; }
         _openQuestion = requirement.Id;
+        _focusQuestion = requirement.Id;
         _assessLikelihood = requirement.Likelihood is { } p ? Bands.MinBy(b => Math.Abs(b - p)).ToString(System.Globalization.CultureInfo.InvariantCulture) : string.Empty;
         _assessStatus = requirement.Status;
         _assessNote = requirement.Assessment ?? string.Empty;

@@ -230,6 +230,30 @@ public sealed class ThreatCaseTests : IAsyncLifetime
         (await _db.ThreatCaseVerdictRevisions.CountAsync()).Should().Be(0);
     }
 
+    // G7 (11-12-26): an evidence file joins its owner's proof log with its SHA-256 in the hashed entry.
+    [Fact]
+    public async Task Evidence_ShouldGoInTheOwnersProofLog()
+    {
+        var ledger = new GwsBusinessSuite.Infrastructure.Services.Intelligence.IntelLedgerService(new Factory(_connection), TimeProvider.System);
+        var service = new ThreatCaseService(_db, null!, new HttpClient(), Options.Create(new ThreatIntelOptions { EvidencePath = _evidenceDir }),
+            TimeProvider.System, NullLogger<ThreatCaseService>.Instance, ledger);
+        var c = await service.CreateAsync("Proof", null, "grant");
+
+        var added = await service.AddEvidenceAsync(c.Id, "kit.zip", new MemoryStream(Encoding.UTF8.GetBytes("kit")), "grant");
+
+        var entry = (await ledger.ListAsync("grant")).Should().ContainSingle().Subject;
+        entry.Kind.Should().Be("evidence");
+        entry.Summary.Should().Contain(added!.Sha256!).And.Contain("kit.zip");
+        (await ledger.VerifyAsync("grant")).Intact.Should().BeTrue();
+        (await ledger.ListAsync("someone-else")).Should().BeEmpty();
+    }
+
+    private sealed class Factory(SqliteConnection connection) : IDbContextFactory<ApplicationDbContext>
+    {
+        public ApplicationDbContext CreateDbContext() => new(new DbContextOptionsBuilder<ApplicationDbContext>().UseSqlite(connection).Options);
+        public Task<ApplicationDbContext> CreateDbContextAsync(CancellationToken cancellationToken = default) => Task.FromResult(CreateDbContext());
+    }
+
     [Fact]
     public async Task Evidence_IsHashedStoredAndOnlyOpenedByItsOwner()
     {

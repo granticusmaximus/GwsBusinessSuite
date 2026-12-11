@@ -1,0 +1,142 @@
+@using GwsBusinessSuite.Application.Intelligence
+@using GwsBusinessSuite.Domain.Entities
+@inject IIntelForecastService Forecasts
+@inject ICurrentUserAccessor CurrentUserAccessor
+
+@* One standing question's forecasts (G6, 11-12-26): yours and SentinelGPT's, each a probability
+   that the answer is yes by a date, settled together when you say what happened. *@
+<div class="intel-forecasts">
+    @if (_forecasts.Count == 0)
+    {
+        <p class="small text-secondary mb-0">No forecasts yet. Say how likely a yes is by a date; SentinelGPT adds its own overnight, or ask it now.</p>
+    }
+    else
+    {
+        <ul class="intel-forecast-list">
+            @foreach (var f in _forecasts)
+            {
+                <li>
+                    <span class="intel-forecast-who">@f.Forecaster</span>
+                    <strong>@Likelihood.Words(f.Probability)</strong>
+                    <span class="intel-forecast-number">@GwsMoney.Percent(f.Probability)</span>
+                    <span class="text-secondary">by @Day(f.ResolveBy) · made @f.MadeAt.ToLocalTime().ToString("dd-MM-yy HH:mm")</span>
+                    @if (f.Outcome is { } happened)
+                    {
+                        <span class="intel-forecast-number">@(happened ? "happened" : "didn't happen") · Brier @f.Brier!.Value.ToString("0.000", System.Globalization.CultureInfo.InvariantCulture)</span>
+                    }
+                    @if (f.Rationale is { Length: > 0 } why) { <div class="small text-secondary">@why</div> }
+                </li>
+            }
+        </ul>
+    }
+
+    <form class="intel-forecast-form" @onsubmit="AddAsync" @onsubmit:preventDefault="true">
+        <div>
+            <label class="form-label small" for="fc-p-@RequirementId">Chance of yes (%)</label>
+            <input id="fc-p-@RequirementId" class="form-control form-control-sm" type="number" min="1" max="99" @bind="_percent" @bind:event="oninput" />
+        </div>
+        <div>
+            <label class="form-label small" for="fc-by-@RequirementId">Settled by</label>
+            <input id="fc-by-@RequirementId" class="form-control form-control-sm" type="date" @bind="_resolveBy" @bind:event="oninput" />
+        </div>
+        <div class="intel-forecast-why">
+            <label class="form-label small" for="fc-why-@RequirementId">Why <span class="text-secondary">(optional)</span></label>
+            <input id="fc-why-@RequirementId" class="form-control form-control-sm" maxlength="1000" @bind="_why" @bind:event="oninput" />
+        </div>
+        <div class="intel-forecast-actions">
+            <button type="submit" class="btn btn-sm btn-primary" disabled="@(!CanForecast)">Record my forecast</button>
+            <button type="button" class="btn btn-sm btn-outline-primary" disabled="@(_busy || _resolveBy is null)" @onclick="AskAsync">
+                @(_busy ? "Asking…" : "Ask SentinelGPT")
+            </button>
+            @if (_percent is int p && p is >= 1 and <= 99) { <span class="small text-secondary">@Likelihood.Describe(p / 100d)</span> }
+        </div>
+    </form>
+
+    @if (_forecasts.Any(f => f.Outcome is null))
+    {
+        <div class="intel-forecast-actions">
+            <span class="small">Settle every open forecast:</span>
+            @if (_confirm is { } choice)
+            {
+                <button type="button" class="btn btn-sm btn-danger" @onclick="() => ResolveAsync(choice)">Confirm: it @(choice ? "happened" : "didn't happen")</button>
+                <button type="button" class="btn btn-sm btn-link" @onclick="() => _confirm = null">Cancel</button>
+            }
+            else
+            {
+                <button type="button" class="btn btn-sm btn-outline-success" @onclick="() => _confirm = true">It happened</button>
+                <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => _confirm = false">It didn't</button>
+            }
+        </div>
+    }
+    @if (_note is not null) { <p class="small text-secondary mb-0" role="status">@_note</p> }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public Guid RequirementId { get; set; }
+    [Parameter] public EventCallback OnChanged { get; set; }
+
+    private IReadOnlyList<IntelForecastView> _forecasts = [];
+    private int? _percent;
+    private DateOnly? _resolveBy;
+    private string _why = string.Empty;
+    private bool _busy;
+    private bool? _confirm;
+    private string? _note;
+    private string _owner = string.Empty;
+
+    private bool CanForecast => !_busy && _percent is >= 1 and <= 99 && _resolveBy is not null;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        _owner = await CurrentUserAccessor.GetCurrentUsernameAsync();
+        _forecasts = await Forecasts.ForecastsAsync(_owner, RequirementId);
+        _resolveBy ??= _forecasts.Where(f => f.Outcome is null).Select(f => DateOnly.TryParseExact(f.ResolveBy, "yyyy-MM-dd", out var d) ? d : (DateOnly?)null).FirstOrDefault();
+    }
+
+    private async Task AddAsync()
+    {
+        if (!CanForecast) return;
+        _note = null;
+        try
+        {
+            await Forecasts.AddAsync(_owner, RequirementId, _percent!.Value / 100d, _resolveBy!.Value, _why);
+            _why = string.Empty;
+            await ChangedAsync();
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException) { _note = ex.Message; }
+    }
+
+    private async Task AskAsync()
+    {
+        if (_resolveBy is not { } by) return;
+        _busy = true;
+        _note = null;
+        try
+        {
+            var (forecast, note) = await Forecasts.AskModelAsync(_owner, RequirementId, by);
+            _note = note ?? (forecast is null ? null : $"SentinelGPT: {Likelihood.Describe(forecast.Probability)}.");
+            await ChangedAsync();
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException) { _note = ex.Message; }
+        finally { _busy = false; }
+    }
+
+    private async Task ResolveAsync(bool happened)
+    {
+        _confirm = null;
+        var settled = await Forecasts.ResolveAsync(_owner, RequirementId, happened);
+        _note = $"{settled} forecast(s) settled.";
+        await ChangedAsync();
+    }
+
+    private async Task ChangedAsync()
+    {
+        _forecasts = await Forecasts.ForecastsAsync(_owner, RequirementId);
+        await OnChanged.InvokeAsync();
+    }
+
+    private static string Day(string day) =>
+        DateOnly.TryParseExact(day, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var d)
+            ? d.ToString("dd-MM-yy", System.Globalization.CultureInfo.InvariantCulture)
+            : day;
+}

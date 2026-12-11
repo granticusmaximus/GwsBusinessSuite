@@ -1400,6 +1400,9 @@ public static class DependencyInjection
             .AddHttpMessageHandler<RefusedHostPauseHandler>();
         services.AddTransient<IUsernamePresenceService>(sp => (IUsernamePresenceService)sp.GetRequiredService<IIdentityExposureService>());
         // Knowledge graph and people search (10-12-26, intelligence plan G1, G2, P).
+        // The proof log (G7) and forecast ledger (G6), 11-12-26.
+        services.AddSingleton<IIntelLedger, Services.Intelligence.IntelLedgerService>();
+        services.AddSingleton<IIntelForecastService, Services.Intelligence.IntelForecastService>();
         services.AddSingleton<IIntelGraphService, Services.Intelligence.IntelGraphService>();
         // Standing questions, tripwires and the night shift (G3-G5, 11-12-26).
         services.AddSingleton<IntelAlertNotifier>();

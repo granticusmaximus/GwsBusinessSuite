@@ -76,6 +76,8 @@ public interface IAppDbContext : IAsyncDisposable
     DbSet<IntelWatch> IntelWatches { get; }
     DbSet<IntelAlert> IntelAlerts { get; }
     DbSet<IntelBrief> IntelBriefs { get; }
+    DbSet<IntelLedgerEntry> IntelLedgerEntries { get; }
+    DbSet<IntelForecast> IntelForecasts { get; }
     DbSet<ThreatWatchIdentity> ThreatWatchIdentities { get; }
     DbSet<ThreatWatchIdentityHit> ThreatWatchIdentityHits { get; }
     DbSet<ThreatMonitorSettings> ThreatMonitorSettings { get; }

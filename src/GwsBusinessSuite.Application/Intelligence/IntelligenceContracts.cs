@@ -14,6 +14,15 @@ public interface IIntelGraphService
     // later are left out, and facts no longer valid then are marked.
     Task<IntelNeighbourhood?> NeighbourhoodAsync(string owner, Guid entityId, DateTimeOffset? asOf = null, CancellationToken cancellationToken = default);
 
+    // The graph around some entities, as known at a moment: up to Hops links out, at most MaxNodes
+    // entities (nearest first), for the Watch Floor's picture.
+    Task<IntelSubgraph> SubgraphAsync(string owner, IReadOnlyCollection<Guid> seeds, int hops = 2, DateTimeOffset? asOf = null, int maxNodes = 40,
+        CancellationToken cancellationToken = default);
+
+    // Entities with a known country (people and organisations) or that are places, at the country's
+    // centre, for the Atlas.
+    Task<IReadOnlyList<IntelMapPin>> MapAsync(string owner, int limit = 500, CancellationToken cancellationToken = default);
+
     // Entities in the owner's graph whose name contains the words typed, to pick one to watch.
     Task<IReadOnlyList<IntelEntityView>> FindEntitiesAsync(string owner, string text, int limit = 20, CancellationToken cancellationToken = default);
 

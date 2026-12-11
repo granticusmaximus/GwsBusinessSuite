@@ -24,7 +24,9 @@ public sealed class IntelBriefService(
     IOptions<ContentStudioOptions> studio,
     TimeProvider time,
     ILogger<IntelBriefService> logger,
-    IntelAlertNotifier? notifier = null) : IIntelBriefService
+    IntelAlertNotifier? notifier = null,
+    IIntelLedger? ledger = null,
+    IIntelForecastService? forecasts = null) : IIntelBriefService
 {
     public const int MorningHour = 6;
     private static readonly TimeSpan DefaultWindow = TimeSpan.FromDays(1);
@@ -82,6 +84,8 @@ public sealed class IntelBriefService(
         row.AlertCount = input.Questions.Sum(q => q.NewEvidence.Count) + input.OtherAlerts.Count;
         row.CoversFrom = from;
         await db.SaveChangesAsync(cancellationToken);
+        if (ledger is not null)
+            await ledger.AppendAsync(owner, IntelLedgerKinds.Brief, $"Morning brief {row.Day} ({status}): {row.Bluf}", row.Bluf + "\n" + row.Body, row.Id.ToString(), cancellationToken);
         return View(row);
     }
 
@@ -111,6 +115,15 @@ public sealed class IntelBriefService(
             var brief = await WriteAsync(owner, background: true, cancellationToken);
             notifier?.Raise(owner, brief);
             written++;
+            // G6: SentinelGPT's own forecast beside each open one of yours that has none yet.
+            if (forecasts is not null)
+            {
+                try { await forecasts.MatchOpenForecastsAsync(owner, cancellationToken); }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    logger.LogWarning(ex, "Intel night shift: matching forecasts failed.");
+                }
+            }
         }
         return written;
     }

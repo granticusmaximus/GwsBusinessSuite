@@ -1,0 +1,46 @@
+.intel-forecasts {
+    display: flex;
+    flex-direction: column;
+    gap: var(--gws-step-3);
+}
+
+.intel-forecast-list {
+    margin: 0;
+    padding-left: var(--gws-step-5);
+    font-size: var(--gws-type-sm);
+}
+
+.intel-forecast-list li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: var(--gws-step-1) var(--gws-step-2);
+}
+
+.intel-forecast-who,
+.intel-forecast-number {
+    font-family: var(--gws-font-mono);
+    font-size: var(--gws-type-xs);
+    color: var(--gws-text-soft);
+}
+
+.intel-forecast-form {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 10rem), 1fr));
+    gap: var(--gws-step-3);
+    align-items: end;
+}
+
+.intel-forecast-why { grid-column: span 2; }
+
+.intel-forecast-actions {
+    grid-column: 1 / -1;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--gws-step-2);
+}
+
+@container gws-main (max-width: 640px) {
+    .intel-forecast-why { grid-column: 1 / -1; }
+}

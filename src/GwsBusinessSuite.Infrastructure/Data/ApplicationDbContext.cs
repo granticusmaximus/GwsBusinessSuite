@@ -146,6 +146,8 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
     public DbSet<IntelWatch> IntelWatches => Set<IntelWatch>();
     public DbSet<IntelAlert> IntelAlerts => Set<IntelAlert>();
     public DbSet<IntelBrief> IntelBriefs => Set<IntelBrief>();
+    public DbSet<IntelLedgerEntry> IntelLedgerEntries => Set<IntelLedgerEntry>();
+    public DbSet<IntelForecast> IntelForecasts => Set<IntelForecast>();
     public DbSet<ThreatCaseVerdictRevision> ThreatCaseVerdictRevisions => Set<ThreatCaseVerdictRevision>();
     public DbSet<ThreatWatchIdentity> ThreatWatchIdentities => Set<ThreatWatchIdentity>();
     public DbSet<ThreatWatchIdentityHit> ThreatWatchIdentityHits => Set<ThreatWatchIdentityHit>();
@@ -558,6 +560,17 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
         modelBuilder.Entity<IntelBrief>().Property(x => x.Day).HasMaxLength(10);
         modelBuilder.Entity<IntelBrief>().Property(x => x.Bluf).HasMaxLength(1000);
         modelBuilder.Entity<IntelBrief>().Property(x => x.Status).HasMaxLength(20);
+        modelBuilder.Entity<IntelLedgerEntry>().HasIndex(x => new { x.CreatedBy, x.Seq }).IsUnique();
+        modelBuilder.Entity<IntelLedgerEntry>().Property(x => x.Kind).HasMaxLength(40);
+        modelBuilder.Entity<IntelLedgerEntry>().Property(x => x.Summary).HasMaxLength(500);
+        modelBuilder.Entity<IntelLedgerEntry>().Property(x => x.SubjectRef).HasMaxLength(100);
+        modelBuilder.Entity<IntelLedgerEntry>().Property(x => x.PayloadSha256).HasMaxLength(64);
+        modelBuilder.Entity<IntelLedgerEntry>().Property(x => x.PreviousHash).HasMaxLength(64);
+        modelBuilder.Entity<IntelLedgerEntry>().Property(x => x.Hash).HasMaxLength(64);
+        modelBuilder.Entity<IntelForecast>().HasIndex(x => new { x.CreatedBy, x.RequirementId });
+        modelBuilder.Entity<IntelForecast>().Property(x => x.Forecaster).HasMaxLength(40);
+        modelBuilder.Entity<IntelForecast>().Property(x => x.ResolveBy).HasMaxLength(10);
+        modelBuilder.Entity<IntelForecast>().Property(x => x.Rationale).HasMaxLength(1000);
         modelBuilder.Entity<ThreatCase>().Property(x => x.Title).HasMaxLength(200);
         modelBuilder.Entity<ThreatCaseEntry>().HasIndex(x => x.CaseId);
         modelBuilder.Entity<ThreatCaseEntry>().Property(x => x.Title).HasMaxLength(500);

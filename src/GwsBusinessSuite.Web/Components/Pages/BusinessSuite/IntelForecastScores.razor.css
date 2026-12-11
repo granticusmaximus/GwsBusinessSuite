@@ -1,0 +1,62 @@
+.intel-scores {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 16rem), 1fr));
+    gap: var(--gws-step-3);
+}
+
+.intel-score {
+    display: flex;
+    flex-direction: column;
+    gap: var(--gws-step-2);
+    padding: var(--gws-step-3);
+    border-radius: var(--gws-radius-md);
+    background: var(--gws-panel-bg-2);
+    border: 1px solid var(--gws-panel-border);
+}
+
+.intel-score-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+}
+
+.intel-score-number,
+.intel-calibration-table {
+    font-family: var(--gws-font-mono);
+    font-size: var(--gws-type-xs);
+}
+
+.intel-calibration {
+    width: 100%;
+    max-width: 12rem;
+    aspect-ratio: 1;
+}
+
+.intel-calibration-frame {
+    fill: none;
+    stroke: var(--gws-panel-border);
+    stroke-width: 1;
+}
+
+.intel-calibration-diagonal {
+    stroke: var(--gws-intel-edge);
+    stroke-width: 1;
+    stroke-dasharray: 3 3;
+}
+
+.intel-calibration-point {
+    fill: var(--gws-highlight);
+    fill-opacity: 0.8;
+}
+
+.intel-calibration-table {
+    width: 100%;
+    border-collapse: collapse;
+}
+
+.intel-calibration-table th,
+.intel-calibration-table td {
+    padding: 0 var(--gws-step-1);
+    text-align: left;
+    color: var(--gws-text-soft);
+}

@@ -31,7 +31,8 @@ public sealed class PeopleSearchService(
     IMemoryCache cache,
     IOptions<SecEdgarOptions> sec,
     TimeProvider time,
-    ILogger<PeopleSearchService> logger) : IPeopleSearchService
+    ILogger<PeopleSearchService> logger,
+    IIntelLedger? ledger = null) : IPeopleSearchService
 {
     public const string WikidataApi = "https://www.wikidata.org/w/api.php";
     public const string EdgarSearch = "https://efts.sec.gov/LATEST/search-index";
@@ -65,6 +66,9 @@ public sealed class PeopleSearchService(
             db.IntelSearchLogs.Add(log);
             await db.SaveChangesAsync(cancellationToken);
         }
+        if (ledger is not null)
+            await ledger.AppendAsync(owner, IntelLedgerKinds.Search, $"People search: {log.Query}",
+                JsonSerializer.Serialize(new { log.Query, log.Purpose }), log.Id.ToString(), cancellationToken);
 
         var tasks = new List<Task<Found>>
         {

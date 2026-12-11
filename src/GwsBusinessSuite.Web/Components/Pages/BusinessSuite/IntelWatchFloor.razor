@@ -1,0 +1,216 @@
+@using GwsBusinessSuite.Application.Intelligence
+@using GwsBusinessSuite.Domain.Entities
+@using System.Net
+@using GwsBusinessSuite.Application.AdminPortal
+@inject IIntelGraphService Graph
+@inject ICurrentUserAccessor CurrentUserAccessor
+
+@* The Watch Floor (11-12-26, design-system/README.md "Intelligence"): graph first. Standing
+   questions on the left, the link graph in the middle with the chain that matters lit in
+   --gws-highlight and written out in a "Why this matters" strip, alerts on the right, and a time
+   slider along the bottom. The picture is also given as a list underneath. *@
+<div class="floor">
+    <aside class="floor-questions" aria-label="Standing questions">
+        <h3 class="h6">Questions</h3>
+        <button type="button" class="floor-question @(FocusQuestion is null && FocusEntity is null ? "is-active" : "")" @onclick="() => FocusAsync(null, null)">
+            Everything you watch
+        </button>
+        @foreach (var requirement in Requirements.Where(r => r.Status != IntelRequirementStatus.Closed))
+        {
+            <button type="button" class="floor-question @(FocusQuestion == requirement.Id && FocusEntity is null ? "is-active" : "")" @onclick="() => FocusAsync(requirement.Id, null)">
+                <span>@requirement.Question</span>
+                <span class="floor-question-meta">@(requirement.Likelihood is { } p ? Likelihood.Describe(p) : "Not assessed") · @requirement.EvidenceCount evidence</span>
+            </button>
+        }
+    </aside>
+
+    <section class="floor-graph" aria-label="Link graph">
+        @if (_chainAlert is { } why)
+        {
+            <div class="floor-why">
+                <span class="floor-why-label">Why this matters</span>
+                <span>@why.Explanation</span>
+                <span class="floor-grade" title="@SourceGrades.Explain(why.Grade)">@why.Grade</span>
+            </div>
+        }
+        @if (_graph is null)
+        {
+            <LoadingIndicator Message="Drawing your graph…" CssClass="py-4" />
+        }
+        else if (_graph.Nodes.Count == 0)
+        {
+            <EmptyState Icon="bi-diagram-3" Title="Nothing to draw yet" Message="Watch a person or organisation (People tab, or Watches in The Brief) and its links appear here." />
+        }
+        else
+        {
+            <svg class="floor-svg" viewBox="0 0 @IntelGraphLayout.Number(IntelGraphLayout.Width) @IntelGraphLayout.Number(IntelGraphLayout.Height)" role="img"
+                 aria-label="@($"Link graph of {_graph.Nodes.Count} entities and {_graph.Edges.Count} links; the same is listed below.")">
+                @foreach (var edge in _graph.Edges)
+                {
+                    if (!_positions.TryGetValue(edge.From, out var a) || !_positions.TryGetValue(edge.To, out var b)) continue;
+                    <line x1="@IntelGraphLayout.Number(a.X)" y1="@IntelGraphLayout.Number(a.Y)" x2="@IntelGraphLayout.Number(b.X)" y2="@IntelGraphLayout.Number(b.Y)"
+                          class="floor-edge @(IsChain(edge) ? "is-chain" : "") @(edge.ValidAtMoment ? "" : "is-stale")" />
+                }
+                @foreach (var node in _graph.Nodes)
+                {
+                    var p = _positions[node.Entity.Id];
+                    <g class="floor-node floor-node-@Css(node.Entity.Kind) @(node.Depth == 0 ? "is-seed" : "") @(_chainNodes.Contains(node.Entity.Id) ? "is-chain" : "")"
+                       @onclick="() => FocusAsync(FocusQuestion, node.Entity.Id)">
+                        <circle cx="@IntelGraphLayout.Number(p.X)" cy="@IntelGraphLayout.Number(p.Y)" r="@(node.Depth == 0 ? "13" : "9")" />
+                        @Label(node, p)
+                    </g>
+                }
+            </svg>
+            <div class="floor-legend" aria-label="Legend">
+                @foreach (var (css, label) in Legend) { <span><i class="floor-dot floor-node-@css"></i>@label</span> }
+                <span><i class="floor-line is-chain"></i>The chain that matters</span>
+                <span><i class="floor-line is-stale"></i>No longer true then</span>
+            </div>
+            <details class="floor-list">
+                <summary>The graph as a list (@_graph.Edges.Count links)</summary>
+                <ul>
+                    @foreach (var edge in _graph.Edges)
+                    {
+                        <li class="@(IsChain(edge) ? "is-chain" : "")">
+                            <button type="button" class="btn btn-sm btn-link p-0" @onclick="() => FocusAsync(FocusQuestion, edge.From)">@Name(edge.From)</button>
+                            @IntelPaths.Words(edge.Relation)
+                            <button type="button" class="btn btn-sm btn-link p-0" @onclick="() => FocusAsync(FocusQuestion, edge.To)">@Name(edge.To)</button>
+                            <span class="floor-meta">@edge.Source · learned @edge.LearnedAt.ToLocalTime().ToString("dd-MM-yy")@(edge.ValidAtMoment ? "" : " · no longer true then")</span>
+                        </li>
+                    }
+                </ul>
+            </details>
+        }
+        @if (FocusEntity is { } focused && _graph?.Nodes.FirstOrDefault(n => n.Entity.Id == focused) is { } entity)
+        {
+            <div class="floor-focus">
+                <span>Centred on <strong>@entity.Entity.Name</strong></span>
+                <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => OnSwitch.InvokeAsync(IntelViews.Atlas)">See on the Atlas</button>
+                <button type="button" class="btn btn-sm btn-link" @onclick="() => FocusAsync(FocusQuestion, null)">Back to @(FocusQuestion is null ? "everything" : "the question")</button>
+            </div>
+        }
+        <div class="floor-time">
+            <label for="floor-slider" class="small">@(_daysBack == 0 ? "Now" : $"As of {_graph?.AsOf.ToLocalTime().ToString("dd-MM-yy HH:mm")}")</label>
+            <input id="floor-slider" type="range" class="form-range" min="0" max="@_maxDays" step="1"
+                   value="@(_maxDays - _daysBack)" @onchange="SlideAsync" aria-valuetext="@(_daysBack == 0 ? "now" : $"{_daysBack} days ago")" />
+        </div>
+    </section>
+
+    <aside class="floor-alerts" aria-label="Alerts">
+        <h3 class="h6">Alerts</h3>
+        <IntelAlertList Alerts="VisibleAlerts" OnRead="OnRead" EmptyText="Nothing caught here yet." />
+    </aside>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<IntelRequirementView> Requirements { get; set; } = [];
+    [Parameter, EditorRequired] public IReadOnlyList<IntelWatchView> Watches { get; set; } = [];
+    [Parameter, EditorRequired] public IReadOnlyList<IntelAlertView> Alerts { get; set; } = [];
+    [Parameter] public Guid? FocusQuestion { get; set; }
+    [Parameter] public Guid? FocusEntity { get; set; }
+    [Parameter] public EventCallback<(Guid? Question, Guid? Entity)> OnFocus { get; set; }
+    [Parameter] public EventCallback<string> OnSwitch { get; set; }
+    [Parameter] public EventCallback<IntelAlertView> OnRead { get; set; }
+
+    private static readonly (string Css, string Label)[] Legend =
+    [
+        ("person", "Person"), ("organisation", "Organisation"), ("place", "Place"), ("infrastructure", "Domain, IP or other"), ("sanction", "List or threat actor")
+    ];
+
+    private IntelSubgraph? _graph;
+    private IReadOnlyDictionary<Guid, IntelNodePosition> _positions = new Dictionary<Guid, IntelNodePosition>();
+    private IntelAlertView? _chainAlert;
+    private HashSet<Guid> _chainNodes = [];
+    private HashSet<Guid> _chainFacts = [];
+    private int _daysBack;
+    private int _maxDays = 30;
+    private (Guid?, Guid?, int)? _loaded;
+
+    private IReadOnlyList<IntelAlertView> VisibleAlerts => FocusQuestion is { } q ? Alerts.Where(a => a.RequirementId == q).ToList() : Alerts;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (_loaded == (FocusQuestion, FocusEntity, _daysBack) && _graph is not null) { Highlight(); return; }
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _loaded = (FocusQuestion, FocusEntity, _daysBack);
+        var seeds = Seeds();
+        var owner = await CurrentUserAccessor.GetCurrentUsernameAsync();
+        DateTimeOffset? asOf = _daysBack == 0 ? null : DateTimeOffset.UtcNow.AddDays(-_daysBack);
+        _graph = await Graph.SubgraphAsync(owner, seeds, hops: 2, asOf: asOf);
+        _positions = IntelGraphLayout.Radial(_graph);
+        if (_graph.EarliestLearned is { } first) _maxDays = Math.Clamp((int)Math.Ceiling((DateTimeOffset.UtcNow - first).TotalDays), 1, 365);
+        Highlight();
+    }
+
+    // What to centre on: the entity picked, else the question's watched entities, else every watched entity.
+    private List<Guid> Seeds()
+    {
+        if (FocusEntity is { } entity) return [entity];
+        var watches = Watches.Where(w => w.Kind == IntelWatchKinds.Entity && w.EntityId is not null);
+        if (FocusQuestion is { } question) watches = watches.Where(w => w.RequirementId == question);
+        return watches.Select(w => w.EntityId!.Value).Distinct().Take(8).ToList();
+    }
+
+    // The newest alert in view whose chain is in the picture: its links are lit and written out.
+    private void Highlight()
+    {
+        _chainAlert = null;
+        _chainNodes = [];
+        _chainFacts = [];
+        if (_graph is null) return;
+        var names = _graph.Nodes.ToDictionary(n => n.Entity.Id, n => n.Entity.Name);
+        foreach (var alert in VisibleAlerts)
+        {
+            var facts = new HashSet<Guid>();
+            var nodes = new HashSet<Guid>();
+            foreach (var step in alert.Path)
+            {
+                var edge = _graph.Edges.FirstOrDefault(e => IntelPaths.Words(e.Relation) == step.Relation
+                    && names.GetValueOrDefault(e.From) == step.From && names.GetValueOrDefault(e.To) == step.To);
+                if (edge is null) continue;
+                facts.Add(edge.FactId);
+                nodes.Add(edge.From);
+                nodes.Add(edge.To);
+            }
+            if (facts.Count == 0) continue;
+            _chainAlert = alert;
+            _chainFacts = facts;
+            _chainNodes = nodes;
+            return;
+        }
+    }
+
+    private bool IsChain(IntelGraphEdge edge) => _chainFacts.Contains(edge.FactId) && _chainNodes.Contains(edge.From) && _chainNodes.Contains(edge.To);
+
+    private async Task FocusAsync(Guid? question, Guid? entity) => await OnFocus.InvokeAsync((question, entity));
+
+    private async Task SlideAsync(ChangeEventArgs e)
+    {
+        if (!int.TryParse(e.Value?.ToString(), out var position)) return;
+        _daysBack = Math.Clamp(_maxDays - position, 0, _maxDays);
+        await LoadAsync();
+    }
+
+    private string Name(Guid id) => _graph?.Nodes.FirstOrDefault(n => n.Entity.Id == id)?.Entity.Name ?? "an entity";
+
+    // Razor reserves <text>, so a node's label is written as encoded SVG markup.
+    private static MarkupString Label(IntelGraphNode node, IntelNodePosition p)
+    {
+        var name = node.Entity.Name.Length > 28 ? node.Entity.Name[..27] + "…" : node.Entity.Name;
+        return new MarkupString(
+            $"<text x=\"{IntelGraphLayout.Number(p.X)}\" y=\"{IntelGraphLayout.Number(p.Y + (node.Depth == 0 ? 28 : 22))}\" text-anchor=\"middle\">{WebUtility.HtmlEncode(name)}</text>");
+    }
+
+    public static string Css(string kind) => kind switch
+    {
+        IntelEntityKinds.Person => "person",
+        IntelEntityKinds.Organisation => "organisation",
+        IntelEntityKinds.Place => "place",
+        IntelEntityKinds.List or IntelEntityKinds.Actor => "sanction",
+        _ => "infrastructure"
+    };
+}

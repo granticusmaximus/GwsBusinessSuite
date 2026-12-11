@@ -20,7 +20,8 @@ public sealed class ThreatCaseService(
     HttpClient httpClient,
     IOptions<ThreatIntelOptions> options,
     TimeProvider timeProvider,
-    ILogger<ThreatCaseService> logger) : IThreatCaseService
+    ILogger<ThreatCaseService> logger,
+    GwsBusinessSuite.Application.Intelligence.IIntelLedger? ledger = null) : IThreatCaseService
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
     private const long MaxEvidenceBytes = ThreatCaseLimits.MaxEvidenceBytes;
@@ -243,11 +244,17 @@ public sealed class ThreatCaseService(
                 await file.WriteAsync(buffer.AsMemory(0, read), cancellationToken);
             }
         }
-        return await AddEntryAsync(entity, new ThreatCaseEntry
+        var fileHash = Convert.ToHexString(sha.GetHashAndReset()).ToLowerInvariant();
+        var added = await AddEntryAsync(entity, new ThreatCaseEntry
         {
             Id = entryId, CaseId = caseId, Kind = ThreatCaseEntryKinds.Evidence, Title = Truncate(safeName, 500), StoragePath = path,
-            Sha256 = Convert.ToHexString(sha.GetHashAndReset()).ToLowerInvariant(), SizeBytes = size, CreatedBy = username,
+            Sha256 = fileHash, SizeBytes = size, CreatedBy = username,
         }, username, cancellationToken);
+        // The proof log (G7, 11-12-26): the file's own SHA-256 is in the hashed summary, so the chain vouches for the bytes.
+        if (added is not null && ledger is not null)
+            await ledger.AppendAsync(username, GwsBusinessSuite.Application.Intelligence.IntelLedgerKinds.Evidence,
+                $"Evidence file {safeName} ({size:N0} bytes) in case {entity.Title}, SHA-256 {fileHash}", fileHash, $"{caseId}|{entryId}", cancellationToken);
+        return added;
     }
 
     public async Task<ThreatCaseEntryView?> ArchiveUrlAsync(Guid caseId, string url, string username, CancellationToken cancellationToken = default)

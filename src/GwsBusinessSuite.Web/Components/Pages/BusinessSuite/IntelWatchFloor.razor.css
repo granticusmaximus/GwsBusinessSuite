@@ -1,0 +1,167 @@
+.floor {
+    display: grid;
+    grid-template-columns: minmax(12rem, 16rem) minmax(0, 1fr) minmax(14rem, 20rem);
+    gap: var(--gws-step-4);
+    align-items: start;
+}
+
+@container gws-main (max-width: 1024px) {
+    .floor { grid-template-columns: minmax(0, 1fr); }
+}
+
+.floor-questions,
+.floor-alerts,
+.floor-graph {
+    display: flex;
+    flex-direction: column;
+    gap: var(--gws-step-2);
+    padding: var(--gws-step-3);
+    border-radius: var(--gws-radius-md);
+    background: var(--gws-panel-bg-2);
+    border: 1px solid var(--gws-panel-border);
+    min-width: 0;
+}
+
+.floor-question {
+    display: flex;
+    flex-direction: column;
+    gap: var(--gws-step-1);
+    text-align: left;
+    padding: var(--gws-step-2);
+    border-radius: var(--gws-radius-sm);
+    border: 1px solid transparent;
+    background: none;
+    color: inherit;
+    font-size: var(--gws-type-sm);
+}
+
+.floor-question:hover { border-color: var(--gws-panel-border); }
+.floor-question.is-active { border-color: var(--gws-highlight); }
+
+.floor-question-meta,
+.floor-meta,
+.floor-grade {
+    font-family: var(--gws-font-mono);
+    font-size: var(--gws-type-xs);
+    color: var(--gws-text-soft);
+}
+
+.floor-why {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: var(--gws-step-2);
+    padding: var(--gws-step-2) var(--gws-step-3);
+    border-left: 3px solid var(--gws-highlight);
+    font-size: var(--gws-type-sm);
+}
+
+.floor-why-label {
+    font-family: var(--gws-font-mono);
+    font-size: var(--gws-type-xs);
+    color: var(--gws-highlight);
+}
+
+.floor-grade {
+    border: 1px solid var(--gws-panel-border);
+    border-radius: var(--gws-radius-xs);
+    padding: 0 var(--gws-step-1);
+    cursor: help;
+}
+
+.floor-svg {
+    width: 100%;
+    height: auto;
+    max-height: 36rem;
+}
+
+.floor-edge {
+    stroke: var(--gws-intel-edge);
+    stroke-width: 1.5;
+}
+
+.floor-edge.is-stale { stroke-dasharray: 4 4; }
+
+.floor-edge.is-chain {
+    stroke: var(--gws-highlight);
+    stroke-width: 3;
+}
+
+.floor-node { cursor: pointer; }
+
+.floor-node circle {
+    fill: var(--gws-panel-bg);
+    stroke-width: 3;
+}
+
+.floor-node.is-chain circle { stroke-width: 5; }
+
+.floor-svg ::deep text {
+    font-size: var(--gws-type-xs);
+    fill: var(--gws-text-strong);
+    font-family: var(--gws-font-sans);
+}
+
+.floor-node-person circle, .floor-dot.floor-node-person { stroke: var(--gws-intel-person); border-color: var(--gws-intel-person); }
+.floor-node-organisation circle, .floor-dot.floor-node-organisation { stroke: var(--gws-intel-organisation); border-color: var(--gws-intel-organisation); }
+.floor-node-place circle, .floor-dot.floor-node-place { stroke: var(--gws-intel-place); border-color: var(--gws-intel-place); }
+.floor-node-infrastructure circle, .floor-dot.floor-node-infrastructure { stroke: var(--gws-intel-infrastructure); border-color: var(--gws-intel-infrastructure); }
+.floor-node-sanction circle, .floor-dot.floor-node-sanction { stroke: var(--gws-intel-sanction); border-color: var(--gws-intel-sanction); }
+
+.floor-node.is-seed circle { fill: var(--gws-panel-bg-2); }
+
+.floor-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--gws-step-2) var(--gws-step-4);
+    font-size: var(--gws-type-xs);
+    color: var(--gws-text-soft);
+}
+
+.floor-legend span {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--gws-step-1);
+}
+
+.floor-dot {
+    display: inline-block;
+    width: 0.75rem;
+    height: 0.75rem;
+    border-radius: var(--gws-radius-pill);
+    border: 3px solid;
+}
+
+.floor-line {
+    display: inline-block;
+    width: 1.25rem;
+    border-top: 2px solid var(--gws-intel-edge);
+}
+
+.floor-line.is-chain { border-top: 3px solid var(--gws-highlight); }
+.floor-line.is-stale { border-top-style: dashed; }
+
+.floor-list ul {
+    margin: var(--gws-step-2) 0 0;
+    padding-left: var(--gws-step-5);
+    font-size: var(--gws-type-sm);
+}
+
+.floor-list li.is-chain { color: var(--gws-highlight); }
+
+.floor-focus,
+.floor-time {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--gws-step-2) var(--gws-step-3);
+    font-size: var(--gws-type-sm);
+}
+
+.floor-time label {
+    min-width: 9rem;
+    font-family: var(--gws-font-mono);
+    color: var(--gws-highlight);
+}
+
+.floor-time input { flex: 1; }

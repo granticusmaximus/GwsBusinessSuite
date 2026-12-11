@@ -1,0 +1,47 @@
+.intel-travel {
+    display: flex;
+    flex-direction: column;
+    gap: var(--gws-step-3);
+}
+
+.intel-travel-controls {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 14rem), 1fr));
+    gap: var(--gws-step-3);
+    align-items: end;
+}
+
+.intel-travel-matches,
+.intel-travel-facts {
+    margin: var(--gws-step-1) 0 0;
+    padding-left: var(--gws-step-5);
+    font-size: var(--gws-type-sm);
+}
+
+.intel-travel-facts li {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--gws-step-1) var(--gws-step-2);
+}
+
+.intel-travel-facts li.is-stale > span:first-child { text-decoration: line-through; }
+
+.intel-travel-asof {
+    margin: 0;
+    font-size: var(--gws-type-sm);
+}
+
+.intel-travel-asof.is-past { color: var(--gws-highlight); }
+
+.intel-travel-chip,
+.intel-travel-source {
+    font-family: var(--gws-font-mono);
+    font-size: var(--gws-type-xs);
+    color: var(--gws-text-soft);
+}
+
+.intel-travel-chip {
+    border: 1px solid var(--gws-panel-border);
+    border-radius: var(--gws-radius-pill);
+    padding: 0 var(--gws-step-2);
+}

@@ -4,6 +4,7 @@ using System.Text.Json;
 using GwsBusinessSuite.Application.Intelligence;
 using GwsBusinessSuite.Domain.Entities;
 using GwsBusinessSuite.Infrastructure.Data;
+using GwsBusinessSuite.Infrastructure.Services;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 
@@ -17,7 +18,8 @@ public sealed class IntelGraphService(
     IDbContextFactory<ApplicationDbContext> factory,
     TimeProvider time,
     IIntelTripwires? tripwires = null,
-    ILogger<IntelGraphService>? logger = null) : IIntelGraphService
+    ILogger<IntelGraphService>? logger = null,
+    IIntelLedger? ledger = null) : IIntelGraphService
 {
     public async Task<IntelRecorded> RecordAsync(string owner, IntelReadInput read, IReadOnlyList<IntelEntityInput> entities,
         IReadOnlyList<IntelFactInput> facts, CancellationToken cancellationToken = default)
@@ -81,6 +83,11 @@ public sealed class IntelGraphService(
         }
         await db.SaveChangesAsync(cancellationToken);
 
+        // The proof log (G7): the read's payload is exactly what was hashed for ContentSha256.
+        if (ledger is not null)
+            await ledger.AppendAsync(owner, IntelLedgerKinds.Read,
+                $"Read {readRow.Source}: {ids.Values.Distinct().Count()} entities, {added.Count} facts", read.Content, readRow.Id.ToString(), cancellationToken);
+
         // Tripwires (G4): a failing check never loses what was just recorded.
         if (tripwires is not null && added.Count > 0)
         {
@@ -118,6 +125,93 @@ public sealed class IntelGraphService(
             moment);
     }
 
+    public async Task<IntelSubgraph> SubgraphAsync(string owner, IReadOnlyCollection<Guid> seeds, int hops = 2, DateTimeOffset? asOf = null, int maxNodes = 40,
+        CancellationToken cancellationToken = default)
+    {
+        var moment = asOf ?? time.GetUtcNow();
+        await using var db = await factory.CreateDbContextAsync(cancellationToken);
+        var all = await db.IntelFacts.AsNoTracking()
+            .Where(f => f.CreatedBy == owner)
+            .Select(f => new { f.Id, f.SubjectId, f.Relation, f.ObjectId, f.ReadId, f.LearnedAt, f.ValidFrom, f.ValidTo })
+            .ToListAsync(cancellationToken);
+        DateTimeOffset? earliest = all.Count == 0 ? null : all.MinBy(f => f.LearnedAt.ToUnixTimeMilliseconds())!.LearnedAt;
+        var known = all.Where(f => f.ObjectId != null && f.LearnedAt <= moment).ToList();
+        var decisions = (await db.IntelMatchDecisions.AsNoTracking().Where(d => d.CreatedBy == owner && d.Same).ToListAsync(cancellationToken))
+            .Where(d => (d.UpdatedAt ?? d.CreatedAt) <= moment)
+            .ToList();
+
+        var readIds = known.Select(f => f.ReadId).Distinct().ToList();
+        var sources = await db.IntelReads.AsNoTracking().Where(r => r.CreatedBy == owner && readIds.Contains(r.Id))
+            .ToDictionaryAsync(r => r.Id, r => r.Source, cancellationToken);
+        var edges = known
+            .Select(f => new IntelGraphEdge(f.Id, f.SubjectId, f.Relation, f.ObjectId!.Value,
+                (f.ValidFrom is null || f.ValidFrom <= moment) && (f.ValidTo is null || f.ValidTo > moment),
+                sources.GetValueOrDefault(f.ReadId, "unknown"), f.LearnedAt))
+            .Concat(decisions.Select(d => new IntelGraphEdge(Guid.Empty, d.EntityA, IntelWatchService.SamePerson, d.EntityB, true, "your decision", d.UpdatedAt ?? d.CreatedAt)))
+            .ToList();
+        var adjacency = edges.SelectMany(e => new[] { (e.From, e.To), (e.To, e.From) })
+            .GroupBy(p => p.Item1).ToDictionary(g => g.Key, g => g.Select(p => p.Item2).Distinct().ToList());
+
+        var seedIds = seeds.Distinct().ToList();
+        var owned = await db.IntelEntities.AsNoTracking().Where(e => e.CreatedBy == owner && seedIds.Contains(e.Id)).Select(e => e.Id).ToListAsync(cancellationToken);
+        var depth = owned.Take(Math.Max(1, maxNodes)).ToDictionary(id => id, _ => 0);
+        var frontier = depth.Keys.ToList();
+        for (var hop = 1; hop <= Math.Clamp(hops, 0, IntelWatchInput.MaxHops) && frontier.Count > 0 && depth.Count < maxNodes; hop++)
+        {
+            var next = new List<Guid>();
+            foreach (var node in frontier)
+                foreach (var other in adjacency.GetValueOrDefault(node) ?? [])
+                {
+                    if (depth.ContainsKey(other) || depth.Count >= maxNodes) continue;
+                    depth[other] = hop;
+                    next.Add(other);
+                }
+            frontier = next;
+        }
+
+        var ids = depth.Keys.ToList();
+        var entities = await db.IntelEntities.AsNoTracking().Where(e => e.CreatedBy == owner && ids.Contains(e.Id)).ToListAsync(cancellationToken);
+        var included = entities.Select(e => e.Id).ToHashSet();
+        return new IntelSubgraph(
+            entities.Select(e => new IntelGraphNode(View(e), depth[e.Id])).OrderBy(n => n.Depth).ThenBy(n => n.Entity.Name, StringComparer.OrdinalIgnoreCase).ToList(),
+            edges.Where(e => included.Contains(e.From) && included.Contains(e.To)).ToList(),
+            moment,
+            earliest);
+    }
+
+    public async Task<IReadOnlyList<IntelMapPin>> MapAsync(string owner, int limit = 500, CancellationToken cancellationToken = default)
+    {
+        await using var db = await factory.CreateDbContextAsync(cancellationToken);
+        var rows = await db.IntelEntities.AsNoTracking()
+            .Where(e => e.CreatedBy == owner && (e.Kind == IntelEntityKinds.Person || e.Kind == IntelEntityKinds.Organisation || e.Kind == IntelEntityKinds.Place))
+            .OrderBy(e => e.Id)
+            .Take(5000)
+            .ToListAsync(cancellationToken);
+        var placed = rows
+            .Select(e =>
+            {
+                var where = e.Kind == IntelEntityKinds.Place ? e.Name : Attributes(e.AttributesJson).GetValueOrDefault("country");
+                var country = WorldNewsPlaces.Instance.FindCountry(where);
+                return (Entity: e, Country: country);
+            })
+            .Where(x => x.Country is not null)
+            .ToList();
+        // Several in one country fan out round its centre, so each pin can be picked.
+        return placed
+            .GroupBy(x => x.Country!.Code)
+            .SelectMany(group => group.OrderBy(x => x.Entity.Name, StringComparer.OrdinalIgnoreCase).Select((x, i) =>
+            {
+                var c = x.Country!;
+                if (i == 0) return new IntelMapPin(x.Entity.Id, x.Entity.Name, x.Entity.Kind, c.Name, c.Latitude, c.Longitude);
+                var angle = i * 2.399963; // golden angle
+                var radius = 0.6 * Math.Sqrt(i);
+                return new IntelMapPin(x.Entity.Id, x.Entity.Name, x.Entity.Kind, c.Name,
+                    Math.Round(c.Latitude + radius * Math.Sin(angle), 4), Math.Round(c.Longitude + radius * Math.Cos(angle), 4));
+            }))
+            .Take(Math.Clamp(limit, 1, 2000))
+            .ToList();
+    }
+
     public async Task<IReadOnlyList<IntelEntityView>> FindEntitiesAsync(string owner, string text, int limit = 20, CancellationToken cancellationToken = default)
     {
         var words = NameMatcher.Normalize(text);
@@ -151,8 +245,9 @@ public sealed class IntelGraphService(
         if (a == b) throw new ArgumentException("An entity can't be matched with itself.");
         var (first, second) = EntityResolver.Pair(a, b);
         await using var db = await factory.CreateDbContextAsync(cancellationToken);
-        var owned = await db.IntelEntities.CountAsync(x => x.CreatedBy == owner && (x.Id == first || x.Id == second), cancellationToken);
-        if (owned != 2) throw new InvalidOperationException("Both records must be in your own graph.");
+        var owned = await db.IntelEntities.AsNoTracking().Where(x => x.CreatedBy == owner && (x.Id == first || x.Id == second))
+            .ToDictionaryAsync(x => x.Id, x => x.Name, cancellationToken);
+        if (owned.Count != 2) throw new InvalidOperationException("Both records must be in your own graph.");
         var row = await db.IntelMatchDecisions.FirstOrDefaultAsync(d => d.CreatedBy == owner && d.EntityA == first && d.EntityB == second, cancellationToken);
         var now = time.GetUtcNow();
         var why = Clip(string.Join("; ", reasons), 1000);
@@ -166,6 +261,10 @@ public sealed class IntelGraphService(
             row.UpdatedBy = owner;
         }
         await db.SaveChangesAsync(cancellationToken);
+        if (ledger is not null)
+            await ledger.AppendAsync(owner, IntelLedgerKinds.Decision,
+                $"{(same ? "Same person" : "Different people")}: {owned[first]} and {owned[second]}", $"{first}|{second}|{same}|{why}",
+                $"{first}|{second}", cancellationToken);
     }
 
     public static string Sha256(string content) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(content)));

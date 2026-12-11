@@ -25,7 +25,8 @@
 
 .intel-bluf {
     margin: 0;
-    font-size: var(--gws-type-md);
+    font-size: var(--gws-type-xl);
+    line-height: 1.35;
     color: var(--gws-text-strong);
 }
 
@@ -109,3 +110,28 @@
     padding-left: var(--gws-step-5);
     font-size: var(--gws-type-sm);
 }
+
+.intel-views {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--gws-step-2);
+}
+
+.intel-view {
+    display: inline-flex;
+    align-items: center;
+    padding: var(--gws-step-1) var(--gws-step-3);
+    border-radius: var(--gws-radius-pill);
+    border: 1px solid var(--gws-panel-border);
+    background: var(--gws-panel-bg-2);
+    color: var(--gws-text-soft);
+    font-size: var(--gws-type-sm);
+}
+
+.intel-view.is-active {
+    border-color: var(--gws-highlight);
+    color: var(--gws-text-strong);
+}
+
+.intel-grade-key summary { font-size: var(--gws-type-sm); }

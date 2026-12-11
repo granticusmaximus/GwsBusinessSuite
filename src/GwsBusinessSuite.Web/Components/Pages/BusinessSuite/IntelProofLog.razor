@@ -1,0 +1,91 @@
+@using GwsBusinessSuite.Application.Intelligence
+@inject IIntelLedger Ledger
+@inject ICurrentUserAccessor CurrentUserAccessor
+@inject IJSRuntime JS
+
+@* The proof log (G7, 11-12-26): every search, read, decision, assessment, alert, brief, forecast
+   and case evidence file, each entry carrying the hash of the one before. Verify recomputes the
+   whole chain; Export downloads it with the rule for checking it anywhere. *@
+<div class="intel-proof">
+    <div class="intel-proof-actions">
+        <button type="button" class="btn btn-sm btn-outline-primary" disabled="@_busy" @onclick="VerifyAsync">
+            <i class="bi bi-shield-check me-1" aria-hidden="true"></i>Verify the chain
+        </button>
+        <button type="button" class="btn btn-sm btn-outline-secondary" disabled="@_busy" @onclick="ExportAsync">
+            <i class="bi bi-download me-1" aria-hidden="true"></i>Export
+        </button>
+        @if (_check is { } check)
+        {
+            <span class="intel-proof-result @(check.Intact ? "is-intact" : "is-broken")" role="status">
+                @(check.Intact
+                    ? $"Intact: {check.Entries} entries" + (check.LastHash is { } last ? $", last hash {last[..12]}" : string.Empty)
+                    : $"Broken at entry {check.BrokenAt}: {check.Problem}")
+            </span>
+        }
+    </div>
+    @if (_entries is null)
+    {
+        <LoadingIndicator Message="Loading the proof log…" CssClass="py-2" />
+    }
+    else if (_entries.Count == 0)
+    {
+        <p class="small text-secondary mb-0">Nothing logged yet. Searches, reads, assessments and the rest are added as they happen.</p>
+    }
+    else
+    {
+        <ul class="intel-proof-list">
+            @foreach (var entry in _entries)
+            {
+                <li>
+                    <span class="intel-proof-kind">#@entry.Seq @entry.Kind</span>
+                    <span>@entry.Summary</span>
+                    <span class="intel-proof-meta" title="Hash @entry.Hash, previous @entry.PreviousHash, payload @entry.PayloadSha256">
+                        @entry.At.ToLocalTime().ToString("dd-MM-yy HH:mm") · @entry.Hash[..12]
+                    </span>
+                </li>
+            }
+        </ul>
+        @if (_entries.Count >= _shown)
+        {
+            <button type="button" class="btn btn-sm btn-link p-0" @onclick="MoreAsync">Show more</button>
+        }
+    }
+</div>
+
+@code {
+    private IReadOnlyList<IntelLedgerEntryView>? _entries;
+    private IntelLedgerVerification? _check;
+    private bool _busy;
+    private int _shown = 50;
+    private string _owner = string.Empty;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _owner = await CurrentUserAccessor.GetCurrentUsernameAsync();
+        _entries = await Ledger.ListAsync(_owner, _shown);
+    }
+
+    private async Task MoreAsync()
+    {
+        _shown += 100;
+        _entries = await Ledger.ListAsync(_owner, _shown);
+    }
+
+    private async Task VerifyAsync()
+    {
+        _busy = true;
+        try { _check = await Ledger.VerifyAsync(_owner); }
+        finally { _busy = false; }
+    }
+
+    private async Task ExportAsync()
+    {
+        _busy = true;
+        try
+        {
+            var json = await Ledger.ExportAsync(_owner);
+            await JS.InvokeVoidAsync("gwsDownload.text", $"proof-log-{DateTime.Now:yyyy-MM-dd-HHmm}.json", json, "application/json");
+        }
+        finally { _busy = false; }
+    }
+}

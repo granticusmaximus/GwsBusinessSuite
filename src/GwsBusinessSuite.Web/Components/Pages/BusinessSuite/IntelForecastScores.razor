@@ -1,0 +1,49 @@
+@using GwsBusinessSuite.Application.Intelligence
+@using System.Globalization
+
+@* Whose judgement to trust (G6, 11-12-26): each forecaster's Brier score over settled forecasts
+   and a calibration chart (forecast against how often it happened; on the diagonal is perfect).
+   The chart has no text in it: the table below says the same (design-system/README.md). *@
+<div class="intel-scores">
+    @foreach (var score in Scores)
+    {
+        <article class="intel-score">
+            <div class="intel-score-head">
+                <strong>@score.Forecaster</strong>
+                <span class="intel-score-number">@(score.Brier is { } b ? "Brier " + b.ToString("0.000", CultureInfo.InvariantCulture) : "—")</span>
+            </div>
+            <div class="small">@ForecastScoring.Judge(score.Brier)</div>
+            <div class="small text-secondary">@score.Resolved settled · @score.Open open</div>
+            @if (score.Calibration.Count > 0)
+            {
+                <svg class="intel-calibration" viewBox="0 0 100 100" role="img"
+                     aria-label="@($"Calibration for {score.Forecaster}: " + string.Join("; ", score.Calibration.Select(c => $"forecasts near {GwsMoney.Percent(c.MeanForecast)} happened {GwsMoney.Percent(c.Observed)} of the time ({c.Count})")))">
+                    <rect x="0" y="0" width="100" height="100" class="intel-calibration-frame" />
+                    <line x1="0" y1="100" x2="100" y2="0" class="intel-calibration-diagonal" />
+                    @foreach (var bin in score.Calibration)
+                    {
+                        <circle cx="@X(bin.MeanForecast)" cy="@Y(bin.Observed)" r="@R(bin.Count)" class="intel-calibration-point" />
+                    }
+                </svg>
+                <table class="intel-calibration-table">
+                    <thead><tr><th scope="col">Forecast</th><th scope="col">Happened</th><th scope="col">Count</th></tr></thead>
+                    <tbody>
+                        @foreach (var bin in score.Calibration)
+                        {
+                            <tr><td>@GwsMoney.Percent(bin.MeanForecast)</td><td>@GwsMoney.Percent(bin.Observed)</td><td>@bin.Count</td></tr>
+                        }
+                    </tbody>
+                </table>
+            }
+        </article>
+    }
+</div>
+<p class="small text-secondary mb-0">Brier score: 0 is perfect, 0.25 is what always saying 50% earns, lower is better.</p>
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<ForecasterScore> Scores { get; set; } = [];
+
+    private static string X(double p) => (p * 100).ToString("0.##", CultureInfo.InvariantCulture);
+    private static string Y(double p) => (100 - p * 100).ToString("0.##", CultureInfo.InvariantCulture);
+    private static string R(int count) => Math.Min(8, 2 + Math.Sqrt(count) * 1.5).ToString("0.##", CultureInfo.InvariantCulture);
+}

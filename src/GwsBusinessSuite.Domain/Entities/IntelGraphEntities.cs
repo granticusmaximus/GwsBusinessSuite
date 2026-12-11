@@ -150,3 +150,40 @@ public sealed class IntelBrief : AuditableEntity
     public int AlertCount { get; set; }
     public DateTimeOffset CoversFrom { get; set; }
 }
+
+// The proof log (G7, 11-12-26): every search, read, decision, assessment, alert, brief, forecast and
+// case evidence file, one chain per owner. Each entry's Hash covers its own fields and the entry
+// before's Hash, so changing, removing or reordering any entry breaks every hash after it. Only a
+// SHA-256 of the payload is kept: the content itself stays where it lives (the read, the case file).
+public sealed class IntelLedgerEntry : AuditableEntity
+{
+    public long Seq { get; set; }
+    public required string Kind { get; set; }
+    public required string Summary { get; set; }
+    public string? SubjectRef { get; set; }
+    public required string PayloadSha256 { get; set; }
+    public required string PreviousHash { get; set; }
+    public required string Hash { get; set; }
+    // Milliseconds since 1970 (UTC), so the hashed moment survives the database exactly.
+    public long AtUnixMs { get; set; }
+}
+
+// A dated probability that a standing question resolves yes by ResolveBy (G6, 11-12-26), by the
+// owner ("you") or SentinelGPT. Resolved later and scored (Brier), to show whose judgement to trust.
+public static class IntelForecasters
+{
+    public const string Owner = "you";
+    public const string Model = "SentinelGPT";
+}
+
+public sealed class IntelForecast : AuditableEntity
+{
+    public Guid RequirementId { get; set; }
+    public double Probability { get; set; }
+    public required string Forecaster { get; set; }
+    // yyyy-MM-dd, the day the question should be settled by.
+    public required string ResolveBy { get; set; }
+    public string? Rationale { get; set; }
+    public bool? Outcome { get; set; }
+    public DateTimeOffset? ResolvedAt { get; set; }
+}
