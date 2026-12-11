@@ -30,6 +30,15 @@ public sealed class ThreatPlaybookService(
         if (kind == PlaybookKinds.Person && (request.Purpose?.Trim().Length ?? 0) < PeopleSearchRequest.MinimumPurposeLength)
             throw new ArgumentException("Searching for a person needs a reason, kept in your people search log (at least 10 characters).");
 
+        // A person is searched before any case is opened: a search the safeguards hold back (a
+        // repeat search of a private person) leaves nothing behind.
+        PeopleSearchResult? person = null;
+        if (kind == PlaybookKinds.Person)
+        {
+            try { person = await people.SearchAsync(new PeopleSearchRequest(target, request.Purpose!.Trim()), owner, cancellationToken); }
+            catch (PeopleSearchReasonRequiredException ex) { throw new ArgumentException(ex.Message + " Run this search from the People tab, which asks for it."); }
+        }
+
         var steps = new List<string>();
         var (caseId, caseTitle) = await CaseAsync(request.CaseId, target, owner, cancellationToken);
         steps.Add(request.CaseId is null ? $"Opened the case “{caseTitle}”" : $"Using the case “{caseTitle}”");
@@ -55,7 +64,7 @@ public sealed class ThreatPlaybookService(
         }
         else
         {
-            var found = await people.SearchAsync(new PeopleSearchRequest(target, request.Purpose!.Trim()), owner, cancellationToken);
+            var found = person!;
             steps.Add($"Searched public records for the person ({found.Records.Count} record{(found.Records.Count == 1 ? "" : "s")}), logged with your reason");
             (facts, sources) = PlaybookBrief.FromPeople(found);
         }

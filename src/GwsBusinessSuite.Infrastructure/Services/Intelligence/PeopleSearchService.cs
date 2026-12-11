@@ -40,11 +40,15 @@ public sealed class PeopleSearchService(
     public const string FaraActive = "https://efile.fara.gov/api/v1/Registrants/json/Active";
     private const double NameFloor = 0.75;
 
+    // The safeguard limits (PeopleSafeguards); tests set stricter ones to prove the mechanism.
+    internal int RepeatAllowance { get; init; } = PeopleSafeguards.RepeatAllowance;
+    internal int MinimumReasonLength { get; init; } = PeopleSafeguards.MinimumExtraReasonLength;
+
     // One source's answer: the people (and organisations) it names, and the exact text it returned.
     internal sealed record Found(string Source, string? Url, string Content, IReadOnlyList<Hit> Hits, string? Note = null);
 
     internal sealed record Hit(string Name, string? Role, string? Organisation, string? Country, int? BirthYear, string Url,
-        string? Detail, DateTimeOffset? Date, string? SourceKey, string Kind = IntelEntityKinds.Person);
+        string? Detail, DateTimeOffset? Date, string? SourceKey, string Kind = IntelEntityKinds.Person, int? Died = null);
 
     public async Task<PeopleSearchResult> SearchAsync(PeopleSearchRequest request, string owner, CancellationToken cancellationToken = default)
     {
@@ -56,10 +60,37 @@ public sealed class PeopleSearchService(
         if (purpose.Length < PeopleSearchRequest.MinimumPurposeLength)
             throw new ArgumentException($"Say why you're searching (at least {PeopleSearchRequest.MinimumPurposeLength} characters). It's kept in your search log.");
 
+        // Safeguard: the same private person searched again and again needs a fresh reason.
+        var subjectKey = PeopleSafeguards.SubjectKey(name);
+        var now = time.GetUtcNow();
+        string? flag = null;
+        string? extra = null;
+        await using (var db = await factory.CreateDbContextAsync(cancellationToken))
+        {
+            var prior = (await db.IntelSearchLogs.AsNoTracking()
+                    .Where(x => x.CreatedBy == owner && x.Kind == "people" && x.SubjectKey == subjectKey)
+                    .Select(x => new { x.SubjectKey, x.PublicRole, x.CreatedAt })
+                    .ToListAsync(cancellationToken))
+                .Select(x => new PriorPeopleSearch(x.SubjectKey, x.PublicRole, x.CreatedAt))
+                .ToList();
+            if (PeopleSafeguards.NeedsRepeatReason(prior, subjectKey, now, RepeatAllowance))
+            {
+                if (!PeopleSafeguards.IsReason(request.RepeatReason, MinimumReasonLength))
+                    throw new PeopleSearchReasonRequiredException(
+                        $"You've searched this name {PeopleSafeguards.PriorPrivateSearches(prior, subjectKey, now)} times in the last "
+                        + $"{PeopleSafeguards.RepeatWindowDays} days and found no public role. Say why you need to search again "
+                        + (MinimumReasonLength > 0 ? $"(at least {MinimumReasonLength} characters)" : "") + "; it's kept in your search log.");
+                flag = PeopleSafeguards.RepeatFlag;
+                var repeatReason = (request.RepeatReason ?? string.Empty).Trim();
+                extra = "Repeat search: " + (repeatReason.Length > 0 ? repeatReason : "(no reason given)");
+            }
+        }
+
         var log = new IntelSearchLog
         {
             Kind = "people", Query = Clip(Describe(request), 500), Purpose = Clip(purpose, 500),
-            CreatedBy = owner, CreatedAt = time.GetUtcNow()
+            SubjectKey = Clip(subjectKey, 200), Flag = flag, ExtraReasons = extra is null ? null : Clip(extra, 2000),
+            CreatedBy = owner, CreatedAt = now
         };
         await using (var db = await factory.CreateDbContextAsync(cancellationToken))
         {
@@ -68,7 +99,7 @@ public sealed class PeopleSearchService(
         }
         if (ledger is not null)
             await ledger.AppendAsync(owner, IntelLedgerKinds.Search, $"People search: {log.Query}",
-                JsonSerializer.Serialize(new { log.Query, log.Purpose }), log.Id.ToString(), cancellationToken);
+                JsonSerializer.Serialize(new { log.Query, log.Purpose, log.ExtraReasons }), log.Id.ToString(), cancellationToken);
 
         var tasks = new List<Task<Found>>
         {
@@ -80,7 +111,6 @@ public sealed class PeopleSearchService(
         };
         if (!string.IsNullOrWhiteSpace(request.Organisation))
             tasks.Add(Safe("GLEIF", () => OrganisationAsync(request.Organisation.Trim(), cancellationToken)));
-        var accountsTask = string.IsNullOrWhiteSpace(request.Username) ? null : AccountsAsync(request.Username, cancellationToken);
         var found = await Task.WhenAll(tasks);
 
         var records = new List<PersonRecord>();
@@ -93,17 +123,23 @@ public sealed class PeopleSearchService(
             records.AddRange(await RecordAsync(owner, answer, kept, cancellationToken));
         }
 
+        // Safeguard: a username check reaches a person's own accounts, so it runs on its own only
+        // for someone with a public role; for anyone else it waits for a further reason.
+        var publicRole = PeopleSafeguards.HasPublicRole(records, name);
         IReadOnlyList<UsernameSiteHit> accounts = [];
         string? accountsNote = null;
-        if (accountsTask is not null)
+        var accountsNeedReason = false;
+        if (!string.IsNullOrWhiteSpace(request.Username))
         {
-            (accounts, accountsNote) = await accountsTask;
-            var subject = records.FirstOrDefault(r => r.Source != "GLEIF");
-            if (subject is not null && accounts.Count > 0)
+            if (publicRole)
             {
-                await graph.RecordAsync(owner, new IntelReadInput("WhatsMyName", null, JsonSerializer.Serialize(accounts), time.GetUtcNow()),
-                    [new IntelEntityInput("p", IntelEntityKinds.Person, subject.Name, subject.SourceKey, IdentityKey: Identity(subject.Source, subject.SourceKey, subject.Name))],
-                    accounts.Select(a => new IntelFactInput("p", "has_account", Value: a.Url, Confidence: 0.5)).ToList(), cancellationToken);
+                (accounts, accountsNote) = await AccountsAsync(request.Username, cancellationToken);
+                await RecordAccountsAsync(owner, records, accounts, cancellationToken);
+            }
+            else
+            {
+                accountsNeedReason = true;
+                accountsNote = "No public role was found for this name, so it's treated as a private person: the username check needs a further reason.";
             }
         }
 
@@ -125,9 +161,94 @@ public sealed class PeopleSearchService(
         {
             var row = await db.IntelSearchLogs.FirstAsync(x => x.Id == log.Id, cancellationToken);
             row.ResultCount = people.Count;
+            row.PublicRole = publicRole;
             await db.SaveChangesAsync(cancellationToken);
         }
-        return new PeopleSearchResult(log.Id, ordered, candidates, sources, accounts, accountsNote);
+        return new PeopleSearchResult(log.Id, ordered, candidates, sources, accounts, accountsNote, publicRole, accountsNeedReason);
+    }
+
+    public async Task<PeopleAccountsResult> CheckAccountsAsync(string owner, Guid searchId, string username, string reason, CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(owner);
+        if (string.IsNullOrWhiteSpace(username)) throw new ArgumentException("Type the username to check.");
+        reason = (reason ?? string.Empty).Trim();
+        if (!PeopleSafeguards.IsReason(reason, MinimumReasonLength))
+            throw new ArgumentException($"Say why you need this person's accounts (at least {MinimumReasonLength} characters). It's kept in your search log.");
+        if (reason.Length == 0) reason = "(no reason given)";
+        await using (var db = await factory.CreateDbContextAsync(cancellationToken))
+        {
+            var row = await db.IntelSearchLogs.FirstOrDefaultAsync(x => x.Id == searchId && x.CreatedBy == owner && x.Kind == "people", cancellationToken)
+                ?? throw new InvalidOperationException("That search isn't one of yours.");
+            var line = $"Username check ({username.Trim()}): {reason.Trim()}";
+            row.ExtraReasons = Clip(string.IsNullOrEmpty(row.ExtraReasons) ? line : row.ExtraReasons + "\n" + line, 2000);
+            row.Flag ??= PeopleSafeguards.PrivateReasonFlag;
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        if (ledger is not null)
+            await ledger.AppendAsync(owner, IntelLedgerKinds.Search, $"Username check on a private person: {Clip(username.Trim(), 40)}",
+                JsonSerializer.Serialize(new { searchId, username = username.Trim(), reason = reason.Trim() }), searchId.ToString(), cancellationToken);
+        var (accounts, note) = await AccountsAsync(username, cancellationToken);
+        return new PeopleAccountsResult(accounts, note);
+    }
+
+    public async Task<PeopleHoldings> HoldingsAsync(string owner, string name, CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(owner);
+        var wanted = (name ?? string.Empty).Trim();
+        if (NameMatcher.Normalize(wanted).Length < 3) throw new ArgumentException("Type a name of 3 or more characters.");
+        var subjectKey = PeopleSafeguards.SubjectKey(wanted);
+        await using var db = await factory.CreateDbContextAsync(cancellationToken);
+        var people = (await db.IntelEntities.AsNoTracking().Where(x => x.CreatedBy == owner && x.Kind == IntelEntityKinds.Person).ToListAsync(cancellationToken))
+            .Where(e => NameMatcher.Compare(wanted, e.Name).Score >= HoldingsNameScore)
+            .OrderBy(e => e.Name, StringComparer.Ordinal)
+            .ToList();
+        var ids = people.Select(e => e.Id).ToList();
+        var facts = await db.IntelFacts.AsNoTracking()
+            .Where(f => f.CreatedBy == owner && (ids.Contains(f.SubjectId) || (f.ObjectId != null && ids.Contains(f.ObjectId.Value))))
+            .ToListAsync(cancellationToken);
+        var readIds = facts.Select(f => f.ReadId).Distinct().ToList();
+        var reads = await db.IntelReads.AsNoTracking().Where(r => r.CreatedBy == owner && readIds.Contains(r.Id)).ToDictionaryAsync(r => r.Id, cancellationToken);
+        var otherIds = facts.SelectMany(f => new[] { f.SubjectId, f.ObjectId ?? Guid.Empty }).Where(g => g != Guid.Empty && !ids.Contains(g)).Distinct().ToList();
+        var others = await db.IntelEntities.AsNoTracking().Where(x => x.CreatedBy == owner && otherIds.Contains(x.Id)).ToDictionaryAsync(x => x.Id, x => x.Name, cancellationToken);
+        var names = people.ToDictionary(e => e.Id, e => e.Name);
+        string? NameOf(Guid id) => names.TryGetValue(id, out var n) ? n : others.TryGetValue(id, out var o) ? o : null;
+
+        var held = people.Select(e => new PeopleHeldEntity(e.Id, e.Kind, e.Name, e.SourceKey, AttributesOf(e.AttributesJson),
+                facts.Where(f => f.SubjectId == e.Id || f.ObjectId == e.Id)
+                    .Where(f => reads.ContainsKey(f.ReadId))
+                    .OrderBy(f => f.LearnedAt.UtcTicks)
+                    .Select(f => new PeopleHeldFact(f.Relation, f.Value, NameOf(f.SubjectId == e.Id ? f.ObjectId ?? Guid.Empty : f.SubjectId),
+                        reads[f.ReadId].Source, reads[f.ReadId].Url, reads[f.ReadId].ContentSha256, f.LearnedAt))
+                    .ToList()))
+            .ToList();
+        var searches = (await db.IntelSearchLogs.AsNoTracking().Where(x => x.CreatedBy == owner && x.Kind == "people").ToListAsync(cancellationToken))
+            .Where(x => x.SubjectKey == subjectKey || NameMatcher.Compare(wanted, x.Query.Split(" · ")[0]).Score >= HoldingsNameScore)
+            .OrderByDescending(x => x.CreatedAt.UtcTicks)
+            .Select(x => new PeopleSearchLogView(x.Id, x.Query, x.Purpose, x.ResultCount, x.CreatedAt, x.PublicRole, x.Flag))
+            .ToList();
+        var holdings = new PeopleHoldings(wanted, time.GetUtcNow(), held, searches);
+        if (ledger is not null)
+            await ledger.AppendAsync(owner, IntelLedgerKinds.Export, $"Exported what you hold about {Clip(wanted, 80)}",
+                JsonSerializer.Serialize(new { wanted, entities = held.Count, searches = searches.Count }), null, cancellationToken);
+        return holdings;
+    }
+
+    private const double HoldingsNameScore = 0.85;
+
+    private static IReadOnlyDictionary<string, string> AttributesOf(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json)) return new Dictionary<string, string>();
+        try { return JsonSerializer.Deserialize<Dictionary<string, string>>(json) ?? new Dictionary<string, string>(); }
+        catch (JsonException) { return new Dictionary<string, string>(); }
+    }
+
+    private async Task RecordAccountsAsync(string owner, IReadOnlyList<PersonRecord> records, IReadOnlyList<UsernameSiteHit> accounts, CancellationToken ct)
+    {
+        var subject = records.FirstOrDefault(r => r.Source != PeopleSourceNames.Gleif);
+        if (subject is null || accounts.Count == 0) return;
+        await graph.RecordAsync(owner, new IntelReadInput(PeopleSourceNames.Usernames, null, JsonSerializer.Serialize(accounts), time.GetUtcNow()),
+            [new IntelEntityInput("p", IntelEntityKinds.Person, subject.Name, subject.SourceKey, IdentityKey: Identity(subject.Source, subject.SourceKey, subject.Name))],
+            accounts.Select(a => new IntelFactInput("p", "has_account", Value: a.Url, Confidence: 0.5)).ToList(), ct);
     }
 
     public async Task<IReadOnlyList<PeopleSearchLogView>> HistoryAsync(string owner, int limit = 50, CancellationToken cancellationToken = default)
@@ -135,7 +256,7 @@ public sealed class PeopleSearchService(
         await using var db = await factory.CreateDbContextAsync(cancellationToken);
         var rows = await db.IntelSearchLogs.AsNoTracking().Where(x => x.CreatedBy == owner && x.Kind == "people").ToListAsync(cancellationToken);
         return rows.OrderByDescending(x => x.CreatedAt).Take(Math.Clamp(limit, 1, 500))
-            .Select(x => new PeopleSearchLogView(x.Id, x.Query, x.Purpose, x.ResultCount, x.CreatedAt)).ToList();
+            .Select(x => new PeopleSearchLogView(x.Id, x.Query, x.Purpose, x.ResultCount, x.CreatedAt, x.PublicRole, x.Flag)).ToList();
     }
 
     // The names a source returned are kept only when they could be the person asked about, and
@@ -160,6 +281,7 @@ public sealed class PeopleSearchService(
             var key = "h" + i.ToString(CultureInfo.InvariantCulture);
             var attributes = new Dictionary<string, string>();
             if (hit.BirthYear is { } year) attributes["born"] = year.ToString(CultureInfo.InvariantCulture);
+            if (hit.Died is { } died) attributes["died"] = died.ToString(CultureInfo.InvariantCulture);
             if (hit.Country is { } country) attributes["country"] = country;
             entities.Add(new IntelEntityInput(key, hit.Kind, hit.Name, hit.SourceKey, attributes,
                 hit.Kind == IntelEntityKinds.Person ? Identity(answer.Source, hit.SourceKey, hit.Name) : hit.SourceKey));
@@ -174,7 +296,7 @@ public sealed class PeopleSearchService(
         }
         var recorded = await graph.RecordAsync(owner, new IntelReadInput(answer.Source, answer.Url, answer.Content, time.GetUtcNow()), entities, facts, ct);
         return hits.Select((hit, i) => new PersonRecord(recorded.Entities["h" + i.ToString(CultureInfo.InvariantCulture)], answer.Source, hit.Name,
-                hit.Role, hit.Organisation, hit.Country, hit.BirthYear, hit.Url, hit.Detail, hit.Date, hit.SourceKey, recorded.ReadId, recorded.ContentSha256))
+                hit.Role, hit.Organisation, hit.Country, hit.BirthYear, hit.Url, hit.Detail, hit.Date, hit.SourceKey, recorded.ReadId, recorded.ContentSha256, hit.Died))
             .ToList();
     }
 
@@ -233,23 +355,10 @@ public sealed class PeopleSearchService(
             if (!Claims(e, "P31").Any(v => v == "Q5")) continue;
             var label = Text(e, "labels");
             if (label is null) continue;
-            int? born = null;
-            if (e.TryGetProperty("claims", out var claims) && claims.TryGetProperty("P569", out var birth))
-            {
-                foreach (var claim in birth.EnumerateArray())
-                {
-                    if (claim.TryGetProperty("mainsnak", out var snak) && snak.TryGetProperty("datavalue", out var dv)
-                        && dv.TryGetProperty("value", out var value) && value.TryGetProperty("time", out var t)
-                        && Regex.Match(t.GetString() ?? string.Empty, @"^[+-](\d{4})") is { Success: true } m)
-                    {
-                        born = int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture);
-                        break;
-                    }
-                }
-            }
+            var born = Year(e, "P569");
             if (born is { } year && year > currentYear - 18) continue;
             hits.Add(new Hit(label, "Public figure (Wikidata)", null, Claims(e, "P27").LastOrDefault(), born,
-                $"https://www.wikidata.org/wiki/{entity.Name}", Text(e, "descriptions"), null, entity.Name));
+                $"https://www.wikidata.org/wiki/{entity.Name}", Text(e, "descriptions"), null, entity.Name, Died: Year(e, "P570")));
         }
         return hits;
     }
@@ -264,8 +373,24 @@ public sealed class PeopleSearchService(
         return labels;
     }
 
+    // The year of a time statement (birth P569, death P570); the rest of the date isn't kept.
+    private static int? Year(JsonElement entity, string property)
+    {
+        PeopleSafeguards.EnsureWikidataProperty(property);
+        if (!entity.TryGetProperty("claims", out var claims) || !claims.TryGetProperty(property, out var list)) return null;
+        foreach (var claim in list.EnumerateArray())
+        {
+            if (claim.TryGetProperty("mainsnak", out var snak) && snak.TryGetProperty("datavalue", out var dv)
+                && dv.TryGetProperty("value", out var value) && value.ValueKind == JsonValueKind.Object && value.TryGetProperty("time", out var t)
+                && Regex.Match(t.GetString() ?? string.Empty, @"^[+-](\d{4})") is { Success: true } m)
+                return int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture);
+        }
+        return null;
+    }
+
     private static IEnumerable<string> Claims(JsonElement entity, string property)
     {
+        PeopleSafeguards.EnsureWikidataProperty(property);
         if (!entity.TryGetProperty("claims", out var claims) || !claims.TryGetProperty(property, out var list)) yield break;
         foreach (var claim in list.EnumerateArray())
             if (claim.TryGetProperty("mainsnak", out var snak) && snak.TryGetProperty("datavalue", out var dv)

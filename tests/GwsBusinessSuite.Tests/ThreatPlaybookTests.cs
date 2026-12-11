@@ -115,6 +115,16 @@ public sealed class ThreatPlaybookTests : IAsyncLifetime
         await intoTheirs.Should().ThrowAsync<ArgumentException>().WithMessage("*isn't one of yours*");
     }
 
+    // People search unit 1 (11-12-26): a person the safeguards hold back opens no case.
+    [Fact]
+    public async Task Person_HeldBackBySafeguards_OpensNoCase()
+    {
+        var service = Service(new Model(), peopleNeedReason: true);
+        var run = () => service.RunAsync(new PlaybookRequest("Jane Smith", Purpose: "Checking a supplier contact for the bid"), "grant");
+        await run.Should().ThrowAsync<ArgumentException>().WithMessage("*People tab*");
+        (await _cases.ListAsync("grant")).Should().BeEmpty();
+    }
+
     [Fact]
     public void Investigation_FactsCiteTheSavedLookupAndEachFeed()
     {
@@ -129,7 +139,7 @@ public sealed class ThreatPlaybookTests : IAsyncLifetime
         facts[1].Source.Should().Be(2);
     }
 
-    private ThreatPlaybookService Service(Model model) => new(new NoInvestigator(), null!, _cases, new NoPeople(), new Organisations(), model,
+    private ThreatPlaybookService Service(Model model, bool peopleNeedReason = false) => new(new NoInvestigator(), null!, _cases, new NoPeople(peopleNeedReason), new Organisations(), model,
         Options.Create(new ContentStudioOptions()), NullLogger<ThreatPlaybookService>.Instance);
 
     private sealed class Organisations : IOrganisationIntelService
@@ -137,10 +147,13 @@ public sealed class ThreatPlaybookTests : IAsyncLifetime
         public Task<OrganisationSearchResult> SearchAsync(string name, CancellationToken cancellationToken = default) => Task.FromResult(Acme);
     }
 
-    private sealed class NoPeople : IPeopleSearchService
+    private sealed class NoPeople(bool needsReason = false) : IPeopleSearchService
     {
-        public Task<PeopleSearchResult> SearchAsync(PeopleSearchRequest request, string owner, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<PeopleSearchResult> SearchAsync(PeopleSearchRequest request, string owner, CancellationToken cancellationToken = default) =>
+            needsReason ? throw new PeopleSearchReasonRequiredException("You've searched this name 2 times and found no public role.") : throw new NotSupportedException();
         public Task<IReadOnlyList<PeopleSearchLogView>> HistoryAsync(string owner, int limit = 50, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<PeopleAccountsResult> CheckAccountsAsync(string owner, Guid searchId, string username, string reason, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<PeopleHoldings> HoldingsAsync(string owner, string name, CancellationToken cancellationToken = default) => throw new NotSupportedException();
     }
 
     private sealed class NoInvestigator : IThreatInvestigator

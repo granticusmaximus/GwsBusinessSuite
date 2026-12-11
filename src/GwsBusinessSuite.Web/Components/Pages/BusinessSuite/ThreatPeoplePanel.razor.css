@@ -80,3 +80,26 @@
 
 .people-log summary { cursor: pointer; font-size: var(--gws-type-sm); color: var(--gws-text-soft); }
 .people-log-list { padding-left: 0; list-style: none; display: flex; flex-direction: column; gap: var(--gws-step-2); margin-top: var(--gws-step-2); }
+
+/* People search safeguards (11-12-26). */
+.people-tier {
+    margin: 0;
+    padding: var(--gws-step-2) var(--gws-step-3);
+    border-radius: var(--gws-radius-md);
+    border: 1px solid var(--gws-panel-border);
+    background: var(--gws-panel-bg-2);
+    font-size: var(--gws-type-sm);
+}
+
+.people-tier.is-private { border-color: var(--gws-status-warning-text); }
+
+.people-safeguard {
+    padding: var(--gws-step-3);
+    border-radius: var(--gws-radius-md);
+    border: 1px dashed var(--gws-status-warning-text);
+}
+
+.people-badge-died { color: var(--gws-text-strong); }
+.people-badge-flag { border-color: var(--gws-status-warning-text); }
+
+.people-holdings { margin-top: var(--gws-step-3); }

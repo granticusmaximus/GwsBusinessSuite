@@ -32,6 +32,8 @@ public static class IntelLedgerKinds
     public const string Forecast = "forecast";
     public const string Resolution = "resolution";
     public const string Evidence = "evidence";
+    public const string Retention = "retention";
+    public const string Export = "export";
 }
 
 public sealed record IntelLedgerEntryView(long Seq, string Kind, string Summary, string? SubjectRef, string PayloadSha256,

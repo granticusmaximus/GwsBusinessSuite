@@ -4,6 +4,7 @@
 @inject IIntelWatchService Watches
 @inject ICurrentUserAccessor CurrentUserAccessor
 @inject ILogger<ThreatPeoplePanel> Logger
+@inject IJSRuntime JS
 
 @* People search (10-12-26, intelligence plan P): public records about people in public roles,
    recorded in the searcher's knowledge graph, with possible matches across sources shown with
@@ -17,8 +18,10 @@
                 <p class="small text-secondary mb-0">
                     Public records about people in public roles: sanctions lists, Wikidata, SEC insider filings, Senate lobbying
                     registrations and FARA foreign-agent registrations, plus GLEIF for an organisation and a username check across sites.
-                    Not included: home addresses, phone numbers, face matching, live location, people-search broker sites, or anyone under 18.
-                    Every search is kept in your search log with its purpose.
+                    Not included: home addresses, phone numbers, face matching, live location, people-search broker sites, anyone under 18,
+                    or religion, ethnicity, sexuality, health and party politics. Every search is kept in your search log with its purpose.
+                    Someone with no public role is treated as a private person: checking their accounts, or searching them again and again,
+                    needs a further reason.
                 </p>
             </div>
             <form class="people-search-form" @onsubmit="SearchAsync" @onsubmit:preventDefault="true">
@@ -51,6 +54,14 @@
                     <textarea id="people-purpose" class="form-control" rows="2" maxlength="500" @bind="_purpose" @bind:event="oninput"
                               placeholder="For example: checking the directors of a bidder on the county water contract"></textarea>
                 </div>
+                @if (_repeatPrompt is not null)
+                {
+                    <div class="people-field people-field-full people-safeguard" role="alert">
+                        <p class="small mb-2">@_repeatPrompt</p>
+                        <label class="form-label small" for="people-repeat">Why search this person again?</label>
+                        <textarea id="people-repeat" class="form-control" rows="2" maxlength="500" @bind="_repeatReason" @bind:event="oninput"></textarea>
+                    </div>
+                }
                 <div class="people-field-full d-flex flex-wrap gap-2 align-items-center">
                     <button type="submit" class="btn btn-primary" disabled="@(!CanSearch)">
                         <i class="bi bi-search me-1" aria-hidden="true"></i>@(_busy ? "Searching…" : "Search public records")
@@ -71,6 +82,12 @@
     }
     else if (_result is { } result)
     {
+        <p class="people-tier @(result.PublicRole ? "is-public" : "is-private")">
+            <i class="bi @(result.PublicRole ? "bi-building-check" : "bi-person-lock") me-1" aria-hidden="true"></i>
+            @(result.PublicRole
+                ? "A public role was found for this name, so every source was searched."
+                : "No public role was found for this name: it's treated as a private person. Account checks need a further reason.")
+        </p>
         <section class="people-sources" aria-label="Sources searched">
             @foreach (var source in result.Sources)
             {
@@ -136,6 +153,7 @@
                         <div class="people-record-head">
                             <a href="@record.Url" target="_blank" rel="noopener noreferrer nofollow" class="fw-semibold">@record.Name</a>
                             <span class="people-badge">@record.Source</span>
+                            @if (record.DiedYear is { } died) { <span class="people-badge people-badge-died">Died @died</span> }
                         </div>
                         <div class="small">
                             @record.Role@(record.Organisation is { } org ? $" · {org}" : "")@(record.Country is { } country ? $" · {country}" : "")@(record.BirthYear is { } born ? $" · born {born}" : "")@(record.Date is { } date ? $" · {date.ToString("dd-MM-yy")}" : "")
@@ -183,10 +201,20 @@
         {
             <section class="card border-0 shadow-sm">
                 <div class="card-body d-flex flex-column gap-2">
-                    <h3 class="h6 mb-0">Accounts under this username (@result.Accounts.Count)</h3>
-                    @if (result.AccountsNote is not null) { <p class="small text-secondary mb-0">@result.AccountsNote</p> }
+                    <h3 class="h6 mb-0">Accounts under this username (@((_accounts ?? result.Accounts).Count))</h3>
+                    @if ((_accountsNote ?? result.AccountsNote) is { } accountsNote) { <p class="small text-secondary mb-0">@accountsNote</p> }
+                    @if (result.AccountsNeedReason && _accounts is null)
+                    {
+                        <div class="people-safeguard">
+                            <label class="form-label small" for="people-private-reason">Why do you need this person's accounts? <span class="text-secondary">(kept in your search log)</span></label>
+                            <textarea id="people-private-reason" class="form-control" rows="2" maxlength="500" @bind="_privateReason" @bind:event="oninput"></textarea>
+                            <button type="button" class="btn btn-sm btn-outline-primary mt-2" disabled="@(_checkingAccounts || !PeopleSafeguards.IsReason(_privateReason))" @onclick="CheckAccountsAsync">
+                                @(_checkingAccounts ? "Checking…" : "Check the username")
+                            </button>
+                        </div>
+                    }
                     <ul class="people-accounts">
-                        @foreach (var account in result.Accounts)
+                        @foreach (var account in _accounts ?? result.Accounts)
                         {
                             <li><a href="@account.Url" target="_blank" rel="noopener noreferrer nofollow">@account.Site</a>@(account.Category is { } cat ? $" · {cat}" : "")</li>
                         }
@@ -211,10 +239,24 @@
             <ul class="people-log-list">
                 @foreach (var entry in _history)
                 {
-                    <li><span class="people-fact-source">@entry.At.ToString("dd-MM-yy HH:mm")</span> <strong>@entry.Query</strong> · @entry.ResultCount found<br /><span class="small text-secondary">@entry.Purpose</span></li>
+                    <li>
+                        <span class="people-fact-source">@entry.At.ToString("dd-MM-yy HH:mm")</span> <strong>@entry.Query</strong> · @entry.ResultCount found
+                        @if (entry.PublicRole == false) { <span class="people-badge">private person</span> }
+                        @if (entry.Flag is { } flag) { <span class="people-badge people-badge-flag">@FlagLabel(flag)</span> }
+                        <br /><span class="small text-secondary">@entry.Purpose</span>
+                    </li>
                 }
             </ul>
         }
+        <div class="people-holdings">
+            <label class="form-label small mb-1" for="people-holdings-name">What do you hold about a name? <span class="text-secondary">(downloads every record and search for it)</span></label>
+            <div class="input-group input-group-sm">
+                <input id="people-holdings-name" class="form-control" maxlength="120" autocomplete="off" @bind="_holdingsName" @bind:event="oninput" />
+                <button type="button" class="btn btn-outline-secondary" disabled="@(_exporting || _holdingsName.Trim().Length < 3)" @onclick="ExportHoldingsAsync">
+                    <i class="bi bi-download me-1" aria-hidden="true"></i>@(_exporting ? "Exporting…" : "Export")
+                </button>
+            </div>
+        </div>
     </details>
 </div>
 
@@ -235,8 +277,17 @@
     private IntelNeighbourhood? _neighbourhood;
     private IReadOnlyList<PeopleSearchLogView>? _history;
     private readonly HashSet<Guid> _watched = [];
+    private string? _repeatPrompt;
+    private string _repeatReason = string.Empty;
+    private string _privateReason = string.Empty;
+    private bool _checkingAccounts;
+    private IReadOnlyList<UsernameSiteHit>? _accounts;
+    private string? _accountsNote;
+    private string _holdingsName = string.Empty;
+    private bool _exporting;
 
-    private bool CanSearch => !_busy && _name.Trim().Length >= 3 && _purpose.Trim().Length >= PeopleSearchRequest.MinimumPurposeLength;
+    private bool CanSearch => !_busy && _name.Trim().Length >= 3 && _purpose.Trim().Length >= PeopleSearchRequest.MinimumPurposeLength
+        && (_repeatPrompt is null || PeopleSafeguards.IsReason(_repeatReason));
 
     private PersonRecord? Record(Guid entityId) => _result?.Records.FirstOrDefault(r => r.EntityId == entityId);
 
@@ -249,10 +300,17 @@
         try
         {
             var owner = await CurrentUserAccessor.GetCurrentUsernameAsync();
-            _result = await People.SearchAsync(new PeopleSearchRequest(_name, _purpose, Blank(_organisation), Blank(_country), _bornFrom, _bornTo, Blank(_username)), owner);
+            _result = await People.SearchAsync(new PeopleSearchRequest(_name, _purpose, Blank(_organisation), Blank(_country), _bornFrom, _bornTo, Blank(_username),
+                _repeatPrompt is null ? null : _repeatReason), owner);
             _candidates = _result.Candidates.ToList();
             _history = null;
+            _repeatPrompt = null;
+            _repeatReason = string.Empty;
+            _accounts = null;
+            _accountsNote = null;
+            _privateReason = string.Empty;
         }
+        catch (PeopleSearchReasonRequiredException ex) { _repeatPrompt = ex.Message; }
         catch (ArgumentException ex) { _error = ex.Message; }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidOperationException)
         {
@@ -293,6 +351,41 @@
         _neighbourhood = null;
         _neighbourhood = await Graph.NeighbourhoodAsync(await CurrentUserAccessor.GetCurrentUsernameAsync(), entityId);
     }
+
+    private async Task CheckAccountsAsync()
+    {
+        if (_result is null || string.IsNullOrWhiteSpace(_username)) return;
+        _checkingAccounts = true;
+        try
+        {
+            var found = await People.CheckAccountsAsync(await CurrentUserAccessor.GetCurrentUsernameAsync(), _result.SearchId, _username, _privateReason);
+            _accounts = found.Accounts;
+            _accountsNote = found.Note;
+            _history = null;
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException) { _accountsNote = ex.Message; }
+        finally { _checkingAccounts = false; }
+    }
+
+    private async Task ExportHoldingsAsync()
+    {
+        _exporting = true;
+        try
+        {
+            var holdings = await People.HoldingsAsync(await CurrentUserAccessor.GetCurrentUsernameAsync(), _holdingsName);
+            var json = System.Text.Json.JsonSerializer.Serialize(holdings, new System.Text.Json.JsonSerializerOptions { WriteIndented = true });
+            await JS.InvokeVoidAsync("gwsDownload.text", $"people-holdings-{DateTime.Now:yyyy-MM-dd-HHmm}.json", json, "application/json");
+        }
+        catch (ArgumentException ex) { _error = ex.Message; }
+        finally { _exporting = false; }
+    }
+
+    private static string FlagLabel(string flag) => flag switch
+    {
+        PeopleSafeguards.RepeatFlag => "repeat search, reason given",
+        PeopleSafeguards.PrivateReasonFlag => "account check, reason given",
+        _ => flag
+    };
 
     private async Task LoadHistoryAsync()
     {

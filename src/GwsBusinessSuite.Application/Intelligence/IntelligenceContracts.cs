@@ -59,22 +59,34 @@ public interface IPeopleSearchService
 {
     Task<PeopleSearchResult> SearchAsync(PeopleSearchRequest request, string owner, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<PeopleSearchLogView>> HistoryAsync(string owner, int limit = 50, CancellationToken cancellationToken = default);
+
+    // The username check for a search that found no public role (11-12-26): it runs only with a
+    // further reason, which is added to that search's log entry and the proof log.
+    Task<PeopleAccountsResult> CheckAccountsAsync(string owner, Guid searchId, string username, string reason, CancellationToken cancellationToken = default);
+
+    // Everything the owner holds about a name: graph records that fit it and the searches for it.
+    Task<PeopleHoldings> HoldingsAsync(string owner, string name, CancellationToken cancellationToken = default);
 }
 
 public sealed record PeopleSearchRequest(string Name, string Purpose, string? Organisation = null, string? Country = null,
-    int? BornFrom = null, int? BornTo = null, string? Username = null)
+    int? BornFrom = null, int? BornTo = null, string? Username = null, string? RepeatReason = null)
 {
     public const int MinimumPurposeLength = 10;
 }
 
 public sealed record PersonRecord(Guid EntityId, string Source, string Name, string? Role, string? Organisation, string? Country,
-    int? BirthYear, string Url, string? Detail, DateTimeOffset? Date, string? SourceKey, Guid ReadId, string ContentSha256);
+    int? BirthYear, string Url, string? Detail, DateTimeOffset? Date, string? SourceKey, Guid ReadId, string ContentSha256,
+    int? DiedYear = null);
 
 public sealed record PeopleSearchSource(string Name, int Found, string? Note);
 
 public sealed record PeopleSearchResult(Guid SearchId, IReadOnlyList<PersonRecord> Records, IReadOnlyList<MatchCandidate> Candidates,
-    IReadOnlyList<PeopleSearchSource> Sources, IReadOnlyList<UsernameSiteHit> Accounts, string? AccountsNote);
+    IReadOnlyList<PeopleSearchSource> Sources, IReadOnlyList<UsernameSiteHit> Accounts, string? AccountsNote,
+    bool PublicRole = true, bool AccountsNeedReason = false);
+
+public sealed record PeopleAccountsResult(IReadOnlyList<UsernameSiteHit> Accounts, string? Note);
 
 public sealed record UsernameSiteHit(string Site, string Url, string? Category);
 
-public sealed record PeopleSearchLogView(Guid Id, string Query, string Purpose, int ResultCount, DateTimeOffset At);
+public sealed record PeopleSearchLogView(Guid Id, string Query, string Purpose, int ResultCount, DateTimeOffset At,
+    bool? PublicRole = null, string? Flag = null);

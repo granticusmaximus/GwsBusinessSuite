@@ -82,6 +82,14 @@ public sealed class IntelSearchLog : AuditableEntity
     public required string Query { get; set; }
     public required string Purpose { get; set; }
     public int ResultCount { get; set; }
+    // People search safeguards (11-12-26): the name as matched (word order ignored), whether a
+    // public role was found, and a flag when a further reason was needed ("repeat-private",
+    // "private-reason").
+    public string? SubjectKey { get; set; }
+    public bool? PublicRole { get; set; }
+    public string? Flag { get; set; }
+    // The further reasons given (a repeat search, a username check on a private person).
+    public string? ExtraReasons { get; set; }
 }
 
 // A standing question (G3, 11-12-26): "Is anyone preparing to target gwsapp.net?". Its indicators

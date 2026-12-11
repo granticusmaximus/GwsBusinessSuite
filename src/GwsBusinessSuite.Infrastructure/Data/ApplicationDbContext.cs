@@ -547,6 +547,9 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
         modelBuilder.Entity<IntelSearchLog>().Property(x => x.Kind).HasMaxLength(40);
         modelBuilder.Entity<IntelSearchLog>().Property(x => x.Query).HasMaxLength(500);
         modelBuilder.Entity<IntelSearchLog>().Property(x => x.Purpose).HasMaxLength(500);
+        modelBuilder.Entity<IntelSearchLog>().Property(x => x.SubjectKey).HasMaxLength(200);
+        modelBuilder.Entity<IntelSearchLog>().Property(x => x.Flag).HasMaxLength(40);
+        modelBuilder.Entity<IntelSearchLog>().Property(x => x.ExtraReasons).HasMaxLength(2000);
         modelBuilder.Entity<IntelRequirement>().HasIndex(x => x.CreatedBy);
         modelBuilder.Entity<IntelRequirement>().Property(x => x.Question).HasMaxLength(500);
         modelBuilder.Entity<IntelRequirement>().Property(x => x.Status).HasMaxLength(20);

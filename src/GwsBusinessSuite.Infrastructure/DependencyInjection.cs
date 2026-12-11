@@ -1412,6 +1412,9 @@ public static class DependencyInjection
         services.AddSingleton<IIntelTripwires>(sp => sp.GetRequiredService<Services.Intelligence.IntelWatchService>());
         services.AddSingleton<IIntelBriefService, Services.Intelligence.IntelBriefService>();
         services.AddHostedService<Services.Intelligence.IntelNightShiftBackgroundService>();
+        // People search retention (11-12-26): unattached people-search reads go after 180 days.
+        services.AddSingleton<Services.Intelligence.PeopleRetentionService>();
+        services.AddHostedService(sp => sp.GetRequiredService<Services.Intelligence.PeopleRetentionService>());
         services.AddHttpClient<IPeopleSearchService, Services.Intelligence.PeopleSearchService>(client => ThreatIntelClient(client, TimeSpan.FromSeconds(30)))
             .AddHttpMessageHandler<RefusedHostPauseHandler>();
         services.AddScoped<IThreatIntelWorkspaceService, ThreatIntelWorkspaceService>();
