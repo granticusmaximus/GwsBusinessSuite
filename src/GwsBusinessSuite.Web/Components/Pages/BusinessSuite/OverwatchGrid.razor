@@ -4768,15 +4768,19 @@
     {
         try
         {
-            var outages = await InternetOutageService.GetAsync();
+            var outagesTask = InternetOutageService.GetAsync();
+            var censorshipTask = InternetOutageService.GetCensorshipAsync();
+            var outages = await outagesTask;
+            var censorship = await censorshipTask;
             // A late answer must not redraw a layer switched off meanwhile (27-11-26, Overwatch visual tour).
             if (!_internetOn) return;
             var inView = outages.Where(o => _lastBbox.Contains(o.Latitude, o.Longitude)).OrderBy(o => SeverityRank(o.Severity)).ToList();
-            await JS.InvokeVoidAsync("tacticalGlobe.setInternetOutages", HazardPayload(outages));
-            _internetSummary = outages.Count == 0
+            await JS.InvokeVoidAsync("tacticalGlobe.setInternetOutages", HazardPayload([.. outages, .. censorship]));
+            _internetSummary = (outages.Count == 0
                 ? "No country-wide internet outages seen by IODA in the last day."
                 : $"IODA: {outages.Count} {(outages.Count == 1 ? "COUNTRY" : "COUNTRIES")} IN THE LAST DAY" +
-                  (inView.Count == 0 ? " · none in view" : " · in view: " + string.Join(", ", inView.Take(3).Select(o => o.Title.Replace("Internet outage - ", string.Empty, StringComparison.Ordinal))));
+                  (inView.Count == 0 ? " · none in view" : " · in view: " + string.Join(", ", inView.Take(3).Select(o => o.Title.Replace("Internet outage - ", string.Empty, StringComparison.Ordinal)))))
+                + (censorship.Count == 0 ? string.Empty : $" · OONI: {censorship.Count} {(censorship.Count == 1 ? "COUNTRY" : "COUNTRIES")} BLOCKING SITES OR APPS");
             await InvokeAsync(StateHasChanged);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)

@@ -1410,6 +1410,7 @@ public sealed partial class WorldNewsService : IDisposable
             Gather(async () => (await services.GetRequiredService<GwsBusinessSuite.Application.Hazards.HazardLayerService>().GetHazardsAsync(box, cancellationToken)).Features),
             Gather(async () => await services.GetRequiredService<GwsBusinessSuite.Application.Hazards.FireHotspotService>().GetAsync(cancellationToken)),
             Gather(async () => await services.GetRequiredService<InternetOutageService>().GetAsync(cancellationToken)),
+            Gather(async () => await services.GetRequiredService<InternetOutageService>().GetCensorshipAsync(cancellationToken)),
             Gather(async () => await services.GetRequiredService<GwsBusinessSuite.Application.LiveLayers.AirportStatusService>().GetAsync(cancellationToken)));
         var nearby = EvidenceBoards.Near(signals, place.Latitude, place.Longitude, story.Event.FirstSeen, DateTimeOffset.UtcNow, radius);
         return new EvidenceBoard(SensorChecks.Relevant(headline, nearby), SensorChecks.Check(headline, nearby), place.City is { } city ? $"{city}, {place.Country}" : place.Country);

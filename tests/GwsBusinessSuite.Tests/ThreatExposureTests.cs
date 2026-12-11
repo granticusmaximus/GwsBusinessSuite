@@ -241,6 +241,28 @@ public sealed class ThreatExposureTests
     }
 
     [Fact]
+    public async Task RouteWatch_FlagsANewOriginOnceAndSeveralOriginsWhileTheyLast()
+    {
+        await using var fixture = await MonitorFixture.CreateAsync();
+        await fixture.Service.AddAssetAsync("8.8.8.8", null, "grant");
+
+        (await fixture.Service.RunChecksAsync(ThreatCheckScope.Assets)).NewFindings.Should().Be(0, "the first check is the baseline");
+        fixture.Origins = [15169, 64500];
+        await fixture.Service.RunChecksAsync(ThreatCheckScope.Assets);
+        var again = await fixture.Service.RunChecksAsync(ThreatCheckScope.Assets);
+
+        var findings = await fixture.Service.ListFindingsAsync();
+        findings.Should().ContainSingle(f => f.Title == "8.8.8.8 is now routed through a different network")
+            .Which.Detail.Should().Contain("was announced by AS15169 and is now announced by AS15169, AS64500");
+        findings.Should().ContainSingle(f => f.Title == "8.8.8.8's network is announced by 2 networks");
+        again.NewFindings.Should().Be(0);
+
+        fixture.Origins = [15169];
+        await fixture.Service.RunChecksAsync(ThreatCheckScope.Assets);
+        (await fixture.Service.ListFindingsAsync()).Should().NotContain(f => f.Title.Contains("announced by 2 networks"), "one origin again closes it");
+    }
+
+    [Fact]
     public async Task PasteWatch_RaisesOneFindingPerPasteForAWatchedDomain_ClosedByAcknowledging()
     {
         await using var fixture = await MonitorFixture.CreateAsync();
@@ -450,6 +472,7 @@ public sealed class ThreatExposureTests
         public IReadOnlyList<PasteHit> PasteHits { get; set; } = [];
         public List<IReadOnlyCollection<string>> PasteScans { get; } = [];
         public IReadOnlyList<string> Hostnames { get; set; } = [];
+        public IReadOnlyList<int> Origins { get; set; } = [15169];
         public IReadOnlyList<KnownExploitedVulnerability> Kev { get; set; } = [];
 
         public static async Task<MonitorFixture> CreateAsync()
@@ -472,7 +495,9 @@ public sealed class ThreatExposureTests
                 fixture.Mail,
                 Options.Create(new GrowthReportEmailOptions { Host = "smtp.example.com", FromAddress = "noreply@example.com" }),
                 TimeProvider.System,
-                NullLogger<ThreatMonitorService>.Instance) { NvdRequestSpacing = TimeSpan.Zero };
+                NullLogger<ThreatMonitorService>.Instance,
+                null,
+                new StubNetwork(fixture)) { NvdRequestSpacing = TimeSpan.Zero };
             return fixture;
         }
 
@@ -489,6 +514,15 @@ public sealed class ThreatExposureTests
             Task.FromResult(new DomainIntelResult(target, false, null, [new DnsRecordInfo("A", "93.184.216.34")],
                 fixture.CertificateExpires is { } expires ? new TlsCertificateInfo($"CN={target}", "CN=Test CA", expires.AddDays(-90), expires, [target]) : null,
                 null, []));
+    }
+
+    private sealed class StubNetwork(MonitorFixture fixture) : INetworkIntelService
+    {
+        public Task<NetworkIntelResult> InvestigateAsync(string ipAddress, CancellationToken cancellationToken = default) =>
+            Task.FromResult(new NetworkIntelResult(ipAddress, "8.8.8.0/24", fixture.Origins.FirstOrDefault(), null, null, null, null, [],
+                new RoutingHistory(null, null, 300, 320, fixture.Origins), null, []));
+
+        public Task<AsnIntelResult> InvestigateAsnAsync(int asn, CancellationToken cancellationToken = default) => throw new NotSupportedException();
     }
 
     private sealed class StubExposure(MonitorFixture fixture) : IExposureIntelService

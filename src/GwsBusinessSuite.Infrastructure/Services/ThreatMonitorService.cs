@@ -31,11 +31,12 @@ public sealed class ThreatMonitorService(
     IOptions<GrowthReportEmailOptions> smtpOptions,
     TimeProvider timeProvider,
     ILogger<ThreatMonitorService> logger,
-    IdentityWatchNotifier? identityNotifier = null) : IThreatMonitorService
+    IdentityWatchNotifier? identityNotifier = null,
+    INetworkIntelService? network = null) : IThreatMonitorService
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
     // Events (raised once, closed when acknowledged) rather than states (closed when fixed).
-    private static readonly HashSet<string> EventFamilies = ["new-host", "new-port", "dns-change", "nvd", "ransomware-claim", "paste"];
+    private static readonly HashSet<string> EventFamilies = ["new-host", "new-port", "dns-change", "nvd", "ransomware-claim", "paste", "route-change"];
 
     // NVD allows 5 requests per 30 seconds without an API key.
     public TimeSpan NvdRequestSpacing { get; init; } = TimeSpan.FromSeconds(7);
@@ -385,11 +386,49 @@ public sealed class ThreatMonitorService(
                 listings.Add(new($"{prefix}:blocklist:tor-exit", ThreatFindingSeverities.Medium, $"{asset.Value} is a Tor exit node",
                     "Many services block or challenge Tor exit addresses.", null));
             if (exposure.IsTorExitNode is not null) await ApplyAsync($"{prefix}:blocklist:", listings, tally, ct);
+
+            if (network is not null) await CheckRoutingAsync(asset, prefix, previous, snapshot, isFirstCheck, tally, ct);
         }
 
         asset.SnapshotJson = JsonSerializer.Serialize(snapshot, JsonOptions);
         asset.LastCheckedAt = timeProvider.GetUtcNow();
         asset.LastError = errors.Count == 0 ? null : string.Join("; ", errors.Distinct().Take(4));
+    }
+
+    // Route hijack watch (11-12-26, intelligence unit 13): which networks announce the server's prefix,
+    // from RIPE's RIS collectors through RIPEstat. Several at once (MOAS) is a standing finding; a
+    // change from the last check is an event. A failed lookup keeps the old baseline.
+    private async Task CheckRoutingAsync(ThreatWatchAsset asset, string prefix, AssetSnapshot previous, AssetSnapshot snapshot, bool isFirstCheck, Tally tally, CancellationToken ct)
+    {
+        NetworkIntelResult result;
+        try { result = await network!.InvestigateAsync(asset.Value, ct); }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException && !ct.IsCancellationRequested)
+        {
+            logger.LogInformation(ex, "Routing lookup for {Asset} failed", asset.Value);
+            (snapshot.Prefix, snapshot.Origins) = (previous.Prefix, previous.Origins);
+            return;
+        }
+        var origins = result.Routing?.Origins is { Count: > 0 } seen ? seen.Order().ToList() : result.Asn is { } asn ? [asn] : [];
+        if (origins.Count == 0 || result.Prefix is null)
+        {
+            (snapshot.Prefix, snapshot.Origins) = (previous.Prefix, previous.Origins);
+            return;
+        }
+        snapshot.Prefix = result.Prefix;
+        snapshot.Origins = origins;
+        var link = $"https://stat.ripe.net/resource/{result.Prefix}";
+        var names = string.Join(", ", origins.Select(o => $"AS{o}"));
+        List<FindingCandidate> moas = origins.Count > 1
+            ? [new($"{prefix}:routing:moas", ThreatFindingSeverities.High, $"{asset.Value}'s network is announced by {origins.Count} networks",
+                $"{result.Prefix} is announced by {names}. One network usually announces a prefix; several at once can be a route hijack, or a planned move or anycast.", link)]
+            : [];
+        await ApplyAsync($"{prefix}:routing:", moas, tally, ct);
+
+        if (!isFirstCheck && previous.Origins is { Count: > 0 } before && !before.SequenceEqual(origins))
+            await AddEventAsync($"{prefix}:route-change:{Hash(names)}", ThreatFindingSeverities.High,
+                $"{asset.Value} is now routed through a different network",
+                $"{result.Prefix} was announced by {string.Join(", ", before.Select(o => $"AS{o}"))} and is now announced by {names}. Expected if you changed hosting provider; otherwise it can be a route hijack, so ask your provider.",
+                tally, ct, link);
     }
 
     // A ransomware group claiming one of your domains, or a vendor or product you run (04-12-26).
@@ -818,6 +857,8 @@ public sealed class ThreatMonitorService(
         public List<string>? Addresses { get; set; }
         public List<string>? Hostnames { get; set; }
         public List<int>? Ports { get; set; }
+        public string? Prefix { get; set; }
+        public List<int>? Origins { get; set; }
     }
 
     private sealed class Tally

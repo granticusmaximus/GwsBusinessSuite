@@ -38,6 +38,8 @@ public sealed record NetworkIntelResult(
     PeeringDbNetwork? Operator,
     IReadOnlyList<string> Errors);
 
-public sealed record RoutingHistory(DateTimeOffset? FirstSeen, int? FirstOriginAsn, int RisPeersSeeing, int TotalRisPeers);
+// Origins: every AS announcing the prefix now, as RIPE's RIS collectors see it (11-12-26, unit 13).
+// More than one, or a change from last time, can mean a route hijack.
+public sealed record RoutingHistory(DateTimeOffset? FirstSeen, int? FirstOriginAsn, int RisPeersSeeing, int TotalRisPeers, IReadOnlyList<int>? Origins = null);
 
 public sealed record PeeringDbNetwork(string Name, string? AlsoKnownAs, string? Website, string? NetworkType, string? Scope, string? PeeringPolicy);

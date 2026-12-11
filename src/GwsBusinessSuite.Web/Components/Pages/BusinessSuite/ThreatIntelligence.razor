@@ -2196,7 +2196,34 @@
                             CISA SSVC: exploitation @(ssvc.Exploitation ?? "-") · automatable @(ssvc.Automatable ?? "-") · impact @(ssvc.TechnicalImpact ?? "-")
                         </span>
                     }
+                    @if (exploits.Euvd?.ExploitedSince is { } exploitedSince)
+                    {
+                        <span class="badge bg-danger" title="ENISA's European Vulnerability Database">EU: exploited since @exploitedSince.ToGwsDate()</span>
+                    }
+                    @if (exploits.HasDetection)
+                    {
+                        <span class="badge bg-success-subtle text-success-emphasis" title="A public detection rule or scanner template exists">Detectable</span>
+                    }
                 </div>
+                @if (exploits.Euvd is { } euvd)
+                {
+                    <p class="small mb-2">ENISA <a href="@euvd.Url" target="_blank" rel="noopener noreferrer">@euvd.Id</a>
+                        <span class="text-secondary">@string.Join(" · ", new[] { euvd.BaseScore is { } eb ? $"CVSS {euvd.BaseScoreVersion} {eb:0.0}" : null, euvd.Epss is { } ee ? $"EPSS {GwsMoney.Percent(ee / 100)}" : null, euvd.Products.Count > 0 ? string.Join(", ", euvd.Products.Take(3)) + (euvd.Products.Count > 3 ? $" and {euvd.Products.Count - 3} more" : "") : null }.Where(v => v is not null))</span></p>
+                }
+                @if (exploits.RedHat is { } advisory)
+                {
+                    <p class="small mb-2">@advisory.Vendor <a href="@advisory.Url" target="_blank" rel="noopener noreferrer">advisory</a>
+                        <span class="text-secondary">@string.Join(" · ", new[] { advisory.Severity, advisory.Fixed > 0 ? $"{advisory.Fixed} fixed" : null, advisory.Affected > 0 ? $"{advisory.Affected} still affected" : null, advisory.NotAffected > 0 ? $"{advisory.NotAffected} not affected" : null, advisory.UnderInvestigation > 0 ? $"{advisory.UnderInvestigation} under investigation" : null, advisory.Updated?.ToGwsDate() }.Where(v => v is not null))</span></p>
+                }
+                @if (exploits.SigmaRules is { Count: > 0 } sigmaRules)
+                {
+                    <ul class="small mb-2 threat-intel-exploit-list">
+                        @foreach (var rule in sigmaRules.Take(5))
+                        {
+                            <li>Sigma rule <a href="@rule.Url" target="_blank" rel="noopener noreferrer">@rule.Name</a></li>
+                        }
+                    </ul>
+                }
                 @if (exploits.HasPublicExploit)
                 {
                     <ul class="small mb-2 threat-intel-exploit-list">

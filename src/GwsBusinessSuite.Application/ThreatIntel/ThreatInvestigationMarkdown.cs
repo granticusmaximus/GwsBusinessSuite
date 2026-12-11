@@ -155,6 +155,11 @@ public static class ThreatInvestigationMarkdown
                 if (exploits.Template is { } template) md.AppendLine($"  - Nuclei template: [{template.Name}]({template.Url})");
                 if (exploits.Ssvc is { } ssvc)
                     md.AppendLine($"- CISA SSVC: exploitation {ssvc.Exploitation ?? "-"}, automatable {ssvc.Automatable ?? "-"}, technical impact {ssvc.TechnicalImpact ?? "-"}");
+                if (exploits.Euvd is { } euvd)
+                    md.AppendLine($"- ENISA [{euvd.Id}]({euvd.Url}){(euvd.ExploitedSince is { } since ? $", exploited since {since:dd-MM-yy}" : "")}");
+                if (exploits.RedHat is { } advisory)
+                    md.AppendLine($"- {advisory.Vendor} [advisory]({advisory.Url}): {advisory.Severity ?? "no severity"}, {advisory.Fixed} fixed, {advisory.Affected} affected, {advisory.NotAffected} not affected");
+                foreach (var rule in (exploits.SigmaRules ?? []).Take(5)) md.AppendLine($"  - Sigma rule: [{rule.Name}]({rule.Url})");
             }
             if (!string.IsNullOrWhiteSpace(cve.Description)) { md.AppendLine(); md.AppendLine(cve.Description); }
             md.AppendLine();

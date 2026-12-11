@@ -32,7 +32,12 @@ public interface IThreatCaseService
 
     Task<EvidenceFile?> OpenEvidenceAsync(Guid caseId, Guid entryId, string username, CancellationToken cancellationToken = default);
     Task<Guid?> ExportToSentinelAsync(Guid caseId, bool maskIndicators, string username, CancellationToken cancellationToken = default);
+
+    // Opens a new case from a STIX 2.1 bundle (ThreatCaseStix.Parse); null when it isn't one.
+    Task<StixImportResult?> ImportStixAsync(string json, string username, CancellationToken cancellationToken = default);
 }
+
+public sealed record StixImportResult(ThreatCaseSummary Case, int Indicators, int Notes, int Skipped);
 
 public static class ThreatCaseLimits
 {

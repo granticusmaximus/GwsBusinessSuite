@@ -200,7 +200,13 @@ public sealed class NetworkIntelService(
                 if (family.Value.TryGetProperty("ris_peers_seeing", out var s) && s.TryGetInt32(out var sv)) seeing += sv;
                 if (family.Value.TryGetProperty("total_ris_peers", out var tp) && tp.TryGetInt32(out var tv)) total += tv;
             }
-        return firstSeen is null && total == 0 ? null : new RoutingHistory(firstSeen, firstOrigin, seeing, total);
+        var origins = new List<int>();
+        if (d.TryGetProperty("origins", out var originList) && originList.ValueKind == JsonValueKind.Array)
+            foreach (var entry in originList.EnumerateArray())
+                if (entry.TryGetProperty("origin", out var o) && int.TryParse(o.ValueKind == JsonValueKind.Number ? o.GetRawText() : o.GetString(), out var asn) && !origins.Contains(asn))
+                    origins.Add(asn);
+        origins.Sort();
+        return firstSeen is null && total == 0 ? null : new RoutingHistory(firstSeen, firstOrigin, seeing, total, origins);
     }
 
     internal static PeeringDbNetwork? ParsePeeringDb(string json)

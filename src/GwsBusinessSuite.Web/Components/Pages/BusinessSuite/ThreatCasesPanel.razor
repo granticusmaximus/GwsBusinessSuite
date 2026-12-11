@@ -15,6 +15,14 @@
                 <input id="ti-case-title" class="form-control mb-2" placeholder="e.g. VPN brute force, 04-12" value="@_newTitle" @oninput="e => _newTitle = e.Value?.ToString() ?? string.Empty" />
                 <button type="submit" class="btn btn-primary btn-sm" disabled="@string.IsNullOrWhiteSpace(_newTitle)">Open case</button>
             </form>
+            <div class="mb-3">
+                <label class="form-label small text-secondary" for="ti-case-stix">Or open one from a STIX 2.1 bundle (MISP, OpenCTI)</label>
+                <InputFile id="ti-case-stix" class="form-control form-control-sm" accept=".json,application/json" OnChange="ImportStixAsync" disabled="@_importing" />
+                @if (_importMessage is not null)
+                {
+                    <p class="small text-secondary mt-1 mb-0" role="status">@_importMessage</p>
+                }
+            </div>
             @if (_cases is null)
             {
                 <LoadingIndicator Message="Loading cases…" />
@@ -62,6 +70,8 @@
                         {
                             <a class="btn btn-sm btn-outline-secondary" href="admin/threat-intel/cases/@detail.Case.Id/report.@format?masked=@(_mask ? "true" : "false")" download>@format.ToUpperInvariant()</a>
                         }
+                        <a class="btn btn-sm btn-outline-secondary" href="admin/threat-intel/cases/@detail.Case.Id/report.stix" download
+                           title="STIX 2.1 bundle for MISP, OpenCTI or a SIEM. Always unmasked, so tools can act on the indicators.">STIX</a>
                         @if (detail.Case.ExportedWikiPageId is { } pageId)
                         {
                             <a class="btn btn-sm btn-outline-secondary" href="admin/sentinel?page=@pageId">Open in Sentinel</a>
@@ -314,6 +324,8 @@
     private bool _mask = true;
     private bool _confirmDelete;
     private string? _message;
+    private string? _importMessage;
+    private bool _importing;
     private string _newTitle = string.Empty;
     private string _hypothesis = string.Empty;
     private string _noteTitle = string.Empty;
@@ -454,6 +466,43 @@
         _confirmDelete = false;
         await RefreshListAsync();
         await CasesChanged.InvokeAsync();
+    }
+
+    private async Task ImportStixAsync(InputFileChangeEventArgs e)
+    {
+        if (_importing) return;
+        if (e.File.Size > ThreatCaseStix.MaxImportBytes)
+        {
+            _importMessage = "STIX bundles are limited to 10 MB.";
+            return;
+        }
+        _importing = true;
+        _importMessage = null;
+        try
+        {
+            await using var stream = e.File.OpenReadStream(ThreatCaseStix.MaxImportBytes);
+            using var reader = new StreamReader(stream);
+            var result = await Cases.ImportStixAsync(await reader.ReadToEndAsync(), _username);
+            if (result is null)
+            {
+                _importMessage = $"{e.File.Name} isn't a STIX 2.1 bundle.";
+                return;
+            }
+            _importMessage = $"Opened {result.Case.Title}: {result.Indicators} indicator{(result.Indicators == 1 ? "" : "s")} and {result.Notes} note{(result.Notes == 1 ? "" : "s")}"
+                + (result.Skipped > 0 ? $", {result.Skipped} object{(result.Skipped == 1 ? "" : "s")} it couldn't use." : ".");
+            await RefreshListAsync();
+            await CasesChanged.InvokeAsync();
+            await OpenAsync(result.Case.Id);
+        }
+        catch (IOException ex)
+        {
+            Logger.LogWarning(ex, "Reading a STIX bundle failed");
+            _importMessage = "The file couldn't be read.";
+        }
+        finally
+        {
+            _importing = false;
+        }
     }
 
     private Task UploadAsync(InputFileChangeEventArgs e) => RunAsync(async id =>

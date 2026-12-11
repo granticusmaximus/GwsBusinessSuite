@@ -400,6 +400,29 @@ public sealed class ThreatCaseService(
     private Task<ThreatCase?> FindTrackedAsync(Guid caseId, string username, CancellationToken cancellationToken) =>
         dbContext.ThreatCases.FirstOrDefaultAsync(c => c.Id == caseId && c.CreatedBy == username, cancellationToken);
 
+    public async Task<StixImportResult?> ImportStixAsync(string json, string username, CancellationToken cancellationToken = default)
+    {
+        if (json.Length > ThreatCaseStix.MaxImportBytes || ThreatCaseStix.Parse(json) is not { } bundle) return null;
+        var summary = await CreateAsync(bundle.Title, bundle.Description, username, cancellationToken);
+        var now = timeProvider.GetUtcNow();
+        foreach (var entry in bundle.Entries)
+        {
+            dbContext.ThreatCaseEntries.Add(new ThreatCaseEntry
+            {
+                CaseId = summary.Id,
+                Kind = entry.Kind == ThreatCaseEntryKinds.Indicator ? ThreatCaseEntryKinds.Indicator : ThreatCaseEntryKinds.Note,
+                Title = Truncate(entry.Title.Trim(), 500),
+                Body = string.IsNullOrWhiteSpace(entry.Body) ? "Imported from a STIX bundle." : entry.Body.Trim(),
+                IndicatorKind = entry.IndicatorKind,
+                CreatedBy = username,
+                CreatedAt = now,
+            });
+        }
+        await dbContext.SaveChangesAsync(cancellationToken);
+        var indicators = bundle.Entries.Count(e => e.Kind == ThreatCaseEntryKinds.Indicator);
+        return new StixImportResult(summary with { EntryCount = bundle.Entries.Count }, indicators, bundle.Entries.Count - indicators, bundle.Skipped);
+    }
+
     private async Task<ThreatCaseEntryView> AddEntryAsync(ThreatCase entity, ThreatCaseEntry entry, string username, CancellationToken cancellationToken)
     {
         entry.CreatedAt = timeProvider.GetUtcNow();
