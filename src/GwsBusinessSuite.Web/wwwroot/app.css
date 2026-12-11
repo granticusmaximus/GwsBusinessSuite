@@ -138,6 +138,15 @@
     --gws-status-neutral-text: #b5bcc0;
     /* Kept for any component still referencing the old glass tokens by name. */
     --gws-shadow-lg: var(--gws-shadow-md);
+    /* Intelligence (10-12-26, design-system/README.md): one colour per entity type in the graph,
+       map and brief views, each a different lightness as well as hue (all 4.5:1 or better); sanctions and threats use the
+       danger status colour, what needs attention uses --gws-highlight. */
+    --gws-intel-organisation: #7fa3d9;
+    --gws-intel-person: #c4a7e7;
+    --gws-intel-place: #8ad6c0;
+    --gws-intel-infrastructure: #8f969a;
+    --gws-intel-sanction: var(--gws-status-danger-text);
+    --gws-intel-edge: #3a3f44;
 }
 
 /* Bootstrap 5.3's own CSS custom properties (loaded before app.css - see App.razor) -
@@ -222,6 +231,11 @@
     --gws-status-success-text: #166534;
     --gws-status-warning-text: #854d0e;
     --gws-status-danger-text: #b91c1c;
+    --gws-intel-organisation: #2f5d9e;
+    --gws-intel-person: #8b5cc7;
+    --gws-intel-place: #164d41;
+    --gws-intel-infrastructure: var(--gws-stone-800);
+    --gws-intel-edge: var(--gws-stone-300);
     --gws-status-info-text: #33507a;
     --gws-status-neutral-text: var(--gws-stone-600);
 }
