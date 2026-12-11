@@ -5,6 +5,7 @@ using GwsBusinessSuite.Application.Intelligence;
 using GwsBusinessSuite.Domain.Entities;
 using GwsBusinessSuite.Infrastructure.Data;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 
 namespace GwsBusinessSuite.Infrastructure.Services.Intelligence;
 
@@ -12,7 +13,11 @@ namespace GwsBusinessSuite.Infrastructure.Services.Intelligence;
 // every backup. A context per call (IDbContextFactory), since pages and background work share it.
 // Every query is the owner's alone. SQLite can't compare or order DateTimeOffset, so moments are
 // compared after loading.
-public sealed class IntelGraphService(IDbContextFactory<ApplicationDbContext> factory, TimeProvider time) : IIntelGraphService
+public sealed class IntelGraphService(
+    IDbContextFactory<ApplicationDbContext> factory,
+    TimeProvider time,
+    IIntelTripwires? tripwires = null,
+    ILogger<IntelGraphService>? logger = null) : IIntelGraphService
 {
     public async Task<IntelRecorded> RecordAsync(string owner, IntelReadInput read, IReadOnlyList<IntelEntityInput> entities,
         IReadOnlyList<IntelFactInput> facts, CancellationToken cancellationToken = default)
@@ -58,20 +63,33 @@ public sealed class IntelGraphService(IDbContextFactory<ApplicationDbContext> fa
             foreach (var e in group) ids[e.LocalKey] = existing.Id;
         }
 
+        var added = new List<IntelFact>();
         foreach (var fact in facts)
         {
             if (!ids.TryGetValue(fact.Subject, out var subject)) continue;
             Guid? target = fact.Object is null ? null : ids.TryGetValue(fact.Object, out var o) ? o : null;
             if (fact.Object is not null && target is null) continue;
-            db.IntelFacts.Add(new IntelFact
+            var row = new IntelFact
             {
                 SubjectId = subject, Relation = Clip(fact.Relation, 80), ObjectId = target,
                 Value = fact.Value is null ? null : Clip(fact.Value, 1000), ReadId = readRow.Id,
                 Confidence = Math.Clamp(fact.Confidence, 0, 1), ValidFrom = fact.ValidFrom, ValidTo = fact.ValidTo,
                 LearnedAt = now, CreatedBy = owner, CreatedAt = now
-            });
+            };
+            db.IntelFacts.Add(row);
+            added.Add(row);
         }
         await db.SaveChangesAsync(cancellationToken);
+
+        // Tripwires (G4): a failing check never loses what was just recorded.
+        if (tripwires is not null && added.Count > 0)
+        {
+            try { await tripwires.CheckAsync(owner, added.Select(f => f.Id).ToList(), cancellationToken: cancellationToken); }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                logger?.LogWarning(ex, "Intel graph: the tripwire check after a read from {Source} failed.", read.Source);
+            }
+        }
         return new IntelRecorded(readRow.Id, hash, ids);
     }
 
@@ -98,6 +116,24 @@ public sealed class IntelGraphService(IDbContextFactory<ApplicationDbContext> fa
                 .ToList(),
             others.Select(View).OrderBy(e => e.Name, StringComparer.OrdinalIgnoreCase).ToList(),
             moment);
+    }
+
+    public async Task<IReadOnlyList<IntelEntityView>> FindEntitiesAsync(string owner, string text, int limit = 20, CancellationToken cancellationToken = default)
+    {
+        var words = NameMatcher.Normalize(text);
+        if (words.Length < 2) return [];
+        await using var db = await factory.CreateDbContextAsync(cancellationToken);
+        var rows = await db.IntelEntities.AsNoTracking()
+            .Where(x => x.CreatedBy == owner && x.Key.Contains(words))
+            .OrderBy(x => x.Id)
+            .Take(200)
+            .ToListAsync(cancellationToken);
+        return rows
+            .OrderBy(x => x.Key.StartsWith(words, StringComparison.Ordinal) ? 0 : 1)
+            .ThenBy(x => x.Name, StringComparer.OrdinalIgnoreCase)
+            .Take(Math.Clamp(limit, 1, 100))
+            .Select(View)
+            .ToList();
     }
 
     public async Task<IReadOnlyDictionary<(Guid, Guid), bool>> DecisionsAsync(string owner, IReadOnlyCollection<Guid> entityIds, CancellationToken cancellationToken = default)

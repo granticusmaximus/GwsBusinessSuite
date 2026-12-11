@@ -14,6 +14,9 @@ public interface IIntelGraphService
     // later are left out, and facts no longer valid then are marked.
     Task<IntelNeighbourhood?> NeighbourhoodAsync(string owner, Guid entityId, DateTimeOffset? asOf = null, CancellationToken cancellationToken = default);
 
+    // Entities in the owner's graph whose name contains the words typed, to pick one to watch.
+    Task<IReadOnlyList<IntelEntityView>> FindEntitiesAsync(string owner, string text, int limit = 20, CancellationToken cancellationToken = default);
+
     Task<IReadOnlyDictionary<(Guid, Guid), bool>> DecisionsAsync(string owner, IReadOnlyCollection<Guid> entityIds, CancellationToken cancellationToken = default);
     Task DecideAsync(string owner, Guid a, Guid b, bool same, IReadOnlyList<string> reasons, CancellationToken cancellationToken = default);
 }

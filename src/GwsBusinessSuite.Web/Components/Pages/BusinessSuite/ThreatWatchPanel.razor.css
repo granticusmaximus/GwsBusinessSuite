@@ -1,0 +1,111 @@
+.intel-watch {
+    display: flex;
+    flex-direction: column;
+    gap: var(--gws-step-4);
+}
+
+.intel-head,
+.intel-question-head,
+.intel-brief-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--gws-step-2) var(--gws-step-3);
+}
+
+.intel-head { justify-content: space-between; }
+
+.intel-brief-day { width: auto; }
+
+.intel-brief {
+    display: flex;
+    flex-direction: column;
+    gap: var(--gws-step-2);
+}
+
+.intel-bluf {
+    margin: 0;
+    font-size: var(--gws-type-md);
+    color: var(--gws-text-strong);
+}
+
+.intel-bluf-label {
+    font-family: var(--gws-font-mono);
+    font-size: var(--gws-type-xs);
+    border-radius: var(--gws-radius-xs);
+    padding: 0 var(--gws-step-1);
+    margin-right: var(--gws-step-2);
+    background: var(--gws-status-info-fill);
+    color: var(--gws-status-info-on);
+}
+
+.intel-brief-meta {
+    font-family: var(--gws-font-mono);
+    font-size: var(--gws-type-xs);
+    color: var(--gws-text-soft);
+}
+
+.intel-brief-body {
+    white-space: pre-wrap;
+    font-size: var(--gws-type-sm);
+    padding: var(--gws-step-3);
+    border-radius: var(--gws-radius-md);
+    background: var(--gws-panel-bg-2);
+    border: 1px solid var(--gws-panel-border);
+}
+
+.intel-question-form {
+    display: flex;
+    gap: var(--gws-step-2);
+}
+
+@container gws-main (max-width: 640px) {
+    .intel-question-form { flex-direction: column; }
+}
+
+.intel-question {
+    display: flex;
+    flex-direction: column;
+    gap: var(--gws-step-3);
+    padding: var(--gws-step-3);
+    border-radius: var(--gws-radius-md);
+    background: var(--gws-panel-bg-2);
+    border: 1px solid var(--gws-panel-border);
+}
+
+.intel-question.is-settled { opacity: 0.8; }
+
+.intel-question-body {
+    display: flex;
+    flex-direction: column;
+    gap: var(--gws-step-3);
+}
+
+.intel-chip {
+    border-radius: var(--gws-radius-pill);
+    padding: 0 var(--gws-step-2);
+    font-size: var(--gws-type-xs);
+    border: 1px solid var(--gws-panel-border);
+    color: var(--gws-text-soft);
+}
+
+.intel-chip-likelihood { color: var(--gws-highlight); }
+
+.intel-assess {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 11rem), 1fr));
+    gap: var(--gws-step-3);
+    align-items: end;
+}
+
+.intel-assess-note { grid-column: span 2; }
+
+@container gws-main (max-width: 640px) {
+    .intel-assess-note { grid-column: 1 / -1; }
+}
+
+.intel-watch-list {
+    margin: 0;
+    padding-left: var(--gws-step-5);
+    font-size: var(--gws-type-sm);
+}

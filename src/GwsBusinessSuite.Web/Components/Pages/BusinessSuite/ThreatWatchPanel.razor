@@ -1,0 +1,309 @@
+@using GwsBusinessSuite.Application.Intelligence
+@using GwsBusinessSuite.Domain.Entities
+@inject IIntelWatchService Watches
+@inject IIntelBriefService Briefs
+@inject ICurrentUserAccessor CurrentUserAccessor
+@inject ILogger<ThreatWatchPanel> Logger
+
+@* The intelligence cycle on one tab (11-12-26): the morning brief the night shift writes (G5), the
+   standing questions you want answered (G3), the tripwires that collect for them (G4), and what
+   they caught, each alert with the chain of links that explains it. Private to you, like the graph. *@
+@if (_loading)
+{
+    <LoadingIndicator Message="Loading your questions and watches…" CssClass="py-4" />
+}
+else
+{
+<div class="intel-watch">
+    <section class="card border-0 shadow-sm">
+        <div class="card-body d-flex flex-column gap-3">
+            <div class="intel-head">
+                <div>
+                    <h2 class="h5 mb-1"><i class="bi bi-sunrise me-1" aria-hidden="true"></i>Morning brief</h2>
+                    <p class="small text-secondary mb-0">The night shift reads what your watches caught against your questions and writes this after 06:00 each day.</p>
+                </div>
+                <div class="d-flex flex-wrap gap-2 align-items-center">
+                    @if (_briefs.Count > 1)
+                    {
+                        <label class="visually-hidden" for="brief-day">Brief for</label>
+                        <select id="brief-day" class="form-select form-select-sm intel-brief-day" value="@_brief?.Id" @onchange="PickBriefAsync">
+                            @foreach (var b in _briefs) { <option value="@b.Id">@Day(b.Day)</option> }
+                        </select>
+                    }
+                    <button type="button" class="btn btn-sm btn-outline-primary" disabled="@_writing" @onclick="WriteNowAsync">
+                        <i class="bi bi-pencil-square me-1" aria-hidden="true"></i>@(_writing ? "Writing…" : "Write today's now")
+                    </button>
+                </div>
+            </div>
+            @if (_writing)
+            {
+                <LoadingIndicator Message="SentinelGPT is writing today's brief…" CssClass="py-3" />
+            }
+            else if (_brief is { } brief)
+            {
+                <article class="intel-brief">
+                    <p class="intel-bluf"><span class="intel-bluf-label">BLUF</span> @brief.Bluf</p>
+                    <div class="intel-brief-meta">
+                        <span>@Day(brief.Day)</span>
+                        <span>Covers from @brief.CoversFrom.ToLocalTime().ToString("dd-MM-yy HH:mm")</span>
+                        <span>@(brief.Status == "written" ? "Written by SentinelGPT" : "Written without a model")</span>
+                        <span>@brief.AlertCount new @(brief.AlertCount == 1 ? "item" : "items")</span>
+                    </div>
+                    <div class="intel-brief-body">@brief.Body</div>
+                </article>
+            }
+            else
+            {
+                <EmptyState Icon="bi-sunrise" Title="No brief yet" Message="Add a question or a watch below; the night shift writes the first brief the next morning, or write one now." />
+            }
+            @if (_error is not null) { <p class="small text-danger mb-0" role="alert">@_error</p> }
+        </div>
+    </section>
+
+    <section class="card border-0 shadow-sm">
+        <div class="card-body d-flex flex-column gap-3">
+            <div>
+                <h2 class="h5 mb-1"><i class="bi bi-question-diamond me-1" aria-hidden="true"></i>Standing questions</h2>
+                <p class="small text-secondary mb-0">What you want answered, in plain words. Give each one indicators: what would show up in your graph if the answer were yes.</p>
+            </div>
+            <form class="intel-question-form" @onsubmit="AddQuestionAsync" @onsubmit:preventDefault="true">
+                <label class="visually-hidden" for="intel-question">New question</label>
+                <input id="intel-question" class="form-control" maxlength="500" autocomplete="off" @bind="_question" @bind:event="oninput"
+                       placeholder="Will Houston County award the water contract to a flagged vendor?" />
+                <button type="submit" class="btn btn-primary" disabled="@(_question.Trim().Length < 10)">Add question</button>
+            </form>
+            @if (_requirements.Count == 0)
+            {
+                <p class="small text-secondary mb-0">No questions yet.</p>
+            }
+            @foreach (var requirement in _requirements)
+            {
+                <article class="intel-question @(requirement.Status == IntelRequirementStatus.Open ? "" : "is-settled")">
+                    <div class="intel-question-head">
+                        <button type="button" class="btn btn-link p-0 text-start fw-semibold" aria-expanded="@(_openQuestion == requirement.Id)" @onclick="() => ToggleQuestionAsync(requirement)">
+                            @requirement.Question
+                        </button>
+                        <span class="intel-chip">@StatusLabel(requirement.Status)</span>
+                        <span class="intel-chip intel-chip-likelihood">@(requirement.Likelihood is { } p ? Likelihood.Describe(p) : "Not assessed")</span>
+                        <span class="small text-secondary">@requirement.Indicators.Count @(requirement.Indicators.Count == 1 ? "indicator" : "indicators") · @requirement.EvidenceCount evidence@(requirement.UnreadCount > 0 ? $" ({requirement.UnreadCount} new)" : "")</span>
+                    </div>
+                    @if (_openQuestion == requirement.Id)
+                    {
+                        <div class="intel-question-body">
+                            <form class="intel-assess" @onsubmit="() => AssessAsync(requirement)" @onsubmit:preventDefault="true">
+                                <div>
+                                    <label class="form-label small" for="assess-p-@requirement.Id">Your assessment</label>
+                                    <select id="assess-p-@requirement.Id" class="form-select form-select-sm" @bind="_assessLikelihood">
+                                        <option value="">Not assessed</option>
+                                        @foreach (var band in Bands) { <option value="@band.ToString(System.Globalization.CultureInfo.InvariantCulture)">@Likelihood.Describe(band)</option> }
+                                    </select>
+                                </div>
+                                <div>
+                                    <label class="form-label small" for="assess-s-@requirement.Id">Status</label>
+                                    <select id="assess-s-@requirement.Id" class="form-select form-select-sm" @bind="_assessStatus">
+                                        <option value="@IntelRequirementStatus.Open">Open</option>
+                                        <option value="@IntelRequirementStatus.Answered">Answered</option>
+                                        <option value="@IntelRequirementStatus.Closed">Closed</option>
+                                    </select>
+                                </div>
+                                <div class="intel-assess-note">
+                                    <label class="form-label small" for="assess-n-@requirement.Id">Why <span class="text-secondary">(optional)</span></label>
+                                    <input id="assess-n-@requirement.Id" class="form-control form-control-sm" maxlength="2000" @bind="_assessNote" @bind:event="oninput" />
+                                </div>
+                                <div class="d-flex gap-2 align-items-end">
+                                    <button type="submit" class="btn btn-sm btn-primary">Save</button>
+                                    @if (requirement.AssessedAt is { } at) { <span class="small text-secondary">Last set @at.ToLocalTime().ToString("dd-MM-yy HH:mm")</span> }
+                                </div>
+                            </form>
+
+                            <h3 class="h6 mb-0">Indicators</h3>
+                            @if (requirement.Indicators.Count == 0) { <p class="small text-secondary mb-0">None yet: add what would show up if the answer were yes.</p> }
+                            <ul class="intel-watch-list">
+                                @foreach (var watch in requirement.Indicators) { <li>@WatchLine(watch) <button type="button" class="btn btn-sm btn-link p-0" @onclick="() => RemoveWatchAsync(watch)">Remove</button></li> }
+                            </ul>
+                            <IntelWatchForm RequirementId="requirement.Id" AddLabel="Add indicator" OnAdded="ReloadAsync" />
+
+                            <h3 class="h6 mb-0">Evidence</h3>
+                            <IntelAlertList Alerts="_questionAlerts" OnRead="MarkReadAsync" EmptyText="Nothing caught for this question yet." />
+
+                            <div>
+                                <button type="button" class="btn btn-sm @(_confirmDelete == requirement.Id ? "btn-danger" : "btn-outline-danger")" @onclick="() => DeleteQuestionAsync(requirement)">
+                                    @(_confirmDelete == requirement.Id ? "Delete the question, its indicators and evidence" : "Delete question")
+                                </button>
+                            </div>
+                        </div>
+                    }
+                </article>
+            }
+        </div>
+    </section>
+
+    <section class="card border-0 shadow-sm">
+        <div class="card-body d-flex flex-column gap-3">
+            <div>
+                <h2 class="h5 mb-1"><i class="bi bi-binoculars me-1" aria-hidden="true"></i>Watches</h2>
+                <p class="small text-secondary mb-0">Tripwires not tied to a question. Anything new in your graph that touches one raises an alert in the bell, with the links that connect it.</p>
+            </div>
+            <ul class="intel-watch-list">
+                @foreach (var watch in _watches.Where(w => w.RequirementId is null)) { <li>@WatchLine(watch) <button type="button" class="btn btn-sm btn-link p-0" @onclick="() => RemoveWatchAsync(watch)">Remove</button></li> }
+            </ul>
+            <IntelWatchForm OnAdded="ReloadAsync" />
+        </div>
+    </section>
+
+    <section class="card border-0 shadow-sm">
+        <div class="card-body d-flex flex-column gap-3">
+            <div class="intel-head">
+                <h2 class="h5 mb-0"><i class="bi bi-bell me-1" aria-hidden="true"></i>Alerts</h2>
+                @if (_alerts.Any(a => !a.IsRead))
+                {
+                    <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="MarkAllReadAsync">Mark all read</button>
+                }
+            </div>
+            <IntelAlertList Alerts="_alerts" OnRead="MarkReadAsync" EmptyText="Nothing caught yet. Alerts appear when a new fact touches something you watch." />
+        </div>
+    </section>
+</div>
+}
+
+@code {
+    private static readonly double[] Bands = [0.03, 0.12, 0.33, 0.5, 0.68, 0.88, 0.97];
+
+    private bool _loading = true;
+    private bool _writing;
+    private string? _error;
+    private string _owner = string.Empty;
+    private IReadOnlyList<IntelBriefSummary> _briefs = [];
+    private IntelBriefView? _brief;
+    private IReadOnlyList<IntelRequirementView> _requirements = [];
+    private IReadOnlyList<IntelWatchView> _watches = [];
+    private IReadOnlyList<IntelAlertView> _alerts = [];
+    private IReadOnlyList<IntelAlertView> _questionAlerts = [];
+    private string _question = string.Empty;
+    private Guid? _openQuestion;
+    private Guid? _confirmDelete;
+    private string _assessLikelihood = string.Empty;
+    private string _assessStatus = IntelRequirementStatus.Open;
+    private string _assessNote = string.Empty;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _owner = await CurrentUserAccessor.GetCurrentUsernameAsync();
+        _briefs = await Briefs.ListAsync(_owner);
+        _brief = await Briefs.GetAsync(_owner);
+        await ReloadAsync();
+        _loading = false;
+    }
+
+    private async Task ReloadAsync()
+    {
+        _requirements = await Watches.RequirementsAsync(_owner);
+        _watches = await Watches.WatchesAsync(_owner);
+        _alerts = await Watches.AlertsAsync(_owner, limit: 100);
+        if (_openQuestion is { } id) _questionAlerts = await Watches.AlertsAsync(_owner, id);
+    }
+
+    private async Task PickBriefAsync(ChangeEventArgs e)
+    {
+        if (Guid.TryParse(e.Value?.ToString(), out var id)) _brief = await Briefs.GetAsync(_owner, id);
+    }
+
+    private async Task WriteNowAsync()
+    {
+        _writing = true;
+        _error = null;
+        try
+        {
+            _brief = await Briefs.WriteAsync(_owner);
+            _briefs = await Briefs.ListAsync(_owner);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            Logger.LogWarning(ex, "Writing the morning brief failed");
+            _error = "The brief couldn't be written just now. Try again in a minute.";
+        }
+        finally { _writing = false; }
+    }
+
+    private async Task AddQuestionAsync()
+    {
+        try
+        {
+            var id = await Watches.AddRequirementAsync(_owner, _question);
+            _question = string.Empty;
+            await ReloadAsync();
+            await ToggleQuestionAsync(_requirements.First(r => r.Id == id));
+        }
+        catch (ArgumentException ex) { _error = ex.Message; }
+    }
+
+    private async Task ToggleQuestionAsync(IntelRequirementView requirement)
+    {
+        _confirmDelete = null;
+        if (_openQuestion == requirement.Id) { _openQuestion = null; return; }
+        _openQuestion = requirement.Id;
+        _assessLikelihood = requirement.Likelihood is { } p ? Bands.MinBy(b => Math.Abs(b - p)).ToString(System.Globalization.CultureInfo.InvariantCulture) : string.Empty;
+        _assessStatus = requirement.Status;
+        _assessNote = requirement.Assessment ?? string.Empty;
+        _questionAlerts = await Watches.AlertsAsync(_owner, requirement.Id);
+    }
+
+    private async Task AssessAsync(IntelRequirementView requirement)
+    {
+        double? likelihood = double.TryParse(_assessLikelihood, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var p) ? p : null;
+        await Watches.AssessAsync(_owner, requirement.Id, likelihood, _assessNote, _assessStatus);
+        await ReloadAsync();
+    }
+
+    private async Task DeleteQuestionAsync(IntelRequirementView requirement)
+    {
+        if (_confirmDelete != requirement.Id) { _confirmDelete = requirement.Id; return; }
+        await Watches.DeleteRequirementAsync(_owner, requirement.Id);
+        _openQuestion = null;
+        _confirmDelete = null;
+        await ReloadAsync();
+    }
+
+    private async Task RemoveWatchAsync(IntelWatchView watch)
+    {
+        await Watches.DeleteWatchAsync(_owner, watch.Id);
+        await ReloadAsync();
+    }
+
+    private async Task MarkReadAsync(IntelAlertView alert)
+    {
+        await Watches.MarkAlertReadAsync(_owner, alert.Id);
+        await ReloadAsync();
+    }
+
+    private async Task MarkAllReadAsync()
+    {
+        await Watches.MarkAllReadAsync(_owner);
+        await ReloadAsync();
+    }
+
+    private static string WatchLine(IntelWatchView watch)
+    {
+        var reach = watch.Kind == IntelWatchKinds.Text ? "in anything new" : watch.Hops switch
+        {
+            0 => "facts about it",
+            1 => "and one link out",
+            _ => $"and {watch.Hops} links out"
+        };
+        var relation = watch.Relation is { } r ? $", only “{r}” links" : string.Empty;
+        return $"{watch.Label} ({reach}{relation}) · {watch.AlertCount} caught";
+    }
+
+    private static string StatusLabel(string status) => status switch
+    {
+        IntelRequirementStatus.Answered => "Answered",
+        IntelRequirementStatus.Closed => "Closed",
+        _ => "Open"
+    };
+
+    // Days are stored yyyy-MM-dd; shown dd-MM-yy like every date in the app.
+    private static string Day(string day) =>
+        DateOnly.TryParseExact(day, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var d)
+            ? d.ToString("dd-MM-yy", System.Globalization.CultureInfo.InvariantCulture)
+            : day;
+}

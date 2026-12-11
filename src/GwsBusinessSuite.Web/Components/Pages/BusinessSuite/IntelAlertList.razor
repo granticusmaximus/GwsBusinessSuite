@@ -1,0 +1,56 @@
+@using GwsBusinessSuite.Application.Intelligence
+
+@* Tripwire alerts (G4, 11-12-26): what changed in plain words first, then when, the source grade
+   and the chain of links that made it fire, monospace (design-system/README.md, Alerts). *@
+@if (Alerts.Count == 0)
+{
+    <p class="small text-secondary mb-0">@EmptyText</p>
+}
+else
+{
+    <ul class="intel-alerts">
+        @foreach (var alert in Alerts)
+        {
+            <li class="intel-alert @(alert.IsRead ? "" : "is-unread")">
+                <div class="intel-alert-head">
+                    <strong>@alert.Title</strong>
+                    <span class="intel-grade" title="@SourceGrades.Explain(alert.Grade)">@alert.Grade</span>
+                </div>
+                <ol class="intel-chain" aria-label="Why this alert fired">
+                    @foreach (var step in alert.Path)
+                    {
+                        <li><span>@step.From</span> <span class="intel-chain-relation">— @step.Relation →</span> <span>@step.To</span></li>
+                    }
+                </ol>
+                <div class="intel-alert-foot">
+                    <span>@alert.CreatedAt.ToLocalTime().ToString("dd-MM-yy HH:mm") · @alert.WatchLabel</span>
+                    @if (alert.Source is { } source)
+                    {
+                        @if (alert.SourceUrl is { Length: > 0 } url)
+                        {
+                            <a href="@url" target="_blank" rel="noopener noreferrer nofollow">@source</a>
+                        }
+                        else
+                        {
+                            <span>@source</span>
+                        }
+                    }
+                    @if (alert.ContentSha256 is { Length: >= 12 } sha)
+                    {
+                        <span title="SHA-256 of what the source returned: @sha">Read @sha[..12]</span>
+                    }
+                    @if (!alert.IsRead)
+                    {
+                        <button type="button" class="btn btn-sm btn-link p-0" @onclick="() => OnRead.InvokeAsync(alert)">Mark read</button>
+                    }
+                </div>
+            </li>
+        }
+    </ul>
+}
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<IntelAlertView> Alerts { get; set; } = [];
+    [Parameter] public EventCallback<IntelAlertView> OnRead { get; set; }
+    [Parameter] public string EmptyText { get; set; } = "Nothing caught yet.";
+}

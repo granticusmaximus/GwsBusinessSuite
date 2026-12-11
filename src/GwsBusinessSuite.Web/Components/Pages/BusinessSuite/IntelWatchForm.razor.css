@@ -1,0 +1,31 @@
+.intel-watch-form {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 12rem), 1fr));
+    gap: var(--gws-step-3);
+    align-items: end;
+    padding: var(--gws-step-3);
+    border-radius: var(--gws-radius-md);
+    border: 1px dashed var(--gws-panel-border);
+}
+
+.intel-watch-kind,
+.intel-watch-actions {
+    grid-column: 1 / -1;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--gws-step-2) var(--gws-step-4);
+    font-size: var(--gws-type-sm);
+}
+
+.intel-watch-wide { grid-column: span 2; }
+
+@container gws-main (max-width: 640px) {
+    .intel-watch-wide { grid-column: 1 / -1; }
+}
+
+.intel-watch-matches {
+    margin: var(--gws-step-1) 0 0;
+    padding-left: var(--gws-step-5);
+    font-size: var(--gws-type-sm);
+}

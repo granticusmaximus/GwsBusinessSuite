@@ -17,6 +17,7 @@
 @inject GwsBusinessSuite.Application.SentinelAgent.SentinelAgentTurns AgentTurns
 @inject GwsBusinessSuite.Infrastructure.Services.SentinelRoutineRunner Routines
 @inject GwsBusinessSuite.Application.Boards.BoardNotificationNotifier BoardNotifier
+@inject GwsBusinessSuite.Application.Intelligence.IntelAlertNotifier IntelNotifier
 @inject GwsBusinessSuite.Application.Abstractions.ICurrentUserAccessor CurrentUserAccessor
 @inject INotificationInboxStateService InboxStates
 @inject GwsBusinessSuite.Application.AdminPortal.IUserPreferenceService NotificationPreferences
@@ -225,12 +226,13 @@
         var chatAlerts = await LoadChatAlertsAsync();
         var overwatchAlerts = await LoadOverwatchAlertsAsync();
         var identityAlerts = await LoadIdentityAlertsAsync();
+        var intelAlerts = _isAdmin ? await LoadIntelAlertsAsync() : [];
         var worldNewsAlerts = WorldNews.Store.Alerts(_currentUsername).Select(ToInboxItem);
         var boardAlerts = await LoadBoardAlertsAsync();
         var accessRequests = await LoadAccessRequestsAsync();
         var jobAlerts = AgentTurns.FinishedUnwatched(_currentUsername).Select(JobItem);
         var routineRuns = await Routines.RecentRunsAsync(_currentUsername);
-        _items = dockerAlerts.Concat(socialAlerts).Concat(chatAlerts).Concat(overwatchAlerts).Concat(identityAlerts).Concat(worldNewsAlerts).Concat(boardAlerts).Concat(accessRequests).Concat(jobAlerts)
+        _items = dockerAlerts.Concat(socialAlerts).Concat(chatAlerts).Concat(overwatchAlerts).Concat(identityAlerts).Concat(intelAlerts).Concat(worldNewsAlerts).Concat(boardAlerts).Concat(accessRequests).Concat(jobAlerts)
             .Concat(routineRuns).ToList();
         await LoadStatesAsync();
         await LoadMutedAsync();
@@ -240,6 +242,8 @@
         {
             DockerNotifier.OnAlert += HandleDockerAlert;
             SocialNotifier.OnAlert += HandleSocialAlert;
+            IntelNotifier.OnAlert += HandleIntelAlert;
+            IntelNotifier.OnBrief += HandleIntelBrief;
         }
         ChatNotifier.OnMessage += HandleChatMessage;
         OverwatchAreaNotifier.OnAlert += HandleOverwatchAlert;
@@ -408,6 +412,40 @@
         }
     }
 
+    // Intelligence tripwire alerts (11-12-26), per person, Admin only like the page. Own scope, as above.
+    private async Task<List<InboxItem>> LoadIntelAlertsAsync()
+    {
+        try
+        {
+            if (string.IsNullOrWhiteSpace(_currentUsername)) return [];
+            List<InboxItem> items = [];
+            await WithIntelAsync(async service => items = (await service.AlertsAsync(_currentUsername, unreadOnly: true, limit: 50))
+                .Select(GwsBusinessSuite.Infrastructure.Services.NotificationInboxItems.From).ToList());
+            return items;
+        }
+        catch (Exception ex)
+        {
+            Logger.LogDebug(ex, "Couldn't load intelligence alerts for the bell.");
+            return [];
+        }
+    }
+
+    private async Task WithIntelAsync(Func<GwsBusinessSuite.Application.Intelligence.IIntelWatchService, Task> action)
+    {
+        await using var scope = ScopeFactory.CreateAsyncScope();
+        await action(Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetRequiredService<GwsBusinessSuite.Application.Intelligence.IIntelWatchService>(scope.ServiceProvider));
+    }
+
+    private void HandleIntelAlert(string username, GwsBusinessSuite.Application.Intelligence.IntelAlertView alert)
+    {
+        if (string.Equals(username, _currentUsername, StringComparison.OrdinalIgnoreCase)) AddItem(GwsBusinessSuite.Infrastructure.Services.NotificationInboxItems.From(alert));
+    }
+
+    private void HandleIntelBrief(string username, GwsBusinessSuite.Application.Intelligence.IntelBriefView brief)
+    {
+        if (string.Equals(username, _currentUsername, StringComparison.OrdinalIgnoreCase)) AddItem(GwsBusinessSuite.Infrastructure.Services.NotificationInboxItems.From(brief));
+    }
+
     private async Task WithIdentitiesAsync(Func<GwsBusinessSuite.Application.ThreatIntel.IIdentityExposureService, Task> action)
     {
         await using var scope = ScopeFactory.CreateAsyncScope();
@@ -514,6 +552,7 @@
         else if (item.Kind == "world-news") WorldNews.Store.MarkAlertRead(_currentUsername, item.Id);
         else if (item.Kind == "board") await BoardNotifications.MarkReadAsync(_currentUsername, item.Id);
         else if (item.Kind == "identity") await WithIdentitiesAsync(service => service.MarkHitReadAsync(_currentUsername, item.Id));
+        else if (item.Kind == "intel") await WithIntelAsync(service => service.MarkAlertReadAsync(_currentUsername, item.Id));
         else await SocialPublishingService.MarkAlertReadAsync(item.Id);
         ReplaceItem(item with { IsRead = true });
     }
@@ -631,6 +670,8 @@
         _wake?.Cancel();
         DockerNotifier.OnAlert -= HandleDockerAlert;
         SocialNotifier.OnAlert -= HandleSocialAlert;
+        IntelNotifier.OnAlert -= HandleIntelAlert;
+        IntelNotifier.OnBrief -= HandleIntelBrief;
         ChatNotifier.OnMessage -= HandleChatMessage;
         OverwatchAreaNotifier.OnAlert -= HandleOverwatchAlert;
         BoardNotifier.OnNotified -= HandleBoardNotified;

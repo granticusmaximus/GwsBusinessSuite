@@ -1,6 +1,7 @@
 @using GwsBusinessSuite.Application.Intelligence
 @inject IPeopleSearchService People
 @inject IIntelGraphService Graph
+@inject IIntelWatchService Watches
 @inject ICurrentUserAccessor CurrentUserAccessor
 @inject ILogger<ThreatPeoplePanel> Logger
 
@@ -142,9 +143,15 @@
                         @if (record.Detail is { Length: > 0 }) { <div class="small text-secondary">@record.Detail</div> }
                         <div class="people-record-foot">
                             <span class="people-hash" title="SHA-256 of what the source returned: @record.ContentSha256">Read @record.ContentSha256[..12]</span>
-                            <button type="button" class="btn btn-sm btn-link p-0" @onclick="() => ToggleConnectionsAsync(record.EntityId)">
-                                @(_open == record.EntityId ? "Hide connections" : "Connections")
-                            </button>
+                            <span class="d-flex gap-3">
+                                <button type="button" class="btn btn-sm btn-link p-0" disabled="@_watched.Contains(record.EntityId)" @onclick="() => WatchAsync(record.EntityId)"
+                                        title="Alert me when anything new links to this record">
+                                    <i class="bi bi-binoculars me-1" aria-hidden="true"></i>@(_watched.Contains(record.EntityId) ? "Watching" : "Watch")
+                                </button>
+                                <button type="button" class="btn btn-sm btn-link p-0" @onclick="() => ToggleConnectionsAsync(record.EntityId)">
+                                    @(_open == record.EntityId ? "Hide connections" : "Connections")
+                                </button>
+                            </span>
                         </div>
                         @if (_open == record.EntityId)
                         {
@@ -227,6 +234,7 @@
     private Guid? _open;
     private IntelNeighbourhood? _neighbourhood;
     private IReadOnlyList<PeopleSearchLogView>? _history;
+    private readonly HashSet<Guid> _watched = [];
 
     private bool CanSearch => !_busy && _name.Trim().Length >= 3 && _purpose.Trim().Length >= PeopleSearchRequest.MinimumPurposeLength;
 
@@ -265,6 +273,17 @@
         }
         catch (InvalidOperationException ex) { _error = ex.Message; }
         finally { _deciding = false; }
+    }
+
+    // A tripwire on this record and anything one link from it (G4); alerts go to the bell and the Watch tab.
+    private async Task WatchAsync(Guid entityId)
+    {
+        try
+        {
+            await Watches.AddWatchAsync(await CurrentUserAccessor.GetCurrentUsernameAsync(), new IntelWatchInput(GwsBusinessSuite.Domain.Entities.IntelWatchKinds.Entity, entityId));
+            _watched.Add(entityId);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or ArgumentException) { _error = ex.Message; }
     }
 
     private async Task ToggleConnectionsAsync(Guid entityId)

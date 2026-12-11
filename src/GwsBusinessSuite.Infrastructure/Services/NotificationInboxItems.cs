@@ -49,8 +49,16 @@ public static class NotificationInboxItems
     public static InboxItem From(IdentityHitView hit) => new(
         "identity", hit.Id, $"Identity watch: {hit.IdentityValue}", hit.Title, hit.IsRead, hit.FirstSeenAt, "/admin/threat-intel?view=exposure");
 
+    // A tripwire caught something (G4, 11-12-26): what changed, then why it fired.
+    public static InboxItem From(GwsBusinessSuite.Application.Intelligence.IntelAlertView alert) => new(
+        "intel", alert.Id, alert.Title, alert.Explanation, alert.IsRead, alert.CreatedAt, "/admin/threat-intel?view=watch");
+
+    // The night shift wrote the morning brief (G5, 11-12-26).
+    public static InboxItem From(GwsBusinessSuite.Application.Intelligence.IntelBriefView brief) => new(
+        "intel", brief.Id, "Morning brief", brief.Bluf, false, brief.CreatedAt, "/admin/threat-intel?view=watch");
+
     // Every kind the bell can show, for the notification settings list.
-    public static readonly IReadOnlyList<string> AllKinds = ["chat", "board", "access", "overwatch", "world-news", "identity", "sentinelgpt", "docker", "social"];
+    public static readonly IReadOnlyList<string> AllKinds = ["chat", "board", "access", "overwatch", "world-news", "identity", "intel", "sentinelgpt", "docker", "social"];
 
     public static string KindLabel(string kind) => kind switch
     {
@@ -62,6 +70,7 @@ public static class NotificationInboxItems
         "board" => "Boards",
         "world-news" => "World News",
         "identity" => "Identity watch",
+        "intel" => "Intelligence",
         "sentinelgpt" => "SentinelGPT",
         _ => kind
     };

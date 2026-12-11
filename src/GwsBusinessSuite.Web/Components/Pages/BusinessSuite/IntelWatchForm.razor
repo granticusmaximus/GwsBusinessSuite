@@ -1,0 +1,120 @@
+@using GwsBusinessSuite.Application.Intelligence
+@using GwsBusinessSuite.Domain.Entities
+@inject IIntelGraphService Graph
+@inject IIntelWatchService Watches
+@inject ICurrentUserAccessor CurrentUserAccessor
+
+@* Add a tripwire (G4) or a standing question's indicator (G3): something in your graph and what's
+   within a few links of it, or words to look for in anything new. *@
+<form class="intel-watch-form" @onsubmit="AddAsync" @onsubmit:preventDefault="true">
+    <div class="intel-watch-kind" role="radiogroup" aria-label="What to watch">
+        <label><input type="radio" name="kind-@_id" checked="@(_kind == IntelWatchKinds.Entity)" @onchange="() => _kind = IntelWatchKinds.Entity" /> Something in your graph</label>
+        <label><input type="radio" name="kind-@_id" checked="@(_kind == IntelWatchKinds.Text)" @onchange="() => _kind = IntelWatchKinds.Text" /> Words</label>
+    </div>
+    @if (_kind == IntelWatchKinds.Entity)
+    {
+        <div class="intel-watch-field intel-watch-wide">
+            <label class="form-label small" for="watch-find-@_id">Find a person, organisation or thing</label>
+            <input id="watch-find-@_id" class="form-control form-control-sm" maxlength="120" autocomplete="off"
+                   @bind="_find" @bind:event="oninput" @bind:after="FindAsync" placeholder="A name you've looked up before" />
+            @if (_picked is { } picked)
+            {
+                <div class="small mt-1">Watching <strong>@picked.Name</strong> <span class="text-secondary">· @picked.Kind</span></div>
+            }
+            else if (_matches.Count > 0)
+            {
+                <ul class="intel-watch-matches">
+                    @foreach (var match in _matches)
+                    {
+                        <li><button type="button" class="btn btn-sm btn-link p-0" @onclick="() => Pick(match)">@match.Name</button> <span class="text-secondary small">· @match.Kind</span></li>
+                    }
+                </ul>
+            }
+            else if (_find.Trim().Length >= 2)
+            {
+                <div class="small text-secondary mt-1">Nothing by that name in your graph yet. Search for it on the People tab first.</div>
+            }
+        </div>
+        <div class="intel-watch-field">
+            <label class="form-label small" for="watch-hops-@_id">How far out</label>
+            <select id="watch-hops-@_id" class="form-select form-select-sm" @bind="_hops">
+                <option value="0">Only facts about it</option>
+                <option value="1">One link away</option>
+                <option value="2">Two links away</option>
+                <option value="3">Three links away</option>
+            </select>
+        </div>
+    }
+    else
+    {
+        <div class="intel-watch-field intel-watch-wide">
+            <label class="form-label small" for="watch-text-@_id">Words to look for</label>
+            <input id="watch-text-@_id" class="form-control form-control-sm" maxlength="200" autocomplete="off" @bind="_text" @bind:event="oninput" placeholder="gwsapp.net" />
+        </div>
+    }
+    <div class="intel-watch-field">
+        <label class="form-label small" for="watch-relation-@_id">Only this kind of link <span class="text-secondary">(optional)</span></label>
+        <input id="watch-relation-@_id" class="form-control form-control-sm" maxlength="80" autocomplete="off" @bind="_relation" @bind:event="oninput" placeholder="listed on" />
+    </div>
+    <div class="intel-watch-actions">
+        <button type="submit" class="btn btn-sm btn-primary" disabled="@(!CanAdd)">@(_busy ? "Adding…" : AddLabel)</button>
+        @if (_note is not null) { <span class="small text-secondary" role="status">@_note</span> }
+        @if (_error is not null) { <span class="small text-danger" role="alert">@_error</span> }
+    </div>
+</form>
+
+@code {
+    [Parameter] public Guid? RequirementId { get; set; }
+    [Parameter] public string AddLabel { get; set; } = "Watch";
+    [Parameter] public EventCallback OnAdded { get; set; }
+
+    private readonly string _id = Guid.NewGuid().ToString("N")[..8];
+    private string _kind = IntelWatchKinds.Entity;
+    private string _find = string.Empty;
+    private string _text = string.Empty;
+    private string _relation = string.Empty;
+    private int _hops = 1;
+    private IReadOnlyList<IntelEntityView> _matches = [];
+    private IntelEntityView? _picked;
+    private bool _busy;
+    private string? _note;
+    private string? _error;
+
+    private bool CanAdd => !_busy && (_kind == IntelWatchKinds.Entity ? _picked is not null : _text.Trim().Length >= 3);
+
+    private async Task FindAsync()
+    {
+        _picked = null;
+        _matches = _find.Trim().Length < 2 ? [] : await Graph.FindEntitiesAsync(await CurrentUserAccessor.GetCurrentUsernameAsync(), _find, 8);
+    }
+
+    private void Pick(IntelEntityView entity)
+    {
+        _picked = entity;
+        _find = entity.Name;
+        _matches = [];
+    }
+
+    private async Task AddAsync()
+    {
+        if (!CanAdd) return;
+        _busy = true;
+        _error = null;
+        _note = null;
+        try
+        {
+            var input = _kind == IntelWatchKinds.Entity
+                ? new IntelWatchInput(IntelWatchKinds.Entity, _picked!.Id, Relation: Blank(_relation), Hops: _hops, RequirementId: RequirementId)
+                : new IntelWatchInput(IntelWatchKinds.Text, Text: _text.Trim(), Relation: Blank(_relation), Hops: 0, RequirementId: RequirementId);
+            var added = await Watches.AddWatchAsync(await CurrentUserAccessor.GetCurrentUsernameAsync(), input);
+            _note = added.AlertCount == 0 ? "Added. Nothing in your graph matches yet." : $"Added. {added.AlertCount} already in your graph, kept as evidence.";
+            _find = _text = _relation = string.Empty;
+            _picked = null;
+            await OnAdded.InvokeAsync();
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or ArgumentException) { _error = ex.Message; }
+        finally { _busy = false; }
+    }
+
+    private static string? Blank(string value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+}

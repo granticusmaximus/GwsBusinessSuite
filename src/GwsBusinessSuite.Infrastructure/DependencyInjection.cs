@@ -1401,6 +1401,13 @@ public static class DependencyInjection
         services.AddTransient<IUsernamePresenceService>(sp => (IUsernamePresenceService)sp.GetRequiredService<IIdentityExposureService>());
         // Knowledge graph and people search (10-12-26, intelligence plan G1, G2, P).
         services.AddSingleton<IIntelGraphService, Services.Intelligence.IntelGraphService>();
+        // Standing questions, tripwires and the night shift (G3-G5, 11-12-26).
+        services.AddSingleton<IntelAlertNotifier>();
+        services.AddSingleton<Services.Intelligence.IntelWatchService>();
+        services.AddSingleton<IIntelWatchService>(sp => sp.GetRequiredService<Services.Intelligence.IntelWatchService>());
+        services.AddSingleton<IIntelTripwires>(sp => sp.GetRequiredService<Services.Intelligence.IntelWatchService>());
+        services.AddSingleton<IIntelBriefService, Services.Intelligence.IntelBriefService>();
+        services.AddHostedService<Services.Intelligence.IntelNightShiftBackgroundService>();
         services.AddHttpClient<IPeopleSearchService, Services.Intelligence.PeopleSearchService>(client => ThreatIntelClient(client, TimeSpan.FromSeconds(30)))
             .AddHttpMessageHandler<RefusedHostPauseHandler>();
         services.AddScoped<IThreatIntelWorkspaceService, ThreatIntelWorkspaceService>();

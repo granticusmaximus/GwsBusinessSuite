@@ -83,3 +83,70 @@ public sealed class IntelSearchLog : AuditableEntity
     public required string Purpose { get; set; }
     public int ResultCount { get; set; }
 }
+
+// A standing question (G3, 11-12-26): "Is anyone preparing to target gwsapp.net?". Its indicators
+// are IntelWatch rows; what they catch is its evidence. Likelihood is the owner's
+// current answer, 0-1, said in ICD 203 words; the night shift's view is in the morning brief.
+public static class IntelRequirementStatus
+{
+    public const string Open = "open";
+    public const string Answered = "answered";
+    public const string Closed = "closed";
+
+    public static readonly IReadOnlySet<string> All = new HashSet<string>(StringComparer.Ordinal) { Open, Answered, Closed };
+}
+
+public sealed class IntelRequirement : AuditableEntity
+{
+    public required string Question { get; set; }
+    public string Status { get; set; } = IntelRequirementStatus.Open;
+    public double? Likelihood { get; set; }
+    public string? Assessment { get; set; }
+    public DateTimeOffset? AssessedAt { get; set; }
+}
+
+// A tripwire (G4, 11-12-26): an entity in the owner's graph (and what's within Hops links of it),
+// or words to look for in new facts. RequirementId set = an indicator of that question.
+public static class IntelWatchKinds
+{
+    public const string Entity = "entity";
+    public const string Text = "text";
+}
+
+public sealed class IntelWatch : AuditableEntity
+{
+    public Guid? RequirementId { get; set; }
+    public required string Kind { get; set; }
+    public Guid? EntityId { get; set; }
+    public string? Text { get; set; }
+    // Only facts with this relation, when set (for example "sanctioned by").
+    public string? Relation { get; set; }
+    public int Hops { get; set; } = 1;
+    public required string Label { get; set; }
+}
+
+// What a tripwire caught: the new fact and the path that ties it to what's watched, so the alert
+// explains itself ("OFAC SDN list -> listed -> Acme Ltd -> officer of -> John Doe").
+public sealed class IntelAlert : AuditableEntity
+{
+    public Guid WatchId { get; set; }
+    public Guid? RequirementId { get; set; }
+    public Guid FactId { get; set; }
+    public required string Title { get; set; }
+    public required string Explanation { get; set; }
+    public string? PathJson { get; set; }
+    public bool IsRead { get; set; }
+}
+
+// The morning intelligence summary (G5, 11-12-26), one per owner per day: BLUF first, then each
+// standing question with estimative wording and graded sources. Status "written" = by SentinelGPT,
+// "plain" = assembled without a model when none could answer.
+public sealed class IntelBrief : AuditableEntity
+{
+    public required string Day { get; set; }
+    public required string Bluf { get; set; }
+    public required string Body { get; set; }
+    public string Status { get; set; } = "written";
+    public int AlertCount { get; set; }
+    public DateTimeOffset CoversFrom { get; set; }
+}

@@ -26,6 +26,7 @@ public sealed class WebPushDispatcher(
     SentinelRoutineRunner routines,
     IServiceScopeFactory scopes,
     GwsBusinessSuite.Application.ThreatIntel.IdentityWatchNotifier identityWatch,
+    GwsBusinessSuite.Application.Intelligence.IntelAlertNotifier intel,
     TimeProvider timeProvider,
     ILogger<WebPushDispatcher> logger) : IHostedService
 {
@@ -45,6 +46,8 @@ public sealed class WebPushDispatcher(
         agentTurns.JobFinishedUnwatched += OnJobFinished;
         routines.Ran += OnRoutineRan;
         identityWatch.OnHit += OnIdentityHit;
+        intel.OnAlert += OnIntelAlert;
+        intel.OnBrief += OnIntelBrief;
         return Task.CompletedTask;
     }
 
@@ -59,6 +62,8 @@ public sealed class WebPushDispatcher(
         agentTurns.JobFinishedUnwatched -= OnJobFinished;
         routines.Ran -= OnRoutineRan;
         identityWatch.OnHit -= OnIdentityHit;
+        intel.OnAlert -= OnIntelAlert;
+        intel.OnBrief -= OnIntelBrief;
         return Task.CompletedTask;
     }
 
@@ -80,6 +85,10 @@ public sealed class WebPushDispatcher(
     private void OnOverwatch(string username, OverwatchAreaAlertView alert) => Send(username, NotificationInboxItems.From(alert));
 
     private void OnIdentityHit(string username, GwsBusinessSuite.Application.ThreatIntel.IdentityHitView hit) => Send(username, NotificationInboxItems.From(hit));
+
+    private void OnIntelAlert(string username, GwsBusinessSuite.Application.Intelligence.IntelAlertView alert) => Send(username, NotificationInboxItems.From(alert));
+
+    private void OnIntelBrief(string username, GwsBusinessSuite.Application.Intelligence.IntelBriefView brief) => Send(username, NotificationInboxItems.From(brief));
 
     private void OnWorldNews(string username, GwsBusinessSuite.WorldNewsKit.WorldNewsAlert alert) => Send(username, NotificationInboxItems.From(alert));
 
