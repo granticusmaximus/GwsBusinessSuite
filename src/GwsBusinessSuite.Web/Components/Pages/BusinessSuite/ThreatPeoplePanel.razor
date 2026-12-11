@@ -69,7 +69,7 @@
                 </div>
                 <div class="people-field">
                     <label class="form-label small" for="people-username">Username <span class="text-secondary">(optional)</span></label>
-                    <input id="people-username" class="form-control" maxlength="40" autocomplete="off" @bind="_username" @bind:event="oninput" />
+                    <input id="people-username" class="form-control" maxlength="120" autocomplete="off" placeholder="name, or name@server for the Fediverse" @bind="_username" @bind:event="oninput" />
                 </div>
                 <div class="people-field people-field-full">
                     <label class="form-label small" for="people-purpose">Why are you searching? <span class="text-secondary">(kept in your search log)</span></label>
@@ -261,7 +261,10 @@
                     <ul class="people-accounts">
                         @foreach (var account in _accounts ?? result.Accounts)
                         {
-                            <li><a href="@account.Url" target="_blank" rel="noopener noreferrer nofollow">@account.Site</a>@(account.Category is { } cat ? $" · {cat}" : "")</li>
+                            <li class="@(account.Category == UsernameSiteHit.LinkedCategory ? "is-linked" : null)">
+                                <a href="@account.Url" target="_blank" rel="noopener noreferrer nofollow">@account.Site</a>@(account.Category is { } cat && cat != UsernameSiteHit.LinkedCategory ? $" · {cat}" : "")
+                                @if (account.Detail is { Length: > 0 } detail) { <span class="d-block text-secondary">@detail</span> }
+                            </li>
                         }
                     </ul>
                 </div>

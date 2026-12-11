@@ -253,6 +253,111 @@ public sealed class PeopleSourcesTests
         shown.Should().NotContain("Democrat").And.NotContain("202-").And.NotContain("Hart");
     }
 
+    [Fact]
+    public void ParseOffshoreLeaks_KeepsOfficersWithTheLeakAndIcijsCaveat()
+    {
+        const string json = """
+            {"q0":{"result":[
+              {"id":"49522","name":"ILHAM EXAMPLE","description":"Officer node extracted from the Pandora Papers - SFM Corporate Services data.",
+               "types":[{"id":"https://offshoreleaks.icij.org/schema/oldb/officer","name":"Officer"}]},
+              {"id":"77","name":"Some Address","types":[{"name":"Address"}]},
+              {"id":"x1","name":"Bad Id","types":[{"name":"Officer"}]}
+            ]}}
+            """;
+        var hits = PeopleSearchService.ParseOffshoreLeaks(json);
+
+        hits.Should().ContainSingle();
+        hits[0].Name.Should().Be("Ilham Example");
+        hits[0].Organisation.Should().Be("Pandora Papers - SFM Corporate Services");
+        hits[0].Url.Should().Be("https://offshoreleaks.icij.org/nodes/49522");
+        hits[0].Detail.Should().Be(PeopleSearchService.OffshoreLeaksCaveat);
+        PeopleSafeguards.PublicRoleSources.Should().NotContain(PeopleSourceNames.OffshoreLeaks, "being named in a leak isn't a public role");
+    }
+
+    [Theory]
+    [InlineData("octocat", "octocat", null)]
+    [InlineData("@octocat", "octocat", null)]
+    [InlineData("@alice@mastodon.social", "alice", "mastodon.social")]
+    [InlineData("alice@Fosstodon.org", "alice", "fosstodon.org")]
+    public void ParseHandle_SplitsAFediverseHandle(string input, string user, string? host) =>
+        PeopleSearchService.ParseHandle(input).Should().Be(new PeopleSearchService.Handle(user, host));
+
+    [Theory]
+    [InlineData("alice@localhost")]
+    [InlineData("alice@10.0.0.1")]
+    [InlineData("alice@bad_host.com")]
+    public void ParseHandle_RefusesAServerThatIsntAPublicName(string input) =>
+        FluentActions.Invoking(() => PeopleSearchService.ParseHandle(input)).Should().Throw<ArgumentException>();
+
+    [Fact]
+    public void ParseGitHubUser_ReadsTheProfileAndItsLinksButNeverLocationOrEmail()
+    {
+        const string json = """
+            {"login":"octocat","html_url":"https://github.com/octocat","name":"The Octocat","company":"@github",
+             "blog":"octocat.dev","location":"San Francisco","email":"octo@example.com","twitter_username":"octo_cat",
+             "public_repos":8,"created_at":"2011-01-25T18:44:36Z"}
+            """;
+        var hits = PeopleSearchService.ParseGitHubUser(json);
+
+        hits.Select(h => (h.Site, h.Url, h.Category)).Should().Equal(
+            ("GitHub profile", "https://github.com/octocat", "coding"),
+            ("Website (linked from GitHub)", "https://octocat.dev/", PeopleSearchService.LinkedCategory),
+            ("X (linked from GitHub)", "https://x.com/octo_cat", PeopleSearchService.LinkedCategory));
+        hits[0].Detail.Should().Be("The Octocat · @github · 8 public repositories · since 2011");
+        string.Join("|", hits.Select(h => h.Detail + h.Url)).Should().NotContain("San Francisco").And.NotContain("octo@example.com");
+    }
+
+    [Fact]
+    public void Fediverse_FindsTheProfileAndOnlyVerifiedLinks()
+    {
+        PeopleSearchService.ParseWebFinger("""
+            {"links":[{"rel":"self","type":"application/activity+json","href":"https://mastodon.social/users/alice"},
+                      {"rel":"http://webfinger.net/rel/profile-page","href":"https://mastodon.social/@alice"}]}
+            """).Should().Be("https://mastodon.social/@alice");
+        PeopleSearchService.ParseWebFinger("""{"links":[{"rel":"self","type":"application/activity+json","href":"https://x.example/users/a"}]}""")
+            .Should().Be("https://x.example/users/a");
+        PeopleSearchService.ParseWebFinger("""{"links":[{"rel":"http://webfinger.net/rel/profile-page","href":"javascript:alert(1)"}]}""").Should().BeNull();
+
+        var hits = PeopleSearchService.ParseFediverseAccount("""
+            {"url":"https://mastodon.social/@alice","display_name":"Alice","followers_count":1200,"created_at":"2017-04-01T00:00:00Z",
+             "fields":[{"name":"Site","value":"<a href=\"https://alice.example/\" rel=\"me\">alice.example</a>","verified_at":"2024-01-01T00:00:00Z"},
+                       {"name":"Claimed","value":"<a href=\"https://not-proven.example/\">x</a>","verified_at":null}]}
+            """, "mastodon.social");
+
+        hits.Select(h => (h.Site, h.Url)).Should().Equal(
+            ("Fediverse (mastodon.social)", "https://mastodon.social/@alice"),
+            ("Site (verified on mastodon.social)", "https://alice.example/"));
+        hits[0].Detail.Should().Be("Alice · 1,200 followers · since 2017");
+    }
+
+    [Fact]
+    public void Maigret_SkipsProtectedAndSpoofedSites_AndOnlyAddsHostsWhatsMyNameLacks()
+    {
+        const string json = """
+            {"sites":{
+              "GitHub":{"checkType":"status_code","url":"https://github.com/{username}","urlProbe":"https://api.github.com/users/{username}","alexaRank":10,"tags":["coding"],"regexCheck":"^[a-z0-9-]{1,39}$"},
+              "Codeberg":{"checkType":"message","url":"https://codeberg.org/{username}","presenseStrs":["user profile"],"alexaRank":5000,"tags":["coding"]},
+              "Kaggle":{"checkType":"message","url":"https://www.kaggle.com/{username}","presenseStrs":["x"],"headers":{"User-Agent":"Mozilla/5.0"}},
+              "Reddit":{"checkType":"message","url":"https://www.reddit.com/user/{username}","presenseStrs":["x"],"protection":["ip_reputation"]},
+              "Old":{"checkType":"status_code","url":"https://old.example/{username}","disabled":true},
+              "Plain":{"checkType":"status_code","url":"http://plain.example/{username}"},
+              "Forum":{"engine":"Discourse","url":"https://forum.example/u/{username}"}
+            }}
+            """;
+        var maigret = IdentityExposureService.ParseMaigret(json);
+        maigret.Select(s => s.Name).Should().Equal("GitHub", "Codeberg");
+        maigret[0].CheckUrl.Should().Be("https://api.github.com/users/{account}");
+        maigret[1].ExistsText.Should().Be("user profile");
+
+        var wmn = new List<IdentityExposureService.WmnSite> { new("GitHub", "https://github.com/{account}", null, 200, "x", 404, null, "coding") };
+        IdentityExposureService.MergeSites(wmn, maigret).Select(s => s.Name).Should().Equal("GitHub", "Codeberg");
+
+        IdentityExposureService.Allows(maigret[0], "octocat").Should().BeTrue();
+        IdentityExposureService.Allows(maigret[0], "Has Space").Should().BeFalse("GitHub's own username rule is applied");
+        IdentityExposureService.Judge(maigret[0], 200, "{}").Should().BeTrue();
+        IdentityExposureService.Judge(maigret[0], 404, "").Should().BeFalse();
+    }
+
     private static PersonRecord Record(IReadOnlyList<PersonPost>? posts) =>
         new(Guid.NewGuid(), "Wikidata", "Ann", null, null, null, null, "https://www.wikidata.org/wiki/Q1", null, null, "Q1", Guid.NewGuid(), "abc", Posts: posts);
 

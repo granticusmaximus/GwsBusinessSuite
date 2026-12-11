@@ -110,7 +110,12 @@ public sealed record PeopleSearchResult(Guid SearchId, IReadOnlyList<PersonRecor
 
 public sealed record PeopleAccountsResult(IReadOnlyList<UsernameSiteHit> Accounts, string? Note);
 
-public sealed record UsernameSiteHit(string Site, string Url, string? Category);
+// Detail: what a profile says about itself (GitHub, the Fediverse), never a location or email.
+public sealed record UsernameSiteHit(string Site, string Url, string? Category, string? Detail = null)
+{
+    // An account a profile itself links to, rather than one found under the same username.
+    public const string LinkedCategory = "linked";
+}
 
 public sealed record PeopleSearchLogView(Guid Id, string Query, string Purpose, int ResultCount, DateTimeOffset At,
     bool? PublicRole = null, string? Flag = null);

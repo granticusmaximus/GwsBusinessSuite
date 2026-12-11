@@ -1415,8 +1415,15 @@ public static class DependencyInjection
         // People search retention (11-12-26): unattached people-search reads go after 180 days.
         services.AddSingleton<Services.Intelligence.PeopleRetentionService>();
         services.AddHostedService(sp => sp.GetRequiredService<Services.Intelligence.PeopleRetentionService>());
+        // A Fediverse handle names its own server, so this client only connects to public
+        // addresses (the automation guard), never the droplet's own network.
         services.AddHttpClient<IPeopleSearchService, Services.Intelligence.PeopleSearchService>(client => ThreatIntelClient(client, TimeSpan.FromSeconds(30)))
-            .AddHttpMessageHandler<RefusedHostPauseHandler>();
+            .AddHttpMessageHandler<RefusedHostPauseHandler>()
+            .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
+            {
+                ConnectCallback = AutomationDestinationValidator.ConnectAsync,
+                AutomaticDecompression = System.Net.DecompressionMethods.All,
+            });
         services.AddScoped<IThreatIntelWorkspaceService, ThreatIntelWorkspaceService>();
         // Investigation cases (04-12-26, phase 3); the client is for Wayback "save now".
         services.AddHttpClient<IThreatCaseService, ThreatCaseService>(client => ThreatIntelClient(client, TimeSpan.FromSeconds(90)))

@@ -778,10 +778,18 @@ public sealed partial class PeopleSearchService(
     {
         try
         {
-            var scan = await usernames.ScanUsernameAsync(username, ct);
-            return (scan.Hits.Select(h => new UsernameSiteHit(h.Site, h.Url, h.Category)).ToList(),
+            var handle = ParseHandle(username);
+            var scanTask = usernames.ScanUsernameAsync(handle.User, ct);
+            var githubTask = SafeAccounts(() => GitHubProfileAsync(handle.User, ct), "GitHub");
+            var fediverseTask = handle.Host is { } host ? SafeAccounts(() => FediverseAsync(handle.User, host, ct), "Fediverse") : Task.FromResult<IReadOnlyList<UsernameSiteHit>>([]);
+            var scan = await scanTask;
+            var profiles = (await githubTask).Concat(await fediverseTask).ToList();
+            // A profile read in full replaces the bare "an account exists" hit for the same page.
+            var seen = profiles.Select(p => p.Url.TrimEnd('/')).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var hits = profiles.Concat(scan.Hits.Where(h => !seen.Contains(h.Url.TrimEnd('/'))).Select(h => new UsernameSiteHit(h.Site, h.Url, h.Category))).ToList();
+            return (hits,
                 $"{scan.Checked} sites checked" + (scan.Unknown > 0 ? $", {scan.Unknown} couldn't tell" : string.Empty)
-                + ". An account with this username may belong to someone else.");
+                + ". An account with this username may belong to someone else; a linked account is one the profile itself names.");
         }
         catch (ArgumentException ex) { return ([], ex.Message); }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException && !ct.IsCancellationRequested)

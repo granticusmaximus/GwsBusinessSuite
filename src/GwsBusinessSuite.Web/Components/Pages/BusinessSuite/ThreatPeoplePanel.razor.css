@@ -138,3 +138,9 @@
     gap: 0.15rem;
     overflow-wrap: anywhere;
 }
+
+/* An account the profile itself links to (GitHub, a verified Fediverse link): set in a step. */
+.people-accounts .is-linked {
+    padding-inline-start: 0.75rem;
+    border-inline-start: 2px solid var(--gws-panel-border);
+}
