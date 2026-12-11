@@ -156,16 +156,20 @@ public static class IntelPaths
     }
 }
 
-// Admiralty grades (design-system/README.md): a letter for the source's record, a number for how
-// well the item is confirmed. Official registries and government lists are A; Wikidata, edited by
-// anyone, C; a username found on a site, which anyone could have registered, D.
+// Admiralty grades: a letter for the source's record, a number for how well the item is
+// confirmed. Official registries and government lists are A; curated datasets built from official
+// or verified records (the congress-legislators project, OpenAlex, ICIJ's leak database) B;
+// Wikidata, edited by anyone, C; a username found on a site, which anyone could have registered,
+// D; a file someone imported, F (can't be judged).
 public static class SourceGrades
 {
     public static char Reliability(string? source) => source switch
     {
-        "Sanctions lists" or "SEC EDGAR" or "Senate LDA" or "FARA" or "GLEIF" => 'A',
-        "Wikidata" => 'C',
-        "WhatsMyName" => 'D',
+        PeopleSourceNames.Sanctions or PeopleSourceNames.Edgar or PeopleSourceNames.Lobbyists or PeopleSourceNames.ForeignAgents
+            or PeopleSourceNames.Gleif or PeopleSourceNames.FbiWanted or PeopleSourceNames.UkParliament => 'A',
+        PeopleSourceNames.UsCongress or PeopleSourceNames.OpenAlex or PeopleSourceNames.OffshoreLeaks => 'B',
+        PeopleSourceNames.Wikidata => 'C',
+        PeopleSourceNames.Usernames => 'D',
         _ => 'F'
     };
 

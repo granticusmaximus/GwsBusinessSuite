@@ -1424,6 +1424,7 @@ public static class DependencyInjection
                 ConnectCallback = AutomationDestinationValidator.ConnectAsync,
                 AutomaticDecompression = System.Net.DecompressionMethods.All,
             });
+        services.AddScoped<IPersonProfileService, Services.Intelligence.PersonProfileService>();
         services.AddScoped<IThreatIntelWorkspaceService, ThreatIntelWorkspaceService>();
         // Investigation cases (04-12-26, phase 3); the client is for Wayback "save now".
         services.AddHttpClient<IThreatCaseService, ThreatCaseService>(client => ThreatIntelClient(client, TimeSpan.FromSeconds(90)))

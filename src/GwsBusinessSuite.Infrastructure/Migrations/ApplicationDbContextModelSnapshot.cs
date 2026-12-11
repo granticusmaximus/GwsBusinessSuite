@@ -4961,6 +4961,43 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                     b.ToTable("IntelMatchDecisions");
                 });
 
+            modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.IntelNote", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CreatedBy")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("EntityId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("FactId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Text")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CreatedBy", "EntityId");
+
+                    b.ToTable("IntelNotes");
+                });
+
             modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.IntelRead", b =>
                 {
                     b.Property<Guid>("Id")

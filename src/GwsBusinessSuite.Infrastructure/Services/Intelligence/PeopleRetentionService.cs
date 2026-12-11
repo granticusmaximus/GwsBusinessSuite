@@ -46,7 +46,9 @@ public sealed class PeopleRetentionService(
             .ToListAsync(ct);
         var watched = await db.IntelWatches.AsNoTracking().Where(w => w.CreatedBy == owner && w.EntityId != null).Select(w => w.EntityId!.Value).ToListAsync(ct);
         var decided = await db.IntelMatchDecisions.AsNoTracking().Where(d => d.CreatedBy == owner).Select(d => new { d.EntityA, d.EntityB }).ToListAsync(ct);
-        var protectedEntities = watched.Concat(decided.SelectMany(d => new[] { d.EntityA, d.EntityB })).ToHashSet();
+        // An entity with the person's own note or correction on it is kept too (unit B).
+        var noted = await db.IntelNotes.AsNoTracking().Where(n => n.CreatedBy == owner).Select(n => n.EntityId).ToListAsync(ct);
+        var protectedEntities = watched.Concat(decided.SelectMany(d => new[] { d.EntityA, d.EntityB })).Concat(noted).ToHashSet();
         var factIds = facts.Select(f => f.Id).ToList();
         var alerted = (await db.IntelAlerts.AsNoTracking().Where(a => a.CreatedBy == owner && factIds.Contains(a.FactId)).Select(a => a.FactId).ToListAsync(ct)).ToHashSet();
 

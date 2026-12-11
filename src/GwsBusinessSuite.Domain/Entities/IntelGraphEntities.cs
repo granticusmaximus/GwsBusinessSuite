@@ -75,6 +75,15 @@ public sealed class IntelMatchDecision : AuditableEntity
     public string? Reasons { get; set; }
 }
 
+// A person's own note on an entity in their graph (people search unit B). With a FactId it's a
+// correction: the analyst disputes that fact, and the profile, report and SentinelGPT say so.
+public sealed class IntelNote : AuditableEntity
+{
+    public Guid EntityId { get; set; }
+    public Guid? FactId { get; set; }
+    public string Text { get; set; } = string.Empty;
+}
+
 // Every people search, with the purpose typed for it (P). The searcher sees their own log.
 public sealed class IntelSearchLog : AuditableEntity
 {

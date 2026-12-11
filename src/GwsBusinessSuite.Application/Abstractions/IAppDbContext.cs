@@ -72,6 +72,7 @@ public interface IAppDbContext : IAsyncDisposable
     DbSet<IntelRead> IntelReads { get; }
     DbSet<IntelFact> IntelFacts { get; }
     DbSet<IntelMatchDecision> IntelMatchDecisions { get; }
+    DbSet<IntelNote> IntelNotes { get; }
     DbSet<IntelSearchLog> IntelSearchLogs { get; }
     DbSet<IntelRequirement> IntelRequirements { get; }
     DbSet<IntelWatch> IntelWatches { get; }

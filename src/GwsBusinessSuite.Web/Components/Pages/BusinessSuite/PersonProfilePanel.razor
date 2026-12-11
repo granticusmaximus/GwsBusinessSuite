@@ -1,0 +1,431 @@
+@using System.Text
+@using GwsBusinessSuite.Application.Intelligence
+@using GwsBusinessSuite.Application.ThreatIntel
+@inject IPersonProfileService Profiles
+@inject IIntelGraphService Graph
+@inject IThreatCaseService Cases
+@inject ICurrentUserAccessor CurrentUserAccessor
+@inject ILogger<PersonProfilePanel> Logger
+@inject IJSRuntime JS
+
+@* One profile per person (people search unit B): everything the searcher's own graph holds on the
+   records they judged to be this person, graded, with conflicts, a timeline, coverage and gaps,
+   connections, notes and corrections, a question answered from the evidence only, and the
+   due-diligence report. Owner-only; sharing is by adding the report to a case. *@
+
+<section class="card border-0 shadow-sm profile" aria-label="Profile">
+    <div class="card-body d-flex flex-column gap-3">
+        <div class="profile-head">
+            <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="OnClose">
+                <i class="bi bi-arrow-left me-1" aria-hidden="true"></i>Back to results
+            </button>
+            @if (_profile is { } head)
+            {
+                <h3 class="h5 mb-0">@head.Person.Name</h3>
+                <span class="profile-flags">
+                    @if (head.Sanctioned) { <span class="people-badge people-badge-flag">Sanctions list</span> }
+                    @if (head.Wanted) { <span class="people-badge people-badge-flag">FBI wanted</span> }
+                    @if (head.PoliticallyExposed) { <span class="people-badge people-badge-flag">Public office</span> }
+                    @if (head.Conflicts.Count > 0) { <span class="people-badge">Sources disagree</span> }
+                </span>
+            }
+        </div>
+
+        @if (_error is { } error)
+        {
+            <div class="alert alert-warning py-2 mb-0" role="alert">@error</div>
+        }
+
+        @if (_profile is not { } profile)
+        {
+            <LoadingIndicator Message="Building the profile…" CssClass="py-3" />
+        }
+        else
+        {
+            @if (profile.SamePerson.Count > 1)
+            {
+                <p class="small text-secondary mb-0">Built from @profile.SamePerson.Count records you judged to be this person.</p>
+            }
+
+            <div class="profile-actions">
+                <button type="button" class="btn btn-sm btn-outline-primary" disabled="@_working" @onclick="DownloadReportAsync">
+                    <i class="bi bi-file-earmark-text me-1" aria-hidden="true"></i>Due-diligence report
+                </button>
+                <button type="button" class="btn btn-sm btn-outline-secondary" disabled="@_working" @onclick="ExportFtmAsync"
+                        title="FollowTheMoney entities, the format OpenSanctions and Aleph use">
+                    <i class="bi bi-download me-1" aria-hidden="true"></i>FollowTheMoney
+                </button>
+                @if (_cases is { Count: > 0 } cases)
+                {
+                    <span class="input-group input-group-sm profile-case">
+                        <select class="form-select" aria-label="Case to add the report to" @bind="_caseId">
+                            <option value="">Add the report to a case…</option>
+                            @foreach (var c in cases) { <option value="@c.Id">@c.Title</option> }
+                        </select>
+                        <button type="button" class="btn btn-outline-secondary" disabled="@(_working || string.IsNullOrEmpty(_caseId))" @onclick="AddToCaseAsync">Add</button>
+                    </span>
+                }
+            </div>
+            @if (_message is { } message) { <p class="small mb-0" role="status">@message</p> }
+
+            <div class="profile-section">
+                <h4 class="h6">Findings (@profile.Facts.Count)</h4>
+                @if (profile.Facts.Count == 0)
+                {
+                    <p class="small text-secondary mb-0">Nothing is recorded for this person yet.</p>
+                }
+                <ol class="profile-facts">
+                    @foreach (var fact in profile.Facts)
+                    {
+                        <li class="@(fact.Disputed ? "is-disputed" : null)">
+                            <span class="profile-fact-text"><span class="text-secondary">@fact.Number.</span> @fact.Text</span>
+                            <span class="profile-fact-meta">
+                                <span class="profile-grade" title="@SourceGrades.Explain(fact.Grade)">@fact.Grade</span>
+                                @if (SafeUrl(fact.SourceUrl) is { } url)
+                                {
+                                    <a href="@url" target="_blank" rel="noopener noreferrer nofollow">@fact.Source</a>
+                                }
+                                else
+                                {
+                                    <span>@fact.Source</span>
+                                }
+                                <span class="people-fact-source" title="SHA-256 of what the source returned: @fact.ContentSha256">@fact.ReadAt.ToString("dd-MM-yy")</span>
+                                @if (!fact.Disputed)
+                                {
+                                    <button type="button" class="btn btn-sm btn-link p-0" @onclick="() => StartDispute(fact.FactId)">Dispute</button>
+                                }
+                            </span>
+                            @foreach (var correction in profile.Notes.Where(n => n.FactId == fact.FactId))
+                            {
+                                <span class="profile-correction small">Your correction (@correction.At.ToString("dd-MM-yy")): @correction.Text
+                                    <button type="button" class="btn btn-sm btn-link p-0 ms-1" @onclick="() => DeleteNoteAsync(correction.Id)">Withdraw</button>
+                                </span>
+                            }
+                            @if (_disputing == fact.FactId)
+                            {
+                                <span class="input-group input-group-sm">
+                                    <input class="form-control" maxlength="2000" placeholder="What's wrong with it?" aria-label="Correction" @bind="_disputeText" @bind:event="oninput" />
+                                    <button type="button" class="btn btn-outline-secondary" disabled="@(_working || _disputeText.Trim().Length == 0)" @onclick="SaveDisputeAsync">Save</button>
+                                    <button type="button" class="btn btn-outline-secondary" @onclick="() => _disputing = null">Cancel</button>
+                                </span>
+                            }
+                        </li>
+                    }
+                </ol>
+            </div>
+
+            @if (profile.Conflicts.Count > 0)
+            {
+                <div class="profile-section">
+                    <h4 class="h6">Where sources disagree</h4>
+                    <ul class="profile-list">
+                        @foreach (var conflict in profile.Conflicts)
+                        {
+                            <li><strong>@conflict.Field:</strong> @string.Join(", ", conflict.Claims.Select(c => $"{c.Value} ({c.Source})"))</li>
+                        }
+                    </ul>
+                </div>
+            }
+
+            @if (profile.Gaps.Count > 0)
+            {
+                <div class="profile-section">
+                    <h4 class="h6">Gaps and next steps</h4>
+                    <ul class="profile-list">
+                        @foreach (var gap in profile.Gaps) { <li>@gap</li> }
+                    </ul>
+                </div>
+            }
+
+            <details class="profile-section">
+                <summary>Ask SentinelGPT about this person</summary>
+                <p class="small text-secondary">It answers from the findings above only, citing them by number, and says when they don't answer the question.</p>
+                <div class="input-group input-group-sm">
+                    <input class="form-control" maxlength="500" placeholder="e.g. What public offices has this person held?" aria-label="Question" @bind="_question" @bind:event="oninput" />
+                    <button type="button" class="btn btn-outline-primary" disabled="@(_asking || _question.Trim().Length < 3)" @onclick="AskAsync">
+                        @if (_asking) { <InlineProgress CssClass="me-1" /> }Ask
+                    </button>
+                </div>
+                @if (_answer is { } answer)
+                {
+                    <div class="profile-answer">
+                        @if (answer.Text.Length > 0) { <p class="mb-1">@answer.Text</p> }
+                        @if (answer.Cited.Count > 0) { <p class="small text-secondary mb-1">Rests on findings @string.Join(", ", answer.Cited).</p> }
+                        @if (answer.Note is { } note) { <p class="small mb-0 profile-warning">@note</p> }
+                    </div>
+                }
+            </details>
+
+            @if (profile.Timeline.Count > 0)
+            {
+                <details class="profile-section">
+                    <summary>Timeline (@profile.Timeline.Count)</summary>
+                    <ul class="profile-timeline">
+                        @foreach (var e in profile.Timeline)
+                        {
+                            <li><span class="profile-year">@e.At.Year</span> <span>@e.Text <span class="text-secondary small">· @e.Source</span></span></li>
+                        }
+                    </ul>
+                </details>
+            }
+
+            <details class="profile-section">
+                <summary>Connections</summary>
+                @if (profile.Chains.Count > 0)
+                {
+                    <h5 class="small fw-semibold mt-2 mb-1">Ownership</h5>
+                    <ul class="profile-list">
+                        @foreach (var chain in profile.Chains) { <li>@string.Join(" → owned by ", chain.Names)</li> }
+                    </ul>
+                }
+                <h5 class="small fw-semibold mt-2 mb-1">Others tied to the same organisations</h5>
+                @if (profile.Pivots.Count == 0)
+                {
+                    <p class="small text-secondary mb-1">None in your graph yet.</p>
+                }
+                <ul class="profile-list">
+                    @foreach (var pivot in profile.Pivots)
+                    {
+                        <li><strong>@pivot.Other.Name</strong> <span class="text-secondary">via @pivot.Via (@pivot.Relation.Replace('_', ' '))</span></li>
+                    }
+                </ul>
+                <h5 class="small fw-semibold mt-2 mb-1">How is this person connected to…</h5>
+                <div class="input-group input-group-sm">
+                    <input class="form-control" maxlength="120" placeholder="A name in your graph" aria-label="Find another record" @bind="_pathQuery" @bind:event="oninput" />
+                    <button type="button" class="btn btn-outline-secondary" disabled="@(_working || _pathQuery.Trim().Length < 2)" @onclick="FindOthersAsync">Find</button>
+                </div>
+                @if (_pathCandidates is { } candidates)
+                {
+                    @if (candidates.Count == 0) { <p class="small text-secondary mb-0 mt-1">No other record by that name in your graph.</p> }
+                    <div class="people-chips mt-1">
+                        @foreach (var c in candidates)
+                        {
+                            <button type="button" class="people-chip" @onclick="() => PathToAsync(c)">@c.Name <span class="text-secondary">(@c.Kind)</span></button>
+                        }
+                    </div>
+                }
+                @if (_pathNote is { } pathNote) { <p class="small mb-0 mt-1">@pathNote</p> }
+                @if (_path is { } path)
+                {
+                    <ol class="profile-path">
+                        @foreach (var step in path.Steps)
+                        {
+                            <li>@NameOf(path, step.From) <span class="text-secondary">@step.Relation.Replace('_', ' ')</span> @NameOf(path, step.To) <span class="people-fact-source">@step.Source</span></li>
+                        }
+                    </ol>
+                }
+            </details>
+
+            <details class="profile-section">
+                <summary>Coverage (@profile.Coverage.Count(c => c.Facts > 0) of @profile.Coverage.Count sources)</summary>
+                <ul class="profile-coverage">
+                    @foreach (var c in profile.Coverage)
+                    {
+                        <li class="@(c.Facts == 0 ? "is-empty" : null)">
+                            <span class="profile-grade" title="@ReliabilityText(c.Reliability)">@c.Reliability</span>
+                            <span class="flex-grow-1">@c.Source</span>
+                            <span class="small text-secondary">@(c.Facts == 0 ? "No record" : $"{c.Facts} · {c.LastRead!.Value.ToString("dd-MM-yy")}")</span>
+                        </li>
+                    }
+                </ul>
+            </details>
+
+            <details class="profile-section" open="@(profile.Changes.Count > 0)">
+                <summary>Re-run and compare</summary>
+                @foreach (var change in profile.Changes)
+                {
+                    <div class="small">
+                        <strong>@change.Source</strong> <span class="text-secondary">@change.Previous.ToString("dd-MM-yy HH:mm") → @change.Latest.ToString("dd-MM-yy HH:mm")</span>
+                        @if (change.Added.Count == 0 && change.Gone.Count == 0) { <span class="text-secondary">: no change</span> }
+                        @foreach (var a in change.Added) { <div class="profile-added">+ @a</div> }
+                        @foreach (var g in change.Gone) { <div class="profile-gone">− @g</div> }
+                    </div>
+                }
+                <label class="form-label small mt-2 mb-1" for="profile-rerun-purpose">Purpose for the new search</label>
+                <div class="input-group input-group-sm">
+                    <input id="profile-rerun-purpose" class="form-control" maxlength="500" @bind="_rerunPurpose" @bind:event="oninput" />
+                    <button type="button" class="btn btn-outline-secondary" disabled="@(_working || _rerunPurpose.Trim().Length < PeopleSearchRequest.MinimumPurposeLength)" @onclick="RerunAsync">Search again</button>
+                </div>
+            </details>
+
+            <div class="profile-section">
+                <h4 class="h6">Your notes</h4>
+                @foreach (var note in profile.Notes.Where(n => n.FactId is null))
+                {
+                    <p class="small mb-1"><span class="text-secondary">@note.At.ToString("dd-MM-yy HH:mm")</span> @note.Text
+                        <button type="button" class="btn btn-sm btn-link p-0 ms-1" @onclick="() => DeleteNoteAsync(note.Id)">Delete</button>
+                    </p>
+                }
+                <div class="input-group input-group-sm">
+                    <input class="form-control" maxlength="2000" placeholder="Add a note (kept with this person, in the report)" aria-label="Note" @bind="_noteText" @bind:event="oninput" />
+                    <button type="button" class="btn btn-outline-secondary" disabled="@(_working || _noteText.Trim().Length == 0)" @onclick="AddNoteAsync">Add</button>
+                </div>
+            </div>
+        }
+    </div>
+</section>
+
+@code {
+    [Parameter, EditorRequired] public Guid EntityId { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+
+    private PersonProfile? _profile;
+    private string? _error;
+    private string? _message;
+    private bool _working;
+    private bool _asking;
+    private Guid? _disputing;
+    private string _disputeText = string.Empty;
+    private string _noteText = string.Empty;
+    private string _question = string.Empty;
+    private ProfileAnswer? _answer;
+    private string _pathQuery = string.Empty;
+    private IReadOnlyList<IntelEntityView>? _pathCandidates;
+    private IntelPath? _path;
+    private string? _pathNote;
+    private string _rerunPurpose = string.Empty;
+    private IReadOnlyList<ThreatCaseSummary>? _cases;
+    private string? _caseId;
+    private Guid _loaded;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (_loaded == EntityId) return;
+        _loaded = EntityId;
+        _profile = null;
+        _answer = null;
+        _path = null;
+        await LoadAsync();
+        _rerunPurpose = _profile?.LastPurpose ?? string.Empty;
+        try { _cases = (await Cases.ListAsync(await OwnerAsync())).Where(c => c.Status != "closed").ToList(); }
+        catch (Exception ex) when (ex is InvalidOperationException or HttpRequestException) { _cases = []; }
+    }
+
+    private async Task<string> OwnerAsync() => await CurrentUserAccessor.GetCurrentUsernameAsync() ?? string.Empty;
+
+    private async Task LoadAsync()
+    {
+        try
+        {
+            _profile = await Profiles.ProfileAsync(await OwnerAsync(), EntityId);
+            _error = _profile is null ? "This record isn't in your graph any more." : null;
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or HttpRequestException)
+        {
+            Logger.LogWarning(ex, "Profile: loading failed");
+            _error = "The profile couldn't be built just now.";
+        }
+    }
+
+    private static string? SafeUrl(string? url) =>
+        Uri.TryCreate(url, UriKind.Absolute, out var u) && u.Scheme is "https" or "http" ? url : null;
+
+    // "A" -> "completely reliable source" (the letter half of an Admiralty grade).
+    private static string ReliabilityText(char reliability) => SourceGrades.Explain($"{reliability}6").Split(',')[0];
+
+    private static string NameOf(IntelPath path, Guid id) => path.Entities.FirstOrDefault(e => e.Id == id)?.Name ?? "?";
+
+    private void StartDispute(Guid factId)
+    {
+        _disputing = factId;
+        _disputeText = string.Empty;
+    }
+
+    private async Task RunAsync(Func<Task> action)
+    {
+        _working = true;
+        _message = null;
+        try { await action(); }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or PeopleSearchReasonRequiredException)
+        {
+            _message = ex is PeopleSearchReasonRequiredException
+                ? "This name was searched recently as a private person: run it from the search form, where you can give the further reason."
+                : ex.Message;
+        }
+        finally { _working = false; }
+    }
+
+    private Task SaveDisputeAsync() => RunAsync(async () =>
+    {
+        if (_disputing is not { } factId) return;
+        await Profiles.AddNoteAsync(await OwnerAsync(), EntityId, _disputeText, factId);
+        _disputing = null;
+        _disputeText = string.Empty;
+        await LoadAsync();
+    });
+
+    private Task AddNoteAsync() => RunAsync(async () =>
+    {
+        await Profiles.AddNoteAsync(await OwnerAsync(), EntityId, _noteText);
+        _noteText = string.Empty;
+        await LoadAsync();
+    });
+
+    private Task DeleteNoteAsync(Guid noteId) => RunAsync(async () =>
+    {
+        await Profiles.DeleteNoteAsync(await OwnerAsync(), noteId);
+        await LoadAsync();
+    });
+
+    private async Task AskAsync()
+    {
+        _asking = true;
+        _answer = null;
+        try { _answer = await Profiles.AskAsync(await OwnerAsync(), EntityId, _question); }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
+        {
+            _answer = new ProfileAnswer(string.Empty, [], false, ex.Message);
+        }
+        finally { _asking = false; }
+    }
+
+    private Task FindOthersAsync() => RunAsync(async () =>
+    {
+        _path = null;
+        _pathNote = null;
+        _pathCandidates = (await Graph.FindEntitiesAsync(await OwnerAsync(), _pathQuery.Trim(), 12)).Where(e => e.Id != EntityId).ToList();
+    });
+
+    private Task PathToAsync(IntelEntityView other) => RunAsync(async () =>
+    {
+        _path = await Profiles.PathAsync(await OwnerAsync(), EntityId, other.Id);
+        _pathNote = _path is null
+            ? $"No chain of up to {PersonProfiles.MaxPathHops} links joins them in your graph (a shared sanctions list doesn't count)."
+            : $"{_path.Steps.Count} link{(_path.Steps.Count == 1 ? "" : "s")} to {other.Name}:";
+    });
+
+    private Task RerunAsync() => RunAsync(async () =>
+    {
+        var result = await Profiles.RerunAsync(await OwnerAsync(), EntityId, _rerunPurpose);
+        await LoadAsync();
+        _message = $"Searched again: {result.Records.Count} records. Changes are listed above.";
+    });
+
+    private Task DownloadReportAsync() => RunAsync(async () =>
+    {
+        var html = await Profiles.ReportAsync(await OwnerAsync(), EntityId);
+        await JS.InvokeVoidAsync("gwsDownload.text", FileName("html"), html, "text/html");
+    });
+
+    private Task ExportFtmAsync() => RunAsync(async () =>
+    {
+        var lines = await Profiles.ExportFollowTheMoneyAsync(await OwnerAsync(), EntityId);
+        await JS.InvokeVoidAsync("gwsDownload.text", FileName("ftm.json"), lines, "application/json");
+    });
+
+    private Task AddToCaseAsync() => RunAsync(async () =>
+    {
+        if (!Guid.TryParse(_caseId, out var caseId)) return;
+        var owner = await OwnerAsync();
+        var html = await Profiles.ReportAsync(owner, EntityId);
+        await using var stream = new MemoryStream(Encoding.UTF8.GetBytes(html));
+        var added = await Cases.AddEvidenceAsync(caseId, FileName("html"), stream, owner);
+        _message = added is null ? "That case couldn't take the report." : "Added to the case. Share it from the case (export to Sentinel, then share the page).";
+    });
+
+    private string FileName(string extension)
+    {
+        var slug = new string((_profile?.Person.Name ?? "person").ToLowerInvariant().Select(c => char.IsAsciiLetterOrDigit(c) ? c : '-').ToArray()).Trim('-');
+        return $"due-diligence-{(slug.Length == 0 ? "person" : slug)}-{DateTime.UtcNow:yyyy-MM-dd-HHmm}.{extension}";
+    }
+}

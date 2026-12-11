@@ -5,6 +5,7 @@
 @inject ICurrentUserAccessor CurrentUserAccessor
 @inject ILogger<ThreatPeoplePanel> Logger
 @inject IJSRuntime JS
+@inject IPersonProfileService Profiles
 
 @* People search (10-12-26, intelligence plan P): public records about people in public roles,
    recorded in the searcher's knowledge graph, with possible matches across sources shown with
@@ -108,7 +109,11 @@
         </div>
     </section>
 
-    @if (_busy)
+    @if (_profileId is { } profileId)
+    {
+        <PersonProfilePanel EntityId="profileId" OnClose="CloseProfile" />
+    }
+    else if (_busy)
     {
         <LoadingIndicator Message="Searching public records…" CssClass="py-4" />
     }
@@ -211,6 +216,10 @@
                                         title="Alert me when anything new links to this record">
                                     <i class="bi bi-binoculars me-1" aria-hidden="true"></i>@(_watched.Contains(record.EntityId) ? "Watching" : "Watch")
                                 </button>
+                                <button type="button" class="btn btn-sm btn-link p-0" @onclick="() => OpenProfile(record.EntityId)"
+                                        title="Everything you hold on this person: graded findings, gaps, connections, notes and the due-diligence report">
+                                    <i class="bi bi-person-vcard me-1" aria-hidden="true"></i>Profile
+                                </button>
                                 <button type="button" class="btn btn-sm btn-link p-0" @onclick="() => ToggleConnectionsAsync(record.EntityId)">
                                     @(_open == record.EntityId ? "Hide connections" : "Connections")
                                 </button>
@@ -305,6 +314,11 @@
                 </button>
             </div>
         </div>
+        <div class="people-holdings">
+            <label class="form-label small mb-1" for="people-ftm-file">Import a FollowTheMoney file <span class="text-secondary">(.json lines from OpenSanctions or Aleph, up to 5 MB, into your own graph)</span></label>
+            <InputFile id="people-ftm-file" class="form-control form-control-sm" accept=".json,.jsonl,.ftm,.ijson" OnChange="ImportFtmAsync" disabled="@_importing" />
+            @if (_importNote is { } importNote) { <p class="small mb-0 mt-1" role="status">@importNote</p> }
+        </div>
     </details>
 </div>
 
@@ -332,6 +346,9 @@
     private IReadOnlyList<UsernameSiteHit>? _accounts;
     private string? _accountsNote;
     private string _holdingsName = string.Empty;
+    private Guid? _profileId;
+    private bool _importing;
+    private string? _importNote;
     private bool _exporting;
     private readonly List<string> _alsoAs = [];
     private IReadOnlyList<string> _recentPurposes = [];
@@ -444,6 +461,29 @@
         }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException) { _accountsNote = ex.Message; }
         finally { _checkingAccounts = false; }
+    }
+
+    private void OpenProfile(Guid entityId) => _profileId = entityId;
+
+    private void CloseProfile() => _profileId = null;
+
+    private async Task ImportFtmAsync(InputFileChangeEventArgs e)
+    {
+        _importing = true;
+        _importNote = null;
+        try
+        {
+            using var reader = new StreamReader(e.File.OpenReadStream(FollowTheMoney.MaxImportBytes));
+            var text = await reader.ReadToEndAsync();
+            var result = await Profiles.ImportFollowTheMoneyAsync(await CurrentUserAccessor.GetCurrentUsernameAsync(), text);
+            _importNote = $"Imported {result.Entities} people and organisations and {result.Links} links"
+                + (result.Skipped > 0 ? $"; {result.Skipped} lines skipped" : "") + ". " + string.Join(" ", result.Notes);
+        }
+        catch (Exception ex) when (ex is ArgumentException or IOException or InvalidOperationException)
+        {
+            _importNote = ex.Message;
+        }
+        finally { _importing = false; }
     }
 
     private async Task ExportHoldingsAsync()

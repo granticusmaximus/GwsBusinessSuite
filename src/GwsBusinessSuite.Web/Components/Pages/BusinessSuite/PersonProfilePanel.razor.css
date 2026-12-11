@@ -1,0 +1,142 @@
+/* One profile per person (people search unit B). Neu tokens only; every row wraps, so the
+   profile reads the same on a phone, the PWA and the Mac app. */
+.profile-head,
+.profile-actions,
+.profile-flags {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--gws-step-2);
+}
+
+.profile-head h3 { overflow-wrap: anywhere; }
+
+.profile-case { width: auto; flex: 1 1 16rem; max-width: 28rem; }
+
+.profile-section {
+    display: flex;
+    flex-direction: column;
+    gap: var(--gws-step-2);
+    padding: var(--gws-step-3);
+    border-radius: var(--gws-radius-md);
+    background: var(--gws-panel-bg-2);
+    border: 1px solid var(--gws-panel-border);
+    min-width: 0;
+}
+
+.profile-section h4 { margin: 0; }
+
+.profile-section summary {
+    cursor: pointer;
+    font-weight: 600;
+    font-size: var(--gws-type-sm);
+}
+
+.profile-facts,
+.profile-list,
+.profile-timeline,
+.profile-coverage,
+.profile-path {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: var(--gws-step-2);
+    overflow-wrap: anywhere;
+}
+
+.profile-list { padding-inline-start: var(--gws-step-3); list-style: disc; }
+.profile-path { padding-inline-start: var(--gws-step-4); list-style: decimal; }
+
+.profile-facts > li {
+    display: flex;
+    flex-direction: column;
+    gap: var(--gws-step-1);
+    padding-bottom: var(--gws-step-2);
+    border-bottom: 1px solid var(--gws-panel-border);
+}
+
+.profile-facts > li:last-child { border-bottom: 0; padding-bottom: 0; }
+
+.profile-fact-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--gws-step-2);
+    font-size: var(--gws-type-xs);
+    color: var(--gws-text-soft);
+}
+
+.profile-facts > li.is-disputed .profile-fact-text {
+    text-decoration: line-through;
+    color: var(--gws-text-soft);
+}
+
+.profile-correction { color: var(--gws-status-warning-text); }
+
+.profile-grade {
+    display: inline-block;
+    min-width: 2.2em;
+    text-align: center;
+    border-radius: var(--gws-radius-pill);
+    border: 1px solid var(--gws-panel-border);
+    background: var(--gws-neu-well);
+    font-family: var(--gws-font-mono, ui-monospace, monospace);
+    font-size: var(--gws-type-xs);
+    color: var(--gws-text-strong);
+}
+
+.profile-timeline li,
+.profile-coverage li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: var(--gws-step-2);
+}
+
+.profile-year {
+    font-family: var(--gws-font-mono, ui-monospace, monospace);
+    color: var(--gws-text-soft);
+    min-width: 3em;
+}
+
+.profile-coverage li.is-empty { color: var(--gws-text-soft); }
+
+.profile-answer {
+    margin-top: var(--gws-step-2);
+    padding: var(--gws-step-2) var(--gws-step-3);
+    border-inline-start: 2px solid var(--gws-sidebar-accent);
+}
+
+.profile-warning { color: var(--gws-status-warning-text); }
+.profile-added { color: var(--gws-text-strong); }
+.profile-gone { color: var(--gws-text-soft); text-decoration: line-through; }
+
+/* Shared with the People panel's look (its scoped CSS doesn't reach this component). */
+.people-badge {
+    border-radius: var(--gws-radius-pill);
+    padding: var(--gws-step-1) var(--gws-step-3);
+    background: var(--gws-panel-bg-2);
+    border: 1px solid var(--gws-panel-border);
+    font-size: var(--gws-type-xs);
+    color: var(--gws-text-soft);
+}
+
+.people-badge-flag { border-color: var(--gws-status-warning-text); }
+
+.people-fact-source {
+    font-size: var(--gws-type-xs);
+    color: var(--gws-text-soft);
+}
+
+.people-chips { display: flex; flex-wrap: wrap; gap: var(--gws-step-2); }
+
+.people-chip {
+    border-radius: var(--gws-radius-pill);
+    padding: var(--gws-step-1) var(--gws-step-3);
+    background: var(--gws-panel-bg-2);
+    border: 1px solid var(--gws-panel-border);
+    font-size: var(--gws-type-xs);
+    color: var(--gws-text-strong);
+}

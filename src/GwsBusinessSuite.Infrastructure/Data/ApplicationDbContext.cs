@@ -142,6 +142,7 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
     public DbSet<IntelRead> IntelReads => Set<IntelRead>();
     public DbSet<IntelFact> IntelFacts => Set<IntelFact>();
     public DbSet<IntelMatchDecision> IntelMatchDecisions => Set<IntelMatchDecision>();
+    public DbSet<IntelNote> IntelNotes => Set<IntelNote>();
     public DbSet<IntelSearchLog> IntelSearchLogs => Set<IntelSearchLog>();
     public DbSet<IntelRequirement> IntelRequirements => Set<IntelRequirement>();
     public DbSet<IntelWatch> IntelWatches => Set<IntelWatch>();
@@ -543,6 +544,8 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
         modelBuilder.Entity<IntelFact>().Property(x => x.Value).HasMaxLength(1000);
         modelBuilder.Entity<IntelMatchDecision>().HasIndex(x => new { x.CreatedBy, x.EntityA, x.EntityB }).IsUnique();
         modelBuilder.Entity<IntelMatchDecision>().Property(x => x.Reasons).HasMaxLength(1000);
+        modelBuilder.Entity<IntelNote>().HasIndex(x => new { x.CreatedBy, x.EntityId });
+        modelBuilder.Entity<IntelNote>().Property(x => x.Text).HasMaxLength(2000);
         modelBuilder.Entity<IntelSearchLog>().HasIndex(x => x.CreatedBy);
         modelBuilder.Entity<IntelSearchLog>().Property(x => x.Kind).HasMaxLength(40);
         modelBuilder.Entity<IntelSearchLog>().Property(x => x.Query).HasMaxLength(500);
