@@ -27,9 +27,15 @@
             <form class="people-search-form" @onsubmit="SearchAsync" @onsubmit:preventDefault="true">
                 <div class="people-field people-field-wide">
                     <label class="form-label small" for="people-name">Name</label>
-                    <input id="people-name" class="form-control" maxlength="120" autocomplete="off" @bind="_name" @bind:event="oninput" placeholder="First and last name" />
+                    <input id="people-name" class="form-control" maxlength="120" autocomplete="off" @bind="_name" @bind:event="oninput" placeholder="Full name, or an ID: Q42, an LEI, CIK 1214156, FARA 7810" />
                 </div>
-                @if (Variants is { Count: > 0 } variants)
+                @if (PersonIdentifier.Parse(_name) is { } identifier)
+                {
+                    <p class="people-field-full small mb-0 people-identifier" role="status">
+                        <i class="bi bi-upc-scan me-1" aria-hidden="true"></i>Searching by @identifier.Label <strong>@identifier.Value</strong>: just that record, from its own source.
+                    </p>
+                }
+                else if (Variants is { Count: > 0 } variants)
                 {
                     @* Other forms of the name (unit 2): pick up to NameVariants.MaxExtraVariants to search as well. *@
                     <div class="people-field-full people-chips" role="group" aria-label="Also search as">
@@ -110,7 +116,7 @@
         <p class="people-tier @(result.PublicRole ? "is-public" : "is-private")">
             <i class="bi @(result.PublicRole ? "bi-building-check" : "bi-person-lock") me-1" aria-hidden="true"></i>
             @(result.PublicRole
-                ? "A public role was found for this name, so every source was searched."
+                ? "A public role was found for this person, so nothing is held back."
                 : "No public role was found for this name: it's treated as a private person. Account checks need a further reason.")
         </p>
         <section class="people-sources" aria-label="Sources searched">
@@ -341,7 +347,7 @@
 
     private static string Shorten(string text) => text.Length <= 48 ? text : text[..47] + "…";
 
-    private bool CanSearch => !_busy && _name.Trim().Length >= 3 && _purpose.Trim().Length >= PeopleSearchRequest.MinimumPurposeLength
+    private bool CanSearch => !_busy && (_name.Trim().Length >= 3 || PersonIdentifier.Parse(_name) is not null) && _purpose.Trim().Length >= PeopleSearchRequest.MinimumPurposeLength
         && (_repeatPrompt is null || PeopleSafeguards.IsReason(_repeatReason));
 
     private PersonRecord? Record(Guid entityId) => _result?.Records.FirstOrDefault(r => r.EntityId == entityId);
