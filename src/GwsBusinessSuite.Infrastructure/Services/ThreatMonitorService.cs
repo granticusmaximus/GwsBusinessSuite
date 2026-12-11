@@ -32,7 +32,8 @@ public sealed class ThreatMonitorService(
     TimeProvider timeProvider,
     ILogger<ThreatMonitorService> logger,
     IdentityWatchNotifier? identityNotifier = null,
-    INetworkIntelService? network = null) : IThreatMonitorService
+    INetworkIntelService? network = null,
+    ThreatAlertNotifier? alertNotifier = null) : IThreatMonitorService
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
     // Events (raised once, closed when acknowledged) rather than states (closed when fixed).
@@ -224,6 +225,8 @@ public sealed class ThreatMonitorService(
         }
 
         await dbContext.SaveChangesAsync(cancellationToken);
+        // One alert engine (unit 18): high and critical findings reach the bell and admins' phones.
+        foreach (var fresh in tally.Fresh.Where(f => ThreatAlertNotifier.Alerts(f.Severity))) alertNotifier?.Raise(ToView(fresh));
         return new ThreatCheckResult(tally.New, tally.Resolved, tally.Errors);
     }
 
@@ -711,6 +714,7 @@ public sealed class ThreatMonitorService(
                     finding.AcknowledgedBy = null;
                     finding.DigestedAt = null;
                     tally.New++;
+                    tally.Fresh.Add(finding);
                 }
                 finding.Severity = candidate.Severity;
                 finding.Title = candidate.Title;
@@ -720,8 +724,10 @@ public sealed class ThreatMonitorService(
             }
             else
             {
-                dbContext.ThreatFindings.Add(NewFinding(candidate, now));
+                var created = NewFinding(candidate, now);
+                dbContext.ThreatFindings.Add(created);
                 tally.New++;
+                tally.Fresh.Add(created);
             }
         }
 
@@ -737,9 +743,11 @@ public sealed class ThreatMonitorService(
     private async Task AddEventAsync(string key, string severity, string title, string detail, Tally tally, CancellationToken ct, string? referenceUrl = null)
     {
         if (await dbContext.ThreatFindings.AnyAsync(f => f.Key == key, ct)) return;
-        dbContext.ThreatFindings.Add(NewFinding(new FindingCandidate(key, severity, title, detail, referenceUrl), timeProvider.GetUtcNow()));
+        var created = NewFinding(new FindingCandidate(key, severity, title, detail, referenceUrl), timeProvider.GetUtcNow());
+        dbContext.ThreatFindings.Add(created);
         await dbContext.SaveChangesAsync(ct);
         tally.New++;
+        tally.Fresh.Add(created);
     }
 
     private static ThreatFinding NewFinding(FindingCandidate candidate, DateTimeOffset now)
@@ -866,5 +874,6 @@ public sealed class ThreatMonitorService(
         public int New { get; set; }
         public int Resolved { get; set; }
         public List<string> Errors { get; } = [];
+        public List<ThreatFinding> Fresh { get; } = [];
     }
 }

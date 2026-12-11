@@ -111,7 +111,7 @@ public sealed class NewsIntelligenceService(
 
         return topics.Select(t => new WatchedTopicSummary(
             t.Id, t.Name, t.Keywords, t.ColorHex, t.IsActive, t.LastFetchedAt,
-            countMap.GetValueOrDefault(t.Id, 0), t.TopicType, t.TrustedFeedUrls, t.LastRefreshIssue)).ToList();
+            countMap.GetValueOrDefault(t.Id, 0), t.TopicType, t.TrustedFeedUrls, t.LastRefreshIssue, t.WatchBluesky)).ToList();
     }
 
     public async Task<WatchedTopicSummary> AddTechReadingPackAsync(CancellationToken ct = default)
@@ -211,6 +211,7 @@ public sealed class NewsIntelligenceService(
             if (topic is null) return;
 
             await db.NewsItems.Where(n => n.TopicId == id).ExecuteDeleteAsync(ct);
+            await db.BlueskyPosts.Where(p => p.TopicId == id).ExecuteDeleteAsync(ct);
             db.WatchedTopics.Remove(topic);
             await db.SaveChangesAsync(ct);
             await transaction.CommitAsync(ct);

@@ -647,3 +647,4 @@
     flex: none;
     white-space: nowrap;
 }
+.threat-intel-counterparty code { overflow-wrap: anywhere; }

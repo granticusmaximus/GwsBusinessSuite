@@ -180,6 +180,7 @@ public static class DependencyInjection
         services.AddSingleton<RefusedHostPause>();
         // New identity watch finds, for Web Push (06-12-26).
         services.AddSingleton<GwsBusinessSuite.Application.ThreatIntel.IdentityWatchNotifier>();
+        services.AddSingleton<GwsBusinessSuite.Application.ThreatIntel.ThreatAlertNotifier>();
         services.AddTransient<RefusedHostPauseHandler>();
         // "Changed since last time?" for clients that re-read the same pages on a timer (06-12-26).
         services.AddSingleton<ConditionalGetCache>();
@@ -1423,6 +1424,12 @@ public static class DependencyInjection
         services.AddHttpClient<IDependencyAdvisoryService, DependencyAdvisoryService>(client => ThreatIntelClient(client, TimeSpan.FromSeconds(30)));
         services.AddSingleton<IDependencyInventory, RuntimeDependencyInventory>();
         services.AddScoped<IThreatMonitorService, ThreatMonitorService>();
+        services.AddScoped<ICaseIndicatorWatch, CaseIndicatorWatch>();
+        services.AddScoped<IThreatInvestigator, ThreatInvestigator>();
+        services.AddScoped<IThreatPlaybookService, ThreatPlaybookService>();
+        services.AddSingleton<NotificationInboxCollector>();
+        services.AddSingleton<AlertDigestService>();
+        services.AddHostedService(sp => sp.GetRequiredService<AlertDigestService>());
         services.AddHostedService<ThreatMonitorBackgroundService>();
         // Separate, short-timeout HttpClient for fetching camera snapshot bytes - distinct from
         // IOllamaService's own 2-hour client, since the snapshot fetch itself should fail fast;
@@ -1559,6 +1566,7 @@ public static class DependencyInjection
         services.AddScoped<GwsBusinessSuite.Application.SentinelAgent.ISentinelAgentToolset, Services.SentinelAgent.EmailAgentTools>();
         services.AddScoped<GwsBusinessSuite.Application.SentinelAgent.ISentinelAgentToolset, Services.SentinelAgent.SettingsAgentTools>();
         services.AddScoped<GwsBusinessSuite.Application.SentinelAgent.ISentinelAgentToolset, Services.SentinelAgent.OverwatchAgentTools>();
+        services.AddScoped<GwsBusinessSuite.Application.SentinelAgent.ISentinelAgentToolset, Services.SentinelAgent.ThreatPlaybookAgentTools>();
         services.AddScoped<GwsBusinessSuite.Application.SentinelAgent.ISentinelAgentToolset, Services.SentinelAgent.SentinelDatabaseAgentTools>();
         services.AddScoped<GwsBusinessSuite.Application.SentinelAgent.ISentinelAgentToolset, Services.SentinelAgent.BillingAgentTools>();
         services.AddScoped<GwsBusinessSuite.Application.SentinelAgent.ISentinelAgentToolset, Services.SentinelAgent.FormSubmissionAgentTools>();
@@ -1689,6 +1697,14 @@ public static class DependencyInjection
             client.Timeout = TimeSpan.FromSeconds(15);
         }).AddHttpMessageHandler<ConditionalGetHandler>();
         // Media Watch extras: read state, saved articles, Trends, feed discovery, clips, digest.
+        // Bluesky keyword watch (intelligence unit 19): the open Jetstream firehose, only while a topic asks.
+        // A singleton, so it can't take the scoped IAppDbContextFactory: it wraps the singleton EF factory itself.
+        services.AddSingleton(sp => new BlueskyFirehoseService(
+            new AppDbContextFactory(sp.GetRequiredService<IDbContextFactory<ApplicationDbContext>>()),
+            sp.GetRequiredService<TimeProvider>(),
+            sp.GetRequiredService<ILogger<BlueskyFirehoseService>>()));
+        services.AddSingleton<GwsBusinessSuite.Application.NewsIntelligence.IBlueskyWatchService>(sp => sp.GetRequiredService<BlueskyFirehoseService>());
+        services.AddHostedService(sp => sp.GetRequiredService<BlueskyFirehoseService>());
         services.AddHttpClient<INewsWatchService, NewsWatchService>(client =>
         {
             client.Timeout = TimeSpan.FromSeconds(10);

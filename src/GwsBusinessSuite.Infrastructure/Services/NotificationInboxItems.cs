@@ -57,8 +57,22 @@ public static class NotificationInboxItems
     public static InboxItem From(GwsBusinessSuite.Application.Intelligence.IntelBriefView brief) => new(
         "intel", brief.Id, "Morning brief", brief.Bluf, false, brief.CreatedAt, "/admin/threat-intel?view=watch");
 
+    // A new high or critical "My exposure" finding (unit 18, 11-12-26). Read = acknowledged.
+    public static InboxItem From(ThreatFindingView finding) => new(
+        "exposure", finding.Id, finding.Title, $"{SeverityWord(finding.Severity)} · {finding.Subject}", finding.AcknowledgedAt is not null,
+        finding.FirstSeenAt, "/admin/threat-intel?view=exposure");
+
+    // An indicator in one of your cases turned up on a threat feed (unit 18). Read = marked done.
+    public static InboxItem From(CaseIndicatorHit hit) => new(
+        "case", hit.EntryId, $"{hit.Indicator} is on {hit.Feed}", $"Case: {hit.CaseTitle}", false, hit.FoundAt,
+        $"/admin/threat-intel?view=cases&case={hit.CaseId}");
+
+    private static string SeverityWord(string severity) => severity.Length == 0 ? severity : char.ToUpperInvariant(severity[0]) + severity[1..];
+
     // Every kind the bell can show, for the notification settings list.
-    public static readonly IReadOnlyList<string> AllKinds = ["chat", "board", "access", "overwatch", "world-news", "identity", "intel", "sentinelgpt", "docker", "social"];
+    public static readonly IReadOnlyList<string> AllKinds = ["chat", "board", "access", "overwatch", "world-news", "identity", "intel", "case", "exposure", "sentinelgpt", "docker", "social"];
+    // Business-wide kinds: only admins see them, or can mark them read for everyone.
+    public static readonly IReadOnlySet<string> AdminKinds = new HashSet<string>(StringComparer.Ordinal) { "docker", "social", "exposure" };
 
     public static string KindLabel(string kind) => kind switch
     {
@@ -71,6 +85,8 @@ public static class NotificationInboxItems
         "world-news" => "World News",
         "identity" => "Identity watch",
         "intel" => "Intelligence",
+        "case" => "Case watch",
+        "exposure" => "My exposure",
         "sentinelgpt" => "SentinelGPT",
         _ => kind
     };

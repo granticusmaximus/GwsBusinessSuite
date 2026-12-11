@@ -1,5 +1,6 @@
 @using GwsBusinessSuite.Application.ThreatIntel
 @inject IThreatCaseService Cases
+@inject IThreatPlaybookService Playbooks
 @inject ICurrentUserAccessor CurrentUserAccessor
 @inject ILogger<ThreatCasesPanel> Logger
 
@@ -14,6 +15,37 @@
                 <label class="form-label small text-secondary" for="ti-case-title">New case</label>
                 <input id="ti-case-title" class="form-control mb-2" placeholder="e.g. VPN brute force, 04-12" @bind="_newTitle" @bind:event="oninput" />
                 <button type="submit" class="btn btn-primary btn-sm" disabled="@string.IsNullOrWhiteSpace(_newTitle)">Open case</button>
+            </form>
+            @* SentinelGPT playbooks (intelligence unit 21): run the tools and write a sourced brief into a case. *@
+            <form class="mb-3 threat-cases-playbook" @onsubmit="RunPlaybookAsync">
+                <label class="form-label small text-secondary" for="ti-playbook-target">Investigate into a case</label>
+                <input id="ti-playbook-target" class="form-control form-control-sm mb-2" placeholder="Domain, IP, hash, CVE, company or person" @bind="_playTarget" @bind:event="oninput" />
+                <div class="d-flex gap-2 mb-2">
+                    <select class="form-select form-select-sm" aria-label="What it is" @bind="_playKind">
+                        <option value="auto">Work it out</option>
+                        <option value="indicator">Indicator</option>
+                        <option value="company">Company</option>
+                        <option value="person">Person</option>
+                    </select>
+                    <select class="form-select form-select-sm" aria-label="Which case" @bind="_playCase">
+                        <option value="">New case</option>
+                        @if (_detail is { } current)
+                        {
+                            <option value="@current.Case.Id">This case</option>
+                        }
+                    </select>
+                </div>
+                @if (_playKind == "person" || (_playKind == "auto" && PlaybookKinds.Resolve(_playTarget, PlaybookKinds.Auto) == PlaybookKinds.Person && _playTarget.Trim().Length > 2))
+                {
+                    <input class="form-control form-control-sm mb-2" placeholder="Why you're looking this person up" aria-label="Reason for the person search" @bind="_playReason" @bind:event="oninput" />
+                }
+                <button type="submit" class="btn btn-outline-primary btn-sm" disabled="@(_playing || string.IsNullOrWhiteSpace(_playTarget))">
+                    @(_playing ? "Investigating…" : "Investigate")
+                </button>
+                @if (_playMessage is not null)
+                {
+                    <p class="small text-secondary mt-1 mb-0" role="status">@_playMessage</p>
+                }
             </form>
             <div class="mb-3">
                 <label class="form-label small text-secondary" for="ti-case-stix">Or open one from a STIX 2.1 bundle (MISP, OpenCTI)</label>
@@ -237,7 +269,15 @@
                         @foreach (var note in detail.Entries.Where(e => e.Kind == "note"))
                         {
                             <li><span class="fw-semibold">@note.Title</span> <span class="small text-secondary">@note.CreatedAt.ToLocalGwsDateTime()</span>
-                                <div class="small">@note.Body</div>
+                                @if (note.Title.StartsWith("Playbook brief:", StringComparison.Ordinal))
+                                {
+                                    @* A playbook's brief is Markdown (bullets, numbered sources); rendered safely. *@
+                                    <div class="small threat-cases-brief">@((MarkupString)GwsBusinessSuite.Application.Assistant.AssistantMarkdown.ToSafeHtml(note.Body ?? string.Empty))</div>
+                                }
+                                else
+                                {
+                                    <div class="small">@note.Body</div>
+                                }
                                 <div class="small d-flex gap-3">@GradePicker(note)
                                 <button type="button" class="btn btn-link btn-sm p-0 text-danger" @onclick="() => DeleteEntryAsync(note.Id)">Remove</button></div></li>
                         }
@@ -332,6 +372,36 @@
     private string? _importMessage;
     private bool _importing;
     private string _newTitle = string.Empty;
+    private string _playTarget = string.Empty;
+    private string _playKind = PlaybookKinds.Auto;
+    private string _playCase = string.Empty;
+    private string _playReason = string.Empty;
+    private bool _playing;
+    private string? _playMessage;
+
+    private async Task RunPlaybookAsync()
+    {
+        if (_playing || string.IsNullOrWhiteSpace(_playTarget)) return;
+        _playing = true;
+        _playMessage = null;
+        try
+        {
+            Guid? caseId = Guid.TryParse(_playCase, out var id) ? id : null;
+            var result = await Playbooks.RunAsync(new PlaybookRequest(_playTarget, _playKind, caseId, _playReason), _username);
+            _playMessage = $"{result.Bluf} ({result.SourceCount} source{(result.SourceCount == 1 ? "" : "s")})";
+            _playTarget = _playReason = string.Empty;
+            await RefreshListAsync();
+            await CasesChanged.InvokeAsync();
+            await OpenAsync(result.CaseId);
+        }
+        catch (ArgumentException ex) { _playMessage = ex.Message; }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "A playbook failed.");
+            _playMessage = "The investigation failed. Try again in a moment.";
+        }
+        finally { _playing = false; }
+    }
     private string _hypothesis = string.Empty;
     private string _noteTitle = string.Empty;
     private string _noteBody = string.Empty;

@@ -158,6 +158,34 @@ public sealed class ThreatIntelPhase2cTests
         CryptoAddressService.ParseBlockscoutCounters("""{"transactions_count":"1234"}""").Should().Be(1234);
     }
 
+    // Intelligence unit 20 (11-12-26): one hop out from a Bitcoin address.
+    [Fact]
+    public void Crypto_ReadsCounterpartiesOncePerDirection()
+    {
+        const string self = "bc1qself";
+        var parties = CryptoAddressService.ParseCounterparties("""
+            [{"txid":"t1","vin":[{"prevout":{"scriptpubkey_address":"bc1qpayer"}}],"vout":[{"scriptpubkey_address":"bc1qself"},{"scriptpubkey_address":"bc1qchange"}]},
+             {"txid":"t2","vin":[{"prevout":{"scriptpubkey_address":"bc1qself"}}],"vout":[{"scriptpubkey_address":"bc1qshop"},{"scriptpubkey_address":"bc1qself"},{"scriptpubkey_type":"op_return"}]},
+             {"txid":"t3","vin":[{"prevout":{"scriptpubkey_address":"bc1qpayer"}}],"vout":[{"scriptpubkey_address":"bc1qself"}]},
+             {"txid":"t4","vin":[{"is_coinbase":true,"prevout":null}],"vout":[{"scriptpubkey_address":"bc1qself"}]}]
+            """, self);
+
+        parties.Should().Equal(("bc1qpayer", "received from", "t1"), ("bc1qshop", "sent to", "t2"));
+        CryptoAddressService.ParseCounterparties("{}", self).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Crypto_MarkdownNamesSanctionedCounterparties()
+    {
+        var match = new SanctionsMatch("OFAC SDN", "Garantex", "Entity", "CYBER2", null, "https://sanctionssearch.ofac.treas.gov/", true);
+        var crypto = new CryptoAddressInfo("Bitcoin", "bc1qself", 0.1m, "BTC", 1m, 4, null, "https://mempool.space/address/bc1qself", [], [],
+            [new CryptoCounterparty("bc1qbad", "sent to", "t2", match)], 3);
+        crypto.SanctionedCounterparties![0].TxUrl.Should().Be("https://mempool.space/tx/t2");
+        var md = ThreatInvestigationMarkdown.Build("bc1qself", "summary", DateTimeOffset.UnixEpoch, "grant",
+            new ThreatInvestigationSnapshot(null, null, null, [], Crypto: crypto));
+        md.Should().Contain("**Paid a sanctioned address** (OFAC SDN: Garantex): bc1qbad");
+    }
+
     [Fact]
     public void Organisations_ParseGleifRecords()
     {

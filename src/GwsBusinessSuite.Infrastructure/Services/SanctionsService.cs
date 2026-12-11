@@ -30,7 +30,14 @@ public sealed partial class SanctionsService(
     {
         public long? Imo { get; init; }
     }
-    internal sealed record Index(List<Entry> Entries, Dictionary<string, List<Entry>> Addresses);
+    internal sealed record Index(List<Entry> Entries, Dictionary<string, List<Entry>> Addresses)
+    {
+        // Mode S code -> the listed aircraft (OFAC remarks and comments).
+        public Dictionary<string, SanctionsMatch> Aircraft { get; } = new(StringComparer.Ordinal);
+    }
+
+    public async Task<IReadOnlyDictionary<string, SanctionsMatch>> ListedAircraftAsync(CancellationToken cancellationToken = default) =>
+        (await LoadAsync(cancellationToken)).Aircraft;
 
     public async Task<IReadOnlyList<SanctionsMatch>> SearchAsync(string name, CancellationToken cancellationToken = default)
     {
@@ -177,6 +184,9 @@ public sealed partial class SanctionsService(
                         if (!index.Addresses.TryGetValue(address, out var list)) index.Addresses[address] = list = [];
                         if (!list.Contains(main)) list.Add(main);
                     }
+            foreach (var (code, entNums) in primary.ModeSRefs.Concat((await ofacComments).ModeSRefs))
+                foreach (var entNum in entNums)
+                    if (byEntNum.TryGetValue(entNum, out var main)) index.Aircraft.TryAdd(code, ToMatch(main, exact: true));
             index.Entries.AddRange((await uk).Entries);
             index.Entries.AddRange((await eu).Entries);
             if (index.Entries.Count > 0)
@@ -189,7 +199,11 @@ public sealed partial class SanctionsService(
         }
     }
 
-    internal sealed record ListData(List<Entry> Entries, Dictionary<string, List<string>> AddressRefs);
+    internal sealed record ListData(List<Entry> Entries, Dictionary<string, List<string>> AddressRefs)
+    {
+        // Mode S code -> the OFAC entry numbers whose remarks give it.
+        public Dictionary<string, List<string>> ModeSRefs { get; } = new(StringComparer.Ordinal);
+    }
 
     private async Task<ListData> LoadListAsync(string name, Func<TextReader, ListData> read, string url, CancellationToken cancellationToken)
     {
@@ -244,6 +258,12 @@ public sealed partial class SanctionsService(
 
     private static void AddAddresses(ListData data, string entNum, string remarks)
     {
+        foreach (Match match in ModeSPattern().Matches(remarks))
+        {
+            if (SanctionedAircraft.ModeSKey(match.Groups[1].Value) is not { } code) continue;
+            if (!data.ModeSRefs.TryGetValue(code, out var aircraft)) data.ModeSRefs[code] = aircraft = [];
+            aircraft.Add(entNum);
+        }
         foreach (Match match in DigitalCurrencyAddress().Matches(remarks))
         {
             var address = match.Groups[1].Value;
@@ -344,6 +364,10 @@ public sealed partial class SanctionsService(
 
     [GeneratedRegex(@"Digital Currency Address - [A-Z0-9]{2,6} ([A-Za-z0-9]{20,100})")]
     private static partial Regex DigitalCurrencyAddress();
+
+    // "Aircraft Mode S Transponder Code 15103D" (sometimes "...Code: 0x15103D").
+    [GeneratedRegex(@"Mode S Transponder Code\s*:?\s*(?:0x)?([0-9A-Fa-f]{6})\b", RegexOptions.IgnoreCase)]
+    private static partial Regex ModeSPattern();
 
     [GeneratedRegex(@"\bIMO\s*(?:number|no\.?)?\s*:?\s*(\d{7})\b", RegexOptions.IgnoreCase)]
     private static partial Regex ImoPattern();

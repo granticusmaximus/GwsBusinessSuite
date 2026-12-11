@@ -3,6 +3,7 @@
 @using GwsBusinessSuite.Infrastructure.Services
 @inject INewsIntelligenceService NewsService
 @inject INewsWatchService WatchService
+@inject IBlueskyWatchService BlueskyWatch
 @inject ICurrentUserAccessor CurrentUserAccessor
 @inject ILogger<MediaWatchPanel> Logger
 @inject IJSRuntime JS
@@ -40,6 +41,10 @@ else if (Panel == MediaWatchPanels.Saved)
 else if (Panel == MediaWatchPanels.Trends)
 {
     @RenderTrendsView()
+}
+else if (Panel == MediaWatchPanels.Bluesky)
+{
+    <MediaWatchBluesky Topics="_topics" />
 }
 else if (Panel == MediaWatchPanels.Web)
 {
@@ -108,11 +113,11 @@ else
             @if (_showTopicForm)
             {
                 <div class="card-body border-bottom">
-                    <input class="form-control form-control-sm mb-2" placeholder="Topic name"
-                           value="@_formName" @oninput="e => _formName = e.Value?.ToString() ?? string.Empty" />
-                    <textarea class="form-control form-control-sm mb-2" placeholder="Keywords (comma-separated)"
-                              @oninput="e => _formKeywords = e.Value?.ToString() ?? string.Empty"
-                              rows="2">@_formKeywords</textarea>
+                    <input class="form-control form-control-sm mb-2" placeholder="Topic name" aria-label="Topic name"
+                           @bind="_formName" @bind:event="oninput" />
+                    <textarea class="form-control form-control-sm mb-2" placeholder="Keywords (comma-separated)" aria-label="Keywords"
+                              @bind="_formKeywords" @bind:event="oninput"
+                              rows="2"></textarea>
                     @* value= (not child content) so a feed added by "Find" shows up in the box. *@
                     <textarea class="form-control form-control-sm mb-2" placeholder="Trusted RSS feed URLs (one per line, optional)"
                               value="@_formTrustedFeeds"
@@ -155,6 +160,11 @@ else
                             WatchedTopicTypes.Feeds => "Reads only the trusted feeds below, newest first - nothing is searched.",
                             _ => "Best for regions, people, or current events - searches Google News and dev.to.",
                         })
+                    </div>
+                    @* Bluesky keyword watch (intelligence unit 19): the open firehose, matched on the keywords above. *@
+                    <div class="form-check form-switch mb-2">
+                        <input class="form-check-input" type="checkbox" role="switch" id="topic-bluesky" @bind="_formWatchBluesky" />
+                        <label class="form-check-label small" for="topic-bluesky">Also watch Bluesky for these keywords</label>
                     </div>
                     <div class="d-flex align-items-center gap-2 mb-2">
                         <label class="form-label small mb-0">Badge color</label>
@@ -206,6 +216,10 @@ else
                                         <i class="bi bi-code-slash me-1" title="Technical topic (Hacker News + dev.to)"></i>
                                     }
                                     <span class="@(topic.IsActive ? "" : "text-decoration-line-through text-muted")">@topic.Name</span>
+                                    @if (topic.WatchBluesky)
+                                    {
+                                        <i class="bi bi-broadcast ms-1 text-secondary" title="Also watching Bluesky" aria-label="Also watching Bluesky"></i>
+                                    }
                                     @if (topic.LastRefreshIssue is { } issue)
                                     {
                                         <i class="bi bi-exclamation-triangle-fill text-warning ms-1" title="@issue" aria-label="Last refresh had a problem: @issue"></i>
@@ -275,6 +289,7 @@ else
     private string _formColor = "#4f72a8";
     private string _formTopicType = WatchedTopicTypes.Technical;
     private bool _formIsActive = true;
+    private bool _formWatchBluesky;
     private string _formError = string.Empty;
 
     protected override async Task OnInitializedAsync()
@@ -542,6 +557,7 @@ else
         _formColor = "#4f72a8";
         _formTopicType = WatchedTopicTypes.Technical;
         _formIsActive = true;
+        _formWatchBluesky = false;
         _showTopicForm = true;
     }
 
@@ -554,6 +570,7 @@ else
         _formColor = topic.ColorHex;
         _formTopicType = topic.TopicType;
         _formIsActive = topic.IsActive;
+        _formWatchBluesky = topic.WatchBluesky;
         _formError = string.Empty;
         _showTopicForm = true;
     }
@@ -569,10 +586,12 @@ else
             if (_editingTopicId.HasValue)
             {
                 await NewsService.UpdateTopicAsync(_editingTopicId.Value, _formName, _formKeywords, _formColor, _formIsActive, _formTopicType, _formTrustedFeeds);
+                await BlueskyWatch.SetWatchAsync(_editingTopicId.Value, _formWatchBluesky);
             }
             else
             {
-                await NewsService.CreateTopicAsync(_formName, _formKeywords, _formColor, _formTopicType, _formTrustedFeeds);
+                var created = await NewsService.CreateTopicAsync(_formName, _formKeywords, _formColor, _formTopicType, _formTrustedFeeds);
+                if (_formWatchBluesky) await BlueskyWatch.SetWatchAsync(created.Id, true);
             }
             CloseForm();
             await LoadTopicsAsync();

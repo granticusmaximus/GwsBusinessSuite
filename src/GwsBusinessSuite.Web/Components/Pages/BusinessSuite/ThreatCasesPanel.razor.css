@@ -1,0 +1,6 @@
+
+/* Playbook (intelligence unit 21) */
+.threat-cases-playbook .btn { white-space: nowrap; }
+.threat-cases-brief ::deep ul, .threat-cases-brief ::deep ol { padding-left: 1.1rem; margin-bottom: .4rem; }
+.threat-cases-brief ::deep p { margin-bottom: .4rem; }
+.threat-cases-brief ::deep a { overflow-wrap: anywhere; }

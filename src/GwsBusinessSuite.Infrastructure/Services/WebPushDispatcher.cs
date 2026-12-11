@@ -27,6 +27,7 @@ public sealed class WebPushDispatcher(
     IServiceScopeFactory scopes,
     GwsBusinessSuite.Application.ThreatIntel.IdentityWatchNotifier identityWatch,
     GwsBusinessSuite.Application.Intelligence.IntelAlertNotifier intel,
+    GwsBusinessSuite.Application.ThreatIntel.ThreatAlertNotifier threats,
     TimeProvider timeProvider,
     ILogger<WebPushDispatcher> logger) : IHostedService
 {
@@ -48,6 +49,8 @@ public sealed class WebPushDispatcher(
         identityWatch.OnHit += OnIdentityHit;
         intel.OnAlert += OnIntelAlert;
         intel.OnBrief += OnIntelBrief;
+        threats.OnFinding += OnThreatFinding;
+        threats.OnCaseHit += OnCaseHit;
         return Task.CompletedTask;
     }
 
@@ -64,6 +67,8 @@ public sealed class WebPushDispatcher(
         identityWatch.OnHit -= OnIdentityHit;
         intel.OnAlert -= OnIntelAlert;
         intel.OnBrief -= OnIntelBrief;
+        threats.OnFinding -= OnThreatFinding;
+        threats.OnCaseHit -= OnCaseHit;
         return Task.CompletedTask;
     }
 
@@ -89,6 +94,12 @@ public sealed class WebPushDispatcher(
     private void OnIntelAlert(string username, GwsBusinessSuite.Application.Intelligence.IntelAlertView alert) => Send(username, NotificationInboxItems.From(alert));
 
     private void OnIntelBrief(string username, GwsBusinessSuite.Application.Intelligence.IntelBriefView brief) => Send(username, NotificationInboxItems.From(brief));
+
+    // My exposure is business-wide, like container alerts: every admin with a device.
+    private void OnThreatFinding(GwsBusinessSuite.Application.ThreatIntel.ThreatFindingView finding) =>
+        Send(async ct => await sender.AdminsWithDevicesAsync(ct), NotificationInboxItems.From(finding));
+
+    private void OnCaseHit(string owner, GwsBusinessSuite.Application.ThreatIntel.CaseIndicatorHit hit) => Send(owner, NotificationInboxItems.From(hit));
 
     private void OnWorldNews(string username, GwsBusinessSuite.WorldNewsKit.WorldNewsAlert alert) => Send(username, NotificationInboxItems.From(alert));
 

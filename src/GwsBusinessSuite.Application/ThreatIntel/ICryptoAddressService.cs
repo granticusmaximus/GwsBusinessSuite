@@ -18,4 +18,14 @@ public sealed record CryptoAddressInfo(
     string? Label,
     string ExplorerUrl,
     IReadOnlyList<SanctionsMatch> Sanctions,
-    IReadOnlyList<string> Errors);
+    IReadOnlyList<string> Errors,
+    // One hop out (11-12-26, intelligence unit 20): addresses this one paid or was paid by in its
+    // recent transactions that a sanctions list names (Bitcoin, mempool.space's last 50).
+    IReadOnlyList<CryptoCounterparty>? SanctionedCounterparties = null,
+    int CounterpartiesChecked = 0);
+
+// Direction: "sent to" (this address paid it) or "received from".
+public sealed record CryptoCounterparty(string Address, string Direction, string TxId, SanctionsMatch Match)
+{
+    public string TxUrl => $"https://mempool.space/tx/{TxId}";
+}

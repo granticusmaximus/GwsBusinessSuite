@@ -273,6 +273,32 @@ public sealed class OverwatchGridScriptBrowserTests(PlaywrightBrowserFixture fix
         await globe.CloseAsync();
     }
 
+    // 11-12-26: an airframe whose Mode S code is on a sanctions list reaches the Apple map with its flag
+    // and draws its red label on the globe, on the Mac as on the web.
+    [Fact]
+    public async Task MacApp_ShowsSanctionedAircraft_OnBothMaps()
+    {
+        const string planes = """
+            [{ id: 'abc123', callsign: 'RSD001', lat: 55.9, lon: 37.4, altitudeFeet: 32000, speedKnots: 440, heading: 270, sanctioned: 'OFAC SANCTIONS · MODE S ABC123' },
+             { id: 'a1b2c3', callsign: 'UAL123', lat: 40.5, lon: -96.5, altitudeFeet: 35000, speedKnots: 450, heading: 90 }]
+            """;
+
+        var (apple, appleErrors) = await OpenHarnessAsync(fixture.Browser, macApp: true);
+        await InitAsync(apple);
+        await apple.EvaluateAsync($"() => window.tacticalGlobe.setAircraft('tg-viewport', {planes})");
+        var sent = await apple.EvaluateAsync<string>("() => JSON.stringify(window.__nativeMessages.filter(m => m.operation === 'setAircraft'))");
+        sent.Should().Contain("\"sanctioned\":\"OFAC SANCTIONS · MODE S ABC123\"");
+        appleErrors.Should().BeEmpty();
+        await apple.CloseAsync();
+
+        var (globe, globeErrors) = await OpenHarnessAsync(fixture.Browser, macApp: true, nativeMap: false);
+        await InitAsync(globe);
+        await globe.EvaluateAsync($"() => window.tacticalGlobe.setAircraft('tg-viewport', {planes})");
+        await globe.WaitForTimeoutAsync(300);
+        globeErrors.Should().BeEmpty("the globe draws a sanctioned airframe without an error");
+        await globe.CloseAsync();
+    }
+
     // 20-11-26 (Grant: Mac Overwatch identical in everything): where WebKit can link WebGL shaders, the
     // Mac app runs the same Cesium globe, not the Apple map.
     [Fact]

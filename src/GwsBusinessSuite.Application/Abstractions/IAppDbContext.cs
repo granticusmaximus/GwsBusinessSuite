@@ -51,6 +51,7 @@ public interface IAppDbContext : IAsyncDisposable
     DbSet<NewsCollectionItem> NewsCollectionItems { get; }
     DbSet<FollowedNewsAuthor> FollowedNewsAuthors { get; }
     DbSet<NewsTrendDay> NewsTrendDays { get; }
+    DbSet<BlueskyPost> BlueskyPosts { get; }
     DbSet<CivicWatchSettings> CivicWatchSettings { get; }
     DbSet<WatchedBill> WatchedBills { get; }
     DbSet<CivicItemSighting> CivicItemSightings { get; }

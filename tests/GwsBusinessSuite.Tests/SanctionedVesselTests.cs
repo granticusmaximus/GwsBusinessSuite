@@ -31,4 +31,28 @@ public sealed class SanctionedVesselTests
         marker.Symbol.Should().Be("exclamationmark.octagon.fill");
         marker.Tone.Should().Be(NativeShapes.MarkerTone.Red);
     }
+
+    // Sanctioned aircraft (11-12-26): OFAC's Mode S code is the ICAO24 a flight feed carries.
+    [Fact]
+    public void ModeS_IsReadFromRemarks()
+    {
+        const string sdn = """
+            32211,"EP-MNE","aircraft","IRAN] [SDGT","-0- ","-0- ","-0- ","-0- ","-0- ","-0- ","Mahan Air","Aircraft Construction Number (also called L/N or S/N or F/N) 1093; Aircraft Manufacture Date 1991; Aircraft Model A300; Aircraft Mode S Transponder Code 73063D; Aircraft Tail Number EP-MNE."
+            """;
+        var data = SanctionsService.ReadOfac(new StringReader(sdn));
+        data.ModeSRefs.Should().ContainKey("73063D").WhoseValue.Should().Equal("32211");
+        GwsBusinessSuite.Application.ThreatIntel.SanctionedAircraft.ModeSKey(" 73063d ").Should().Be("73063D");
+        GwsBusinessSuite.Application.ThreatIntel.SanctionedAircraft.ModeSKey("7306").Should().BeNull();
+        GwsBusinessSuite.Application.ThreatIntel.SanctionedAircraft.ModeSKey("ZZZZZZ").Should().BeNull();
+    }
+
+    [Fact]
+    public void MacMarker_ForASanctionedAircraft_IsRedUnlessItsAnEmergency()
+    {
+        var listed = new Dictionary<string, object?> { ["id"] = "73063d", ["sanctioned"] = "OFAC SANCTIONS · MODE S 73063D" };
+        NativeShapes.Marker("setAircraft", listed).Symbol.Should().Be("exclamationmark.octagon.fill");
+        NativeShapes.Marker("setAircraft", new Dictionary<string, object?>(listed) { ["emergency"] = "General emergency (7700)" }).Symbol
+            .Should().Be("airplane.circle.fill", "an emergency squawk outranks the listing");
+        NativeShapes.Marker("setAircraft", new Dictionary<string, object?> { ["id"] = "abc123" }).Symbol.Should().Be("airplane");
+    }
 }

@@ -503,6 +503,7 @@ window.tacticalGlobe = (function () {
                 return macStyle('camera.fill', 'Green');
             case 'setCameraAlertHighlights': return macStyle('camera.badge.ellipsis', 'Red', true);
             case 'setAircraft':
+                if (item && item.sanctioned && !(item.emergency && String(item.emergency).trim())) return macStyle('exclamationmark.octagon.fill', 'Red', true);
                 return item && item.emergency && String(item.emergency).trim() ? macStyle('airplane.circle.fill', 'Red', true) : macStyle('airplane', 'Cyan');
             case 'setShips':
                 if (item && item.sanctioned) return macStyle('exclamationmark.octagon.fill', 'Red', true);
@@ -2402,6 +2403,15 @@ window.tacticalGlobe = (function () {
             if (entry.bracketAircraftId !== null && entry.bracketAircraftId === plane.id) entry.bracketPosition = position;
             if (selected) updateSelectedAircraft(entry, plane);
             // No callsign labels on the map, as on the Mac: the hover card and window carry them.
+            // A sanctioned airframe (Mode S match, 11-12-26) is the exception, like a sanctioned ship.
+            if (plane.sanctioned) {
+                labels.add({
+                    position: position, text: (String(plane.callsign || '').trim() || String(plane.id).toUpperCase()) + ' \u00b7 ' + plane.sanctioned,
+                    font: '600 12px system-ui, sans-serif', fillColor: Cesium.Color.WHITE,
+                    showBackground: true, backgroundColor: Cesium.Color.fromCssColorString('#b42318').withAlpha(0.9),
+                    pixelOffset: new Cesium.Cartesian2(0, -24), disableDepthTestDistance: Number.POSITIVE_INFINITY
+                });
+            }
         });
     }
 

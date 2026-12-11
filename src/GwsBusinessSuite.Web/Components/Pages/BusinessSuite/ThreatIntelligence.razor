@@ -4,6 +4,7 @@
 @using GwsBusinessSuite.Application.ThreatIntel
 @inject IOtxThreatIntelService OtxService
 @inject IDomainIntelService DomainIntelService
+@inject IThreatInvestigator Investigator
 @inject IDefendNetworkFeedService DefendNetworkFeedService
 @inject IVulnerabilityIntelService VulnerabilityService
 @inject IMalwareFeedService MalwareFeedService
@@ -1102,6 +1103,18 @@
                                 Sending to or receiving from this address may be prohibited. <a href="@match.Url" target="_blank" rel="noopener noreferrer">The listing</a>
                             </div>
                         }
+                        @* One hop out (intelligence unit 20): sanctioned addresses in its recent transactions. *@
+                        @foreach (var party in crypto.SanctionedCounterparties ?? [])
+                        {
+                            <div class="alert alert-warning py-2 small threat-intel-counterparty">
+                                <strong>@(party.Direction == "sent to" ? "Paid" : "Was paid by") an address on the @party.Match.List list</strong> (@party.Match.Name):
+                                <code>@party.Address</code>. <a href="@party.TxUrl" target="_blank" rel="noopener noreferrer">The transaction</a>
+                            </div>
+                        }
+                        @if (crypto.CounterpartiesChecked > 0 && crypto.SanctionedCounterparties is { Count: 0 })
+                        {
+                            <p class="small text-secondary mb-2">None of the @crypto.CounterpartiesChecked addresses in its recent transactions is on a sanctions list.</p>
+                        }
                         <dl class="row small mb-2">
                             <dt class="col-4">Balance</dt><dd class="col-8">@(crypto.Balance is { } balance ? $"{balance:0.########} {crypto.Unit}" : "Unknown")</dd>
                             @if (crypto.TotalReceived is { } received)
@@ -1323,6 +1336,9 @@
     [SupplyParameterFromQuery(Name = "view")]
     public string? View { get; set; }
 
+    [SupplyParameterFromQuery(Name = "case")]
+    public Guid? CaseId { get; set; }
+
     // ?investigation=<id> reopens a saved lookup (a case links back to its lookups this way).
     [SupplyParameterFromQuery(Name = "investigation")]
     public Guid? InvestigationId { get; set; }
@@ -1475,6 +1491,8 @@
         // Each section renders as soon as its own source answers; the abuse.ch exports (~7MB
         // each on a cold cache) must not hold up the rest of the page.
         if (Tabs.Any(t => t.Key == View)) _tab = View!;
+        // ?case=<id> opens one case (a case watch alert links here).
+        if (_tab == "cases" && CaseId is { } caseId) _openCaseId = caseId;
         await LoadCasesAsync();
         if (InvestigationId is { } reopenId
             && (await WorkspaceService.ListInvestigationsAsync(200)).FirstOrDefault(i => i.Id == reopenId) is { } saved)
@@ -1816,56 +1834,25 @@
         StateHasChanged();
         try
         {
-            var matchesTask = indicator.Kind == IndicatorKind.Cve
-                ? Task.FromResult<IReadOnlyList<IndicatorMatch>>([])
-                : MalwareFeedService.FindMatchesAsync(indicator);
-            var blocklistTask = indicator.Kind == IndicatorKind.Cve
-                ? Task.FromResult<IReadOnlyList<IndicatorMatch>>([])
-                : BlocklistService.FindAsync(indicator);
-            Task<DomainIntelResult>? domainTask = null;
-            Task<ExposureIntelResult>? exposureTask = null;
-            Task<CveDetail?>? cveTask = null;
-            if (indicator.Host is { } host)
-            {
-                domainTask = DomainIntelService.InvestigateAsync(host);
-                exposureTask = ExposureService.InvestigateAsync(host);
-            }
-            if (indicator.Kind == IndicatorKind.Cve) cveTask = VulnerabilityService.GetCveDetailAsync(indicator.Value);
-            var exploitsTask = indicator.Kind == IndicatorKind.Cve ? ExploitService.GetAsync(indicator.Value) : null;
-            var knownFileTask = indicator.Kind is IndicatorKind.Md5 or IndicatorKind.Sha1 or IndicatorKind.Sha256
-                ? KnownFileService.LookupAsync(indicator.Kind, indicator.Value)
-                : null;
-            var networkTask = indicator.Kind == IndicatorKind.IpAddress ? NetworkService.InvestigateAsync(indicator.Value) : null;
-            var activityTask = indicator.Kind == IndicatorKind.IpAddress ? ActivityService.InvestigateAsync(indicator.Value) : null;
-            if (indicator.Kind == IndicatorKind.Cidr) networkTask = NetworkService.InvestigateAsync(System.Net.IPNetwork.Parse(indicator.Value).BaseAddress.ToString());
-            var asnTask = indicator.Kind == IndicatorKind.Asn && int.TryParse(indicator.Value[2..], out var asnNumber) ? NetworkService.InvestigateAsnAsync(asnNumber) : null;
-            var cryptoTask = indicator.Kind is IndicatorKind.BitcoinAddress or IndicatorKind.EthereumAddress ? CryptoService.LookupAsync(indicator) : null;
-            var emailSecurityTask = indicator.Kind == IndicatorKind.Email && indicator.Host is { } mailDomain ? EmailSecurityService.CheckAsync(mailDomain) : null;
-
-            await Task.WhenAll(new Task?[] { matchesTask, domainTask, exposureTask, cveTask }.OfType<Task>());
-            _matches = [.. await matchesTask, .. await blocklistTask];
+            // The lookups run in ThreatInvestigator, shared with the SentinelGPT playbooks.
+            var snapshot = await Investigator.RunAsync(indicator);
+            _matches = snapshot.Matches;
             _matchesChecked = indicator.Kind != IndicatorKind.Cve;
-            _investigateResult = domainTask is null ? null : await domainTask;
-            _exposureResult = exposureTask is null ? null : await exposureTask;
-            _investigatedCve = cveTask is null ? null : await cveTask;
-            _investigatedExploits = exploitsTask is null ? null : await exploitsTask;
-            _knownFile = knownFileTask is null ? null : await knownFileTask;
-            _knownFileChecked = knownFileTask is not null;
-            // A domain's network is the one hosting its first address.
-            networkTask ??= _investigateResult?.DnsRecords.FirstOrDefault(r => r.RecordType == "A") is { } address
-                ? NetworkService.InvestigateAsync(address.Value)
-                : null;
-            _network = networkTask is null ? null : await networkTask;
-            _activity = activityTask is null ? null : await activityTask;
-            _asn = asnTask is null ? null : await asnTask;
-            _crypto = cryptoTask is null ? null : await cryptoTask;
-            _emailSecurity = emailSecurityTask is null ? null : await emailSecurityTask;
+            _investigateResult = snapshot.Domain;
+            _exposureResult = snapshot.Exposure;
+            _investigatedCve = snapshot.Cve;
+            _investigatedExploits = snapshot.Exploits;
+            _knownFile = snapshot.KnownFile;
+            _knownFileChecked = indicator.IsHash;
+            _network = snapshot.Network;
+            _activity = snapshot.Activity;
+            _asn = snapshot.Asn;
+            _crypto = snapshot.Crypto;
+            _emailSecurity = snapshot.EmailSecurity;
             _currentHost = indicator.Kind is IndicatorKind.Domain or IndicatorKind.Url or IndicatorKind.Email ? indicator.Host : null;
-
-            var snapshot = new ThreatInvestigationSnapshot(_investigateResult, _exposureResult, _investigatedCve, _matches, _network, _investigatedExploits, _knownFile, _activity, _asn, _crypto, null, _emailSecurity);
             var user = await CurrentUserAccessor.GetCurrentUsernameAsync();
             _currentInvestigation = await WorkspaceService.SaveInvestigationAsync(
-                indicator.Value, indicator.Kind, Summarize(indicator, snapshot), snapshot, user);
+                indicator.Value, indicator.Kind, ThreatInvestigationSummary.Summarize(indicator, snapshot), snapshot, user);
             await LoadHistoryAsync();
         }
         catch (Exception ex)
@@ -1900,35 +1887,6 @@
         _knownFileChecked = false;
     }
 
-    private static string Summarize(ClassifiedIndicator indicator, ThreatInvestigationSnapshot snapshot)
-    {
-        var parts = new List<string>();
-        if (snapshot.Matches.Count > 0)
-            parts.Add($"in threat feeds: {string.Join(", ", snapshot.Matches.Select(m => m.Feed).Distinct())}");
-        else if (indicator.Kind != IndicatorKind.Cve)
-            parts.Add("not in threat feeds or blocklists");
-        if (snapshot.Exposure?.SpamhausDrop is not null) parts.Add("on Spamhaus DROP");
-        if (snapshot.Exposure?.IsTorExitNode == true) parts.Add("Tor exit node");
-        if (snapshot.Exposure?.IpExposure is { } ip)
-            parts.Add($"{ip.Ports.Count} open port{(ip.Ports.Count == 1 ? "" : "s")}{(ip.Vulnerabilities.Count > 0 ? $", {ip.Vulnerabilities.Count} known CVEs" : "")}");
-        if (snapshot.Domain?.Registration?.Registrar is { } registrar) parts.Add(registrar);
-        if (snapshot.Network is { Asn: { } asn } network) parts.Add($"AS{asn}{(network.AsHolder is null ? "" : $" {network.AsHolder}")}");
-        if (snapshot.KnownFile is not null) parts.Add("a known file (NSRL)");
-        if (snapshot.Activity?.GreyNoise is { Noise: true } noise) parts.Add($"GreyNoise: scanning, {noise.Classification ?? "unclassified"}");
-        if (snapshot.Activity?.Isc is { Seen: true } isc) parts.Add($"SANS ISC: {isc.Reports ?? 0} reports");
-        if (snapshot.Asn is { } asnInfo) parts.Add($"AS{asnInfo.Asn}{(asnInfo.Holder is null ? "" : $" {asnInfo.Holder}")}");
-        if (snapshot.Crypto is { } cryptoInfo)
-            parts.Add(cryptoInfo.Sanctions.Count > 0 ? $"on the {cryptoInfo.Sanctions[0].List} sanctions list" : $"{cryptoInfo.TransactionCount ?? 0} transactions");
-        if (snapshot.EmailSecurity is { } mailInfo) parts.Add($"mail domain grade {mailInfo.Grade}");
-        if (snapshot.Website?.Observatory is { } siteGrade) parts.Add($"site security grade {siteGrade.Grade}");
-        if (snapshot.Cve is { } cve)
-        {
-            if (cve.CvssScore is { } score) parts.Add($"CVSS {score:0.0}");
-            parts.Add(cve.KnownExploited is null ? "not on KEV" : "exploited in the wild");
-        }
-        if (snapshot.Exploits?.HasPublicExploit == true) parts.Add("public exploit available");
-        return parts.Count == 0 ? "No findings." : char.ToUpperInvariant(parts[0][0]) + string.Join("; ", parts)[1..] + ".";
-    }
 
     private async Task ReopenAsync(ThreatInvestigationView item)
     {
@@ -2025,7 +1983,7 @@
             var snapshot = new ThreatInvestigationSnapshot(_investigateResult, _exposureResult, _investigatedCve, _matches, _network,
                 _investigatedExploits, _knownFile, _activity, _asn, _crypto, _website, _emailSecurity);
             var indicator = ThreatIndicatorClassifier.Classify(_currentInvestigation.Query);
-            if (await WorkspaceService.UpdateInvestigationAsync(_currentInvestigation.Id, Summarize(indicator, snapshot), snapshot) is { } updated)
+            if (await WorkspaceService.UpdateInvestigationAsync(_currentInvestigation.Id, ThreatInvestigationSummary.Summarize(indicator, snapshot), snapshot) is { } updated)
                 _currentInvestigation = updated;
             await LoadHistoryAsync();
         }

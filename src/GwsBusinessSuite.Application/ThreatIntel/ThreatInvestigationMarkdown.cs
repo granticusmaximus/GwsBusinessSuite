@@ -112,6 +112,10 @@ public static class ThreatInvestigationMarkdown
             if (crypto.TransactionCount is { } txs) md.AppendLine($"- Transactions: {txs}");
             if (crypto.Label is not null) md.AppendLine($"- Label: {crypto.Label}");
             foreach (var match in crypto.Sanctions) md.AppendLine($"- **Sanctioned** ({match.List}): {match.Name}{(match.Programme is null ? "" : $", {match.Programme}")}");
+            foreach (var party in crypto.SanctionedCounterparties ?? [])
+                md.AppendLine($"- **{(party.Direction == "sent to" ? "Paid" : "Was paid by")} a sanctioned address** ({party.Match.List}: {party.Match.Name}): {party.Address}, transaction {party.TxUrl}");
+            if (crypto.CounterpartiesChecked > 0 && crypto.SanctionedCounterparties is { Count: 0 })
+                md.AppendLine($"- None of the {crypto.CounterpartiesChecked} addresses in its recent transactions is on a sanctions list.");
             md.AppendLine();
         }
 

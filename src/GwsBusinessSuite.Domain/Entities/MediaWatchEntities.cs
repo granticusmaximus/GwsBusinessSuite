@@ -85,3 +85,17 @@ public sealed class FollowedNewsAuthor : AuditableEntity
     public required string Username { get; set; }
     public required string Name { get; set; }
 }
+
+// A Bluesky post that matched a watched topic's keywords (11-12-26, intelligence unit 19), from the
+// open Jetstream firehose. Kept a week, at most BlueskyWatchRules.MaxPerTopic per topic.
+public sealed class BlueskyPost : AuditableEntity
+{
+    public Guid TopicId { get; set; }
+    // at://did/app.bsky.feed.post/rkey: one row per topic per post.
+    public required string Uri { get; set; }
+    public required string Did { get; set; }
+    public required string Text { get; set; }
+    public string MatchedKeyword { get; set; } = string.Empty;
+    public string Langs { get; set; } = string.Empty;
+    public long PostedAtUnixSeconds { get; set; }
+}

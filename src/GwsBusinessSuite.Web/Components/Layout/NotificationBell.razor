@@ -18,6 +18,9 @@
 @inject GwsBusinessSuite.Infrastructure.Services.SentinelRoutineRunner Routines
 @inject GwsBusinessSuite.Application.Boards.BoardNotificationNotifier BoardNotifier
 @inject GwsBusinessSuite.Application.Intelligence.IntelAlertNotifier IntelNotifier
+@inject GwsBusinessSuite.Application.ThreatIntel.ThreatAlertNotifier ThreatNotifier
+@inject GwsBusinessSuite.Infrastructure.Services.NotificationInboxCollector Collector
+@inject GwsBusinessSuite.Infrastructure.Services.AlertDigestService AlertDigests
 @inject GwsBusinessSuite.Application.Abstractions.ICurrentUserAccessor CurrentUserAccessor
 @inject INotificationInboxStateService InboxStates
 @inject GwsBusinessSuite.Application.AdminPortal.IUserPreferenceService NotificationPreferences
@@ -61,7 +64,7 @@
                         <button type="button" class="notif-bell-mark-all" @onclick="MarkAllReadAsync">Mark all as read</button>
                     }
                     <button type="button" class="notif-bell-back" title="Notification settings" aria-label="Notification settings" aria-expanded="@(_showSettings ? "true" : "false")"
-                            @onclick="() => _showSettings = !_showSettings"><i class="bi bi-gear" aria-hidden="true"></i></button>
+                            @onclick="ToggleSettingsAsync"><i class="bi bi-gear" aria-hidden="true"></i></button>
                 }
             </div>
             @* F-410 (03-12-26): which kinds this person wants, in the bell and as pushes. *@
@@ -69,7 +72,7 @@
             {
                 <div class="notif-bell-settings" role="group" aria-label="Notification settings">
                     <div class="small text-secondary mb-1">Show and push:</div>
-                    @foreach (var kind in GwsBusinessSuite.Infrastructure.Services.NotificationInboxItems.AllKinds.Where(k => _isAdmin || k is not ("docker" or "social")))
+                    @foreach (var kind in GwsBusinessSuite.Infrastructure.Services.NotificationInboxItems.AllKinds.Where(k => _isAdmin || !GwsBusinessSuite.Infrastructure.Services.NotificationInboxItems.AdminKinds.Contains(k)))
                     {
                         <div class="form-check">
                             <input class="form-check-input" type="checkbox" id="@($"notif-kind-{kind}")" checked="@(!_muted.Contains(kind))"
@@ -77,6 +80,25 @@
                             <label class="form-check-label small" for="@($"notif-kind-{kind}")">@KindLabel(kind)</label>
                         </div>
                     }
+                    @* One alert engine (11-12-26): the same, by email. *@
+                    <div class="notif-bell-digest">
+                        <label class="small text-secondary" for="notif-digest-every">Email digest at 07:00:</label>
+                        <select id="notif-digest-every" class="form-select form-select-sm" @bind="_digestEvery">
+                            <option value="off">Off</option>
+                            <option value="daily">Every day</option>
+                            <option value="weekly">Mondays</option>
+                        </select>
+                        <input class="form-control form-control-sm" type="email" placeholder="you@example.com" aria-label="Digest email address"
+                               @bind="_digestTo" @bind:event="oninput" />
+                        <div class="notif-bell-digest-actions">
+                            <button type="button" class="btn btn-sm btn-outline-secondary" disabled="@_digestBusy" @onclick="SaveDigestAsync">Save</button>
+                            <button type="button" class="btn btn-sm btn-outline-secondary" disabled="@(_digestBusy || string.IsNullOrWhiteSpace(_digestTo))" @onclick="SendDigestNowAsync">Send now</button>
+                        </div>
+                        @if (_digestMessage is not null)
+                        {
+                            <div class="small text-secondary" role="status">@_digestMessage</div>
+                        }
+                    </div>
                 </div>
             }
 
@@ -221,19 +243,13 @@
     protected override async Task OnInitializedAsync()
     {
         _isAdmin = AuthState is not null && (await AuthState).User.IsInRole(GwsBusinessSuite.Domain.Entities.AppRoles.Admin);
-        var dockerAlerts = _isAdmin ? (await DockerHealthService.ListAlertsAsync(unreadOnly: false)).Select(ToInboxItem) : [];
-        var socialAlerts = _isAdmin ? (await SocialPublishingService.ListAlertsAsync(unreadOnly: false)).Select(ToInboxItem) : [];
-        var chatAlerts = await LoadChatAlertsAsync();
-        var overwatchAlerts = await LoadOverwatchAlertsAsync();
-        var identityAlerts = await LoadIdentityAlertsAsync();
-        var intelAlerts = _isAdmin ? await LoadIntelAlertsAsync() : [];
-        var worldNewsAlerts = WorldNews.Store.Alerts(_currentUsername).Select(ToInboxItem);
-        var boardAlerts = await LoadBoardAlertsAsync();
-        var accessRequests = await LoadAccessRequestsAsync();
-        var jobAlerts = AgentTurns.FinishedUnwatched(_currentUsername).Select(JobItem);
-        var routineRuns = await Routines.RecentRunsAsync(_currentUsername);
-        _items = dockerAlerts.Concat(socialAlerts).Concat(chatAlerts).Concat(overwatchAlerts).Concat(identityAlerts).Concat(intelAlerts).Concat(worldNewsAlerts).Concat(boardAlerts).Concat(accessRequests).Concat(jobAlerts)
-            .Concat(routineRuns).ToList();
+        try { _currentUsername = await CurrentUserAccessor.GetCurrentUsernameAsync(); }
+        catch (Exception ex) when (ex is InvalidOperationException)
+        {
+            Logger.LogDebug(ex, "The bell couldn't tell who's signed in.");
+        }
+        // One alert engine (11-12-26): every source through the collector the alert digest uses too.
+        _items = await Collector.CollectAsync(_currentUsername, _isAdmin);
         await LoadStatesAsync();
         await LoadMutedAsync();
         Recompute();
@@ -244,6 +260,8 @@
             SocialNotifier.OnAlert += HandleSocialAlert;
             IntelNotifier.OnAlert += HandleIntelAlert;
             IntelNotifier.OnBrief += HandleIntelBrief;
+            ThreatNotifier.OnFinding += HandleThreatFinding;
+            ThreatNotifier.OnCaseHit += HandleCaseHit;
         }
         ChatNotifier.OnMessage += HandleChatMessage;
         OverwatchAreaNotifier.OnAlert += HandleOverwatchAlert;
@@ -330,6 +348,68 @@
     }
 
     private bool _showSettings;
+    private string _digestEvery = GwsBusinessSuite.Application.AdminPortal.AlertDigestFrequencies.Off;
+    private string? _digestTo;
+    private long? _digestSentAt;
+    private bool _digestBusy;
+    private string? _digestMessage;
+
+    private async Task ToggleSettingsAsync()
+    {
+        _showSettings = !_showSettings;
+        if (!_showSettings || string.IsNullOrWhiteSpace(_currentUsername)) return;
+        try
+        {
+            var digest = GwsBusinessSuite.Application.AdminPortal.AlertDigest.Parse(
+                await NotificationPreferences.GetAsync(_currentUsername, GwsBusinessSuite.Application.AdminPortal.UserPreferenceRules.AlertDigest));
+            (_digestEvery, _digestTo, _digestSentAt, _digestMessage) = (digest.Every, digest.To, digest.SentAtUnix, null);
+        }
+        catch (Exception ex) { Logger.LogWarning(ex, "Couldn't load the alert digest setting."); }
+    }
+
+    private GwsBusinessSuite.Application.AdminPortal.AlertDigestSettings DigestSettings() => new(_digestEvery, _digestTo?.Trim(), _digestSentAt);
+
+    private async Task SaveDigestAsync()
+    {
+        var settings = DigestSettings();
+        if (settings.Every != GwsBusinessSuite.Application.AdminPortal.AlertDigestFrequencies.Off && !System.Net.Mail.MailAddress.TryCreate(settings.To, out _))
+        {
+            _digestMessage = "Enter the email address the digest goes to.";
+            return;
+        }
+        _digestBusy = true;
+        try
+        {
+            await NotificationPreferences.SetAsync(_currentUsername, GwsBusinessSuite.Application.AdminPortal.UserPreferenceRules.AlertDigest,
+                GwsBusinessSuite.Application.AdminPortal.AlertDigest.Serialize(settings));
+            _digestMessage = settings.Every == GwsBusinessSuite.Application.AdminPortal.AlertDigestFrequencies.Off ? "Digest off." : "Saved.";
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "Couldn't save the alert digest setting.");
+            _digestMessage = "Couldn't save that.";
+        }
+        finally { _digestBusy = false; }
+    }
+
+    private async Task SendDigestNowAsync()
+    {
+        _digestBusy = true;
+        try
+        {
+            var result = await AlertDigests.SendAsync(_currentUsername, DigestSettings() with { Every = GwsBusinessSuite.Application.AdminPortal.AlertDigestFrequencies.Daily });
+            _digestMessage = result.Message;
+            var saved = GwsBusinessSuite.Application.AdminPortal.AlertDigest.Parse(
+                await NotificationPreferences.GetAsync(_currentUsername, GwsBusinessSuite.Application.AdminPortal.UserPreferenceRules.AlertDigest));
+            _digestSentAt = saved.SentAtUnix;
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "Sending the alert digest failed.");
+            _digestMessage = "The digest couldn't be sent.";
+        }
+        finally { _digestBusy = false; }
+    }
     private HashSet<string> _muted = new(StringComparer.Ordinal);
 
     private async Task LoadMutedAsync()
@@ -380,55 +460,8 @@
         });
     }
 
-    // Overwatch watched-area alerts (per admin). LoadChatAlertsAsync has already set _currentUsername.
-    private async Task<List<InboxItem>> LoadOverwatchAlertsAsync()
-    {
-        try
-        {
-            if (string.IsNullOrWhiteSpace(_currentUsername)) return [];
-            return (await OverwatchAreaService.ListAlertsAsync(_currentUsername)).Select(ToInboxItem).ToList();
-        }
-        catch (Exception ex)
-        {
-            Logger.LogDebug(ex, "Couldn't load Overwatch area alerts for the bell.");
-            return [];
-        }
-    }
 
-    // Identity watch finds (05-12-26), per person. Through its own scope: the bell shares the page's DbContext.
-    private async Task<List<InboxItem>> LoadIdentityAlertsAsync()
-    {
-        try
-        {
-            if (string.IsNullOrWhiteSpace(_currentUsername)) return [];
-            await using var scope = ScopeFactory.CreateAsyncScope();
-            var identities = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetRequiredService<GwsBusinessSuite.Application.ThreatIntel.IIdentityExposureService>(scope.ServiceProvider);
-            return (await identities.ListUnreadHitsAsync(_currentUsername)).Select(GwsBusinessSuite.Infrastructure.Services.NotificationInboxItems.From).ToList();
-        }
-        catch (Exception ex)
-        {
-            Logger.LogDebug(ex, "Couldn't load identity watch alerts for the bell.");
-            return [];
-        }
-    }
 
-    // Intelligence tripwire alerts (11-12-26), per person, Admin only like the page. Own scope, as above.
-    private async Task<List<InboxItem>> LoadIntelAlertsAsync()
-    {
-        try
-        {
-            if (string.IsNullOrWhiteSpace(_currentUsername)) return [];
-            List<InboxItem> items = [];
-            await WithIntelAsync(async service => items = (await service.AlertsAsync(_currentUsername, unreadOnly: true, limit: 50))
-                .Select(GwsBusinessSuite.Infrastructure.Services.NotificationInboxItems.From).ToList());
-            return items;
-        }
-        catch (Exception ex)
-        {
-            Logger.LogDebug(ex, "Couldn't load intelligence alerts for the bell.");
-            return [];
-        }
-    }
 
     private async Task WithIntelAsync(Func<GwsBusinessSuite.Application.Intelligence.IIntelWatchService, Task> action)
     {
@@ -444,6 +477,20 @@
     private void HandleIntelBrief(string username, GwsBusinessSuite.Application.Intelligence.IntelBriefView brief)
     {
         if (string.Equals(username, _currentUsername, StringComparison.OrdinalIgnoreCase)) AddItem(GwsBusinessSuite.Infrastructure.Services.NotificationInboxItems.From(brief));
+    }
+
+    private async Task WithMonitorAsync(Func<GwsBusinessSuite.Application.ThreatIntel.IThreatMonitorService, Task> action)
+    {
+        await using var scope = ScopeFactory.CreateAsyncScope();
+        await action(Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetRequiredService<GwsBusinessSuite.Application.ThreatIntel.IThreatMonitorService>(scope.ServiceProvider));
+    }
+
+    private void HandleThreatFinding(GwsBusinessSuite.Application.ThreatIntel.ThreatFindingView finding) =>
+        AddItem(GwsBusinessSuite.Infrastructure.Services.NotificationInboxItems.From(finding));
+
+    private void HandleCaseHit(string owner, GwsBusinessSuite.Application.ThreatIntel.CaseIndicatorHit hit)
+    {
+        if (string.Equals(owner, _currentUsername, StringComparison.OrdinalIgnoreCase)) AddItem(GwsBusinessSuite.Infrastructure.Services.NotificationInboxItems.From(hit));
     }
 
     private async Task WithIdentitiesAsync(Func<GwsBusinessSuite.Application.ThreatIntel.IIdentityExposureService, Task> action)
@@ -474,27 +521,6 @@
 
     private static InboxItem ToInboxItem(SocialPostAlertView alert) => GwsBusinessSuite.Infrastructure.Services.NotificationInboxItems.From(alert);
 
-    // Community messages: one entry per conversation with unread messages (opening the
-    // conversation is what marks it read).
-    private async Task<List<InboxItem>> LoadChatAlertsAsync()
-    {
-        try
-        {
-            _currentUsername = await CurrentUserAccessor.GetCurrentUsernameAsync();
-            if (string.IsNullOrWhiteSpace(_currentUsername)) return [];
-            return (await ChatService.ListThreadsForUserAsync(_currentUsername))
-                .Where(t => t.UnreadCount > 0)
-                .Select(t => new InboxItem("chat", t.ThreadId, t.Title,
-                    $"{t.UnreadCount} unread · {t.LastMessagePreview}", false, t.LastMessageAt ?? DateTimeOffset.UtcNow,
-                    $"/admin/community/messages/{t.ThreadId}"))
-                .ToList();
-        }
-        catch (Exception ex)
-        {
-            Logger.LogDebug(ex, "Couldn't load unread chat messages for the bell.");
-            return [];
-        }
-    }
 
     private void HandleChatMessage(GwsBusinessSuite.Application.Community.ChatMessageNotice notice)
     {
@@ -553,7 +579,10 @@
         else if (item.Kind == "board") await BoardNotifications.MarkReadAsync(_currentUsername, item.Id);
         else if (item.Kind == "identity") await WithIdentitiesAsync(service => service.MarkHitReadAsync(_currentUsername, item.Id));
         else if (item.Kind == "intel") await WithIntelAsync(service => service.MarkAlertReadAsync(_currentUsername, item.Id));
-        else await SocialPublishingService.MarkAlertReadAsync(item.Id);
+        else if (item.Kind == "exposure") await WithMonitorAsync(service => service.AcknowledgeFindingAsync(item.Id, _currentUsername));
+        // A case watch hit has no read flag of its own: read is done.
+        else if (item.Kind == "case") { await InboxStates.MarkDoneAsync(_currentUsername, item.Kind, item.Id); await LoadStatesAsync(); }
+        else if (item.Kind == "social") await SocialPublishingService.MarkAlertReadAsync(item.Id);
         ReplaceItem(item with { IsRead = true });
     }
 
@@ -632,6 +661,15 @@
             await OverwatchAreaService.MarkAllAlertsReadAsync(_currentUsername);
             await BoardNotifications.MarkAllReadAsync(_currentUsername);
             await WithIdentitiesAsync(service => service.MarkAllHitsReadAsync(_currentUsername));
+            if (_isAdmin)
+            {
+                await WithIntelAsync(service => service.MarkAllReadAsync(_currentUsername));
+                foreach (var finding in _items.Where(a => a.Kind == "exposure" && !a.IsRead).ToList())
+                    await WithMonitorAsync(service => service.AcknowledgeFindingAsync(finding.Id, _currentUsername));
+                foreach (var hit in _items.Where(a => a.Kind == "case" && !a.IsRead).ToList())
+                    await InboxStates.MarkDoneAsync(_currentUsername, hit.Kind, hit.Id);
+                await LoadStatesAsync();
+            }
             foreach (var alert in _items.Where(a => a.Kind == "world-news" && !a.IsRead)) WorldNews.Store.MarkAlertRead(_currentUsername, alert.Id);
             foreach (var chat in _items.Where(a => a.Kind == "chat" && !a.IsRead))
             {
@@ -672,6 +710,8 @@
         SocialNotifier.OnAlert -= HandleSocialAlert;
         IntelNotifier.OnAlert -= HandleIntelAlert;
         IntelNotifier.OnBrief -= HandleIntelBrief;
+        ThreatNotifier.OnFinding -= HandleThreatFinding;
+        ThreatNotifier.OnCaseHit -= HandleCaseHit;
         ChatNotifier.OnMessage -= HandleChatMessage;
         OverwatchAreaNotifier.OnAlert -= HandleOverwatchAlert;
         BoardNotifier.OnNotified -= HandleBoardNotified;

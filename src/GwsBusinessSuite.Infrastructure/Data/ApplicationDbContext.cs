@@ -121,6 +121,7 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
     public DbSet<NewsCollectionItem> NewsCollectionItems => Set<NewsCollectionItem>();
     public DbSet<FollowedNewsAuthor> FollowedNewsAuthors => Set<FollowedNewsAuthor>();
     public DbSet<NewsTrendDay> NewsTrendDays => Set<NewsTrendDay>();
+    public DbSet<BlueskyPost> BlueskyPosts => Set<BlueskyPost>();
     public DbSet<CivicWatchSettings> CivicWatchSettings => Set<CivicWatchSettings>();
     public DbSet<WatchedBill> WatchedBills => Set<WatchedBill>();
     public DbSet<CivicItemSighting> CivicItemSightings => Set<CivicItemSighting>();
@@ -506,6 +507,8 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
             .HasForeignKey(x => x.SavedNewsArticleId).OnDelete(DeleteBehavior.Cascade);
         modelBuilder.Entity<FollowedNewsAuthor>().HasIndex(x => new { x.Username, x.Name }).IsUnique();
         modelBuilder.Entity<NewsTrendDay>().HasIndex(x => new { x.TopicKey, x.Day }).IsUnique();
+        modelBuilder.Entity<BlueskyPost>().HasIndex(x => new { x.TopicId, x.Uri }).IsUnique();
+        modelBuilder.Entity<BlueskyPost>().HasIndex(x => new { x.TopicId, x.PostedAtUnixSeconds });
         modelBuilder.Entity<WatchedBill>().HasIndex(x => new { x.Jurisdiction, x.BillType, x.Number, x.Congress }).IsUnique();
         modelBuilder.Entity<CivicItemSighting>().HasIndex(x => x.ItemKey).IsUnique();
         modelBuilder.Entity<CivicMeetingDocument>().HasIndex(x => x.Url).IsUnique();

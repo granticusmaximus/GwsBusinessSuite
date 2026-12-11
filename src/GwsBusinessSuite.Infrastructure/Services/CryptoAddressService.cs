@@ -32,6 +32,21 @@ public sealed class CryptoAddressService(
             var (balance, received, txs) = json is null ? (null, null, null) : ParseMempool(json);
             info = new CryptoAddressInfo("Bitcoin", indicator.Value, balance, "BTC", received, txs, null,
                 $"https://mempool.space/address/{indicator.Value}", [], errors);
+            if (json is not null && txs > 0)
+            {
+                var history = await SafeAsync(() => GetAsync($"https://mempool.space/api/address/{indicator.Value}/txs", cancellationToken), "mempool.space", errors);
+                if (history is not null)
+                {
+                    var counterparties = ParseCounterparties(history, indicator.Value);
+                    var listed = new List<CryptoCounterparty>();
+                    foreach (var (address, direction, txId) in counterparties)
+                    {
+                        var matches = await SafeAsync(() => sanctions.FindAddressAsync(address, cancellationToken), "Sanctions lists", errors);
+                        if (matches is { Count: > 0 }) listed.Add(new CryptoCounterparty(address, direction, txId, matches[0]));
+                    }
+                    info = info with { SanctionedCounterparties = listed, CounterpartiesChecked = counterparties.Select(c => c.Address).Distinct().Count() };
+                }
+            }
         }
         else if (indicator.Kind == IndicatorKind.EthereumAddress)
         {
@@ -80,6 +95,33 @@ public sealed class CryptoAddressService(
         var funded = L("funded_txo_sum");
         return ((funded - L("spent_txo_sum")) / 100_000_000m, funded / 100_000_000m,
             stats.TryGetProperty("tx_count", out var t) && t.TryGetInt32(out var tx) ? tx : null);
+    }
+
+    // Every other address in the address's recent transactions, once per address and direction:
+    // inputs of a transaction this address paid into are "received from"; outputs of one it spent
+    // from are "sent to".
+    internal static IReadOnlyList<(string Address, string Direction, string TxId)> ParseCounterparties(string json, string self)
+    {
+        using var doc = JsonDocument.Parse(json);
+        if (doc.RootElement.ValueKind != JsonValueKind.Array) return [];
+        var seen = new HashSet<(string, string)>();
+        var result = new List<(string, string, string)>();
+        static string? Address(JsonElement e) => e.TryGetProperty("scriptpubkey_address", out var a) && a.ValueKind == JsonValueKind.String ? a.GetString() : null;
+        foreach (var tx in doc.RootElement.EnumerateArray())
+        {
+            var txId = tx.TryGetProperty("txid", out var id) ? id.GetString() ?? "" : "";
+            var inputs = tx.TryGetProperty("vin", out var vin) && vin.ValueKind == JsonValueKind.Array
+                ? vin.EnumerateArray().Select(i => i.TryGetProperty("prevout", out var p) && p.ValueKind == JsonValueKind.Object ? Address(p) : null).OfType<string>().ToList()
+                : [];
+            var outputs = tx.TryGetProperty("vout", out var vout) && vout.ValueKind == JsonValueKind.Array
+                ? vout.EnumerateArray().Select(Address).OfType<string>().ToList()
+                : [];
+            var spent = inputs.Contains(self, StringComparer.Ordinal);
+            var (others, direction) = spent ? (outputs, "sent to") : (inputs, "received from");
+            foreach (var other in others.Where(a => !string.Equals(a, self, StringComparison.Ordinal)))
+                if (seen.Add((other, direction))) result.Add((other, direction, txId));
+        }
+        return result;
     }
 
     internal static (decimal? Balance, string? Label) ParseBlockscoutAddress(string json)

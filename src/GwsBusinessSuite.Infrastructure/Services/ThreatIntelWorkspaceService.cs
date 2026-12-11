@@ -1,13 +1,18 @@
 using System.Text.Json;
 using GwsBusinessSuite.Application.Abstractions;
+using GwsBusinessSuite.Application.Intelligence;
 using GwsBusinessSuite.Application.ThreatIntel;
 using GwsBusinessSuite.Application.Wiki;
 using GwsBusinessSuite.Domain.Entities;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace GwsBusinessSuite.Infrastructure.Services;
 
-public sealed class ThreatIntelWorkspaceService(IAppDbContext dbContext, IWikiService wikiService, TimeProvider timeProvider)
+public sealed class ThreatIntelWorkspaceService(IAppDbContext dbContext, IWikiService wikiService, TimeProvider timeProvider,
+    IIntelGraphService? graph = null,
+    ILogger<ThreatIntelWorkspaceService>? logger = null)
     : IThreatIntelWorkspaceService
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
@@ -28,8 +33,30 @@ public sealed class ThreatIntelWorkspaceService(IAppDbContext dbContext, IWikiSe
         dbContext.ThreatInvestigations.Add(entity);
         await dbContext.SaveChangesAsync(cancellationToken);
         await PruneAsync(cancellationToken);
+        await RecordInGraphAsync(entity, kind, snapshot, username, cancellationToken);
         return ToView(entity);
     }
+
+    // G1 adapter (11-12-26): the lookup goes into the searcher's own graph, so their tripwires and
+    // views see it. The lookup is saved whatever the graph does.
+    private async Task RecordInGraphAsync(ThreatInvestigation entity, IndicatorKind kind, ThreatInvestigationSnapshot snapshot, string username, CancellationToken ct)
+    {
+        if (graph is null || string.IsNullOrWhiteSpace(username)) return;
+        var batch = IntelGraphAdapters.FromInvestigation(new ClassifiedIndicator(kind, entity.Query, HostOf(kind, entity.Query)), snapshot);
+        if (batch.IsEmpty) return;
+        try
+        {
+            await graph.RecordAsync(username, new IntelReadInput("Threat lookups", $"/admin/threat-intel?investigation={entity.Id}",
+                entity.ResultJson, entity.CreatedAt), batch.Entities, batch.Facts, ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            (logger ?? NullLogger<ThreatIntelWorkspaceService>.Instance).LogWarning(ex, "A threat lookup couldn't be added to the intelligence graph.");
+        }
+    }
+
+    private static string? HostOf(IndicatorKind kind, string value) =>
+        kind is IndicatorKind.Domain or IndicatorKind.Url or IndicatorKind.Email ? ThreatIndicatorClassifier.Classify(value).Host : null;
 
     public async Task<IReadOnlyList<ThreatInvestigationView>> ListInvestigationsAsync(int take = 25, CancellationToken cancellationToken = default)
     {

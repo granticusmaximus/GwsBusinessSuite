@@ -1824,6 +1824,61 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                     b.ToTable("BillingSettings");
                 });
 
+            modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.BlueskyPost", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CreatedBy")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Did")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Langs")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("MatchedKeyword")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<long>("PostedAtUnixSeconds")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Text")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("TopicId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Uri")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TopicId", "PostedAtUnixSeconds");
+
+                    b.HasIndex("TopicId", "Uri")
+                        .IsUnique();
+
+                    b.ToTable("BlueskyPosts");
+                });
+
             modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.BoardCardLink", b =>
                 {
                     b.Property<Guid>("Id")
@@ -11483,6 +11538,9 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
 
                     b.Property<string>("UpdatedBy")
                         .HasColumnType("TEXT");
+
+                    b.Property<bool>("WatchBluesky")
+                        .HasColumnType("INTEGER");
 
                     b.HasKey("Id");
 

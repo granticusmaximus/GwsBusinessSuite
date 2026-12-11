@@ -41,6 +41,7 @@ public static class MediaWatchPanels
     public const string Saved = "saved";
     public const string Trends = "trends";
     public const string Web = "web";
+    public const string Bluesky = "bluesky";
     public const string Settings = "settings";
 
     public static readonly IReadOnlyList<(string Key, string Label, string Icon)> All =
@@ -49,6 +50,7 @@ public static class MediaWatchPanels
         (Topics, "Topics", "bi-bookmark-star"),
         (Saved, "Reading queue", "bi-bookmark-fill"),
         (Trends, "Trends", "bi-graph-up"),
+        (Bluesky, "Bluesky", "bi-broadcast"),
         (Web, "Web search", "bi-search"),
         (Settings, "Digest & settings", "bi-envelope-paper")
     ];

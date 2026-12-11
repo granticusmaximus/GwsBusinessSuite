@@ -34,7 +34,8 @@ public sealed record WatchedTopicSummary(
     int UnreadCount,
     string TopicType,
     string TrustedFeedUrls,
-    string? LastRefreshIssue = null);
+    string? LastRefreshIssue = null,
+    bool WatchBluesky = false);
 
 public sealed record NewsItemDto(
     Guid Id,

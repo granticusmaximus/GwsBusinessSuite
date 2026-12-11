@@ -20,6 +20,20 @@ public interface ISanctionsService
     // ship's permanent hull number (11-12-26, intelligence unit 17). An IMO match names the ship
     // itself; a name match is only a lead, since names repeat and get changed.
     Task<IReadOnlyDictionary<long, SanctionsMatch>> ListedVesselImosAsync(CancellationToken cancellationToken = default);
+
+    // Listed aircraft by Mode S transponder code (upper-case hex, SanctionedAircraft.ModeSKey).
+    Task<IReadOnlyDictionary<string, SanctionsMatch>> ListedAircraftAsync(CancellationToken cancellationToken = default);
+}
+
+// Sanctioned aircraft (11-12-26): OFAC records an aircraft's Mode S transponder code, the same
+// 24-bit address (ICAO24 hex) a flight feed carries, so a live plane is matched on the airframe.
+public static class SanctionedAircraft
+{
+    public static string? ModeSKey(string? hex)
+    {
+        var value = hex?.Trim().ToUpperInvariant();
+        return value is { Length: 6 } && value.All(Uri.IsHexDigit) ? value : null;
+    }
 }
 
 public sealed record SanctionsMatch(string List, string Name, string? Type, string? Programme, string? Reference, string Url, bool ExactName);

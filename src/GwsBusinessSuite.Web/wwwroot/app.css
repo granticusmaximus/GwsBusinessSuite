@@ -7989,3 +7989,8 @@ html[style*="--sentinel-sidebar-width"] .sentinel-layout.has-context-sidebar.is-
     }
     .gws-content-sentinel-window .sentinel-context-sidebar.is-collapsed { position: relative; }
 }
+
+/* Alert digest in the bell's settings (one alert engine, 11-12-26) */
+.notif-bell-digest { display: grid; gap: .35rem; margin-top: .5rem; padding-top: .5rem; border-top: 1px solid var(--gws-panel-border); }
+.notif-bell-digest-actions { display: flex; gap: .4rem; flex-wrap: wrap; }
+.notif-bell-digest-actions .btn { white-space: nowrap; }

@@ -2734,6 +2734,8 @@ public sealed class WatchedTopic : AuditableEntity
     // Why the last refresh of this topic fell short (a feed failed, or the AI takes timed out),
     // shown on the page instead of failing silently. Null when the last refresh was clean.
     public string? LastRefreshIssue { get; set; }
+    // Also watch Bluesky's open firehose for these keywords (11-12-26, intelligence unit 19).
+    public bool WatchBluesky { get; set; }
 }
 
 public sealed class NewsItem : AuditableEntity

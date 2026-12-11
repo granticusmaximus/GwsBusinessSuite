@@ -361,10 +361,16 @@ public sealed class ThreatExposureTests
             new("CVE-2026-2222", "Ivanti", "Connect Secure", "Other vendor", "", "Patch.", DateOnly.FromDateTime(fixture.Now.UtcDateTime), null, false),
         ];
 
+        var raised = new List<ThreatFindingView>();
+        fixture.Alerts.OnFinding += raised.Add;
         await fixture.Service.RunChecksAsync(ThreatCheckScope.Stack);
 
         var findings = await fixture.Service.ListFindingsAsync();
         findings.Should().ContainSingle();
+        // One alert engine (unit 18): a new critical finding reaches the bell and admins' phones, once.
+        raised.Should().ContainSingle(f => f.Title.Contains("CVE-2026-1111"));
+        await fixture.Service.RunChecksAsync(ThreatCheckScope.Stack);
+        raised.Should().ContainSingle("a finding that's still open isn't raised again");
         findings[0].Title.Should().Contain("CVE-2026-1111");
         findings[0].Severity.Should().Be(ThreatFindingSeverities.Critical, "it's used by ransomware");
         (await fixture.Service.ListStackAsync()).Single().OpenFindings.Should().Be(1);
@@ -474,6 +480,7 @@ public sealed class ThreatExposureTests
         public IReadOnlyList<string> Hostnames { get; set; } = [];
         public IReadOnlyList<int> Origins { get; set; } = [15169];
         public IReadOnlyList<KnownExploitedVulnerability> Kev { get; set; } = [];
+        public ThreatAlertNotifier Alerts { get; } = new();
 
         public static async Task<MonitorFixture> CreateAsync()
         {
@@ -497,7 +504,8 @@ public sealed class ThreatExposureTests
                 TimeProvider.System,
                 NullLogger<ThreatMonitorService>.Instance,
                 null,
-                new StubNetwork(fixture)) { NvdRequestSpacing = TimeSpan.Zero };
+                new StubNetwork(fixture),
+                fixture.Alerts) { NvdRequestSpacing = TimeSpan.Zero };
             return fixture;
         }
 

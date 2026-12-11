@@ -445,6 +445,8 @@ public static class NativeShapes
             "setCameraPins" => new("camera.fill", MarkerTone.Green),
             "setCameraAlertHighlights" => new("camera.badge.ellipsis", MarkerTone.Red, true),
             "setAircraft" when !string.IsNullOrWhiteSpace(Text(item, "emergency")) => new("airplane.circle.fill", MarkerTone.Red, true),
+            // An airframe whose Mode S code a sanctions list records (11-12-26).
+            "setAircraft" when !string.IsNullOrWhiteSpace(Text(item, "sanctioned")) => new("exclamationmark.octagon.fill", MarkerTone.Red, true),
             // A ship whose name matches a sanctioned vessel (04-12-26).
             "setShips" when !string.IsNullOrWhiteSpace(Text(item, "sanctioned")) => new("exclamationmark.octagon.fill", MarkerTone.Red, true),
             // A ship that went silent under way (11-12-26).

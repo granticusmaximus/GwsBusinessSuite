@@ -1,0 +1,104 @@
+@using GwsBusinessSuite.Application.NewsIntelligence
+@inject IBlueskyWatchService BlueskyWatch
+@inject ILogger<MediaWatchBluesky> Logger
+
+@* Bluesky keyword watch (11-12-26, intelligence unit 19): posts from Bluesky's open firehose that hold a
+   watched topic's keywords. A topic joins by ticking "Also watch Bluesky" in its settings. *@
+<section class="mw-bluesky" aria-label="Bluesky keyword watch">
+    <div class="mw-bluesky-head">
+        <div class="mw-bluesky-status small" role="status">
+            @{ var status = BlueskyWatch.Status; }
+            @if (Watched.Count == 0)
+            {
+                <span>No topic is watching Bluesky yet. Edit a topic under Topics and tick “Also watch Bluesky for these keywords”.</span>
+            }
+            else
+            {
+                <span class="mw-bluesky-dot @(status.Connected ? "is-live" : "")" aria-hidden="true"></span>
+                <span>@(status.Connected ? "Listening to Bluesky" : "Connecting to Bluesky…") · @Watched.Count topic@(Watched.Count == 1 ? "" : "s") · @status.Seen.ToString("N0", System.Globalization.CultureInfo.InvariantCulture) posts read, @status.Matched.ToString("N0", System.Globalization.CultureInfo.InvariantCulture) kept since the server started</span>
+                @if (status.LastError is { } error)
+                {
+                    <span class="text-warning-emphasis">@error</span>
+                }
+            }
+        </div>
+        <button type="button" class="btn btn-sm btn-outline-secondary" disabled="@_loading" @onclick="LoadAsync">
+            <i class="bi bi-arrow-clockwise" aria-hidden="true"></i> Refresh
+        </button>
+    </div>
+
+    @if (Watched.Count > 0)
+    {
+        <div class="mw-bluesky-chips" role="group" aria-label="Filter by topic">
+            <button type="button" class="btn btn-sm @(_topicId is null ? "btn-primary" : "btn-outline-secondary")" @onclick="() => FilterAsync(null)">All</button>
+            @foreach (var topic in Watched)
+            {
+                <button type="button" class="btn btn-sm @(_topicId == topic.Id ? "btn-primary" : "btn-outline-secondary")" @onclick="() => FilterAsync(topic.Id)">
+                    <span class="gws-topic-dot me-1" style="background:@topic.ColorHex"></span>@topic.Name
+                </button>
+            }
+        </div>
+    }
+
+    @if (_loading)
+    {
+        <LoadingIndicator Message="Loading Bluesky posts…" />
+    }
+    else if (_error is not null)
+    {
+        <p class="text-danger small">@_error</p>
+    }
+    else if (_posts.Count == 0 && Watched.Count > 0)
+    {
+        <p class="text-secondary small">Nothing has matched yet. Posts appear here within seconds of being written; a week is kept.</p>
+    }
+    else
+    {
+        <ul class="mw-bluesky-list">
+            @foreach (var post in _posts)
+            {
+                <li class="mw-bluesky-post">
+                    <div class="mw-bluesky-meta small">
+                        <span class="gws-topic-dot" style="background:@post.TopicColor" aria-hidden="true"></span>
+                        <span>@post.TopicName</span>
+                        <span class="badge text-bg-light" title="Matched keyword">@post.MatchedKeyword</span>
+                        <span class="text-secondary">@post.PostedAt.ToLocalTime().ToString("dd-MM-yy HH:mm")</span>
+                        <a class="ms-auto" href="@post.WebUrl" target="_blank" rel="noopener noreferrer">Open on Bluesky <i class="bi bi-box-arrow-up-right" aria-hidden="true"></i></a>
+                    </div>
+                    <p class="mw-bluesky-text">@post.Text</p>
+                </li>
+            }
+        </ul>
+    }
+</section>
+
+@code {
+    [Parameter] public IReadOnlyList<WatchedTopicSummary> Topics { get; set; } = [];
+
+    private List<WatchedTopicSummary> Watched => Topics.Where(t => t.WatchBluesky).ToList();
+    private IReadOnlyList<BlueskyPostView> _posts = [];
+    private Guid? _topicId;
+    private bool _loading;
+    private string? _error;
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private Task FilterAsync(Guid? topicId)
+    {
+        _topicId = topicId;
+        return LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        _error = null;
+        try { _posts = await BlueskyWatch.ListAsync(_topicId, 150); }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "Loading Bluesky posts failed.");
+            _error = "Couldn't load the Bluesky posts.";
+        }
+        finally { _loading = false; }
+    }
+}

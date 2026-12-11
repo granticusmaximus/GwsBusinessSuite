@@ -1,0 +1,12 @@
+.mw-bluesky { display: grid; gap: .75rem; }
+.mw-bluesky-head { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; justify-content: space-between; }
+.mw-bluesky-head .btn { white-space: nowrap; }
+.mw-bluesky-status { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; min-width: 0; }
+.mw-bluesky-dot { width: .55rem; height: .55rem; border-radius: 50%; background: var(--bs-secondary-color); flex: none; }
+.mw-bluesky-dot.is-live { background: var(--bs-success); }
+.mw-bluesky-chips { display: flex; flex-wrap: wrap; gap: .35rem; }
+.mw-bluesky-list { list-style: none; margin: 0; padding: 0; display: grid; gap: .5rem; }
+.mw-bluesky-post { padding: .6rem .75rem; border-radius: var(--gws-radius-sm); background: var(--gws-neu-surface); box-shadow: var(--gws-neu-raised-shadow-sm); min-width: 0; }
+.mw-bluesky-meta { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; }
+.mw-bluesky-meta a { white-space: nowrap; }
+.mw-bluesky-text { margin: .35rem 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }

@@ -20,6 +20,8 @@ public sealed class ThreatMonitorBackgroundService(
     public static readonly TimeSpan AssetInterval = TimeSpan.FromHours(12);
     public static readonly TimeSpan StackInterval = TimeSpan.FromHours(24);
     public static readonly TimeSpan DependencyInterval = TimeSpan.FromHours(24);
+    public static readonly TimeSpan CaseWatchInterval = TimeSpan.FromHours(24);
+    private DateTimeOffset? _lastCaseWatch;
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -66,6 +68,14 @@ public sealed class ThreatMonitorBackgroundService(
         // The paste watch alone runs every 15 minutes; it's logged only when it finds something.
         if (scopeToRun != ThreatCheckScope.Pastes || result.NewFindings > 0)
             logger.LogInformation("Threat monitor ran {Scope}: {New} new, {Resolved} resolved finding(s).", scopeToRun, result.NewFindings, result.ResolvedFindings);
+
+        // The case indicator watch (unit 18): open cases' indicators against the feeds, daily.
+        if (_lastCaseWatch is null || now - _lastCaseWatch >= CaseWatchInterval)
+        {
+            _lastCaseWatch = now;
+            var hits = await scope.ServiceProvider.GetRequiredService<ICaseIndicatorWatch>().RunAsync(ct);
+            if (hits > 0) logger.LogInformation("Case watch: {Count} case indicator(s) newly on a threat feed.", hits);
+        }
 
         if (DigestDue(settings.DigestEnabled, settings.DigestHourLocal, settings.LastDigestSentAt, now.ToLocalTime()))
         {
