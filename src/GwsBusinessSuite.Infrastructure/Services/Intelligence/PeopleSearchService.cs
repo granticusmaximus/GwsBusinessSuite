@@ -21,7 +21,7 @@ namespace GwsBusinessSuite.Infrastructure.Services.Intelligence;
 // contacts that some of these carry are never kept or shown. Every search is logged with its
 // purpose before it runs; every source answer is recorded in the searcher's graph with a
 // SHA-256 of what came back.
-public sealed class PeopleSearchService(
+public sealed partial class PeopleSearchService(
     HttpClient http,
     IIntelGraphService graph,
     ISanctionsService sanctions,
@@ -48,7 +48,8 @@ public sealed class PeopleSearchService(
     internal sealed record Found(string Source, string? Url, string Content, IReadOnlyList<Hit> Hits, string? Note = null);
 
     internal sealed record Hit(string Name, string? Role, string? Organisation, string? Country, int? BirthYear, string Url,
-        string? Detail, DateTimeOffset? Date, string? SourceKey, string Kind = IntelEntityKinds.Person, int? Died = null);
+        string? Detail, DateTimeOffset? Date, string? SourceKey, string Kind = IntelEntityKinds.Person, int? Died = null,
+        IReadOnlyList<PersonPost>? Posts = null);
 
     public async Task<PeopleSearchResult> SearchAsync(PeopleSearchRequest request, string owner, CancellationToken cancellationToken = default)
     {
@@ -115,6 +116,11 @@ public sealed class PeopleSearchService(
             tasks.Add(Safe(PeopleSourceNames.Edgar, () => EdgarAsync(query, cancellationToken)));
             tasks.Add(Safe(PeopleSourceNames.Lobbyists, () => LobbyistsAsync(query, cancellationToken)));
             tasks.Add(Safe(PeopleSourceNames.ForeignAgents, () => ForeignAgentsAsync(query, cancellationToken)));
+            tasks.Add(Safe(PeopleSourceNames.FbiWanted, () => WantedAsync(query, cancellationToken)));
+            tasks.Add(Safe(PeopleSourceNames.OpenAlex, () => OpenAlexAsync(query, cancellationToken)));
+            tasks.Add(Safe(PeopleSourceNames.UkParliament, () => UkParliamentAsync(query, cancellationToken)));
+            tasks.Add(Safe(PeopleSourceNames.UsCongress, () => UsCongressAsync(query, cancellationToken)));
+            tasks.Add(Safe(PeopleSourceNames.OffshoreLeaks, () => OffshoreLeaksAsync(query, cancellationToken)));
         }
         if (!string.IsNullOrWhiteSpace(request.Organisation))
             tasks.Add(Safe(PeopleSourceNames.Gleif, () => OrganisationAsync(request.Organisation.Trim(), cancellationToken)));
@@ -337,12 +343,23 @@ public sealed class PeopleSearchService(
                 entities.Add(new IntelEntityInput(orgKey, answer.Source == "Sanctions lists" ? IntelEntityKinds.List : IntelEntityKinds.Organisation, organisation));
                 facts.Add(new IntelFactInput(key, answer.Source == "Sanctions lists" ? "listed_on" : "connected_to", orgKey, hit.Role, ValidFrom: hit.Date));
             }
+            var p = 0;
+            foreach (var post in hit.Posts ?? [])
+            {
+                var postKey = key + "p" + (p++).ToString(CultureInfo.InvariantCulture);
+                entities.Add(new IntelEntityInput(postKey, IntelEntityKinds.Organisation, post.Title));
+                facts.Add(new IntelFactInput(key, post.Kind == PersonPost.Office ? "held_office" : "employed_by", postKey, post.Years is { Length: > 0 } y ? y : null,
+                    ValidFrom: StartOfYear(post.From), ValidTo: StartOfYear(post.To)));
+            }
         }
         var recorded = await graph.RecordAsync(owner, new IntelReadInput(answer.Source, answer.Url, answer.Content, time.GetUtcNow()), entities, facts, ct);
         return hits.Select((hit, i) => new PersonRecord(recorded.Entities["h" + i.ToString(CultureInfo.InvariantCulture)], answer.Source, hit.Name,
-                hit.Role, hit.Organisation, hit.Country, hit.BirthYear, hit.Url, hit.Detail, hit.Date, hit.SourceKey, recorded.ReadId, recorded.ContentSha256, hit.Died))
+                hit.Role, hit.Organisation, hit.Country, hit.BirthYear, hit.Url, hit.Detail, hit.Date, hit.SourceKey, recorded.ReadId, recorded.ContentSha256, hit.Died, hit.Posts))
             .ToList();
     }
+
+    private static DateTimeOffset? StartOfYear(int? year) =>
+        year is >= 1 and <= 9999 ? new DateTimeOffset(year.Value, 1, 1, 0, 0, 0, TimeSpan.Zero) : null;
 
     private static string Identity(string source, string? sourceKey, string name) =>
         source.ToLowerInvariant().Replace(' ', '-') + ":" + (sourceKey ?? NameMatcher.Normalize(name));
@@ -368,13 +385,7 @@ public sealed class PeopleSearchService(
                 var url = $"{WikidataApi}?action=wbgetentities&format=json&languages=en|mul&props=labels|descriptions|claims&ids={id.Value}";
                 var body = await http.GetStringAsync(url, ct);
                 var people = ParseWikidataPeople(body, time.GetUtcNow().Year);
-                var countryIds = people.Select(p => p.Country).OfType<string>().Distinct().ToList();
-                if (countryIds.Count > 0)
-                {
-                    var labels = ParseWikidataLabels(await http.GetStringAsync(
-                        $"{WikidataApi}?action=wbgetentities&format=json&languages=en|mul&props=labels&ids={string.Join('|', countryIds)}", ct));
-                    people = people.Select(p => p with { Country = p.Country is { } c && labels.TryGetValue(c, out var label) ? label : null }).ToList();
-                }
+                people = await LabelWikidataAsync(people, ct);
                 return new Found(PeopleSourceNames.Wikidata, url, body, people,
                     people.Count == 0 ? $"{id.Value} isn't a person on Wikidata (or is someone under 18)." : null);
             }
@@ -407,6 +418,45 @@ public sealed class PeopleSearchService(
     }
 
     public const string EdgarSubmissions = "https://data.sec.gov/submissions/CIK";
+    public const string FbiWantedApi = "https://api.fbi.gov/wanted/v1/list";
+
+    // The FBI's public wanted posters (unit 4). Posters about victims (missing people, kidnappings,
+    // ViCAP) are left out; of a poster only the name, subjects, link and date are kept, never the
+    // description, physical details, images or places.
+    private async Task<Found> WantedAsync(string name, CancellationToken ct)
+    {
+        var url = $"{FbiWantedApi}?title={Uri.EscapeDataString(name)}&pageSize=20";
+        var body = await http.GetStringAsync(url, ct);
+        return new Found(PeopleSourceNames.FbiWanted, url, body, ParseWanted(body));
+    }
+
+    private static readonly HashSet<string> WantedPosters = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "default", "ten", "terrorist", "law-enforcement-assistance", "ecap"
+    };
+
+    internal static List<Hit> ParseWanted(string json)
+    {
+        using var doc = JsonDocument.Parse(json);
+        if (!doc.RootElement.TryGetProperty("items", out var items) || items.ValueKind != JsonValueKind.Array) return [];
+        var hits = new List<Hit>();
+        foreach (var item in items.EnumerateArray())
+        {
+            string? S(string p) => item.TryGetProperty(p, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+            var title = S("title")?.Trim();
+            var url = S("url");
+            if (string.IsNullOrEmpty(title) || url is null || !url.StartsWith("https://www.fbi.gov/", StringComparison.Ordinal)) continue;
+            if (S("poster_classification") is { } poster && !WantedPosters.Contains(poster)) continue;
+            if (string.Equals(S("person_classification"), "Victim", StringComparison.OrdinalIgnoreCase)) continue;
+            var subjects = item.TryGetProperty("subjects", out var subj) && subj.ValueKind == JsonValueKind.Array
+                ? string.Join(", ", subj.EnumerateArray().Select(x => x.GetString()).OfType<string>())
+                : null;
+            DateTimeOffset? published = DateTimeOffset.TryParse(S("publication"), CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var d) ? d : null;
+            hits.Add(new Hit(TitleCase(title), "Wanted by the FBI" + (string.IsNullOrEmpty(subjects) ? "" : $" ({subjects})"), null, null, null,
+                url, null, published, S("uid") is { } uid ? "fbi:" + uid : url));
+        }
+        return hits;
+    }
 
     // An SEC filer by CIK: its name and the insider forms (3, 4, 5) it has filed. The SEC record's
     // addresses and phone number are never kept.
@@ -474,15 +524,31 @@ public sealed class PeopleSearchService(
         var entitiesUrl = $"{WikidataApi}?action=wbgetentities&format=json&languages=en|mul&props=labels|descriptions|claims&ids={string.Join('|', ids)}";
         var entities = await http.GetStringAsync(entitiesUrl, ct);
         var people = ParseWikidataPeople(entities, time.GetUtcNow().Year);
-        var countryIds = people.Select(p => p.Country).OfType<string>().Distinct().Take(50).ToList();
-        if (countryIds.Count > 0)
-        {
-            var labels = ParseWikidataLabels(await http.GetStringAsync(
-                $"{WikidataApi}?action=wbgetentities&format=json&languages=en|mul&props=labels&ids={string.Join('|', countryIds)}", ct));
-            people = people.Select(p => p with { Country = p.Country is { } c && labels.TryGetValue(c, out var label) ? label : null }).ToList();
-        }
+        people = await LabelWikidataAsync(people, ct);
         return new Found("Wikidata", entitiesUrl, entities, people);
     }
+
+    // Countries, offices and employers arrive as Q-ids: one labels request per 50 (the API's cap)
+    // turns them into names. One with no label is dropped rather than shown as a bare id.
+    private async Task<List<Hit>> LabelWikidataAsync(List<Hit> people, CancellationToken ct)
+    {
+        var ids = people.SelectMany(p => (p.Posts ?? []).Select(x => x.Title).Prepend(p.Country ?? string.Empty))
+            .Where(id => id.Length > 0).Distinct(StringComparer.Ordinal).Take(150).ToList();
+        if (ids.Count == 0) return people;
+        var labels = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var chunk in ids.Chunk(50))
+            foreach (var (id, label) in ParseWikidataLabels(await http.GetStringAsync(
+                $"{WikidataApi}?action=wbgetentities&format=json&languages=en|mul&props=labels&ids={string.Join('|', chunk)}", ct)))
+                labels[id] = label;
+        return ApplyWikidataLabels(people, labels);
+    }
+
+    internal static List<Hit> ApplyWikidataLabels(List<Hit> people, IReadOnlyDictionary<string, string> labels) =>
+        people.Select(p => p with
+        {
+            Country = p.Country is { } c && labels.TryGetValue(c, out var country) ? country : null,
+            Posts = p.Posts is null ? null : p.Posts.Where(x => labels.ContainsKey(x.Title)).Select(x => x with { Title = labels[x.Title] }).ToList(),
+        }).ToList();
 
     internal static IReadOnlyList<string> ParseWikidataSearch(string json)
     {
@@ -507,8 +573,10 @@ public sealed class PeopleSearchService(
             if (label is null) continue;
             var born = Year(e, "P569");
             if (born is { } year && year > currentYear - 18) continue;
-            hits.Add(new Hit(label, "Public figure (Wikidata)", null, Claims(e, "P27").LastOrDefault(), born,
-                $"https://www.wikidata.org/wiki/{entity.Name}", Text(e, "descriptions"), null, entity.Name, Died: Year(e, "P570")));
+            var posts = Posts(e, "P39", PersonPost.Office).Concat(Posts(e, "P108", PersonPost.Employer)).ToList();
+            hits.Add(new Hit(label, posts.Any(x => x.Kind == PersonPost.Office) ? "Holds or held public office (Wikidata)" : "Public figure (Wikidata)",
+                null, Claims(e, "P27").LastOrDefault(), born, $"https://www.wikidata.org/wiki/{entity.Name}", Text(e, "descriptions"), null, entity.Name,
+                Died: Year(e, "P570"), Posts: posts.Count == 0 ? null : posts));
         }
         return hits;
     }
@@ -535,6 +603,36 @@ public sealed class PeopleSearchService(
                 && Regex.Match(t.GetString() ?? string.Empty, @"^[+-](\d{4})") is { Success: true } m)
                 return int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture);
         }
+        return null;
+    }
+
+    // Offices (P39) or employers (P108), newest first, at most MaxPosts: each its Q-id (labelled
+    // later) and the start and end years from its qualifiers, when Wikidata has them.
+    internal const int MaxPosts = 12;
+
+    private static IEnumerable<PersonPost> Posts(JsonElement entity, string property, string kind)
+    {
+        PeopleSafeguards.EnsureWikidataProperty(property);
+        if (!entity.TryGetProperty("claims", out var claims) || !claims.TryGetProperty(property, out var list)) return [];
+        var posts = new List<PersonPost>();
+        foreach (var claim in list.EnumerateArray())
+        {
+            if (!claim.TryGetProperty("mainsnak", out var snak) || !snak.TryGetProperty("datavalue", out var dv)
+                || !dv.TryGetProperty("value", out var value) || value.ValueKind != JsonValueKind.Object
+                || !value.TryGetProperty("id", out var id) || id.GetString() is not { } qid || !Regex.IsMatch(qid, "^Q[0-9]+$")) continue;
+            posts.Add(new PersonPost(qid, kind, QualifierYear(claim, "P580"), QualifierYear(claim, "P582")));
+        }
+        return posts.DistinctBy(p => (p.Title, p.From)).OrderByDescending(p => p.To is null).ThenByDescending(p => p.To ?? p.From ?? 0).Take(MaxPosts);
+    }
+
+    private static int? QualifierYear(JsonElement claim, string property)
+    {
+        PeopleSafeguards.EnsureWikidataProperty(property);
+        if (!claim.TryGetProperty("qualifiers", out var q) || !q.TryGetProperty(property, out var list) || list.ValueKind != JsonValueKind.Array) return null;
+        foreach (var snak in list.EnumerateArray())
+            if (snak.TryGetProperty("datavalue", out var dv) && dv.TryGetProperty("value", out var value) && value.ValueKind == JsonValueKind.Object
+                && value.TryGetProperty("time", out var t) && Regex.Match(t.GetString() ?? string.Empty, @"^\+(\d{4})") is { Success: true } m)
+                return int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture);
         return null;
     }
 

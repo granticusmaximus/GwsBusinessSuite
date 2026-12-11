@@ -16,8 +16,9 @@
             <div>
                 <h2 class="h5 mb-1"><i class="bi bi-person-vcard me-1" aria-hidden="true"></i>People search</h2>
                 <p class="small text-secondary mb-0">
-                    Public records about people in public roles: sanctions lists, Wikidata, SEC insider filings, Senate lobbying
-                    registrations and FARA foreign-agent registrations, plus GLEIF for an organisation and a username check across sites.
+                    Public records about people in public roles: sanctions lists (OFAC, UK, EU, UN, Canada, Switzerland), FBI wanted posters,
+                    Wikidata, SEC insider filings, Senate lobbying registrations and FARA foreign-agent registrations, plus GLEIF for an
+                    organisation and a username check across sites.
                     Not included: home addresses, phone numbers, face matching, live location, people-search broker sites, anyone under 18,
                     or religion, ethnicity, sexuality, health and party politics. Every search is kept in your search log with its purpose.
                     Someone with no public role is treated as a private person: checking their accounts, or searching them again and again,
@@ -185,11 +186,24 @@
                             <a href="@record.Url" target="_blank" rel="noopener noreferrer nofollow" class="fw-semibold">@record.Name</a>
                             <span class="people-badge">@record.Source</span>
                             @if (record.DiedYear is { } died) { <span class="people-badge people-badge-died">Died @died</span> }
+                            @if (record.PoliticallyExposed) { <span class="people-badge people-badge-flag" title="Holds or held a public office on Wikidata: a politically exposed person">Public office</span> }
                         </div>
                         <div class="small">
                             @record.Role@(record.Organisation is { } org ? $" · {org}" : "")@(record.Country is { } country ? $" · {country}" : "")@(record.BirthYear is { } born ? $" · born {born}" : "")@(record.Date is { } date ? $" · {date.ToString("dd-MM-yy")}" : "")
                         </div>
                         @if (record.Detail is { Length: > 0 }) { <div class="small text-secondary">@record.Detail</div> }
+                        @if (record.Posts is { Count: > 0 } posts)
+                        {
+                            <ul class="people-posts small">
+                                @foreach (var post in posts)
+                                {
+                                    <li>
+                                        <span class="text-secondary">@(post.Kind == PersonPost.Office ? "Office" : "Worked for")</span>
+                                        @post.Title@(post.Years is { Length: > 0 } years ? $" ({years})" : "")
+                                    </li>
+                                }
+                            </ul>
+                        }
                         <div class="people-record-foot">
                             <span class="people-hash" title="SHA-256 of what the source returned: @record.ContentSha256">Read @record.ContentSha256[..12]</span>
                             <span class="d-flex gap-3">

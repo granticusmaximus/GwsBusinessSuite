@@ -1,7 +1,8 @@
 namespace GwsBusinessSuite.Application.ThreatIntel;
 
 // Official sanctions lists (04-12-26, OSINT expansion phase 2c): the US OFAC SDN list, the UK
-// Sanctions List (FCDO, the single UK list since 28-01-26) and the EU consolidated list. All are
+// Sanctions List (FCDO, the single UK list since 28-01-26) and the EU consolidated list; since
+// 11-12-26 also the UN Security Council, Canada (SEMA) and Switzerland (SECO) lists. All are
 // government open data with no key; OpenSanctions was passed over because its data is licensed
 // for non-commercial use only. A match is a lead to check against the list itself, never a
 // finding on its own: names repeat, and only the list's identifiers settle who is meant.

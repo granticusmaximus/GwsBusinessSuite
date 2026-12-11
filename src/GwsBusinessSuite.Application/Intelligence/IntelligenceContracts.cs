@@ -80,7 +80,27 @@ public sealed record PeopleSearchRequest(string Name, string Purpose, string? Or
 
 public sealed record PersonRecord(Guid EntityId, string Source, string Name, string? Role, string? Organisation, string? Country,
     int? BirthYear, string Url, string? Detail, DateTimeOffset? Date, string? SourceKey, Guid ReadId, string ContentSha256,
-    int? DiedYear = null);
+    int? DiedYear = null, IReadOnlyList<PersonPost>? Posts = null)
+{
+    // Holds or held a public office (Wikidata P39): a politically exposed person.
+    public bool PoliticallyExposed => Posts?.Any(p => p.Kind == PersonPost.Office) == true;
+}
+
+// An office held or an employer, with the years Wikidata gives (unit A).
+public sealed record PersonPost(string Title, string Kind, int? From, int? To)
+{
+    public const string Office = "office";
+    public const string Employer = "employer";
+
+    public string Years => (From, To) switch
+    {
+        (null, null) => string.Empty,
+        ({ } f, null) => $"from {f}",
+        (null, { } t) => $"until {t}",
+        ({ } f, { } t) when f == t => $"{f}",
+        ({ } f, { } t) => $"{f}-{t}",
+    };
+}
 
 public sealed record PeopleSearchSource(string Name, int Found, string? Note);
 

@@ -4,9 +4,9 @@ using FluentAssertions;
 
 namespace GwsBusinessSuite.Tests;
 
-// The design system every assistant reads (10-12-26): design-system/README.md describes it and
-// design-system/tokens.json lists its tokens, generated from app.css. These keep the two from
-// drifting apart and keep AGENTS.md pointing at them.
+// The design system's tokens (10-12-26): design-system/tokens.json lists them, generated from
+// app.css. This keeps the two from drifting apart. (The written guide and the assistants' rules
+// are kept on disk only since 11-12-26: the repo tracks no markdown but the root README.)
 public sealed class DesignSystemDocsTests
 {
     private static readonly string Repo = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../.."));
@@ -26,22 +26,6 @@ public sealed class DesignSystemDocsTests
         Map(themes.GetProperty("dark")).Should().Equal(dark, "run python3 scripts/export-design-tokens.py after changing app.css");
         Map(themes.GetProperty("light")).Should().Equal(light, "run python3 scripts/export-design-tokens.py after changing app.css");
     }
-
-    [Fact]
-    public void Readme_ShouldOnlyNameTokensThatExist()
-    {
-        var known = Map(JsonDocument.Parse(File.ReadAllText(Tokens)).RootElement.GetProperty("themes").GetProperty("dark")).Keys.ToHashSet();
-        var named = Regex.Matches(File.ReadAllText(Path.Combine(Repo, "design-system/README.md")), @"--gws-[a-z0-9-]+")
-            .Select(m => m.Value.TrimEnd('-'))
-            .Where(name => !name.EndsWith("-N", StringComparison.Ordinal))
-            .Distinct();
-        named.Where(name => !known.Contains(name) && !known.Any(k => k.StartsWith(name + "-", StringComparison.Ordinal)))
-            .Should().BeEmpty("the design system guide names only tokens app.css defines");
-    }
-
-    [Fact]
-    public void AgentsMd_ShouldPointEveryAssistantAtTheDesignSystem() =>
-        File.ReadAllText(Path.Combine(Repo, "AGENTS.md")).Should().Contain("design-system/README.md");
 
     private static Dictionary<string, string> Read(string css, string selector)
     {

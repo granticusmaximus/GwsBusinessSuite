@@ -3,6 +3,7 @@ using System.Net;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using GwsBusinessSuite.Application.Abstractions;
 using GwsBusinessSuite.Application.ThreatIntel;
 using GwsBusinessSuite.Domain.Entities;
@@ -44,6 +45,9 @@ public sealed class IdentityExposureService(
     IdentityWatchNotifier? notifier = null) : IIdentityExposureService, IUsernamePresenceService
 {
     private const string WhatsMyName = "https://raw.githubusercontent.com/WebBreacher/WhatsMyName/main/wmn-data.json";
+    // Maigret's site list (MIT), merged in for the sites WhatsMyName doesn't cover (people search, unit A).
+    internal const string MaigretSites = "https://raw.githubusercontent.com/soxoj/maigret/main/maigret/resources/data.json";
+    internal const int MaigretExtraSites = 250;
     private static readonly TimeSpan UsernameBudget = TimeSpan.FromSeconds(75);
     private const int UsernameConcurrency = 10;
     private const int LookalikeConcurrency = 12;
@@ -739,7 +743,8 @@ public sealed class IdentityExposureService(
         return $"https://gravatar.com/{hash}";
     }
 
-    internal sealed record WmnSite(string Name, string CheckUrl, string? PrettyUrl, int ExistsCode, string ExistsText, int? MissingCode, string? MissingText, string? Category);
+    internal sealed record WmnSite(string Name, string CheckUrl, string? PrettyUrl, int ExistsCode, string ExistsText, int? MissingCode, string? MissingText, string? Category,
+        string? Pattern = null);
 
     internal sealed record UsernameScan(IReadOnlyList<UsernameHit> Hits, int Checked, int Unknown);
 
@@ -756,7 +761,8 @@ public sealed class IdentityExposureService(
 
     private async Task<UsernameScan> CheckUsernameAsync(string account, CancellationToken cancellationToken)
     {
-        var sites = await GetSitesAsync(cancellationToken);
+        // A site with its own username rule (Maigret's regexCheck) is only asked about names it allows.
+        var sites = (await GetSitesAsync(cancellationToken)).Where(s => Allows(s, account)).ToList();
         var hits = new ConcurrentBag<UsernameHit>();
         int checkedCount = 0, unknown = 0;
         using var budget = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -808,8 +814,74 @@ public sealed class IdentityExposureService(
         const string key = "whatsmyname-sites";
         if (cache.TryGetValue(key, out IReadOnlyList<WmnSite>? cached) && cached is not null) return cached;
         var sites = ParseWhatsMyName(await httpClient.GetStringAsync(WhatsMyName, cancellationToken));
+        try
+        {
+            sites = MergeSites(sites, ParseMaigret(await httpClient.GetStringAsync(MaigretSites, cancellationToken)));
+        }
+        catch (Exception ex) when (ex is HttpRequestException or JsonException or TaskCanceledException && !cancellationToken.IsCancellationRequested)
+        {
+            logger.LogInformation(ex, "Maigret's site list couldn't be read; checking WhatsMyName's sites only");
+        }
         cache.Set(key, sites, TimeSpan.FromHours(24));
         return sites;
+    }
+
+    internal static bool Allows(WmnSite site, string account)
+    {
+        if (site.Pattern is null) return true;
+        try { return Regex.IsMatch(account, site.Pattern, RegexOptions.None, TimeSpan.FromMilliseconds(50)); }
+        catch (Exception ex) when (ex is ArgumentException or RegexMatchTimeoutException) { return false; }
+    }
+
+    // Maigret sites checked by status code or by a text the page shows when the account exists.
+    // Left out: disabled sites, engine templates, sites behind bot protection ("protection") and
+    // any that only answer a spoofed browser header ("headers"): refusals are respected, never
+    // worked around (AGENTS.md). Most-visited first, so the cap keeps the useful ones.
+    internal static IReadOnlyList<WmnSite> ParseMaigret(string json)
+    {
+        using var doc = JsonDocument.Parse(json);
+        if (!doc.RootElement.TryGetProperty("sites", out var sites) || sites.ValueKind != JsonValueKind.Object) return [];
+        var list = new List<(int Rank, WmnSite Site)>();
+        foreach (var entry in sites.EnumerateObject())
+        {
+            var site = entry.Value;
+            if (site.ValueKind != JsonValueKind.Object) continue;
+            string? S(string n) => site.TryGetProperty(n, out var v) && v.ValueKind == JsonValueKind.String && !string.IsNullOrEmpty(v.GetString()) ? v.GetString() : null;
+            bool Has(string n) => site.TryGetProperty(n, out var v) && v.ValueKind is not (JsonValueKind.Null or JsonValueKind.False);
+            if (Has("disabled") || Has("engine") || Has("headers") || Has("protection") || Has("requestMethod") || Has("requestPayload")) continue;
+            if (S("url") is not { } url || !url.Contains("{username}", StringComparison.Ordinal)) continue;
+            var check = (S("urlProbe") ?? url).Replace("{username}", "{account}", StringComparison.Ordinal);
+            var pretty = url.Replace("{username}", "{account}", StringComparison.Ordinal);
+            if (!check.StartsWith("https://", StringComparison.OrdinalIgnoreCase) || !pretty.StartsWith("https://", StringComparison.OrdinalIgnoreCase)) continue;
+            if (check.Contains("{urlMain}", StringComparison.Ordinal) || check.Contains("{urlSubpath}", StringComparison.Ordinal)) continue;
+            var category = site.TryGetProperty("tags", out var tags) && tags.ValueKind == JsonValueKind.Array && tags.GetArrayLength() > 0 ? tags[0].GetString() : null;
+            WmnSite? parsed = S("checkType") switch
+            {
+                "status_code" => new WmnSite(entry.Name, check, pretty, 200, string.Empty, 404, null, category, S("regexCheck")),
+                "message" when site.TryGetProperty("presenseStrs", out var present) && present.ValueKind == JsonValueKind.Array
+                    && present.EnumerateArray().Select(p => p.GetString()).FirstOrDefault(p => !string.IsNullOrEmpty(p)) is { } text
+                    => new WmnSite(entry.Name, check, pretty, 200, text, null, null, category, S("regexCheck")),
+                _ => null,
+            };
+            if (parsed is null) continue;
+            var rank = site.TryGetProperty("alexaRank", out var r) && r.ValueKind == JsonValueKind.Number && r.TryGetInt32(out var n) && n > 0 ? n : int.MaxValue;
+            list.Add((rank, parsed));
+        }
+        return list.OrderBy(x => x.Rank).ThenBy(x => x.Site.Name, StringComparer.Ordinal).Select(x => x.Site).ToList();
+    }
+
+    // WhatsMyName's checks win; Maigret adds up to MaigretExtraSites sites on hosts it lacks.
+    internal static IReadOnlyList<WmnSite> MergeSites(IReadOnlyList<WmnSite> whatsMyName, IReadOnlyList<WmnSite> maigret)
+    {
+        static string? Host(WmnSite s)
+        {
+            var url = (s.PrettyUrl ?? s.CheckUrl).Replace("{account}", "x", StringComparison.Ordinal);
+            return Uri.TryCreate(url, UriKind.Absolute, out var u) ? u.Host.ToLowerInvariant().Replace("www.", string.Empty, StringComparison.Ordinal) : null;
+        }
+        var hosts = whatsMyName.Select(Host).OfType<string>().ToHashSet(StringComparer.Ordinal);
+        var names = whatsMyName.Select(s => s.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var extra = maigret.Where(s => Host(s) is { } h && hosts.Add(h) && names.Add(s.Name)).Take(MaigretExtraSites);
+        return whatsMyName.Concat(extra).ToList();
     }
 
     internal static IReadOnlyList<WmnSite> ParseWhatsMyName(string json)

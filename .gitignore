@@ -56,3 +56,10 @@ output/
 # Local-only documentation, generated output and reports (kept on disk, not published)
 docs/
 reports/
+
+# Markdown stays off GitHub (11-12-26, Grant): plans, assistant rules and notes live on disk only.
+# Tracked: the root README, and the licence/credit notices the app serves with bundled files.
+*.md
+!/README.md
+!/src/GwsBusinessSuite.Web/wwwroot/lib/chartjs/LICENSE.md
+!/src/GwsBusinessSuite.Web/wwwroot/img/page-templates/CREDITS.md

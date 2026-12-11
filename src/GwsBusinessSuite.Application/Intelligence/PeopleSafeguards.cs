@@ -25,13 +25,13 @@ public static class PeopleSafeguards
     public static readonly IReadOnlySet<string> PublicRoleSources = new HashSet<string>(StringComparer.Ordinal)
     {
         PeopleSourceNames.Sanctions, PeopleSourceNames.Wikidata, PeopleSourceNames.Edgar, PeopleSourceNames.Lobbyists,
-        PeopleSourceNames.ForeignAgents
+        PeopleSourceNames.ForeignAgents, PeopleSourceNames.FbiWanted, PeopleSourceNames.UkParliament, PeopleSourceNames.UsCongress
     };
 
     // Every source People search writes into the graph: their reads are what retention removes.
     public static readonly IReadOnlySet<string> SearchSources = new HashSet<string>(PublicRoleSources, StringComparer.Ordinal)
     {
-        PeopleSourceNames.Gleif, PeopleSourceNames.Usernames
+        PeopleSourceNames.Gleif, PeopleSourceNames.Usernames, PeopleSourceNames.OpenAlex, PeopleSourceNames.OffshoreLeaks
     };
 
     // The Wikidata statements People search reads; asking for any other throws, so a sensitive
@@ -43,6 +43,10 @@ public static class PeopleSafeguards
         "P569", // date of birth (year only is kept)
         "P570", // date of death (year only is kept)
         "P27",  // country of citizenship
+        "P39",  // position held (a public office: makes them politically exposed)
+        "P108", // employer
+        "P580", // start time (qualifier, year only)
+        "P582", // end time (qualifier, year only)
     };
 
     public static readonly IReadOnlyDictionary<string, string> WikidataNeverRead = new Dictionary<string, string>(StringComparer.Ordinal)
@@ -117,6 +121,11 @@ public static class PeopleSourceNames
     public const string ForeignAgents = "FARA";
     public const string Gleif = "GLEIF";
     public const string Usernames = "WhatsMyName";
+    public const string FbiWanted = "FBI Wanted";
+    public const string OpenAlex = "OpenAlex";
+    public const string UkParliament = "UK Parliament";
+    public const string UsCongress = "US Congress";
+    public const string OffshoreLeaks = "ICIJ Offshore Leaks";
 }
 
 public sealed record PriorPeopleSearch(string? SubjectKey, bool? PublicRole, DateTimeOffset At);

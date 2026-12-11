@@ -169,7 +169,10 @@ public sealed partial class SanctionsService(
             var ofacComments = LoadListAsync("OFAC comments", r => ReadOfacComments(r), OfacBase + "sdn_comments.csv", cancellationToken);
             var uk = LoadListAsync("UK", r => ReadUk(r), UkCsv, cancellationToken);
             var eu = LoadListAsync("EU", r => ReadEu(r), EuCsv, cancellationToken);
-            await Task.WhenAll(ofac, ofacAlt, ofacComments, uk, eu);
+            var un = LoadListAsync("UN", r => ReadUn(r), UnXml, cancellationToken);
+            var canada = LoadWorkbookAsync("Canada", s => ReadCanada(s), CanadaXlsx, cancellationToken);
+            var swiss = LoadListAsync("Switzerland", r => ReadSwiss(r), SwissXml, cancellationToken);
+            await Task.WhenAll(ofac, ofacAlt, ofacComments, uk, eu, un, canada, swiss);
 
             var primary = await ofac;
             var byEntNum = primary.Entries.Where(e => e.Reference is not null).GroupBy(e => e.Reference!).ToDictionary(g => g.Key, g => g.First());
@@ -189,6 +192,9 @@ public sealed partial class SanctionsService(
                     if (byEntNum.TryGetValue(entNum, out var main)) index.Aircraft.TryAdd(code, ToMatch(main, exact: true));
             index.Entries.AddRange((await uk).Entries);
             index.Entries.AddRange((await eu).Entries);
+            index.Entries.AddRange((await un).Entries);
+            index.Entries.AddRange((await canada).Entries);
+            index.Entries.AddRange((await swiss).Entries);
             if (index.Entries.Count > 0)
                 cache.Set(key, index, new MemoryCacheEntryOptions { AbsoluteExpirationRelativeToNow = TimeSpan.FromHours(24), SlidingExpiration = TimeSpan.FromHours(3) });
             return index;
@@ -215,7 +221,7 @@ public sealed partial class SanctionsService(
             using var reader = new StreamReader(stream, Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
             return read(reader);
         }
-        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or IOException)
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or IOException or System.Xml.XmlException)
         {
             logger.LogWarning(ex, "The {List} sanctions list didn't load", name);
             return new ListData([], []);
