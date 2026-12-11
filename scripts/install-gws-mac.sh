@@ -88,6 +88,29 @@ sources_newer_than() {
     -type f -newer "$stamp" -print -quit | grep -q .
 }
 
+# One install at a time (11-12-26). `open gws`, Check for Updates... and the auto-update agent all
+# build in BUILD_ROOT and each starts by deleting the app's obj folder, so two at once broke each
+# other ("main.arm64.mm" missing) or could install a mixed bundle. A second install waits, then
+# checks again, and usually finds the first one already installed what it would have. The lock
+# holds the owner's pid, so one left by a killed install is cleared.
+INSTALL_LOCK="$SUPPORT_DIR/install.lock"
+release_install_lock() { rm -rf "$INSTALL_LOCK"; }
+if [ "$CHECK_ONLY" != "true" ]; then
+  mkdir -p "$SUPPORT_DIR"
+  waited=0
+  until mkdir "$INSTALL_LOCK" 2>/dev/null; do
+    holder="$(cat "$INSTALL_LOCK/pid" 2>/dev/null || true)"
+    if [ -n "$holder" ] && ! kill -0 "$holder" 2>/dev/null; then rm -rf "$INSTALL_LOCK"; continue; fi
+    if [ -z "$holder" ] && [ -n "$(find "$INSTALL_LOCK" -maxdepth 0 -mmin +2 2>/dev/null)" ]; then rm -rf "$INSTALL_LOCK"; continue; fi
+    [ "$waited" -eq 0 ] && echo "Another GWS install is running (they build in the same folder); waiting for it to finish..."
+    waited=$((waited + 5))
+    if [ "$waited" -ge 2700 ]; then echo "Still waiting after 45 minutes; try again later." >&2; exit 1; fi
+    sleep 5
+  done
+  echo "$$" > "$INSTALL_LOCK/pid"
+  trap release_install_lock EXIT
+fi
+
 # The app and the projects it is built from: a change in Application or OllamaKit is an update too.
 app_needs_update="false"
 for project in GwsBusinessSuite.App GwsBusinessSuite.Application GwsBusinessSuite.Domain GwsBusinessSuite.OllamaKit GwsBusinessSuite.SentinelAgentKit; do
