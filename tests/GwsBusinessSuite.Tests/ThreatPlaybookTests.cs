@@ -154,6 +154,7 @@ public sealed class ThreatPlaybookTests : IAsyncLifetime
         public Task<IReadOnlyList<PeopleSearchLogView>> HistoryAsync(string owner, int limit = 50, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<PeopleAccountsResult> CheckAccountsAsync(string owner, Guid searchId, string username, string reason, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<PeopleHoldings> HoldingsAsync(string owner, string name, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<IReadOnlyList<string>> RecentPurposesAsync(string owner, int limit = 5, CancellationToken cancellationToken = default) => throw new NotSupportedException();
     }
 
     private sealed class NoInvestigator : IThreatInvestigator

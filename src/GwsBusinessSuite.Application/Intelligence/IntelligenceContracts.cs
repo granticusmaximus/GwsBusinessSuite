@@ -66,10 +66,14 @@ public interface IPeopleSearchService
 
     // Everything the owner holds about a name: graph records that fit it and the searches for it.
     Task<PeopleHoldings> HoldingsAsync(string owner, string name, CancellationToken cancellationToken = default);
+
+    // The owner's recent search purposes, newest first, to reuse with one click.
+    Task<IReadOnlyList<string>> RecentPurposesAsync(string owner, int limit = 5, CancellationToken cancellationToken = default);
 }
 
 public sealed record PeopleSearchRequest(string Name, string Purpose, string? Organisation = null, string? Country = null,
-    int? BornFrom = null, int? BornTo = null, string? Username = null, string? RepeatReason = null)
+    int? BornFrom = null, int? BornTo = null, string? Username = null, string? RepeatReason = null,
+    IReadOnlyList<string>? AlsoAs = null)
 {
     public const int MinimumPurposeLength = 10;
 }

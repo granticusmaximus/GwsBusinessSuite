@@ -29,6 +29,21 @@
                     <label class="form-label small" for="people-name">Name</label>
                     <input id="people-name" class="form-control" maxlength="120" autocomplete="off" @bind="_name" @bind:event="oninput" placeholder="First and last name" />
                 </div>
+                @if (Variants is { Count: > 0 } variants)
+                {
+                    @* Other forms of the name (unit 2): pick up to NameVariants.MaxExtraVariants to search as well. *@
+                    <div class="people-field-full people-chips" role="group" aria-label="Also search as">
+                        <span class="small text-secondary">Also search as:</span>
+                        @foreach (var variant in variants)
+                        {
+                            var on = _alsoAs.Contains(variant.Text);
+                            <button type="button" class="people-chip @(on ? "is-on" : "")" aria-pressed="@(on ? "true" : "false")" title="@variant.Why"
+                                    disabled="@(!on && _alsoAs.Count >= NameVariants.MaxExtraVariants)" @onclick="() => ToggleVariant(variant.Text)">
+                                @variant.Text
+                            </button>
+                        }
+                    </div>
+                }
                 <div class="people-field">
                     <label class="form-label small" for="people-org">Organisation <span class="text-secondary">(optional)</span></label>
                     <input id="people-org" class="form-control" maxlength="200" autocomplete="off" @bind="_organisation" @bind:event="oninput" />
@@ -53,6 +68,16 @@
                     <label class="form-label small" for="people-purpose">Why are you searching? <span class="text-secondary">(kept in your search log)</span></label>
                     <textarea id="people-purpose" class="form-control" rows="2" maxlength="500" @bind="_purpose" @bind:event="oninput"
                               placeholder="For example: checking the directors of a bidder on the county water contract"></textarea>
+                    @if (_recentPurposes.Count > 0)
+                    {
+                        <div class="people-chips mt-2" role="group" aria-label="Your recent purposes">
+                            <span class="small text-secondary">Recent:</span>
+                            @foreach (var recent in _recentPurposes)
+                            {
+                                <button type="button" class="people-chip" title="@recent" @onclick="() => _purpose = recent">@Shorten(recent)</button>
+                            }
+                        </div>
+                    }
                 </div>
                 @if (_repeatPrompt is not null)
                 {
@@ -285,6 +310,36 @@
     private string? _accountsNote;
     private string _holdingsName = string.Empty;
     private bool _exporting;
+    private readonly List<string> _alsoAs = [];
+    private IReadOnlyList<string> _recentPurposes = [];
+    private string _variantsFor = string.Empty;
+    private IReadOnlyList<NameVariant> _variants = [];
+
+    // Recomputed only when the name changes; choices for a name no longer offered are dropped.
+    private IReadOnlyList<NameVariant> Variants
+    {
+        get
+        {
+            if (_variantsFor == _name) return _variants;
+            _variantsFor = _name;
+            _variants = _name.Trim().Length >= 3 ? NameVariants.Variants(_name) : [];
+            _alsoAs.RemoveAll(a => _variants.All(v => v.Text != a));
+            return _variants;
+        }
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        try { _recentPurposes = await People.RecentPurposesAsync(await CurrentUserAccessor.GetCurrentUsernameAsync()); }
+        catch (InvalidOperationException ex) { Logger.LogInformation(ex, "People search: recent purposes unavailable"); }
+    }
+
+    private void ToggleVariant(string text)
+    {
+        if (!_alsoAs.Remove(text) && _alsoAs.Count < NameVariants.MaxExtraVariants) _alsoAs.Add(text);
+    }
+
+    private static string Shorten(string text) => text.Length <= 48 ? text : text[..47] + "…";
 
     private bool CanSearch => !_busy && _name.Trim().Length >= 3 && _purpose.Trim().Length >= PeopleSearchRequest.MinimumPurposeLength
         && (_repeatPrompt is null || PeopleSafeguards.IsReason(_repeatReason));
@@ -301,7 +356,8 @@
         {
             var owner = await CurrentUserAccessor.GetCurrentUsernameAsync();
             _result = await People.SearchAsync(new PeopleSearchRequest(_name, _purpose, Blank(_organisation), Blank(_country), _bornFrom, _bornTo, Blank(_username),
-                _repeatPrompt is null ? null : _repeatReason), owner);
+                _repeatPrompt is null ? null : _repeatReason, _alsoAs.Count > 0 ? _alsoAs.ToList() : null), owner);
+            _recentPurposes = await People.RecentPurposesAsync(owner);
             _candidates = _result.Candidates.ToList();
             _history = null;
             _repeatPrompt = null;

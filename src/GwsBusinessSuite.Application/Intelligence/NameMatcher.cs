@@ -32,8 +32,13 @@ public static class NameMatcher
         var text = (name ?? string.Empty).Trim();
         var comma = text.IndexOf(',');
         if (comma > 0 && text.IndexOf(',', comma + 1) < 0) text = text[(comma + 1)..] + " " + text[..comma];
+        // Greek, Arabic, Hebrew, Hangul and kana words are turned into Latin letters first, before
+        // FormD would split Hangul syllables apart (people search unit 2, 11-12-26).
+        var lowered = text.ToLowerInvariant();
+        if (lowered.Any(NameVariants.NeedsTransliteration))
+            lowered = string.Join(' ', lowered.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(NameVariants.Transliterate));
         var builder = new StringBuilder(text.Length);
-        foreach (var c in text.ToLowerInvariant().Normalize(NormalizationForm.FormD))
+        foreach (var c in lowered.Normalize(NormalizationForm.FormD))
         {
             if (CharUnicodeInfo.GetUnicodeCategory(c) == UnicodeCategory.NonSpacingMark) continue;
             if (Cyrillic.TryGetValue(c, out var latin)) builder.Append(latin);
@@ -92,10 +97,12 @@ public static class NameMatcher
         if (a == b) return (1, string.Empty);
         if (a.Length == 1 && b.StartsWith(a, StringComparison.Ordinal)) return (0.85, $"Initial {a.ToUpperInvariant()} fits {Title(b)}");
         if (b.Length == 1 && a.StartsWith(b, StringComparison.Ordinal)) return (0.85, $"Initial {b.ToUpperInvariant()} fits {Title(a)}");
-        if (a.Length < 3 || b.Length < 3) return (0, string.Empty);
+        if (a.Length < 3 || b.Length < 3) return NameVariants.SameName(a, b) ? (0.9, $"{Title(a)} is a form of {Title(b)}") : (0, string.Empty);
         // A short form of a longer name (Tim, Timothy).
         if (a.Length >= 3 && b.Length > a.Length && b.StartsWith(a, StringComparison.Ordinal)) return (0.85, $"{Title(a)} could be short for {Title(b)}");
         if (b.Length >= 3 && a.Length > b.Length && a.StartsWith(b, StringComparison.Ordinal)) return (0.85, $"{Title(b)} could be short for {Title(a)}");
+        // A common form or spelling of the same name (Bill, William; Mohammed, Muhammad), unit 2.
+        if (NameVariants.SameName(a, b)) return (0.9, $"{Title(a)} is a form of {Title(b)}");
         var jw = JaroWinkler(a, b);
         return jw >= 0.9 ? (jw, $"{Title(a)} and {Title(b)} are spelled differently") : (0, string.Empty);
     }

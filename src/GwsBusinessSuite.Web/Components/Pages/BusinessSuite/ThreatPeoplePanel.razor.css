@@ -103,3 +103,27 @@
 .people-badge-flag { border-color: var(--gws-status-warning-text); }
 
 .people-holdings { margin-top: var(--gws-step-3); }
+
+/* Name variants and recent purposes (unit 2). */
+.people-chips {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--gws-step-2);
+}
+
+.people-chip {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    border-radius: var(--gws-radius-pill);
+    padding: var(--gws-step-1) var(--gws-step-3);
+    background: var(--gws-panel-bg-2);
+    border: 1px solid var(--gws-panel-border);
+    color: var(--gws-text-strong);
+    font-size: var(--gws-type-xs);
+}
+
+.people-chip.is-on { border-color: var(--gws-sidebar-accent); background: var(--gws-neu-well); font-weight: 600; }
+.people-chip:disabled { opacity: 0.5; }

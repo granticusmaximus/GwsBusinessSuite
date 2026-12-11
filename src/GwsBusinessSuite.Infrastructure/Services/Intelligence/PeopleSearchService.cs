@@ -101,31 +101,42 @@ public sealed class PeopleSearchService(
             await ledger.AppendAsync(owner, IntelLedgerKinds.Search, $"People search: {log.Query}",
                 JsonSerializer.Serialize(new { log.Query, log.Purpose, log.ExtraReasons }), log.Id.ToString(), cancellationToken);
 
-        var tasks = new List<Task<Found>>
+        // The name as typed and up to NameVariants.MaxExtraVariants other forms of it (unit 2):
+        // every source is asked under each, and a record found twice is kept once.
+        var queries = Queries(name, request.AlsoAs);
+        var tasks = new List<Task<Found>>();
+        foreach (var query in queries)
         {
-            Safe("Sanctions lists", () => SanctionsAsync(name, cancellationToken)),
-            Safe("Wikidata", () => WikidataAsync(name, cancellationToken)),
-            Safe("SEC EDGAR", () => EdgarAsync(name, cancellationToken)),
-            Safe("Senate LDA", () => LobbyistsAsync(name, cancellationToken)),
-            Safe("FARA", () => ForeignAgentsAsync(name, cancellationToken)),
-        };
+            tasks.Add(Safe(PeopleSourceNames.Sanctions, () => SanctionsAsync(query, cancellationToken)));
+            tasks.Add(Safe(PeopleSourceNames.Wikidata, () => WikidataAsync(query, cancellationToken)));
+            tasks.Add(Safe(PeopleSourceNames.Edgar, () => EdgarAsync(query, cancellationToken)));
+            tasks.Add(Safe(PeopleSourceNames.Lobbyists, () => LobbyistsAsync(query, cancellationToken)));
+            tasks.Add(Safe(PeopleSourceNames.ForeignAgents, () => ForeignAgentsAsync(query, cancellationToken)));
+        }
         if (!string.IsNullOrWhiteSpace(request.Organisation))
-            tasks.Add(Safe("GLEIF", () => OrganisationAsync(request.Organisation.Trim(), cancellationToken)));
+            tasks.Add(Safe(PeopleSourceNames.Gleif, () => OrganisationAsync(request.Organisation.Trim(), cancellationToken)));
         var found = await Task.WhenAll(tasks);
 
         var records = new List<PersonRecord>();
-        var sources = new List<PeopleSearchSource>();
+        var counts = new Dictionary<string, (HashSet<Guid> People, string? Note)>(StringComparer.Ordinal);
         foreach (var answer in found)
         {
-            var kept = answer.Hits.Where(h => Fits(h, name, request)).ToList();
-            sources.Add(new PeopleSearchSource(answer.Source, kept.Count(h => h.Kind == IntelEntityKinds.Person), answer.Note));
+            var kept = answer.Hits.Where(h => queries.Any(q => Fits(h, q, request))).ToList();
+            if (!counts.TryGetValue(answer.Source, out var count)) counts[answer.Source] = count = ([], answer.Note);
+            else if (count.Note is null && answer.Note is not null) counts[answer.Source] = count = (count.People, answer.Note);
             if (kept.Count == 0) continue;
-            records.AddRange(await RecordAsync(owner, answer, kept, cancellationToken));
+            var recorded = await RecordAsync(owner, answer, kept, cancellationToken);
+            foreach (var record in recorded.Where(r => records.All(x => x.EntityId != r.EntityId || x.Source != r.Source)))
+            {
+                records.Add(record);
+                if (kept.FirstOrDefault(h => h.Name == record.Name)?.Kind is null or IntelEntityKinds.Person) count.People.Add(record.EntityId);
+            }
         }
+        var sources = counts.Select(c => new PeopleSearchSource(c.Key, c.Value.People.Count, c.Value.Note)).ToList();
 
         // Safeguard: a username check reaches a person's own accounts, so it runs on its own only
         // for someone with a public role; for anyone else it waits for a further reason.
-        var publicRole = PeopleSafeguards.HasPublicRole(records, name);
+        var publicRole = queries.Any(q => PeopleSafeguards.HasPublicRole(records, q));
         IReadOnlyList<UsernameSiteHit> accounts = [];
         string? accountsNote = null;
         var accountsNeedReason = false;
@@ -144,7 +155,7 @@ public sealed class PeopleSearchService(
         }
 
         var ordered = records
-            .OrderByDescending(r => r.Source == "GLEIF" ? 0 : NameMatcher.Compare(name, r.Name).Score)
+            .OrderByDescending(r => r.Source == "GLEIF" ? 0 : queries.Max(q => NameMatcher.Compare(q, r.Name).Score))
             .ThenBy(r => r.Source, StringComparer.Ordinal)
             .ToList();
         var people = ordered.Where(r => r.Source != "GLEIF").ToList();
@@ -165,6 +176,34 @@ public sealed class PeopleSearchService(
             await db.SaveChangesAsync(cancellationToken);
         }
         return new PeopleSearchResult(log.Id, ordered, candidates, sources, accounts, accountsNote, publicRole, accountsNeedReason);
+    }
+
+    // The owner's own recent purposes, newest first, for one-click reuse (unit 2).
+    public async Task<IReadOnlyList<string>> RecentPurposesAsync(string owner, int limit = 5, CancellationToken cancellationToken = default)
+    {
+        await using var db = await factory.CreateDbContextAsync(cancellationToken);
+        var rows = await db.IntelSearchLogs.AsNoTracking().Where(x => x.CreatedBy == owner && x.Kind == "people")
+            .Select(x => new { x.Purpose, x.CreatedAt }).ToListAsync(cancellationToken);
+        return rows.OrderByDescending(x => x.CreatedAt.UtcTicks)
+            .Select(x => x.Purpose.Trim())
+            .Where(p => p.Length >= PeopleSearchRequest.MinimumPurposeLength)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Take(Math.Clamp(limit, 1, 20))
+            .ToList();
+    }
+
+    // The name typed first, then each chosen form not already covered, at most MaxExtraVariants.
+    internal static IReadOnlyList<string> Queries(string name, IReadOnlyList<string>? alsoAs)
+    {
+        var queries = new List<string> { name };
+        var keys = new HashSet<string>(StringComparer.Ordinal) { PeopleSafeguards.SubjectKey(name) };
+        foreach (var form in alsoAs ?? [])
+        {
+            var text = (form ?? string.Empty).Trim();
+            if (text.Length is < 3 or > 120 || queries.Count > NameVariants.MaxExtraVariants) continue;
+            if (keys.Add(PeopleSafeguards.SubjectKey(text)) || NameVariants.ScriptLanguage(name) is not null) queries.Add(text);
+        }
+        return queries.Distinct(StringComparer.Ordinal).Take(NameVariants.MaxExtraVariants + 1).ToList();
     }
 
     public async Task<PeopleAccountsResult> CheckAccountsAsync(string owner, Guid searchId, string username, string reason, CancellationToken cancellationToken = default)
@@ -317,7 +356,9 @@ public sealed class PeopleSearchService(
 
     private async Task<Found> WikidataAsync(string name, CancellationToken ct)
     {
-        var searchUrl = $"{WikidataApi}?action=wbsearchentities&format=json&language=en&uselang=en&type=item&limit=10&search={Uri.EscapeDataString(name)}";
+        // A name in another script is looked up among that language's labels and aliases (unit 2).
+        var language = NameVariants.ScriptLanguage(name) ?? "en";
+        var searchUrl = $"{WikidataApi}?action=wbsearchentities&format=json&language={language}&uselang=en&type=item&limit=10&search={Uri.EscapeDataString(name)}";
         var search = await http.GetStringAsync(searchUrl, ct);
         var ids = ParseWikidataSearch(search);
         if (ids.Count == 0) return new Found("Wikidata", searchUrl, search, []);
@@ -549,7 +590,8 @@ public sealed class PeopleSearchService(
             r.Organisation is { Length: > 0 } o ? "org: " + o.Trim() : null,
             r.Country is { Length: > 0 } c ? "country: " + c.Trim() : null,
             r.BornFrom is not null || r.BornTo is not null ? $"born: {r.BornFrom?.ToString(CultureInfo.InvariantCulture) ?? "…"}–{r.BornTo?.ToString(CultureInfo.InvariantCulture) ?? "…"}" : null,
-            r.Username is { Length: > 0 } u ? "username: " + u.Trim() : null
+            r.Username is { Length: > 0 } u ? "username: " + u.Trim() : null,
+            r.AlsoAs is { Count: > 0 } also ? "also as: " + string.Join(", ", also.Select(a => a.Trim())) : null
         }.Where(x => x is not null));
 
     private static string TitleCase(string text) => CultureInfo.InvariantCulture.TextInfo.ToTitleCase(text.ToLowerInvariant());
