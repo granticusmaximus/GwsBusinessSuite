@@ -153,14 +153,31 @@ public sealed partial class WorldNewsStore
 
     // Reports in other languages with no English headline yet, within the window: the biggest
     // stories' first, newest first (05-12-26). Headlines only, 40 a call, so a story can be shown.
-    public IReadOnlyList<WorldArticle> HeadlinesDueEnglish(DateTimeOffset now, int limit)
+    // languages (10-12-26): only these (the machine translator's), or, with except, all but these (the
+    // language model's share). eventIds: only these stories' reports (a story being opened).
+    public IReadOnlyList<WorldArticle> HeadlinesDueEnglish(DateTimeOffset now, int limit,
+        IReadOnlyCollection<string>? languages = null, bool except = false, IReadOnlyCollection<string>? eventIds = null)
     {
         using var connection = Open();
         using var command = connection.CreateCommand();
-        command.CommandText = """
+        var languageFilter = "";
+        if (languages is { Count: > 0 })
+        {
+            var names = languages.Select((language, i) => (Name: $"$lang{i}", Value: language.Trim().ToLowerInvariant())).ToList();
+            foreach (var (name, value) in names) command.Parameters.AddWithValue(name, value);
+            languageFilter = $"AND lower(a.language) {(except ? "NOT IN" : "IN")} ({string.Join(',', names.Select(n => n.Name))})";
+        }
+        var eventFilter = "";
+        if (eventIds is { Count: > 0 })
+        {
+            var names = eventIds.Select((id, i) => (Name: $"$event{i}", Value: id)).ToList();
+            foreach (var (name, value) in names) command.Parameters.AddWithValue(name, value);
+            eventFilter = $"AND a.event_id IN ({string.Join(',', names.Select(n => n.Name))})";
+        }
+        command.CommandText = $"""
             SELECT a.id FROM articles a
             LEFT JOIN events e ON e.id = a.event_id
-            WHERE a.english_pending = 1 AND a.seen_at >= $since AND lower(a.language) <> 'english'
+            WHERE a.english_pending = 1 AND a.seen_at >= $since AND lower(a.language) <> 'english' {languageFilter} {eventFilter}
               AND NOT EXISTS (SELECT 1 FROM article_translations t
                               WHERE t.article_id = a.id AND (t.english <> '' OR t.retry_after > $now))
             ORDER BY CASE WHEN a.event_id IS NOT NULL AND NOT EXISTS (

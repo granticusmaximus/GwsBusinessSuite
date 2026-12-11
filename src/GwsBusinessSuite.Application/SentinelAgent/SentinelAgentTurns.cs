@@ -33,6 +33,8 @@ public sealed class SentinelAgentTurns(SentinelAgentRunner runner, SentinelAgent
         // What this answer used (29-11-26, the Mac tab): its tools, and the facts and earlier chats it recalled.
         public IReadOnlyList<ToolUse> Tools { get; init; } = [];
         public SentinelAgentRecalled? Recalled { get; init; }
+        // The answer so far while it's being written (SentinelAgentDraft); empty when none.
+        public string Draft { get; init; } = string.Empty;
         // Which machines answered its AI calls: the agent's own thinking on the person's Mac, and any
         // server AI its tools asked for, on SentinelGPT's Mac or the backup server.
         public IReadOnlyList<OllamaMachineUse> RanOn { get; init; } = [];
@@ -54,6 +56,7 @@ public sealed class SentinelAgentTurns(SentinelAgentRunner runner, SentinelAgent
         private readonly List<SentinelAgentActionView> _actions = [];
         private readonly List<ToolUse> _tools = [];
         private SentinelAgentRecalled? _recalled;
+        private string _draft = string.Empty;
         private string _status = Statuses.Running;
         private string? _answer;
         private string? _model;
@@ -93,6 +96,9 @@ public sealed class SentinelAgentTurns(SentinelAgentRunner runner, SentinelAgent
                     case SentinelAgentRecalled recalled:
                         _recalled = recalled;
                         break;
+                    case SentinelAgentDraft draft:
+                        _draft = draft.Text;
+                        break;
                     case SentinelAgentActed acted:
                         var index = _actions.FindIndex(action => action.Id == acted.Action.Id);
                         if (index >= 0) _actions[index] = acted.Action;
@@ -120,7 +126,8 @@ public sealed class SentinelAgentTurns(SentinelAgentRunner runner, SentinelAgent
             lock (_gate)
                 return new Snapshot(_status, _steps.ToList(), _actions.ToList(), _answer, _model, _error)
                 {
-                    Tools = _tools.ToList(), Recalled = _recalled, RanOn = Machines?.Uses ?? []
+                    Tools = _tools.ToList(), Recalled = _recalled, RanOn = Machines?.Uses ?? [],
+                    Draft = _status == Statuses.Running ? _draft : string.Empty
                 };
         }
     }

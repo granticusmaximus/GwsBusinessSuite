@@ -119,4 +119,8 @@ public sealed class BackupModelOllamaService(IOllamaService droplet, OllamaFailo
     public Task<OllamaChatResponse> ChatAsync(string model, IReadOnlyList<OllamaChatMessage> messages,
         IReadOnlyList<OllamaToolDefinition>? tools = null, CancellationToken ct = default) =>
         droplet.ChatAsync(Use(model), messages, tools, ct);
+
+    public IAsyncEnumerable<OllamaChatDelta> ChatStreamAsync(string model, IReadOnlyList<OllamaChatMessage> messages,
+        IReadOnlyList<OllamaToolDefinition>? tools = null, CancellationToken ct = default) =>
+        droplet.ChatStreamAsync(Use(model), messages, tools, ct);
 }

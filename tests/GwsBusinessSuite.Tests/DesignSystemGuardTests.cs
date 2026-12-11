@@ -93,7 +93,7 @@ public sealed class DesignSystemGuardTests
         var growth = File.ReadAllText(Path.Combine(pages, "Growth.razor.css"));
         growth.Should().Contain("--growth-ink: var(--gws-text-strong);").And.Contain("--growth-panel: var(--gws-panel-bg);");
         growth.Should().NotContain("--gws-text-strong: #", "Growth no longer pins the app's tokens to dark");
-        foreach (var page in new[] { "ThreatIntelligence", "NewsIntelligence", "GovernmentIntelligence" })
+        foreach (var page in new[] { "ThreatIntelligence", "../../MediaWatchPanel", "GovernmentIntelligence" })
         {
             var css = File.ReadAllText(Path.Combine(pages, page + ".razor.css"));
             Regex.Matches(css, @"--civic-accent(-strong)?:\s*([^;]+);").Select(match => match.Groups[2].Value.Trim())

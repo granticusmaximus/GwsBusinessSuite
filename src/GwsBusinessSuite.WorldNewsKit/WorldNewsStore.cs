@@ -11,6 +11,10 @@ public sealed record EventOverview(string Id, string Title, int ArticleCount, in
 {
     // False while the only headline is in another language (05-12-26: such stories stay hidden).
     public bool IsReadable => Headline != HeadlineTranslator.Pending;
+    // What a page shows (10-12-26): the English headline, else the story's own title, never the
+    // internal "pending" marker. NeedsEnglish says it isn't English yet.
+    public string ShownTitle => Headline is { Length: > 0 } headline && headline != HeadlineTranslator.Pending ? headline : Title;
+    public bool NeedsEnglish => Headline == HeadlineTranslator.Pending;
 }
 
 // A situation as the feed shows it: Title is from its biggest event (an English headline when

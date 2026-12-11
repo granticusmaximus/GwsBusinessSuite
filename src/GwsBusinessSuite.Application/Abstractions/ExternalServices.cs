@@ -73,6 +73,43 @@ public interface IOllamaService
         IReadOnlyList<OllamaToolDefinition>? tools = null,
         CancellationToken ct = default) =>
         throw new NotSupportedException("This Ollama service implementation does not support tool-calling chat.");
+
+    // ChatAsync as it arrives (10-12-26): text pieces, then any tool calls. SentinelGPT shows an
+    // answer's words while they're written. An implementation that can't stream gives the whole
+    // reply as one piece, so every caller works either way.
+    IAsyncEnumerable<OllamaChatDelta> ChatStreamAsync(
+        string model,
+        IReadOnlyList<OllamaChatMessage> messages,
+        IReadOnlyList<OllamaToolDefinition>? tools = null,
+        CancellationToken ct = default) =>
+        OllamaChatStreaming.WholeReply(this, model, messages, tools, ct);
+}
+
+// One piece of a streamed chat reply: text to add, or (usually last) the tool calls it asked for.
+public sealed record OllamaChatDelta(string Text, IReadOnlyList<OllamaToolCall>? ToolCalls = null);
+
+public static class OllamaChatStreaming
+{
+    public static async IAsyncEnumerable<OllamaChatDelta> WholeReply(IOllamaService ollama, string model,
+        IReadOnlyList<OllamaChatMessage> messages, IReadOnlyList<OllamaToolDefinition>? tools,
+        [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct = default)
+    {
+        var reply = await ollama.ChatAsync(model, messages, tools, ct);
+        yield return new OllamaChatDelta(reply.Content, reply.ToolCalls.Count > 0 ? reply.ToolCalls : null);
+    }
+
+    // The pieces put back together, as ChatAsync would have returned them.
+    public static OllamaChatResponse Join(IEnumerable<OllamaChatDelta> pieces)
+    {
+        var text = new System.Text.StringBuilder();
+        var calls = new List<OllamaToolCall>();
+        foreach (var piece in pieces)
+        {
+            text.Append(piece.Text);
+            if (piece.ToolCalls is { } more) calls.AddRange(more);
+        }
+        return new OllamaChatResponse(text.ToString(), calls);
+    }
 }
 
 // role is "system" | "user" | "assistant" | "tool". ToolCallId/Name are only meaningful on a

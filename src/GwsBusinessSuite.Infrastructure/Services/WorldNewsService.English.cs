@@ -31,19 +31,19 @@ public sealed partial class WorldNewsService
             // languages can be shown in English quickly. Summaries only once no headline is waiting.
             await using var translatorScope = _scopes.CreateAsyncScope();
             var machine = translatorScope.ServiceProvider.GetService<IMachineTranslator>();
-            var machineReady = machine is { IsConfigured: true };
-            var headlines = Store.HeadlinesDueEnglish(now, machineReady ? MachineHeadlinesPerPass : HeadlineTranslator.MaxPerCall);
-            // Machine translation first (05-12-26, LibreTranslate on the AI droplet): a fraction of a second a
-            // headline. What it can't do (a language it doesn't have, or it's down) goes to the language model.
-            if (headlines.Count > 0 && machineReady
-                && await machine!.ToEnglishAsync(headlines.Select(a => new MachineTranslationItem(a.Id, a.Language, a.Title)).ToList(), cancellationToken) is { Count: > 0 } machineEnglish)
+            // Machine translation first (LibreTranslate, beside the app since 10-12-26): a fraction of a
+            // second a headline, and asked only for the languages it has. Before 10-12-26 the batch was
+            // the queue's top 100 whatever the language; the top was always languages it lacked, so it
+            // returned nothing and every batch fell to the language model (331 headlines in a day of 27,000).
+            var machineLanguages = machine is { IsConfigured: true } ? await machine.LanguagesAsync(cancellationToken) : [];
+            if (machineLanguages.Count > 0 && Store.HeadlinesDueEnglish(now, MachineHeadlinesPerPass, machineLanguages) is { Count: > 0 } machineBatch
+                && await TranslateByMachineAsync(machine!, machineBatch, cancellationToken) is { } machineSaved)
             {
-                var savedMachine = Store.SaveEnglishHeadlines(machineEnglish, headlines, DateTimeOffset.UtcNow);
-                EnglishStatus = $"Translated {savedMachine} headlines into English this pass (machine translation).";
-                if (savedMachine > 0) _englishListsDirty = true;
-                return savedMachine > 0;
+                EnglishStatus = $"Translated {machineSaved} headlines into English this pass (machine translation).";
+                return true;
             }
-            headlines = headlines.Take(HeadlineTranslator.MaxPerCall).ToList();
+            // The language model: languages the machine translator doesn't have (or all, while it's down).
+            var headlines = Store.HeadlinesDueEnglish(now, HeadlineTranslator.MaxPerCall, machineLanguages, except: true);
             if (headlines.Count > 0)
             {
                 EnglishStatus = $"Translating {headlines.Count} headlines into English.";
@@ -138,6 +138,43 @@ public sealed partial class WorldNewsService
             }
             _englishRunning.Release();
             Changed?.Invoke();
+        }
+    }
+
+    // One machine pass over these reports: saves what came back. Ids it gave nothing for (unchanged
+    // text, an empty answer) wait 6 hours so they can't hold the front of the queue. Null when the
+    // translator can't be reached.
+    private async Task<int?> TranslateByMachineAsync(IMachineTranslator machine, IReadOnlyList<WorldArticle> batch, CancellationToken cancellationToken)
+    {
+        var english = await machine.ToEnglishAsync(batch.Select(a => new MachineTranslationItem(a.Id, a.Language, a.Title)).ToList(), cancellationToken);
+        if (english is null) return null;
+        var saved = Store.SaveEnglishHeadlines(english, batch, DateTimeOffset.UtcNow);
+        var missed = batch.Where(article => !english.ContainsKey(article.Id)).Select(article => article.Id).ToList();
+        if (missed.Count > 0) Store.DeferEnglishReports(missed, DateTimeOffset.UtcNow.AddHours(6));
+        if (saved > 0) _englishListsDirty = true;
+        return saved;
+    }
+
+    // A story someone opens (10-12-26, Grant: no "English translation pending"): its reports' headlines
+    // are translated there and then, ahead of the queue, by machine translation. True when any were.
+    public async Task<bool> TranslateStoryNowAsync(string eventId, CancellationToken cancellationToken = default)
+    {
+        await using var scope = _scopes.CreateAsyncScope();
+        if (scope.ServiceProvider.GetService<IMachineTranslator>() is not { IsConfigured: true } machine) return false;
+        try
+        {
+            var languages = await machine.LanguagesAsync(cancellationToken);
+            if (languages.Count == 0) return false;
+            var due = await Task.Run(() => Store.HeadlinesDueEnglish(DateTimeOffset.UtcNow, 80, languages, eventIds: [eventId]), cancellationToken);
+            if (due.Count == 0) return false;
+            var saved = await TranslateByMachineAsync(machine, due, cancellationToken);
+            if (saved > 0) Changed?.Invoke();
+            return saved > 0;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or JsonException or SqliteException)
+        {
+            _logger.LogInformation(ex, "Translating story {EventId} on opening failed; the queue will do it", eventId);
+            return false;
         }
     }
 }

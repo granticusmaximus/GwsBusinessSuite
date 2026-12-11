@@ -61,6 +61,42 @@ public sealed class SentinelAgentTests
         turn.Answer.Should().Be("The launch board is ready.");
     }
 
+    [Fact]
+    public async Task Streaming_ShouldShowTheAnswerAsItIsWritten_AndFinishWithTheWholeAnswer()
+    {
+        await using var harness = await Harness.CreateAsync();
+        var model = new StreamingModel([[new OllamaChatDelta("The launch "), new OllamaChatDelta("board is "), new OllamaChatDelta("ready.")]]);
+        var drafts = new List<string>();
+
+        var turn = await harness.Runner.RunAsync(
+            new SentinelAgentRequest(Guid.NewGuid(), Admin, "Is the launch board ready?", null, model, "test"),
+            agentEvent => { if (agentEvent is SentinelAgentDraft draft) drafts.Add(draft.Text); return Task.CompletedTask; }, default);
+
+        turn.Answer.Should().Be("The launch board is ready.");
+        drafts.Should().NotBeEmpty().And.BeInAscendingOrder(StringComparer.Ordinal.Compare);
+        drafts[0].Should().StartWith("The launch").And.NotBe(turn.Answer, "the first words show before the answer is finished");
+        drafts[^1].Should().Be(turn.Answer);
+    }
+
+    [Fact]
+    public async Task Streaming_RoundThatEndsInToolCalls_ShouldTakeItsDraftBack_AndRunTheCallOnce()
+    {
+        await using var harness = await Harness.CreateAsync();
+        var model = new StreamingModel(
+            [new OllamaChatDelta("Let me look "), new OllamaChatDelta("that up first."), new OllamaChatDelta(string.Empty, [new OllamaToolCall(SentinelAgentRunner.DiscoverCapabilitiesToolName, "{}")])],
+            [new OllamaChatDelta("Here's what I can do.")]);
+        var drafts = new List<string>();
+
+        var turn = await harness.Runner.RunAsync(
+            new SentinelAgentRequest(Guid.NewGuid(), Admin, "What can you do?", null, model, "test"),
+            agentEvent => { if (agentEvent is SentinelAgentDraft draft) drafts.Add(draft.Text); return Task.CompletedTask; }, default);
+
+        turn.Answer.Should().Be("Here's what I can do.");
+        model.Rounds.Should().Be(2, "the tool round finishes before its call runs, and the call runs once");
+        drafts.Should().Contain(string.Empty, "the tool round's words were taken back");
+        drafts[^1].Should().Be(turn.Answer);
+    }
+
     [Theory]
     [InlineData("Create a launch board")]
     [InlineData("Rename the page to Roadmap")]
@@ -2315,6 +2351,36 @@ public sealed class SentinelAgentTests
             Tools.Add(tools ?? []);
             _next.Should().BeLessThan(script.Length, "the model was asked more often than the script expects");
             return Task.FromResult(script[_next++](messages.ToList()));
+        }
+
+        public Task<string> GenerateAsync(string model, string systemPrompt, string userPrompt, CancellationToken ct = default) => throw new NotSupportedException();
+
+        public async IAsyncEnumerable<string> GenerateStreamAsync(string model, string systemPrompt, string userPrompt, [EnumeratorCancellation] CancellationToken ct = default)
+        {
+            await Task.CompletedTask;
+            yield break;
+        }
+
+        public Task<IReadOnlyCollection<string>> ListModelsAsync(CancellationToken ct = default) => Task.FromResult<IReadOnlyCollection<string>>([]);
+        public Task PullModelAsync(string model, CancellationToken ct = default) => Task.CompletedTask;
+        public Task DeleteModelAsync(string model, CancellationToken ct = default) => Task.CompletedTask;
+        public Task<string> GenerateImageAsync(string model, string prompt, CancellationToken ct = default) => Task.FromResult(string.Empty);
+    }
+
+    // A model that streams each round in pieces, 150 ms apart (past the runner's 120 ms draft step).
+    private sealed class StreamingModel(params OllamaChatDelta[][] rounds) : IOllamaService
+    {
+        public int Rounds { get; private set; }
+
+        public async IAsyncEnumerable<OllamaChatDelta> ChatStreamAsync(string model, IReadOnlyList<OllamaChatMessage> messages,
+            IReadOnlyList<OllamaToolDefinition>? tools = null, [EnumeratorCancellation] CancellationToken ct = default)
+        {
+            Rounds.Should().BeLessThan(rounds.Length, "the model was asked more often than the script expects");
+            foreach (var piece in rounds[Rounds++])
+            {
+                await Task.Delay(150, ct);
+                yield return piece;
+            }
         }
 
         public Task<string> GenerateAsync(string model, string systemPrompt, string userPrompt, CancellationToken ct = default) => throw new NotSupportedException();

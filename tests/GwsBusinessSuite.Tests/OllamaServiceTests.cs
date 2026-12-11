@@ -131,6 +131,34 @@ public sealed class OllamaServiceTests
     }
 
     [Fact]
+    public async Task ChatStreamAsync_ShouldYieldTextPiecesThenToolCalls_AndAskForAStream()
+    {
+        string? payload = null;
+        var handler = new RecordingHandler(request =>
+        {
+            payload = request.Content!.ReadAsStringAsync().GetAwaiter().GetResult();
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(
+                    "{\"message\":{\"content\":\"Hel\"},\"done\":false}\n" +
+                    "{\"message\":{\"content\":\"lo\"},\"done\":false}\n" +
+                    "{\"message\":{\"content\":\"\",\"tool_calls\":[{\"function\":{\"name\":\"search\",\"arguments\":{\"q\":\"x\"}}}]},\"done\":false}\n" +
+                    "{\"message\":{\"content\":\"\"},\"done\":true}\n")
+            };
+        });
+        var service = CreateService(handler, new RecordingLogger<OllamaService>());
+
+        var pieces = new List<OllamaChatDelta>();
+        await foreach (var piece in service.ChatStreamAsync("sentinelgpt", [new OllamaChatMessage("user", "hi")])) pieces.Add(piece);
+
+        payload.Should().Contain("\"stream\":true");
+        pieces.Select(piece => piece.Text).Should().StartWith(["Hel", "lo"]);
+        var whole = OllamaChatStreaming.Join(pieces);
+        whole.Content.Should().Be("Hello");
+        whole.ToolCalls.Should().ContainSingle().Which.Should().Be(new OllamaToolCall("search", "{\"q\":\"x\"}"));
+    }
+
+    [Fact]
     public async Task ChatAsync_WithImages_ShouldIncludeAPerMessageImagesArray()
     {
         string? payload = null;

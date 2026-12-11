@@ -355,6 +355,76 @@ public sealed class OllamaService(
         }
     }
 
+    // /api/chat with stream:true (10-12-26): text as it's written, tool calls when the model asks for them.
+    public async IAsyncEnumerable<OllamaChatDelta> ChatStreamAsync(
+        string model,
+        IReadOnlyList<OllamaChatMessage> messages,
+        IReadOnlyList<OllamaToolDefinition>? tools = null,
+        [EnumeratorCancellation] CancellationToken ct = default)
+    {
+        model = await ResolveModelAsync(model, ct);
+        var payload = OllamaChatPayload.Build(model, messages, tools, modelKeepAlive, PinnedContext ?? 16_384);
+        payload["stream"] = true;
+
+        var queueTimer = Stopwatch.StartNew();
+        await using var workloadLease = await workloadScheduler.AcquireAsync(ct);
+        queueTimer.Stop();
+        LogQueueWait(model, queueTimer.Elapsed);
+        var stopwatch = Stopwatch.StartNew();
+        TimeSpan? firstText = null;
+        var toolCallCount = 0;
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/api/chat") { Content = JsonContent.Create(payload) };
+        HttpResponseMessage response;
+        try
+        {
+            response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
+            response.EnsureSuccessStatusCode();
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+        {
+            logger.LogWarning(ex, "Ollama chat request failed for model '{Model}'.", model);
+            throw;
+        }
+        using (response)
+        {
+            await using var stream = await response.Content.ReadAsStreamAsync(ct);
+            using var reader = new StreamReader(stream);
+            while (await reader.ReadLineAsync(ct) is { } line)
+            {
+                if (line.Length == 0) continue;
+                OllamaChatStreamLine? chunk;
+                try
+                {
+                    chunk = JsonSerializer.Deserialize<OllamaChatStreamLine>(line);
+                }
+                catch (JsonException ex)
+                {
+                    logger.LogWarning(ex, "Skipped an unparseable Ollama chat stream line for model '{Model}'.", model);
+                    continue;
+                }
+                if (chunk is null) continue;
+                var calls = ToToolCalls(chunk.Message?.ToolCalls);
+                var text = chunk.Message?.Content ?? string.Empty;
+                if (text.Length > 0) firstText ??= stopwatch.Elapsed;
+                toolCallCount += calls.Count;
+                if (text.Length > 0 || calls.Count > 0) yield return new OllamaChatDelta(text, calls.Count > 0 ? calls : null);
+                if (chunk.Done) break;
+            }
+        }
+        logger.LogInformation(
+            "Ollama chat stream for '{Model}' completed in {RequestMs:F0} ms (first text {FirstTextMs:F0} ms, queued {QueueMs:F0} ms) with {ToolCallCount} tool call(s).",
+            model, stopwatch.Elapsed.TotalMilliseconds, (firstText ?? stopwatch.Elapsed).TotalMilliseconds,
+            queueTimer.Elapsed.TotalMilliseconds, toolCallCount);
+    }
+
+    private static List<OllamaToolCall> ToToolCalls(OllamaChatApiToolCall[]? calls) =>
+        (calls ?? [])
+            .Where(call => call.Function is not null)
+            .Select(call => new OllamaToolCall(
+                call.Function!.Name,
+                call.Function.Arguments.ValueKind == JsonValueKind.Undefined ? "{}" : call.Function.Arguments.GetRawText()))
+            .ToList();
+
     // EnsureSuccessStatusCode discards the response body, and Ollama's body is the only part of a
     // failure that says what went wrong ("model 'x' not found", "model requires more system
     // memory ..."). Keep it in the exception so callers' logs and UI messages can show it.
@@ -499,6 +569,10 @@ public sealed class OllamaService(
     private sealed record OllamaTagModel([property: JsonPropertyName("name")] string Name);
 
     private sealed record OllamaChatApiResponse([property: JsonPropertyName("message")] OllamaChatApiMessage? Message);
+
+    private sealed record OllamaChatStreamLine(
+        [property: JsonPropertyName("message")] OllamaChatApiMessage? Message,
+        [property: JsonPropertyName("done")] bool Done);
 
     private sealed record OllamaChatApiMessage(
         [property: JsonPropertyName("content")] string? Content,

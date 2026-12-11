@@ -8,9 +8,10 @@ using Microsoft.Extensions.Options;
 
 namespace GwsBusinessSuite.Infrastructure.Services;
 
-// LibreTranslate (scripts/setup-ai-translator.sh) on the AI droplet, 05-12-26. Its address is
-// WorldNews:TranslatorUrl, or else the AI droplet's own host (ContentStudio:BaseUrl) on port 5000, so
-// production needs no extra setting; a local or test setup (localhost Ollama) has none.
+// LibreTranslate, 05-12-26. Since 10-12-26 it runs beside the app on the web droplet (the
+// docker-compose.yml "libretranslate" service, WorldNews:TranslatorUrl): on the AI droplet it had 1.4 GB
+// and 9 languages and spent its time swapping models. Without that setting it is the AI droplet's own
+// host (ContentStudio:BaseUrl) on port 5000; a local or test setup (localhost Ollama) has none.
 // WorldNews:Translator = "off" turns it off. An unreachable translator is left alone for 5 minutes.
 public sealed class LibreTranslateClient : IMachineTranslator
 {
@@ -52,7 +53,7 @@ public sealed class LibreTranslateClient : IMachineTranslator
         if (items.Count == 0) return new Dictionary<string, string>();
         try
         {
-            var codes = await LanguagesAsync(cancellationToken);
+            var codes = await CodesAsync(cancellationToken);
             var english = new Dictionary<string, string>(StringComparer.Ordinal);
             foreach (var group in items.GroupBy(item => CodeFor(item.Language)))
             {
@@ -81,7 +82,23 @@ public sealed class LibreTranslateClient : IMachineTranslator
         }
     }
 
-    private async Task<HashSet<string>> LanguagesAsync(CancellationToken cancellationToken)
+    public async Task<IReadOnlyCollection<string>> LanguagesAsync(CancellationToken cancellationToken = default)
+    {
+        if (_baseUrl is null || _time.GetUtcNow() < _downUntil) return [];
+        try
+        {
+            var codes = await CodesAsync(cancellationToken);
+            return Codes.Where(pair => pair.Value != "en" && codes.Contains(pair.Value)).Select(pair => pair.Key).ToList();
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException && !cancellationToken.IsCancellationRequested)
+        {
+            _downUntil = _time.GetUtcNow() + DownFor;
+            _logger.LogInformation(ex, "LibreTranslate didn't answer; headlines use the language model for the next 5 minutes");
+            return [];
+        }
+    }
+
+    private async Task<HashSet<string>> CodesAsync(CancellationToken cancellationToken)
     {
         if (_languages is { } cached && _time.GetUtcNow() - cached.At < LanguagesFor) return cached.Codes;
         var json = await _http.GetStringAsync(new Uri(_baseUrl!, "languages"), cancellationToken);

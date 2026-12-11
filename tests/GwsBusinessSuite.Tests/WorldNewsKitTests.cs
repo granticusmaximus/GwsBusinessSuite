@@ -1362,7 +1362,9 @@ public sealed class WorldNewsKitTests : IDisposable
         parsed[0].Description.Should().Be("Schools remain closed.");
         (foreign with { English = parsed[0] }).DisplayTitle.Should().Be("Flooding in Berlin");
         foreign.Title.Should().Be("Hochwasser in Berlin");
-        foreign.DisplayTitle.Should().Be("English translation pending");
+        foreign.DisplayTitle.Should().Be("Hochwasser in Berlin", "an untranslated report shows its own headline, never a placeholder (10-12-26)");
+        foreign.NeedsEnglish.Should().BeTrue();
+        native.NeedsEnglish.Should().BeFalse();
         foreign.DisplayDescription.Should().BeNull();
         native.DisplayTitle.Should().Be("Roads reopen");
     }
@@ -2103,5 +2105,22 @@ public sealed class WorldNewsKitTests : IDisposable
         Assert.Equal(2, notSaying.Count);
         Assert.Contains("unredacted appendix", notSaying[0]);
         Assert.Contains("Opposition lawmakers", notSaying[1]);
+    }
+    [Fact]
+    public void OutletFeeds_ShouldReadAFeedThatUsesContentPrefixWithoutDeclaringIt()
+    {
+        // PolitiFact's feed (10-12-26) used content:encoded with no xmlns:content.
+        const string rss = """
+            <rss version="2.0"><channel><item>
+              <title>Claim checked</title><link>https://www.example.com/claim</link>
+              <pubDate>Tue, 20 Oct 2026 09:00:00 GMT</pubDate>
+              <content:encoded><![CDATA[<p>Full text</p>]]></content:encoded><dc:creator>Desk</dc:creator>
+            </item></channel></rss>
+            """;
+        var outlet = new NewsOutlet("Example", "English", "United States", "https://www.example.com/rss");
+
+        var items = OutletFeeds.Parse(new MemoryStream(Encoding.UTF8.GetBytes(rss)), outlet, Now);
+
+        items.Should().ContainSingle().Which.Title.Should().Be("Claim checked");
     }
 }

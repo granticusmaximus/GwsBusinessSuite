@@ -138,6 +138,14 @@ public sealed class BrowserLocalOllamaService(IJSRuntime js) : IOllamaService, I
     public Task DeleteModelAsync(string model, CancellationToken ct = default) =>
         throw new NotSupportedException("Remove local models from the Mac app or with `ollama rm`.");
 
+    // Streams when the server answers (server-only mode); this computer's Ollama gives the whole reply at once.
+    public IAsyncEnumerable<OllamaChatDelta> ChatStreamAsync(
+        string model,
+        IReadOnlyList<OllamaChatMessage> messages,
+        IReadOnlyList<OllamaToolDefinition>? tools = null,
+        CancellationToken ct = default) =>
+        Off ? ServerModel.ChatStreamAsync(model, messages, tools, ct) : OllamaChatStreaming.WholeReply(this, model, messages, tools, ct);
+
     // A tool-calling round on this computer's Ollama, for SentinelGPT's agent: the request is the
     // server's own (OllamaChatPayload), and the reply comes back through OnChunk like a generation.
     public async Task<OllamaChatResponse> ChatAsync(

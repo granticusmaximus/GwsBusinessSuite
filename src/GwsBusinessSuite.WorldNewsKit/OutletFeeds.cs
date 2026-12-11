@@ -202,9 +202,32 @@ public static partial class OutletFeeds
 
     public static XDocument Load(Stream xml)
     {
-        using var reader = XmlReader.Create(xml, new XmlReaderSettings { DtdProcessing = DtdProcessing.Ignore, XmlResolver = null });
+        using var reader = XmlReader.Create(xml, new XmlReaderSettings { DtdProcessing = DtdProcessing.Ignore, XmlResolver = null },
+            FeedPrefixContext());
         return XDocument.Load(reader);
     }
+
+    // Some feeds use the usual RSS prefixes (content:, dc:, media:) without declaring them, which is
+    // invalid XML (PolitiFact, 10-12-26: "'content' is an undeclared prefix"). Declaring the standard
+    // ones up front lets such a feed parse; a feed's own declarations still win.
+    private static XmlParserContext FeedPrefixContext()
+    {
+        var names = new NameTable();
+        var manager = new XmlNamespaceManager(names);
+        foreach (var (prefix, uri) in StandardFeedPrefixes) manager.AddNamespace(prefix, uri);
+        return new XmlParserContext(names, manager, null, XmlSpace.None);
+    }
+
+    private static readonly (string Prefix, string Uri)[] StandardFeedPrefixes =
+    [
+        ("content", "http://purl.org/rss/1.0/modules/content/"),
+        ("dc", "http://purl.org/dc/elements/1.1/"),
+        ("media", "http://search.yahoo.com/mrss/"),
+        ("atom", "http://www.w3.org/2005/Atom"),
+        ("slash", "http://purl.org/rss/1.0/modules/slash/"),
+        ("wfw", "http://wellformedweb.org/CommentAPI/"),
+        ("sy", "http://purl.org/rss/1.0/modules/syndication/"),
+    ];
 
     // A sitemap index lists the sitemaps to read (BBC's news sitemap is one).
     public static IReadOnlyList<string> SitemapChildren(XDocument document) =>

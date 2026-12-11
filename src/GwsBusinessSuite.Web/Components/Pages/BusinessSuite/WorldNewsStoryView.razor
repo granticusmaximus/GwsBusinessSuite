@@ -377,7 +377,7 @@ else
             <WorldNewsDeskNotes @key="e.Id" EventId="@e.Id" />
             <WorldNewsSignOffs @key="(e.Id, typeof(WorldNewsSignOffs))" EventId="@e.Id" ChecklistComplete="@DeskChecklist.IsComplete(_checks)" />
             <WorldNewsLiveEditor @key="(e.Id, typeof(WorldNewsLiveEditor))" EventId="@e.Id" />
-            <WorldNewsCorrectionsEditor @key="(e.Id, typeof(WorldNewsCorrectionsEditor))" EventId="@e.Id" Title="@(e.Headline ?? e.Title)" />
+            <WorldNewsCorrectionsEditor @key="(e.Id, typeof(WorldNewsCorrectionsEditor))" EventId="@e.Id" Title="@(e.ShownTitle)" />
             <WorldNewsDossier @key="(e.Id, typeof(WorldNewsDossier))" EventId="@e.Id" />
         </section>
         @if (_username is { } groupingUser)
@@ -474,7 +474,7 @@ else
                             <strong>@claim.Label:</strong> @(EventDocument.FigureValues(claim, 6) + "." + EventDocument.FigureVerdict(claim))
                             @if (claim.Disputed)
                             {
-                                <a class="btn btn-sm btn-link p-0 ms-2" href="@($"admin/world-news/check?q={Uri.EscapeDataString($"{e.Headline ?? e.Title}: {claim.Label}")}")">Check this claim</a>
+                                <a class="btn btn-sm btn-link p-0 ms-2" href="@($"admin/world-news/check?q={Uri.EscapeDataString($"{e.ShownTitle}: {claim.Label}")}")">Check this claim</a>
                             }
                         </li>
                     }
@@ -966,7 +966,7 @@ else
     private async Task AddToBudgetAsync()
     {
         if (_story is null || _username is null || !_isAdmin) return;
-        var item = new BudgetItem(_story.Event.Id, _story.Event.Headline ?? _story.Event.Title, _username, "watching", "Verify", DateTimeOffset.UtcNow, _username);
+        var item = new BudgetItem(_story.Event.Id, _story.Event.ShownTitle, _username, "watching", "Verify", DateTimeOffset.UtcNow, _username);
         await Task.Run(() => News.Store.SetBudgetItem(item));
         _onBudget = true;
     }
@@ -1054,6 +1054,14 @@ else
             if (startAnalysis && (News.AnalysisStatus(id) is not null || EventAnalyzer.IsDue(story.Analysis, story.Event)))
                 _ = FollowAnalysisAsync(id);
             StateHasChanged();
+            // Reports still in another language are translated now, ahead of the queue (10-12-26).
+            if (story.Sources.Any(source => source.Report.NeedsEnglish) && await News.TranslateStoryNowAsync(id))
+            {
+                if (id != EventId || _disposed) return;
+                story = await Task.Run(() => News.Story(id, _username)) ?? story;
+                _story = story;
+                StateHasChanged();
+            }
             var confirmed = await News.ConfirmWithPrimarySourcesAsync(story);
             if (id != EventId || _disposed) return;
             if (!ReferenceEquals(confirmed, story)) { _story = confirmed; StateHasChanged(); }

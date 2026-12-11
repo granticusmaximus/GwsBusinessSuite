@@ -112,7 +112,7 @@ else
                     {
                         var e = item.Story.Event;
                         <li @key="e.Id">
-                            <a class="brief-story-title" href="@($"admin/world-news/events/{Uri.EscapeDataString(e.Id)}")">@(e.Headline ?? e.Title)</a>
+                            <a class="brief-story-title" href="@($"admin/world-news/events/{Uri.EscapeDataString(e.Id)}")">@(e.ShownTitle)</a>
                             <span class="brief-match @(item.Story.IsStrong ? "is-close" : "")">@(item.Story.IsStrong ? "Close match" : "May be related")</span>
                             <div class="brief-meta">
                                 @e.OutletCount @(e.OutletCount == 1 ? "outlet" : "outlets")@(e.Countries.Count > 0 ? $" in {string.Join(", ", e.Countries.Take(4))}" : "") · last report @e.LastSeen.ToLocalGwsDateTime()

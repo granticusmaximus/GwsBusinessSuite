@@ -56,6 +56,10 @@ public sealed record SentinelRecalledChat(Guid ConversationId, DateTimeOffset At
 // A change made, or a Confirm card waiting.
 public sealed record SentinelAgentActed(SentinelAgentActionView Action) : SentinelAgentEvent;
 
+// The answer so far while the model writes it (10-12-26). Empty takes it back: the round turned
+// out to be tool calls. The finished turn's Answer replaces it (figures checked, claims verified).
+public sealed record SentinelAgentDraft(string Text) : SentinelAgentEvent;
+
 // A change rolled back so the job can be planned first: no longer one of this turn's.
 public sealed record SentinelAgentWithdrawn(Guid ActionId) : SentinelAgentEvent;
 
@@ -98,6 +102,7 @@ public sealed partial class SentinelAgentRunner(IServiceScopeFactory scopes, Tim
     public async Task<SentinelAgentTurn> RunAsync(SentinelAgentRequest request, Func<SentinelAgentEvent, Task> onEvent, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(request.Message);
+        var turnStarted = time.GetTimestamp();
         await using var scope = ScopeFor(request.User);
         var db = scope.ServiceProvider.GetRequiredService<IAppDbContext>();
         var tools = ToolsFor(scope.ServiceProvider, request.User);
@@ -202,9 +207,14 @@ public sealed partial class SentinelAgentRunner(IServiceScopeFactory scopes, Tim
         var roundLimit = request.MaxRounds is { } requestedRounds
             ? Math.Max(1, requestedRounds)
             : EmergencyRoundCeiling;
+        var prepared = time.GetElapsedTime(turnStarted);
+        TimeSpan? firstText = null;
+        var rounds = 0;
         for (var round = 0; round < roundLimit && time.GetUtcNow() - directStarted < DirectTurnBudget && answer is null; round++)
         {
-            var response = await request.Model.ChatAsync(request.ModelName, messages, definitions, cancellationToken);
+            rounds++;
+            var response = await StreamRoundAsync(request, messages, definitions, onEvent,
+                () => firstText ??= time.GetElapsedTime(turnStarted), cancellationToken);
             if (response.ToolCalls.Count == 0)
             {
                 answer = response.Content.Trim();
@@ -286,6 +296,11 @@ public sealed partial class SentinelAgentRunner(IServiceScopeFactory scopes, Tim
         }
         answer = await CheckFiguresAsync(request, messages, answer, lookedUp, onEvent, cancellationToken);
         answer = SentinelAgentCompletionVerifier.Verify(request.Message, answer, actions);
+        // Where a turn's time goes (plan unit 2): context, first visible words, the whole turn.
+        logger.LogInformation(
+            "SentinelGPT turn on {Model}: context {PreparedMs:F0} ms, first text {FirstTextMs:F0} ms, total {TotalMs:F0} ms, {Rounds} round(s), {Actions} action(s).",
+            request.ModelName, prepared.TotalMilliseconds, firstText?.TotalMilliseconds ?? -1,
+            time.GetElapsedTime(turnStarted).TotalMilliseconds, rounds, actions.Count);
 
         db.SentinelAiRuns.Add(new SentinelAiRun
         {
@@ -300,6 +315,37 @@ public sealed partial class SentinelAgentRunner(IServiceScopeFactory scopes, Tim
         });
         await db.SaveChangesAsync(cancellationToken);
         return new SentinelAgentTurn(answer, actions, request.ModelName);
+    }
+
+    private static readonly TimeSpan DraftEvery = TimeSpan.FromMilliseconds(120);
+
+    // One model round, streamed: words go to the panel as a draft while they arrive (at most every
+    // 120 ms), and a round that ends in tool calls takes its draft back. Tool calls still run only
+    // after the whole round is in, so each runs exactly once.
+    private async Task<OllamaChatResponse> StreamRoundAsync(SentinelAgentRequest request, List<OllamaChatMessage> messages,
+        IReadOnlyList<OllamaToolDefinition> definitions, Func<SentinelAgentEvent, Task> onEvent, Action sawText, CancellationToken cancellationToken)
+    {
+        var pieces = new List<OllamaChatDelta>();
+        var text = new System.Text.StringBuilder();
+        var shown = 0;
+        var lastShown = time.GetTimestamp();
+        var asksForTools = false;
+        await foreach (var piece in request.Model.ChatStreamAsync(request.ModelName, messages, definitions, cancellationToken)
+            .WithCancellation(cancellationToken))
+        {
+            pieces.Add(piece);
+            if (piece.ToolCalls is { Count: > 0 }) asksForTools = true;
+            if (piece.Text.Length == 0) continue;
+            text.Append(piece.Text);
+            sawText();
+            if (asksForTools || text.Length == shown || time.GetElapsedTime(lastShown) < DraftEvery) continue;
+            shown = text.Length;
+            lastShown = time.GetTimestamp();
+            await onEvent(new SentinelAgentDraft(text.ToString()));
+        }
+        if (asksForTools && shown > 0) await onEvent(new SentinelAgentDraft(string.Empty));
+        else if (!asksForTools && text.Length > shown && shown > 0) await onEvent(new SentinelAgentDraft(text.ToString()));
+        return OllamaChatStreaming.Join(pieces);
     }
 
     // Check the answer against what was found (30-11-26, unit 8): after a turn with tool results or app

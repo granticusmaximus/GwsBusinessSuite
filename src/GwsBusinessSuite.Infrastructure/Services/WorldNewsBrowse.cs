@@ -29,7 +29,36 @@ public sealed record WorldNewsBrowseState(
     string? SituationId = null,
     bool Watching = false,
     string Topic = "",
-    string? Story = null);
+    string? Story = null,
+    string Panel = "");
+
+// Media Watch's tools as panels of the Watched tab (10-12-26, the news merge phase 2). "" is the
+// stories themselves. The page was /admin/news-intelligence, which now opens Topics here.
+public static class MediaWatchPanels
+{
+    public const string Stories = "";
+    public const string Topics = "topics";
+    public const string Saved = "saved";
+    public const string Trends = "trends";
+    public const string Web = "web";
+    public const string Settings = "settings";
+
+    public static readonly IReadOnlyList<(string Key, string Label, string Icon)> All =
+    [
+        (Stories, "Stories", "bi-newspaper"),
+        (Topics, "Topics", "bi-bookmark-star"),
+        (Saved, "Reading queue", "bi-bookmark-fill"),
+        (Trends, "Trends", "bi-graph-up"),
+        (Web, "Web search", "bi-search"),
+        (Settings, "Digest & settings", "bi-envelope-paper")
+    ];
+
+    // A known panel, else the stories.
+    public static string Parse(string? key) =>
+        All.Any(panel => panel.Key.Length > 0 && string.Equals(panel.Key, key?.Trim(), StringComparison.OrdinalIgnoreCase))
+            ? key!.Trim().ToLowerInvariant()
+            : Stories;
+}
 
 // The World News page's presentation rules, kept out of the component so they can be tested.
 public static class WorldNewsBrowse
@@ -112,6 +141,7 @@ public static class WorldNewsBrowse
         {
             Add("topic", state.Topic);
             Add("story", state.Story);
+            Add("panel", state.Panel);
         }
         return parts.Count == 0 ? "admin/world-news" : "admin/world-news?" + string.Join('&', parts);
     }

@@ -76,7 +76,7 @@ public sealed class MediaWatchAgentTools(INewsIntelligenceService topics, INewsW
         return SentinelAgentToolResult.Of(
             new { watching = true, topic.Name, topic.Keywords, note = "Articles are gathered at the next refresh." },
             new SentinelAgentChange($"Started watching \"{topic.Name}\"", "watched-topic", topic.Id.ToString(), topic.Name,
-                "/admin/news-intelligence", SentinelAgentJson.Serialize(new { id = topic.Id })));
+                "/admin/world-news?view=watched&panel=topics", SentinelAgentJson.Serialize(new { id = topic.Id })));
     }
 
     private async Task UndoAddTopicAsync(string undoJson, SentinelAgentToolContext context, CancellationToken ct)

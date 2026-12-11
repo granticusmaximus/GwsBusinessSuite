@@ -5,7 +5,7 @@
 <CascadingValue Value="this" IsFixed="true">
     @ChildContent
 </CascadingValue>
-<NewsReader Item="_item" StartTranslated="_translated" OnClose="Close" />
+<NewsReader Item="_item" StartTranslated="_translated" OnClose="Close" OnChanged="NotifyChangedAsync" />
 
 @code {
     [Parameter] public RenderFragment? ChildContent { get; set; }
@@ -21,4 +21,12 @@
     }
 
     private void Close() => _item = null;
+
+    // Read later, finished or clipped in the reader: a reading queue on the page shows it.
+    public event Func<Task>? Changed;
+
+    private async Task NotifyChangedAsync()
+    {
+        if (Changed is { } changed) await changed();
+    }
 }

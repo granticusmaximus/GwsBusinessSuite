@@ -218,7 +218,9 @@ public static class EventDocument
         foreach (var report in coverage.Reports)
         {
             var a = report.Report;
-            md.AppendLine($"[{Inline(a.DisplayTitle)}]({a.Url}) · {formatTime(a.SeenAt)}" +
+            // A report not yet in English is named by its language, not by a headline the reader can't use.
+            var linkText = a.NeedsEnglish ? $"{a.Language} report" : a.DisplayTitle;
+            md.AppendLine($"[{Inline(linkText)}]({a.Url}) · {formatTime(a.SeenAt)}" +
                 (report.FirstPublishedBy is { } firstBy ? $" · first published by {Inline(firstBy)}" : string.Empty)).AppendLine();
             if (a.DisplayDescription is { } description) md.AppendLine($"> {Inline(description)}").AppendLine();
             if (a.English?.Summary is { } englishSummary)

@@ -52,7 +52,7 @@ else if (!string.IsNullOrWhiteSpace(Name))
             @foreach (var story in _stories)
             {
                 <li class="list-group-item">
-                    <a href="@WorldNewsService.StoryLink(story.Id)" class="fw-semibold">@(story.Headline ?? story.Title)</a>
+                    <a href="@WorldNewsService.StoryLink(story.Id)" class="fw-semibold">@(story.ShownTitle)</a>
                     <span class="small text-secondary d-block">@story.LastSeen.ToLocalGwsDate() · @story.OutletCount outlets in @story.Languages.Count languages</span>
                 </li>
             }

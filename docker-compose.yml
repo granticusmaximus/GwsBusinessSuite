@@ -115,6 +115,9 @@ services:
       # reputation classification go blank until their own free key is added.
       ThreatIntel__OtxApiKey: ${THREAT_INTEL_OTX_API_KEY:-}
       ThreatIntel__FocsecApiKey: ${THREAT_INTEL_FOCSEC_API_KEY:-}
+      # World News headline translation (10-12-26): the libretranslate service below, on this
+      # droplet's internal Docker network only.
+      WorldNews__TranslatorUrl: ${WORLDNEWS_TRANSLATOR_URL:-http://libretranslate:5000}
     restart: always
     volumes:
       - gwssuite-data:/app/data
@@ -135,6 +138,29 @@ services:
       timeout: 5s
       retries: 5
       start_period: 30s
+  # Machine translation for World News headlines (10-12-26, Grant): LibreTranslate, free and
+  # open source (AGPL), no key. About 27,000 reports a day arrive in other languages; the language
+  # model managed a few hundred. It moved here from the AI droplet, where 1.4 GB held 9 languages and
+  # it spent its time swapping models (1.5 s a headline). No published port: only the app reaches it,
+  # over the Compose network. The first start downloads the language models (several minutes, kept in
+  # the volume); until it answers, headlines wait for the language model as before.
+  # The busiest languages over 24 h on 10-12-26, about 80% of foreign reports; the rest use the
+  # language model. LIBRETRANSLATE_LANGUAGES in .env changes the list (each adds roughly 100 MB).
+  libretranslate:
+    image: libretranslate/libretranslate:latest
+    restart: always
+    environment:
+      LT_LOAD_ONLY: ${LIBRETRANSLATE_LANGUAGES:-en,es,ko,zh,de,ja,ar,pt,fr,pl,el,tr,it,uk,ru,id,vi,nl}
+      LT_UPDATE_MODELS: "true"
+      LT_DISABLE_WEB_UI: "true"
+      LT_THREADS: "3"
+    volumes:
+      - gwssuite-translator:/home/libretranslate/.local
+    # A hard cap with no swap, so translation can never starve the app; 3 of the droplet's 4 cores.
+    mem_limit: ${LIBRETRANSLATE_MEMORY:-3g}
+    memswap_limit: ${LIBRETRANSLATE_MEMORY:-3g}
+    cpus: 3
 volumes:
   gwssuite-data:
   gwssuite-backups:
+  gwssuite-translator:

@@ -354,6 +354,12 @@ public sealed class FailoverOllamaService(
         IReadOnlyList<OllamaToolDefinition>? tools = null, CancellationToken ct = default) =>
         MacFirstAsync("chat", model, (ollama, token) => ollama.ChatAsync(model, messages, tools, token), ct);
 
+    // Like a generate stream: before any text it can still move to the droplet; after, a lost Mac
+    // ends the answer with MidAnswerMessage rather than silently switching machines mid-answer.
+    public IAsyncEnumerable<OllamaChatDelta> ChatStreamAsync(string model, IReadOnlyList<OllamaChatMessage> messages,
+        IReadOnlyList<OllamaToolDefinition>? tools = null, CancellationToken ct = default) =>
+        MacFirstStreamAsync("chat", model, (ollama, token) => ollama.ChatStreamAsync(model, messages, tools, token), ct);
+
     // The Mac does the work and the droplet is only the backup (Grant, 19-11-26) for what a person
     // asks for. Background work (inside OllamaWorkloadScheduler.UseBackgroundPriority(): news and
     // World News summaries, Civic Watch, automations, indexing) goes to the droplet first since
@@ -420,8 +426,8 @@ public sealed class FailoverOllamaService(
         }
     }
 
-    private async IAsyncEnumerable<string> MacFirstStreamAsync(string operation, string model,
-        Func<IOllamaService, CancellationToken, IAsyncEnumerable<string>> call,
+    private async IAsyncEnumerable<T> MacFirstStreamAsync<T>(string operation, string model,
+        Func<IOllamaService, CancellationToken, IAsyncEnumerable<T>> call,
         [EnumeratorCancellation] CancellationToken ct = default)
     {
         // Background streams go to the droplet as MacFirstAsync does (04-12-26).

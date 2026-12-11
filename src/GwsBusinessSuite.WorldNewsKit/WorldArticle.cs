@@ -25,8 +25,10 @@ public sealed record WorldArticle(
     // When the report was fetched, set only when its own feed gave a publication date (SeenAt), so
     // FetchedAt - SeenAt is how late the source was seen after publishing (19-11-26).
     public DateTimeOffset? FetchedAt { get; init; }
-    public string DisplayTitle => English?.Headline ??
-        (HeadlineTranslator.IsEnglish(Language) ? Title : HeadlineTranslator.Pending);
+    // Until its English arrives a report shows its own headline, marked by NeedsEnglish (10-12-26, Grant:
+    // never "English translation pending"); opening its story translates it (TranslateStoryNowAsync).
+    public string DisplayTitle => English?.Headline ?? Title;
+    public bool NeedsEnglish => English is null && !HeadlineTranslator.IsEnglish(Language);
     // English to read (05-12-26, Grant reads English only): an English report, or one with an English
     // headline. Anything else stays off the page until it's translated.
     public bool IsReadable => English is not null || HeadlineTranslator.IsEnglish(Language);

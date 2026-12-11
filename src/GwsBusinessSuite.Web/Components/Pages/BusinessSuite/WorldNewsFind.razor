@@ -221,7 +221,7 @@ else if (_result is { } result && (_source == "all" || _source == "world"))
                             {
                                 <li>
                                     <span class="find-badge">World News</span>
-                                    <a href="@StoryHref(s.Event.Id)">@(s.Event.Headline ?? s.Event.Title)</a>
+                                    <a href="@StoryHref(s.Event.Id)">@(s.Event.ShownTitle)</a>
                                     <span class="text-secondary small">(@s.Event.OutletCount @(s.Event.OutletCount == 1 ? "outlet" : "outlets"))</span>
                                 </li>
                             }
@@ -644,7 +644,7 @@ else if (_result is { } result && (_source == "all" || _source == "world"))
                         <span class="text-secondary">Added @kev.DateAdded.ToString("dd-MM-yy")@(kev.KnownRansomwareUse ? ", used by ransomware" : string.Empty).</span>
                         @if (inNews is { } story)
                         {
-                            <a class="find-kev-news" href="@StoryHref(story.Event.Id)">In the news: @(story.Event.Headline ?? story.Event.Title)</a>
+                            <a class="find-kev-news" href="@StoryHref(story.Event.Id)">In the news: @(story.Event.ShownTitle)</a>
                         }
                         <button type="button" class="btn btn-sm btn-link p-0 ms-1" @onclick="() => SearchForAsync(KevQuery(kev))">Search reports</button>
                     </li>
@@ -776,7 +776,7 @@ else if (_result is { } result && (_source == "all" || _source == "world"))
     private static string Host(string url) => Uri.TryCreate(url, UriKind.Absolute, out var uri) ? uri.Host.Replace("www.", string.Empty) : url;
     private static string Clip(string text) => text.Length <= 220 ? text : text[..220].TrimEnd() + "…";
     private static string ClipShort(string text) => text.Length <= 48 ? text : text[..48].TrimEnd() + "…";
-    private bool IsAlreadyInWorldNews(string title) => _result?.Stories.Any(s => string.Equals(s.Event.Headline ?? s.Event.Title, title, StringComparison.OrdinalIgnoreCase)) == true;
+    private bool IsAlreadyInWorldNews(string title) => _result?.Stories.Any(s => string.Equals(s.Event.ShownTitle, title, StringComparison.OrdinalIgnoreCase)) == true;
     private static NewsItemDto BillItem(GeorgiaBillSearchHit item) =>
         new(Guid.Empty, null, "Civic Watch", string.Empty, $"{item.Label}: {item.Caption}", item.Url, "Georgia legislature", null, item.Status, string.Empty, DateTimeOffset.UtcNow);
     private static NewsItemDto MeetingItem(CivicMeetingSearchHit item) =>
@@ -956,7 +956,7 @@ else if (_result is { } result && (_source == "all" || _source == "world"))
 
     private RenderFragment StoryRow(FoundStory story) => @<text>
         <div class="find-story">
-            <a class="find-title" href="@StoryHref(story.Event.Id)">@(story.Event.Headline ?? story.Event.Title)</a>
+            <a class="find-title" href="@StoryHref(story.Event.Id)">@(story.Event.ShownTitle)</a>
             <div class="find-meta">
                 @if (story.CyberStatus is { } status)
                 {
@@ -1009,7 +1009,7 @@ else if (_result is { } result && (_source == "all" || _source == "world"))
     // The cyber story in the news whose headlines name the vulnerable product (or the CVE itself).
     private FoundStory? NewsMentioning(KnownExploitedVulnerability kev) =>
         _cyber?.FirstOrDefault(story => story.Cves.Contains(kev.CveId)
-            || (kev.Product.Length >= 4 && (story.Event.Headline ?? story.Event.Title).Contains(kev.Product, StringComparison.OrdinalIgnoreCase)));
+            || (kev.Product.Length >= 4 && (story.Event.ShownTitle).Contains(kev.Product, StringComparison.OrdinalIgnoreCase)));
 
     private IReadOnlyList<ConnectedThread> ConnectedThreads
     {
@@ -1029,7 +1029,7 @@ else if (_result is { } result && (_source == "all" || _source == "world"))
     private static string RangeLabel(int days) => days == 1 ? "24 hours" : $"{days} days";
     private static string StoryHref(string eventId) => $"admin/world-news/events/{Uri.EscapeDataString(eventId)}";
     private NewsItemDto StoryItem(FoundStory story) =>
-        new(Guid.Empty, null, "World News", string.Empty, story.Event.Headline ?? story.Event.Title,
+        new(Guid.Empty, null, "World News", string.Empty, story.Event.ShownTitle,
             Navigation.ToAbsoluteUri(StoryHref(story.Event.Id)).ToString(), "World News", story.Event.LastSeen, string.Empty, string.Empty, story.Event.LastSeen);
     // The CVE, or the product by name as a phrase.
     private static string KevQuery(KnownExploitedVulnerability kev) => $"{kev.CveId} OR \"{kev.Product.Replace("\"", string.Empty)}\"";

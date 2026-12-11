@@ -1,4 +1,8 @@
 #!/usr/bin/env bash
+# SUPERSEDED 10-12-26: LibreTranslate now runs beside the app on the web droplet (docker-compose.yml,
+# service "libretranslate"), with 3 GB and 17 languages; here it had 1.4 GB and swapped all day. Keep this
+# only to recreate the old setup; once the web droplet's copy answers, stop this one:
+#   docker rm -f libretranslate   (on the AI droplet)
 # Sets up LibreTranslate (free, open-source machine translation, AGPL) on the AI droplet, for World
 # News headlines (05-12-26): the language model managed a few dozen reports a day against 26,000
 # arriving; machine translation does a headline in a fraction of a second on CPU.

@@ -37,7 +37,7 @@
                         @if (entry.Index == 1) { <li class="brief-list-label"><h3>Also making headlines</h3></li> }
                         <li class="@(entry.Index == 0 ? "brief-lead" : null)">
                             @if (entry.Index == 0) { <p class="brief-eyebrow">Lead story</p> }
-                            <a class="brief-title" href="@($"admin/world-news/events/{Uri.EscapeDataString(entry.Story.Event.Id)}")">@(entry.Story.Event.Headline ?? entry.Story.Event.Title)</a>
+                            <a class="brief-title" href="@($"admin/world-news/events/{Uri.EscapeDataString(entry.Story.Event.Id)}")">@(entry.Story.Event.ShownTitle)</a>
                             @if (entry.Summary is { } summary)
                             {
                                 @if (entry.Index == 0)
@@ -80,7 +80,7 @@
                 </ul>
                 @if (_topics.Count > 3) { <button type="button" class="btn btn-sm btn-link p-0 me-2" @onclick="() => _showAllTopics = !_showAllTopics">@(_showAllTopics ? "Show fewer" : $"Show all {_topics.Count}")</button> }
             }
-            <a class="gws-touch-link" href="admin/news-intelligence">Manage watched topics</a>
+            <a class="gws-touch-link" href="admin/world-news?view=watched&amp;panel=topics">Manage watched topics</a>
         </section>
         <section class="brief-panel" aria-labelledby="brief-civic">
             <p class="brief-eyebrow">Your community</p>
@@ -233,7 +233,7 @@
     private static NewsItemDto CivicItem(CivicChangedItem item) =>
         new(Guid.Empty, null, "Civic Watch", string.Empty, item.Title, item.Url, item.Desk, null, item.Kind, string.Empty, item.FirstSeenAt);
     private NewsItemDto WorldItem(WorldStory story) =>
-        new(Guid.Empty, null, "World News", string.Empty, story.Event.Headline ?? story.Event.Title,
+        new(Guid.Empty, null, "World News", string.Empty, story.Event.ShownTitle,
             Navigation.ToAbsoluteUri($"admin/world-news/events/{Uri.EscapeDataString(story.Event.Id)}").ToString(),
             "World News", story.Event.LastSeen, string.Empty, string.Empty, story.Event.LastSeen);
     private static NewsItemDto SavedItem(SavedArticleView item) =>

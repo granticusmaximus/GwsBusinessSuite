@@ -122,6 +122,26 @@ public sealed class WorldNewsEmbedRelayTests : IDisposable
         model.HeadlineCalls.Should().Be(2);
     }
 
+    // 10-12-26: the queue's top was always languages the translator lacked, so every machine batch came
+    // back empty and fell to the model (331 headlines a day of 27,000). It is asked only for its languages.
+    [Fact]
+    public async Task EnglishPass_ShouldGiveTheMachineOnlyItsLanguages_EvenBehindManyItLacks()
+    {
+        var model = new EnglishAi();
+        var machine = new FakeMachine();
+        using var news = NewService(ollama: model, translator: machine);
+        var now = DateTimeOffset.UtcNow;
+        news.Store.AddArticles([
+            .. Enumerable.Range(0, 120).Select(i => Article($"th-{i}", $"ข่าว {i}") with { Language = "Thai", SeenAt = now.AddMinutes(-i) }),
+            Article("es", "Inundaciones en Madrid") with { Language = "Spanish", SeenAt = now.AddHours(-3) }]);
+
+        (await news.ProcessEnglishAsync(CancellationToken.None)).Should().BeTrue();
+
+        model.HeadlineCalls.Should().Be(0, "the machine had Spanish to do, however far down the queue it was");
+        news.Store.RecentReports(now.AddDays(-1), limit: 200).Single(r => r.Id == "es").DisplayTitle.Should().Be("Floods in Madrid");
+        news.EnglishStatus.Should().Contain("machine translation");
+    }
+
     [Fact]
     public async Task TheEvidenceEngine_PlansSearchesReadsSourcesAndCapsItsConfidence()
     {
@@ -225,6 +245,8 @@ public sealed class WorldNewsEmbedRelayTests : IDisposable
     {
         public bool Down { get; set; }
         public bool IsConfigured => true;
+        public Task<IReadOnlyCollection<string>> LanguagesAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyCollection<string>>(Down ? [] : ["Spanish"]);
         public Task<IReadOnlyDictionary<string, string>?> ToEnglishAsync(IReadOnlyList<MachineTranslationItem> items, CancellationToken cancellationToken = default) =>
             Task.FromResult<IReadOnlyDictionary<string, string>?>(Down ? null : items
                 .Where(i => i.Language == "Spanish")

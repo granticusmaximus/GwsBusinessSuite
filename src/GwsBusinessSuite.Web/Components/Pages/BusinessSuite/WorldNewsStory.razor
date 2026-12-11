@@ -47,6 +47,6 @@
         _shownFor = EventId;
         var id = EventId;
         var e = await Task.Run(() => News.Store.Event(id));
-        _title = e is null ? null : e.Headline ?? e.Title;
+        _title = e is null ? null : e.ShownTitle;
     }
 }

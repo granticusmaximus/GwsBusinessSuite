@@ -78,7 +78,20 @@
                     }
                 </div>
                 <div class="gws-assistant-answer">
-                    @if (turn.Steps.Count > 0)
+                    @if (turn.Steps.Count > 0 && turn.Done)
+                    {
+                        @* Finished: the steps fold away behind "What I checked" so the answer leads (plan unit 3). *@
+                        <details class="gws-assistant-checked">
+                            <summary>What I checked (@turn.Steps.Count)</summary>
+                            <ol class="gws-assistant-steps" aria-label="What SentinelGPT did">
+                                @foreach (var step in turn.Steps)
+                                {
+                                    <li>@step</li>
+                                }
+                            </ol>
+                        </details>
+                    }
+                    else if (turn.Steps.Count > 0)
                     {
                         <ol class="gws-assistant-steps" aria-label="What SentinelGPT did">
                             @foreach (var step in turn.Steps)
@@ -89,7 +102,8 @@
                     }
                     @if (turn.Answer.Length > 0)
                     {
-                        <div class="gws-assistant-text">@((MarkupString)AssistantMarkdown.ToSafeHtml(turn.Answer))</div>
+                        @* aria-busy while the words stream in, so a screen reader reads the answer once, finished. *@
+                        <div class="gws-assistant-text" aria-busy="@(turn.Done ? "false" : "true")">@((MarkupString)AssistantMarkdown.ToSafeHtml(turn.Answer))</div>
                     }
                     @foreach (var action in turn.Actions.Where(action => action.Tool == SentinelAgentRunner.PlanToolName))
                     {
@@ -285,6 +299,9 @@
     private CancellationTokenSource? _stop;
     private BrowserLocalOllamaService? _local;
     private DateTimeOffset _localUnavailableUntil;
+    private static readonly TimeSpan LocalProbeReuse = TimeSpan.FromSeconds(30);
+    private LocalOllamaStatus? _localProbe;
+    private DateTimeOffset _localProbedAt;
     private ElementReference _thread;
     private bool _scrollToEnd;
 
@@ -450,6 +467,7 @@
                     continue;
                 }
                 _localUnavailableUntil = DateTimeOffset.UtcNow + LocalRetryAfter;
+                _localProbe = null;
                 turn.Steps.Clear();
                 break;
             }
@@ -538,6 +556,10 @@
                         turn.Steps.Add(step.Text);
                         turn.Activity = step.Text + "…";
                         break;
+                    case SentinelAgentDraft draft:
+                        turn.Answer = draft.Text;
+                        turn.Activity = draft.Text.Length > 0 ? null : turn.Activity ?? "Thinking…";
+                        break;
                     case SentinelAgentActed acted:
                         turn.Upsert(acted.Action);
                         break;
@@ -608,20 +630,32 @@
         turn.Actions.RemoveAll(action => snapshot.Actions.All(current => current.Id != action.Id));
         foreach (var action in snapshot.Actions) turn.Upsert(action);
         if (snapshot.Steps.Count > 0) turn.Activity = snapshot.Steps[^1] + "…";
+        if (snapshot.Status == SentinelAgentTurns.Statuses.Running)
+        {
+            turn.Answer = snapshot.Draft;
+            if (snapshot.Draft.Length > 0) turn.Activity = null;
+        }
     }
 
     private async Task<IReadOnlyList<string>> LocalCandidatesAsync(CancellationToken stop)
     {
         if (DateTimeOffset.UtcNow < _localUnavailableUntil) return [];
         _local ??= BrowserLocalOllamaService.For(JS, ServerAi.Value, ServerModel);
+        // A good answer is reused for 30 s (plan unit 2), so back-to-back messages skip the round trip;
+        // any failure (below, and when a turn can't reach it) clears it at once.
         LocalOllamaStatus status;
-        try
+        if (_localProbe is { } recent && DateTimeOffset.UtcNow - _localProbedAt < LocalProbeReuse) status = recent;
+        else
         {
-            status = await _local.ProbeAsync(stop);
-        }
-        catch (JSException)
-        {
-            status = new LocalOllamaStatus(false, [], null);
+            try
+            {
+                status = await _local.ProbeAsync(stop);
+            }
+            catch (JSException)
+            {
+                status = new LocalOllamaStatus(false, [], null);
+            }
+            (_localProbe, _localProbedAt) = status.IsReachable ? (status, DateTimeOffset.UtcNow) : (null, default);
         }
         var candidates = status.IsReachable
             ? SentinelAgentModels.LocalCandidates(status.Models).Where(model => !_skipLocal.Contains(model)).ToList()

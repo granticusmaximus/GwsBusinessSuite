@@ -7,7 +7,12 @@
 {
     return;
 }
-<span class="news-report-title">@Report.DisplayTitle</span>
+<span class="news-report-title" lang="@(Report.NeedsEnglish ? null : "en")">@Report.DisplayTitle</span>
+@if (Report.NeedsEnglish)
+{
+    @* Its English is on the way (opening the story translates it); never a "pending" placeholder (10-12-26). *@
+    <span class="badge text-bg-light border ms-1 news-report-original" title="Original headline; the English translation follows shortly">@Report.Language</span>
+}
 @if (Report.DisplayDescription is { Length: > 0 } description)
 {
     <p class="news-report-description">@description</p>

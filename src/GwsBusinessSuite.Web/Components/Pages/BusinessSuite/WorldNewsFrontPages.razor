@@ -47,7 +47,7 @@ else
                         @foreach (var (story, outlets) in front.Leads)
                         {
                             <li>
-                                <a href="@WorldNewsService.StoryLink(story.Id)">@(story.Headline ?? story.Title)</a>
+                                <a href="@WorldNewsService.StoryLink(story.Id)">@(story.ShownTitle)</a>
                                 <span class="small text-secondary d-block">@outlets of its outlets · @story.OutletCount in all</span>
                             </li>
                         }

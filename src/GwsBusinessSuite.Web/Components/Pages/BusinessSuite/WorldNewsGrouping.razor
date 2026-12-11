@@ -82,7 +82,7 @@
                     <option value="">A similar story…</option>
                     @foreach (var similar in _similar)
                     {
-                        <option value="@similar.Event.Id">@(similar.Event.Headline ?? similar.Event.Title)</option>
+                        <option value="@similar.Event.Id">@(similar.Event.ShownTitle)</option>
                     }
                 </select>
                 <button type="button" class="btn btn-sm btn-outline-secondary" disabled="@(_busy || _chosen.Count == 0 || _chosen.Count >= _reports.Count || string.IsNullOrEmpty(_targetId))"

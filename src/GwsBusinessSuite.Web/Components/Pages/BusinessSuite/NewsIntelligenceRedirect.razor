@@ -1,0 +1,11 @@
+@page "/admin/news-intelligence"
+@using GwsBusinessSuite.Infrastructure.Services
+@attribute [Authorize(Policy = "AdminOnly")]
+@inject NavigationManager Navigation
+
+@* Media Watch became panels of World News's Watched tab (10-12-26, the news merge phase 2).
+   Old links and bookmarks open its Topics panel. *@
+@code {
+    protected override void OnInitialized() =>
+        Navigation.NavigateTo(WorldNewsBrowse.Url(new WorldNewsBrowseState(WorldNewsTab.Watched, Panel: MediaWatchPanels.Topics)), replace: true);
+}

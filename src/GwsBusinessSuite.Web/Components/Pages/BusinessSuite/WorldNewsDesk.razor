@@ -144,7 +144,7 @@
                         @foreach (var story in _beatQueue)
                         {
                             <li @key="story.Id">
-                                <a href="@($"admin/world-news?event={Uri.EscapeDataString(story.Id)}")">@(story.Headline ?? story.Title)</a>
+                                <a href="@($"admin/world-news?event={Uri.EscapeDataString(story.Id)}")">@(story.ShownTitle)</a>
                                 <span class="small text-secondary">@story.OutletCount outlets · @story.LastSeen.ToLocalGwsDateTime()</span>
                             </li>
                         }

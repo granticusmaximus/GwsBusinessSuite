@@ -150,7 +150,18 @@
     </p>
 }
 
-@if (_view == WorldNewsTab.Watched && _topics.Count > 0)
+@if (_view == WorldNewsTab.Watched)
+{
+    @* Media Watch's tools as panels of this tab (10-12-26, the news merge phase 2). *@
+    <nav class="world-news-chips world-news-panels" aria-label="Your topics: stories and tools">
+        @foreach (var (key, label, icon) in MediaWatchPanels.All)
+        {
+            <button type="button" class="world-news-chip @(_panel == key ? "is-active" : "")" aria-pressed="@(_panel == key ? "true" : "false")"
+                    @onclick="() => SetPanelAsync(key)"><i class="bi @icon me-1" aria-hidden="true"></i>@label</button>
+        }
+    </nav>
+}
+@if (_view == WorldNewsTab.Watched && _panel.Length == 0 && _topics.Count > 0)
 {
     @* Your Media Watch topics (28-11-26, the news merge): one at a time, or all of them together. *@
     <div class="world-news-chips world-news-topics" role="group" aria-label="Your topics">
@@ -164,12 +175,13 @@
                 <span class="world-news-topic-dot" style="background: @topic.ColorHex" aria-hidden="true"></span>@topic.Name
             </button>
         }
-        <a class="btn btn-sm btn-link world-news-topics-manage" href="admin/news-intelligence" title="Add, change or remove topics, and choose their feeds">
+        <button type="button" class="btn btn-sm btn-link world-news-topics-manage" title="Add, change or remove topics, and choose their feeds"
+                @onclick="() => SetPanelAsync(MediaWatchPanels.Topics)">
             <i class="bi bi-gear me-1" aria-hidden="true"></i>Manage topics
-        </a>
+        </button>
     </div>
 }
-@if (_view == WorldNewsTab.Watched && _watchlist.Count > 0)
+@if (_view == WorldNewsTab.Watched && _panel.Length == 0 && _watchlist.Count > 0)
 {
     <div class="world-news-chips" role="group" aria-label="Saved searches">
         <span class="small text-secondary align-self-center me-1">Saved searches:</span>
@@ -358,7 +370,7 @@ else if (_view == WorldNewsTab.Today)
                     <span class="world-news-place"><i class="bi bi-geo-alt" aria-hidden="true"></i>@leadFacts.Place</span>
                 }
             </div>
-            <h2 id="world-news-lead-title" class="world-news-lead-title">@(lead.Event.Headline ?? lead.Event.Title)</h2>
+            <h2 id="world-news-lead-title" class="world-news-lead-title">@(lead.Event.ShownTitle)</h2>
             @if (_leadSummary is { EventId: var summaryId } && summaryId == lead.Event.Id)
             {
                 <p class="world-news-lead-summary">@_leadSummary.Text</p>
@@ -391,7 +403,7 @@ else if (_view == WorldNewsTab.Today)
                     @{ var busiest = TodayStories.Max(s => s.RecentOutlets); }
                     @foreach (var story in TodayStories.Skip(1))
                     {
-                        @Row(EventHref(story.Event), story.Event.Headline ?? story.Event.Title, FactsFor(story.Event),
+                        @Row(EventHref(story.Event), story.Event.ShownTitle, FactsFor(story.Event),
                             WorldNewsBrowse.Seen(story.RecentOutlets, story.Event.Languages.Count), Time(story.Event.LastSeen),
                             WorldNewsBrowse.ReachPercent(story.RecentOutlets, busiest), false,
                             () => OpenEventAsync(story.Event), story.SituationId is null ? null : "Developing story")
@@ -430,7 +442,7 @@ else if (_view == WorldNewsTab.Today)
                         {
                             <li>
                                 <a href="@EventHref(story.Event)" @onclick="() => OpenEventAsync(story.Event)" @onclick:preventDefault>
-                                    <span>@(story.Event.Headline ?? story.Event.Title)</span>
+                                    <span>@(story.Event.ShownTitle)</span>
                                     <small>@WorldNewsBrowse.Seen(story.RecentOutlets, story.Event.Languages.Count)</small>
                                 </a>
                             </li>
@@ -646,7 +658,7 @@ else if (_view == WorldNewsTab.Developing)
                             <li>
                                 <a class="world-news-timeline-event" href="@EventHref(e)" @onclick="() => OpenEventAsync(e)" @onclick:preventDefault>
                                     <time class="world-news-event-meta">@Time(e.FirstSeen)</time>
-                                    <span class="world-news-event-title">@(e.Headline ?? e.Title)</span>
+                                    <span class="world-news-event-title">@(e.ShownTitle)</span>
                                     <span class="world-news-event-meta">@WorldNewsBrowse.Seen(e.OutletCount, e.Languages.Count)</span>
                                 </a>
                             </li>
@@ -657,6 +669,10 @@ else if (_view == WorldNewsTab.Developing)
         </div>
     }
 }
+else if (_view == WorldNewsTab.Watched && _panel.Length > 0)
+{
+    <MediaWatchPanel Panel="@_panel" TopicsChanged="LoadWatchedStoriesAsync" />
+}
 else if (_view == WorldNewsTab.Watched && _watched is null)
 {
     <ListSkeleton Message="Loading your topics…" />
@@ -665,7 +681,7 @@ else if (_view == WorldNewsTab.Watched && _topics.Count == 0)
 {
     <EmptyState Icon="bi-bookmark-star" Title="No topics yet"
                 Message="Watch a topic and its stories appear here, joined to World News's coverage where it has the story.">
-        <a class="btn btn-sm btn-primary mt-2" href="admin/news-intelligence"><i class="bi bi-plus-lg me-1" aria-hidden="true"></i>Add a topic</a>
+        <button type="button" class="btn btn-sm btn-primary mt-2" @onclick="() => SetPanelAsync(MediaWatchPanels.Topics)"><i class="bi bi-plus-lg me-1" aria-hidden="true"></i>Add a topic</button>
     </EmptyState>
 }
 else if (_view != WorldNewsTab.Watched && _events is null)
@@ -720,7 +736,7 @@ else
                 var busiestEvent = VisibleEvents.Count == 0 ? 0 : VisibleEvents.Max(e => e.OutletCount);
                 @foreach (var e in VisibleEvents.Take(_shown))
                 {
-                    @Row(EventHref(e), e.Headline ?? e.Title, FactsFor(e), WorldNewsBrowse.Seen(e.OutletCount, e.Languages.Count),
+                    @Row(EventHref(e), e.ShownTitle, FactsFor(e), WorldNewsBrowse.Seen(e.OutletCount, e.Languages.Count),
                         Time(e.LastSeen), WorldNewsBrowse.ReachPercent(e.OutletCount, busiestEvent), e.Id == _selected?.Id, () => SelectAsync(e))
                 }
                 @* A page of events at a time: all 300 made a 170 KB page, sent again by the live render. *@
@@ -774,7 +790,7 @@ else
                         <span class="world-news-place"><i class="bi bi-geo-alt" aria-hidden="true"></i>@facts.Place</span>
                     }
                 </div>
-                <h2 class="world-news-detail-title">@(_selected.Headline ?? _selected.Title)</h2>
+                <h2 class="world-news-detail-title">@(_selected.ShownTitle)</h2>
                 <p class="world-news-detail-meta">
                     @WorldNewsBrowse.Seen(_selected.OutletCount, _selected.Languages.Count) · @WorldNewsBrowse.Count(_selected.ArticleCount, "report") ·
                     first @Time(_selected.FirstSeen), latest @Time(_selected.LastSeen)
@@ -787,7 +803,7 @@ else
                     <a class="btn btn-sm btn-outline-secondary" href="@PdfHref(_selected.Id)" download title="The same document as a PDF">
                         <i class="bi bi-file-earmark-pdf me-1" aria-hidden="true"></i>PDF
                     </a>
-                    <button type="button" class="btn btn-sm btn-outline-secondary world-news-share" @onclick="() => ShareAsync(StoryHref(_selected.Id), _selected.Headline ?? _selected.Title)">
+                    <button type="button" class="btn btn-sm btn-outline-secondary world-news-share" @onclick="() => ShareAsync(StoryHref(_selected.Id), _selected.ShownTitle)">
                         <i class="bi bi-box-arrow-up me-1" aria-hidden="true"></i>@(_shareNote ?? "Share")
                     </button>
                 </div>
@@ -989,6 +1005,7 @@ else
     private WatchedStory? _watchedPick;
     private string? _watchedError;
     private string _topic = string.Empty;
+    private string _panel = MediaWatchPanels.Stories;
     private NewsItemDto? _readingItem;
     private readonly Dictionary<string, WorldNewsRowFacts> _facts = new(StringComparer.Ordinal);
 
@@ -1009,6 +1026,7 @@ else
     [SupplyParameterFromQuery(Name = "watching")] public string? WatchingQuery { get; set; }
     [SupplyParameterFromQuery(Name = "topic")] public string? TopicQuery { get; set; }
     [SupplyParameterFromQuery(Name = "story")] public string? StoryQuery { get; set; }
+    [SupplyParameterFromQuery(Name = "panel")] public string? PanelQuery { get; set; }
 
     [SupplyParameterFromQuery(Name = "situation")]
     public string? SituationId { get; set; }
@@ -1023,7 +1041,8 @@ else
 
     private WorldNewsBrowseState State => new(_view, _filter, _rangeHours, _kind, _where, _reportCountry, _reportLanguage, _reportOutlet,
         _view is WorldNewsTab.Latest or WorldNewsTab.Watched ? _selected?.Id : null, _view == WorldNewsTab.Developing ? _situation?.Id : null, _watchingOnly,
-        _topic, _view == WorldNewsTab.Watched && _watchedPick is { Event: null } ? _watchedPick.Key : null);
+        _topic, _view == WorldNewsTab.Watched && _watchedPick is { Event: null } ? _watchedPick.Key : null,
+        _view == WorldNewsTab.Watched ? _panel : MediaWatchPanels.Stories);
 
     private string WatchedHref(WatchedStory story) =>
         WorldNewsBrowse.Url(State with { EventId = story.Event?.Id, Story = story.Event is null ? story.Key : null });
@@ -1085,7 +1104,7 @@ else
 
     private IReadOnlyList<WorldCountry> VisibleCountries => TodayPins.Lead((_world?.Countries ?? []).Where(country =>
         (string.IsNullOrWhiteSpace(_filter) || country.Name.Contains(_filter.Trim(), StringComparison.CurrentCultureIgnoreCase)
-            || country.TopStories.Any(story => WorldNewsBrowse.Contains(story.Event.Headline ?? story.Event.Title, _filter)))
+            || country.TopStories.Any(story => WorldNewsBrowse.Contains(story.Event.ShownTitle, _filter)))
         && (_where.Length == 0 || string.Equals(country.Name, _where, StringComparison.OrdinalIgnoreCase))),
         country => IsPinned(TodayPins.Country, country.Name));
 
@@ -1276,6 +1295,7 @@ else
         _reportOutlet = OutletQuery?.Trim() ?? string.Empty;
         _watchingOnly = _view == WorldNewsTab.Developing && WatchingQuery == "1";
         _topic = _view == WorldNewsTab.Watched && Guid.TryParse(TopicQuery, out var topic) ? topic.ToString() : string.Empty;
+        _panel = _view == WorldNewsTab.Watched ? MediaWatchPanels.Parse(PanelQuery) : MediaWatchPanels.Stories;
         _filtersOpen = SourceFilterCount > 0;
     }
 
@@ -1360,6 +1380,15 @@ else
         _articles = [];
         _summary = null;
         _claims = [];
+    }
+
+    private async Task SetPanelAsync(string panel)
+    {
+        if (_panel == panel) return;
+        _panel = panel;
+        ClearSelection();
+        // The address follows in OnAfterRenderAsync, like every other change on this page.
+        if (panel.Length == 0) await LoadWatchedStoriesAsync();
     }
 
     private async Task SetTopicAsync(string topic)
@@ -1718,6 +1747,25 @@ else
             var articles = News.Store.ArticlesForEvent(e.Id);
             return (articles, News.Store.LatestSummary(e.Id), CoverageClaims.For(articles));
         });
+        // Reports still in another language are translated now, ahead of the queue (10-12-26), and
+        // shown when they arrive; the original headlines show meanwhile.
+        if (_articles.Any(article => article.NeedsEnglish)) _ = TranslateOpenedStoryAsync(e.Id);
+    }
+
+    private async Task TranslateOpenedStoryAsync(string eventId)
+    {
+        try
+        {
+            if (!await News.TranslateStoryNowAsync(eventId) || _selected?.Id != eventId) return;
+            var articles = await Task.Run(() => News.Store.ArticlesForEvent(eventId));
+            if (_selected?.Id != eventId) return;
+            _articles = articles;
+            await InvokeAsync(StateHasChanged);
+        }
+        catch (ObjectDisposedException)
+        {
+            // The page closed meanwhile.
+        }
     }
 
     // A wide window always has a story open beside the list (as Mail does); a narrow one shows
@@ -1828,7 +1876,7 @@ else
                 _documentError = "This event isn't there any more (events are merged and pruned as coverage changes).";
                 return;
             }
-            _document = new OpenDocument(current.Id, current.Headline ?? current.Title);
+            _document = new OpenDocument(current.Id, current.ShownTitle);
             _focusDocument = true;
         }
         finally

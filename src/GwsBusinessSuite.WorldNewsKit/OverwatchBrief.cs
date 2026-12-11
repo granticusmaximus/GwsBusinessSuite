@@ -81,7 +81,7 @@ public static class OverwatchBrief
     public static IReadOnlyList<WorldArticle> Voices(IReadOnlyList<WorldArticle> reports, int max)
     {
         var byCountry = reports
-            .Where(r => !string.Equals(r.DisplayTitle, "English translation pending", StringComparison.Ordinal))
+            .Where(r => r.IsReadable)
             .OrderByDescending(r => r.SeenAt)
             .DistinctBy(r => r.Outlet, StringComparer.OrdinalIgnoreCase)
             .GroupBy(r => r.Country, StringComparer.OrdinalIgnoreCase)

@@ -95,7 +95,6 @@ public static class AdminApps
     [
         new("admin/world-news/briefing", "Briefing", "A concise view of world news, watched topics and civic changes", "bi-layout-text-window", AdminTabAccess.Admin),
         new("admin/world-news", "World", "Every story, every language, grouped", "bi-globe-europe-africa", AdminTabAccess.Intelligence),
-        new("admin/news-intelligence", "Watched topics", "Your topics, breaking signals and the news pool", "bi-newspaper", AdminTabAccess.Admin),
         new("admin/government-intelligence", "Civic", "Local meetings, Georgia and Congress", "bi-building", AdminTabAccess.Admin)
     ]);
 

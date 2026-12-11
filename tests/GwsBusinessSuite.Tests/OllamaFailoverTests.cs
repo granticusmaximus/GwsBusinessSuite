@@ -105,6 +105,27 @@ public sealed class OllamaFailoverTests
             .Should().ThrowAsync<InvalidOperationException>().WithMessage(FailoverOllamaService.MidAnswerMessage);
     }
 
+    [Fact]
+    public async Task ChatStreams_ShouldStartOnTheMac_AndMoveToTheDropletBeforeAnyText()
+    {
+        using var monitor = Monitor();
+        var up = Service(new Fake("mac"), new Fake("droplet"), monitor);
+        OllamaChatStreaming.Join(await CollectChat(up.ChatStreamAsync("sentinelgpt", [new OllamaChatMessage("user", "hi")])))
+            .Content.Should().Be("mac");
+
+        using var monitor2 = Monitor();
+        var refused = Service(new Fake("mac", new HttpRequestException("refused")), new Fake("droplet"), monitor2);
+        OllamaChatStreaming.Join(await CollectChat(refused.ChatStreamAsync("sentinelgpt", [new OllamaChatMessage("user", "hi")])))
+            .Content.Should().Be("droplet");
+    }
+
+    private static async Task<List<OllamaChatDelta>> CollectChat(IAsyncEnumerable<OllamaChatDelta> stream)
+    {
+        var pieces = new List<OllamaChatDelta>();
+        await foreach (var piece in stream) pieces.Add(piece);
+        return pieces;
+    }
+
     // 19-11-26 (Grant): "the macOS ollama models are used first, and the ai droplet is only as a
     // backup". Every kind of request starts on the Mac, SentinelGPT's chat (its first round used to
     // start on the droplet) and short ones included; the droplet answers only when the Mac can't.
