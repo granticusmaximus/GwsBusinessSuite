@@ -41,7 +41,7 @@ public sealed class IdentityExposureService(
     IOptions<GrowthReportEmailOptions>? smtpOptions = null,
     IMailService? mailboxes = null,
     IOllamaWebSearchService? webSearch = null,
-    IdentityWatchNotifier? notifier = null) : IIdentityExposureService
+    IdentityWatchNotifier? notifier = null) : IIdentityExposureService, IUsernamePresenceService
 {
     private const string WhatsMyName = "https://raw.githubusercontent.com/WebBreacher/WhatsMyName/main/wmn-data.json";
     private static readonly TimeSpan UsernameBudget = TimeSpan.FromSeconds(75);
@@ -742,6 +742,17 @@ public sealed class IdentityExposureService(
     internal sealed record WmnSite(string Name, string CheckUrl, string? PrettyUrl, int ExistsCode, string ExistsText, int? MissingCode, string? MissingText, string? Category);
 
     internal sealed record UsernameScan(IReadOnlyList<UsernameHit> Hits, int Checked, int Unknown);
+
+    // The people search's entry (Admin only, purpose logged there): a username of 2-40 letters,
+    // digits, dots, dashes or underscores, never a URL or a path.
+    public async Task<UsernamePresence> ScanUsernameAsync(string username, CancellationToken cancellationToken = default)
+    {
+        var account = (username ?? string.Empty).Trim().TrimStart('@');
+        if (account.Length is < 2 or > 40 || !account.All(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '-' or '_'))
+            throw new ArgumentException("A username is 2 to 40 letters, digits, dots, dashes or underscores.", nameof(username));
+        var scan = await CheckUsernameAsync(account, cancellationToken);
+        return new UsernamePresence(scan.Hits, scan.Checked, scan.Unknown);
+    }
 
     private async Task<UsernameScan> CheckUsernameAsync(string account, CancellationToken cancellationToken)
     {

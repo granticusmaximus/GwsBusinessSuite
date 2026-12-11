@@ -1,3 +1,4 @@
+using GwsBusinessSuite.Application.Intelligence;
 using GwsBusinessSuite.Application.Abstractions;
 using GwsBusinessSuite.Application.AdminPortal;
 using GwsBusinessSuite.Application.AffiliateAnalytics;
@@ -1396,6 +1397,11 @@ public static class DependencyInjection
             .AddHttpMessageHandler<RefusedHostPauseHandler>();
         // Phase 4 (04-12-26): self-checks of registered identities, lookalike domains, mail blocklists.
         services.AddHttpClient<IIdentityExposureService, IdentityExposureService>(client => ThreatIntelClient(client, TimeSpan.FromSeconds(100)))
+            .AddHttpMessageHandler<RefusedHostPauseHandler>();
+        services.AddTransient<IUsernamePresenceService>(sp => (IUsernamePresenceService)sp.GetRequiredService<IIdentityExposureService>());
+        // Knowledge graph and people search (10-12-26, intelligence plan G1, G2, P).
+        services.AddSingleton<IIntelGraphService, Services.Intelligence.IntelGraphService>();
+        services.AddHttpClient<IPeopleSearchService, Services.Intelligence.PeopleSearchService>(client => ThreatIntelClient(client, TimeSpan.FromSeconds(30)))
             .AddHttpMessageHandler<RefusedHostPauseHandler>();
         services.AddScoped<IThreatIntelWorkspaceService, ThreatIntelWorkspaceService>();
         // Investigation cases (04-12-26, phase 3); the client is for Wayback "save now".

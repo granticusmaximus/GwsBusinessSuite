@@ -1,0 +1,82 @@
+.people-search {
+    display: flex;
+    flex-direction: column;
+    gap: var(--gws-step-4);
+}
+
+.people-search-form {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 12rem), 1fr));
+    gap: var(--gws-step-3);
+    align-items: end;
+}
+
+.people-field-wide { grid-column: span 2; }
+.people-field-full { grid-column: 1 / -1; }
+
+@container gws-main (max-width: 640px) {
+    .people-field-wide { grid-column: 1 / -1; }
+}
+
+.people-sources {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--gws-step-2);
+}
+
+.people-source,
+.people-badge {
+    border-radius: var(--gws-radius-pill);
+    padding: var(--gws-step-1) var(--gws-step-3);
+    background: var(--gws-panel-bg-2);
+    border: 1px solid var(--gws-panel-border);
+    font-size: var(--gws-type-xs);
+    color: var(--gws-text-soft);
+}
+
+.people-source.has-note { border-color: var(--gws-status-warning-text); }
+
+.people-match,
+.people-record {
+    display: flex;
+    flex-direction: column;
+    gap: var(--gws-step-2);
+    padding: var(--gws-step-3);
+    border-radius: var(--gws-radius-md);
+    background: var(--gws-panel-bg-2);
+    border: 1px solid var(--gws-panel-border);
+}
+
+.people-match.is-confirmed { border-color: var(--gws-sidebar-accent); }
+
+.people-match-pair,
+.people-record-head,
+.people-record-foot {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--gws-step-2);
+}
+
+.people-record-foot { justify-content: space-between; }
+
+.people-reasons,
+.people-facts,
+.people-accounts,
+.people-log-list {
+    margin: 0;
+    padding-left: var(--gws-step-5);
+    font-size: var(--gws-type-sm);
+}
+
+.people-facts li { display: flex; flex-wrap: wrap; gap: var(--gws-step-2); }
+
+.people-hash,
+.people-fact-source {
+    font-family: var(--gws-font-mono);
+    font-size: var(--gws-type-xs);
+    color: var(--gws-text-soft);
+}
+
+.people-log summary { cursor: pointer; font-size: var(--gws-type-sm); color: var(--gws-text-soft); }
+.people-log-list { padding-left: 0; list-style: none; display: flex; flex-direction: column; gap: var(--gws-step-2); margin-top: var(--gws-step-2); }

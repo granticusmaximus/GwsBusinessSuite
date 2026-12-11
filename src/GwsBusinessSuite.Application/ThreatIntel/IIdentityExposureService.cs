@@ -138,6 +138,16 @@ public sealed record FootprintHit(string Source, string Title, string Url, strin
 
 public sealed record UsernameHit(string Site, string Url, string? Category);
 
+// Which sites have an account under a username (WhatsMyName), for the people search (10-12-26):
+// Admin only, a purpose logged for each search (IPeopleSearchService). My exposure keeps using
+// it only for identities their owner verified.
+public interface IUsernamePresenceService
+{
+    Task<UsernamePresence> ScanUsernameAsync(string username, CancellationToken cancellationToken = default);
+}
+
+public sealed record UsernamePresence(IReadOnlyList<UsernameHit> Hits, int Checked, int Unknown);
+
 public sealed record LookalikeReport(string Domain, int Checked, IReadOnlyList<LookalikeDomain> Registered, IReadOnlyList<string> Errors);
 
 public sealed record LookalikeDomain(string Domain, string Technique, IReadOnlyList<string> Addresses, bool HasMail, IReadOnlyList<string> PhishingFeeds);

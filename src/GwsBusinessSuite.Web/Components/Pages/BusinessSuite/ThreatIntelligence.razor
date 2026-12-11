@@ -63,6 +63,10 @@
         <ThreatExposurePanel />
         break;
 
+    case "people":
+        <ThreatPeoplePanel />
+        break;
+
     case "cases":
         <ThreatCasesPanel InitialCaseId="@_openCaseId" CasesChanged="LoadCasesAsync" />
         break;
@@ -1303,6 +1307,7 @@
     [
         ("investigate", "Investigate", "bi-search"),
         ("cases", "Cases", "bi-folder2-open"),
+        ("people", "People", "bi-person-vcard"),
         ("signals", "Signals", "bi-broadcast"),
         ("exposure", "My exposure", "bi-shield-check"),
         ("toolbox", "Toolbox", "bi-tools"),

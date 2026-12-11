@@ -1,0 +1,429 @@
+using System.Globalization;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using GwsBusinessSuite.Application.Intelligence;
+using GwsBusinessSuite.Application.ThreatIntel;
+using GwsBusinessSuite.Domain.Entities;
+using GwsBusinessSuite.Infrastructure.Data;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+
+namespace GwsBusinessSuite.Infrastructure.Services.Intelligence;
+
+// People search (10-12-26, intelligence plan P): public records about people in public roles.
+// Sources, all key-less government or open data: the OFAC, UK and EU sanctions lists
+// (ISanctionsService), Wikidata (public figures; anyone born under 18 years ago is left out),
+// SEC EDGAR insider filings (Forms 3, 4, 5; only once SecEdgar:ContactEmail is set, as the SEC
+// asks), Senate LDA lobbyist registrations (lda.gov), FARA foreign-agent registrants, GLEIF for a
+// named organisation, and WhatsMyName for a username. Street addresses, phone numbers and
+// contacts that some of these carry are never kept or shown. Every search is logged with its
+// purpose before it runs; every source answer is recorded in the searcher's graph with a
+// SHA-256 of what came back.
+public sealed class PeopleSearchService(
+    HttpClient http,
+    IIntelGraphService graph,
+    ISanctionsService sanctions,
+    IOrganisationIntelService organisations,
+    IUsernamePresenceService usernames,
+    IDbContextFactory<ApplicationDbContext> factory,
+    IMemoryCache cache,
+    IOptions<SecEdgarOptions> sec,
+    TimeProvider time,
+    ILogger<PeopleSearchService> logger) : IPeopleSearchService
+{
+    public const string WikidataApi = "https://www.wikidata.org/w/api.php";
+    public const string EdgarSearch = "https://efts.sec.gov/LATEST/search-index";
+    public const string LdaLobbyists = "https://lda.gov/api/v1/lobbyists/";
+    public const string FaraActive = "https://efile.fara.gov/api/v1/Registrants/json/Active";
+    private const double NameFloor = 0.75;
+
+    // One source's answer: the people (and organisations) it names, and the exact text it returned.
+    internal sealed record Found(string Source, string? Url, string Content, IReadOnlyList<Hit> Hits, string? Note = null);
+
+    internal sealed record Hit(string Name, string? Role, string? Organisation, string? Country, int? BirthYear, string Url,
+        string? Detail, DateTimeOffset? Date, string? SourceKey, string Kind = IntelEntityKinds.Person);
+
+    public async Task<PeopleSearchResult> SearchAsync(PeopleSearchRequest request, string owner, CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(owner);
+        var name = (request.Name ?? string.Empty).Trim();
+        var purpose = (request.Purpose ?? string.Empty).Trim();
+        if (name.Length is < 3 or > 120 || NameMatcher.Normalize(name).Length < 3)
+            throw new ArgumentException("Type a name of 3 to 120 characters.");
+        if (purpose.Length < PeopleSearchRequest.MinimumPurposeLength)
+            throw new ArgumentException($"Say why you're searching (at least {PeopleSearchRequest.MinimumPurposeLength} characters). It's kept in your search log.");
+
+        var log = new IntelSearchLog
+        {
+            Kind = "people", Query = Clip(Describe(request), 500), Purpose = Clip(purpose, 500),
+            CreatedBy = owner, CreatedAt = time.GetUtcNow()
+        };
+        await using (var db = await factory.CreateDbContextAsync(cancellationToken))
+        {
+            db.IntelSearchLogs.Add(log);
+            await db.SaveChangesAsync(cancellationToken);
+        }
+
+        var tasks = new List<Task<Found>>
+        {
+            Safe("Sanctions lists", () => SanctionsAsync(name, cancellationToken)),
+            Safe("Wikidata", () => WikidataAsync(name, cancellationToken)),
+            Safe("SEC EDGAR", () => EdgarAsync(name, cancellationToken)),
+            Safe("Senate LDA", () => LobbyistsAsync(name, cancellationToken)),
+            Safe("FARA", () => ForeignAgentsAsync(name, cancellationToken)),
+        };
+        if (!string.IsNullOrWhiteSpace(request.Organisation))
+            tasks.Add(Safe("GLEIF", () => OrganisationAsync(request.Organisation.Trim(), cancellationToken)));
+        var accountsTask = string.IsNullOrWhiteSpace(request.Username) ? null : AccountsAsync(request.Username, cancellationToken);
+        var found = await Task.WhenAll(tasks);
+
+        var records = new List<PersonRecord>();
+        var sources = new List<PeopleSearchSource>();
+        foreach (var answer in found)
+        {
+            var kept = answer.Hits.Where(h => Fits(h, name, request)).ToList();
+            sources.Add(new PeopleSearchSource(answer.Source, kept.Count(h => h.Kind == IntelEntityKinds.Person), answer.Note));
+            if (kept.Count == 0) continue;
+            records.AddRange(await RecordAsync(owner, answer, kept, cancellationToken));
+        }
+
+        IReadOnlyList<UsernameSiteHit> accounts = [];
+        string? accountsNote = null;
+        if (accountsTask is not null)
+        {
+            (accounts, accountsNote) = await accountsTask;
+            var subject = records.FirstOrDefault(r => r.Source != "GLEIF");
+            if (subject is not null && accounts.Count > 0)
+            {
+                await graph.RecordAsync(owner, new IntelReadInput("WhatsMyName", null, JsonSerializer.Serialize(accounts), time.GetUtcNow()),
+                    [new IntelEntityInput("p", IntelEntityKinds.Person, subject.Name, subject.SourceKey, IdentityKey: Identity(subject.Source, subject.SourceKey, subject.Name))],
+                    accounts.Select(a => new IntelFactInput("p", "has_account", Value: a.Url, Confidence: 0.5)).ToList(), cancellationToken);
+            }
+        }
+
+        var ordered = records
+            .OrderByDescending(r => r.Source == "GLEIF" ? 0 : NameMatcher.Compare(name, r.Name).Score)
+            .ThenBy(r => r.Source, StringComparer.Ordinal)
+            .ToList();
+        var people = ordered.Where(r => r.Source != "GLEIF").ToList();
+        var resolverRecords = people
+            .GroupBy(r => r.EntityId)
+            .Select(g => new ResolverRecord(g.Key, IntelEntityKinds.Person, g.First().Name, g.First().Source, g.First().SourceKey,
+                g.Select(r => r.BirthYear).FirstOrDefault(y => y is not null), g.Select(r => r.Country).FirstOrDefault(c => c is not null),
+                g.Select(r => r.Organisation).OfType<string>().Distinct().ToList()))
+            .ToList();
+        var decided = await graph.DecisionsAsync(owner, resolverRecords.Select(r => r.EntityId).ToList(), cancellationToken);
+        var candidates = EntityResolver.Candidates(resolverRecords, decided);
+
+        await using (var db = await factory.CreateDbContextAsync(cancellationToken))
+        {
+            var row = await db.IntelSearchLogs.FirstAsync(x => x.Id == log.Id, cancellationToken);
+            row.ResultCount = people.Count;
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        return new PeopleSearchResult(log.Id, ordered, candidates, sources, accounts, accountsNote);
+    }
+
+    public async Task<IReadOnlyList<PeopleSearchLogView>> HistoryAsync(string owner, int limit = 50, CancellationToken cancellationToken = default)
+    {
+        await using var db = await factory.CreateDbContextAsync(cancellationToken);
+        var rows = await db.IntelSearchLogs.AsNoTracking().Where(x => x.CreatedBy == owner && x.Kind == "people").ToListAsync(cancellationToken);
+        return rows.OrderByDescending(x => x.CreatedAt).Take(Math.Clamp(limit, 1, 500))
+            .Select(x => new PeopleSearchLogView(x.Id, x.Query, x.Purpose, x.ResultCount, x.CreatedAt)).ToList();
+    }
+
+    // The names a source returned are kept only when they could be the person asked about, and
+    // fit what else was asked (born between, country). Organisations from GLEIF always stay.
+    internal static bool Fits(Hit hit, string name, PeopleSearchRequest request)
+    {
+        if (hit.Kind != IntelEntityKinds.Person) return true;
+        if (NameMatcher.Compare(name, hit.Name).Score < NameFloor) return false;
+        if (hit.BirthYear is { } year && (year < (request.BornFrom ?? int.MinValue) || year > (request.BornTo ?? int.MaxValue))) return false;
+        if (!string.IsNullOrWhiteSpace(request.Country) && hit.Country is { } country
+            && !country.Contains(request.Country.Trim(), StringComparison.OrdinalIgnoreCase)) return false;
+        return true;
+    }
+
+    private async Task<IReadOnlyList<PersonRecord>> RecordAsync(string owner, Found answer, IReadOnlyList<Hit> hits, CancellationToken ct)
+    {
+        var entities = new List<IntelEntityInput>();
+        var facts = new List<IntelFactInput>();
+        for (var i = 0; i < hits.Count; i++)
+        {
+            var hit = hits[i];
+            var key = "h" + i.ToString(CultureInfo.InvariantCulture);
+            var attributes = new Dictionary<string, string>();
+            if (hit.BirthYear is { } year) attributes["born"] = year.ToString(CultureInfo.InvariantCulture);
+            if (hit.Country is { } country) attributes["country"] = country;
+            entities.Add(new IntelEntityInput(key, hit.Kind, hit.Name, hit.SourceKey, attributes,
+                hit.Kind == IntelEntityKinds.Person ? Identity(answer.Source, hit.SourceKey, hit.Name) : hit.SourceKey));
+            if (hit.Role is { } role) facts.Add(new IntelFactInput(key, "role", Value: role, ValidFrom: hit.Date));
+            if (hit.Detail is { } detail) facts.Add(new IntelFactInput(key, "described_as", Value: detail));
+            if (hit.Organisation is { } organisation && hit.Kind == IntelEntityKinds.Person)
+            {
+                var orgKey = key + "o";
+                entities.Add(new IntelEntityInput(orgKey, answer.Source == "Sanctions lists" ? IntelEntityKinds.List : IntelEntityKinds.Organisation, organisation));
+                facts.Add(new IntelFactInput(key, answer.Source == "Sanctions lists" ? "listed_on" : "connected_to", orgKey, hit.Role, ValidFrom: hit.Date));
+            }
+        }
+        var recorded = await graph.RecordAsync(owner, new IntelReadInput(answer.Source, answer.Url, answer.Content, time.GetUtcNow()), entities, facts, ct);
+        return hits.Select((hit, i) => new PersonRecord(recorded.Entities["h" + i.ToString(CultureInfo.InvariantCulture)], answer.Source, hit.Name,
+                hit.Role, hit.Organisation, hit.Country, hit.BirthYear, hit.Url, hit.Detail, hit.Date, hit.SourceKey, recorded.ReadId, recorded.ContentSha256))
+            .ToList();
+    }
+
+    private static string Identity(string source, string? sourceKey, string name) =>
+        source.ToLowerInvariant().Replace(' ', '-') + ":" + (sourceKey ?? NameMatcher.Normalize(name));
+
+    // ---- Sources ----
+
+    private async Task<Found> SanctionsAsync(string name, CancellationToken ct)
+    {
+        var matches = await sanctions.SearchAsync(name, ct);
+        var people = matches.Where(m => m.Type is null || Regex.IsMatch(m.Type, "individual|person", RegexOptions.IgnoreCase))
+            .Select(m => new Hit(m.Name, "Sanctioned" + (m.Programme is { Length: > 0 } p ? $" ({p})" : string.Empty), m.List, null, null, m.Url,
+                m.ExactName ? "Exact name on the list" : "Similar name on the list; only the list's identifiers settle who is meant", null, m.Reference))
+            .ToList();
+        return new Found("Sanctions lists", null, JsonSerializer.Serialize(matches), people);
+    }
+
+    private async Task<Found> WikidataAsync(string name, CancellationToken ct)
+    {
+        var searchUrl = $"{WikidataApi}?action=wbsearchentities&format=json&language=en&uselang=en&type=item&limit=10&search={Uri.EscapeDataString(name)}";
+        var search = await http.GetStringAsync(searchUrl, ct);
+        var ids = ParseWikidataSearch(search);
+        if (ids.Count == 0) return new Found("Wikidata", searchUrl, search, []);
+        var entitiesUrl = $"{WikidataApi}?action=wbgetentities&format=json&languages=en&props=labels|descriptions|claims&ids={string.Join('|', ids)}";
+        var entities = await http.GetStringAsync(entitiesUrl, ct);
+        var people = ParseWikidataPeople(entities, time.GetUtcNow().Year);
+        var countryIds = people.Select(p => p.Country).OfType<string>().Distinct().Take(50).ToList();
+        if (countryIds.Count > 0)
+        {
+            var labels = ParseWikidataLabels(await http.GetStringAsync(
+                $"{WikidataApi}?action=wbgetentities&format=json&languages=en&props=labels&ids={string.Join('|', countryIds)}", ct));
+            people = people.Select(p => p with { Country = p.Country is { } c && labels.TryGetValue(c, out var label) ? label : null }).ToList();
+        }
+        return new Found("Wikidata", entitiesUrl, entities, people);
+    }
+
+    internal static IReadOnlyList<string> ParseWikidataSearch(string json)
+    {
+        using var doc = JsonDocument.Parse(json);
+        if (!doc.RootElement.TryGetProperty("search", out var search) || search.ValueKind != JsonValueKind.Array) return [];
+        return search.EnumerateArray().Select(x => x.TryGetProperty("id", out var id) ? id.GetString() : null)
+            .OfType<string>().Where(id => Regex.IsMatch(id, "^Q[0-9]+$")).ToList();
+    }
+
+    // Humans only (P31 = Q5). Born under 18 years ago: left out. Country is the Q-id of the
+    // latest citizenship (P27) until its label is looked up.
+    internal static List<Hit> ParseWikidataPeople(string json, int currentYear)
+    {
+        using var doc = JsonDocument.Parse(json);
+        var hits = new List<Hit>();
+        if (!doc.RootElement.TryGetProperty("entities", out var entities) || entities.ValueKind != JsonValueKind.Object) return hits;
+        foreach (var entity in entities.EnumerateObject())
+        {
+            var e = entity.Value;
+            if (!Claims(e, "P31").Any(v => v == "Q5")) continue;
+            var label = Text(e, "labels");
+            if (label is null) continue;
+            int? born = null;
+            if (e.TryGetProperty("claims", out var claims) && claims.TryGetProperty("P569", out var birth))
+            {
+                foreach (var claim in birth.EnumerateArray())
+                {
+                    if (claim.TryGetProperty("mainsnak", out var snak) && snak.TryGetProperty("datavalue", out var dv)
+                        && dv.TryGetProperty("value", out var value) && value.TryGetProperty("time", out var t)
+                        && Regex.Match(t.GetString() ?? string.Empty, @"^[+-](\d{4})") is { Success: true } m)
+                    {
+                        born = int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture);
+                        break;
+                    }
+                }
+            }
+            if (born is { } year && year > currentYear - 18) continue;
+            hits.Add(new Hit(label, "Public figure (Wikidata)", null, Claims(e, "P27").LastOrDefault(), born,
+                $"https://www.wikidata.org/wiki/{entity.Name}", Text(e, "descriptions"), null, entity.Name));
+        }
+        return hits;
+    }
+
+    internal static Dictionary<string, string> ParseWikidataLabels(string json)
+    {
+        using var doc = JsonDocument.Parse(json);
+        var labels = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (!doc.RootElement.TryGetProperty("entities", out var entities)) return labels;
+        foreach (var entity in entities.EnumerateObject())
+            if (Text(entity.Value, "labels") is { } label) labels[entity.Name] = label;
+        return labels;
+    }
+
+    private static IEnumerable<string> Claims(JsonElement entity, string property)
+    {
+        if (!entity.TryGetProperty("claims", out var claims) || !claims.TryGetProperty(property, out var list)) yield break;
+        foreach (var claim in list.EnumerateArray())
+            if (claim.TryGetProperty("mainsnak", out var snak) && snak.TryGetProperty("datavalue", out var dv)
+                && dv.TryGetProperty("value", out var value) && value.ValueKind == JsonValueKind.Object && value.TryGetProperty("id", out var id))
+                yield return id.GetString() ?? string.Empty;
+    }
+
+    private static string? Text(JsonElement entity, string property) =>
+        entity.TryGetProperty(property, out var map) && map.TryGetProperty("en", out var en) && en.TryGetProperty("value", out var v) ? v.GetString() : null;
+
+    private async Task<Found> EdgarAsync(string name, CancellationToken ct)
+    {
+        var contact = sec.Value.ContactEmail?.Trim();
+        if (string.IsNullOrEmpty(contact) || !contact.Contains('@'))
+            return new Found("SEC EDGAR", null, string.Empty, [], "The SEC asks automated requests to name a contact. Set SecEdgar__ContactEmail to search insider filings.");
+        var url = $"{EdgarSearch}?q={Uri.EscapeDataString($"\"{name}\"")}&forms=3,4,5";
+        using var request = new HttpRequestMessage(HttpMethod.Get, url);
+        request.Headers.UserAgent.Clear();
+        request.Headers.TryAddWithoutValidation("User-Agent", $"GwsBusinessSuite ThreatIntel {contact}");
+        using var response = await http.SendAsync(request, ct);
+        response.EnsureSuccessStatusCode();
+        var body = await response.Content.ReadAsStringAsync(ct);
+        return new Found("SEC EDGAR", url, body, ParseEdgarInsiders(body, name));
+    }
+
+    // Full-text hits on Forms 3, 4 and 5: each names the filer ("COOK TIMOTHY M (CIK 0001793397)")
+    // and the company. One record per filer CIK whose name fits, with every company it filed on.
+    internal static List<Hit> ParseEdgarInsiders(string json, string name)
+    {
+        using var doc = JsonDocument.Parse(json);
+        var byCik = new Dictionary<string, (string Name, HashSet<string> Companies, DateTimeOffset? Latest)>(StringComparer.Ordinal);
+        if (!doc.RootElement.TryGetProperty("hits", out var hits) || !hits.TryGetProperty("hits", out var list)) return [];
+        foreach (var hit in list.EnumerateArray())
+        {
+            if (!hit.TryGetProperty("_source", out var source) || !source.TryGetProperty("display_names", out var names)) continue;
+            DateTimeOffset? filed = source.TryGetProperty("file_date", out var fd) && DateTimeOffset.TryParse(fd.GetString(), CultureInfo.InvariantCulture,
+                DateTimeStyles.AssumeUniversal, out var d) ? d : null;
+            var parsed = names.EnumerateArray().Select(n => n.GetString() ?? string.Empty)
+                .Select(n => Regex.Match(n, @"^(?<name>.+?)\s+(?:\((?<ticker>[A-Z.,\- ]+)\)\s+)?\(CIK (?<cik>\d+)\)$"))
+                .Where(m => m.Success)
+                .Select(m => (Name: m.Groups["name"].Value.Trim(), Cik: m.Groups["cik"].Value))
+                .ToList();
+            foreach (var person in parsed.Where(p => NameMatcher.Compare(name, p.Name).Score >= NameFloor))
+            {
+                if (!byCik.TryGetValue(person.Cik, out var entry)) entry = (person.Name, new HashSet<string>(StringComparer.OrdinalIgnoreCase), null);
+                foreach (var company in parsed.Where(p => p.Cik != person.Cik)) entry.Companies.Add(company.Name);
+                if (filed is { } f && (entry.Latest is null || f > entry.Latest)) entry.Latest = f;
+                byCik[person.Cik] = entry;
+            }
+        }
+        return byCik.Select(p => new Hit(p.Value.Name, "Company insider (SEC Forms 3, 4, 5)", p.Value.Companies.FirstOrDefault(), null, null,
+                $"https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK={p.Key}&type=4",
+                p.Value.Companies.Count > 1 ? "Filed on " + string.Join(", ", p.Value.Companies.Take(5)) : null, p.Value.Latest, "CIK " + p.Key))
+            .ToList();
+    }
+
+    private async Task<Found> LobbyistsAsync(string name, CancellationToken ct)
+    {
+        var url = $"{LdaLobbyists}?lobbyist_name={Uri.EscapeDataString(name)}&page_size=25";
+        var body = await http.GetStringAsync(url, ct);
+        return new Found("Senate LDA", url, body, ParseLobbyists(body));
+    }
+
+    // Lobbyists and the firm that registered them; the registrant's address and contact aren't kept.
+    internal static List<Hit> ParseLobbyists(string json)
+    {
+        using var doc = JsonDocument.Parse(json);
+        if (!doc.RootElement.TryGetProperty("results", out var results) || results.ValueKind != JsonValueKind.Array) return [];
+        var hits = new List<Hit>();
+        foreach (var r in results.EnumerateArray())
+        {
+            string? S(JsonElement e, string p) => e.TryGetProperty(p, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+            var full = string.Join(' ', new[] { S(r, "first_name"), S(r, "middle_name"), S(r, "last_name") }.Where(x => !string.IsNullOrWhiteSpace(x)));
+            if (full.Length == 0 || !r.TryGetProperty("id", out var id)) continue;
+            var registrant = r.TryGetProperty("registrant", out var reg) && reg.ValueKind == JsonValueKind.Object ? reg : default;
+            var firm = registrant.ValueKind == JsonValueKind.Object ? S(registrant, "name") : null;
+            var country = registrant.ValueKind == JsonValueKind.Object ? S(registrant, "country_display") : null;
+            hits.Add(new Hit(TitleCase(full), "Registered lobbyist (Senate LDA)", firm is null ? null : TitleCase(firm), country, null,
+                $"{LdaLobbyists}{id.GetRawText()}/", null, null, "lda:" + id.GetRawText()));
+        }
+        return hits;
+    }
+
+    private async Task<Found> ForeignAgentsAsync(string name, CancellationToken ct)
+    {
+        var body = await cache.GetOrCreateAsync("people:fara-active", async entry =>
+        {
+            entry.AbsoluteExpirationRelativeToNow = TimeSpan.FromHours(24);
+            return await http.GetStringAsync(FaraActive, ct);
+        }) ?? string.Empty;
+        return new Found("FARA", FaraActive, body, ParseForeignAgents(body, name));
+    }
+
+    // Active FARA registrants whose name fits ("Friess, Katherine"). The registration number and
+    // date are kept, the street address and ZIP aren't; the state is.
+    internal static List<Hit> ParseForeignAgents(string json, string name)
+    {
+        using var doc = JsonDocument.Parse(json);
+        if (!doc.RootElement.TryGetProperty("REGISTRANTS_ACTIVE", out var root) || !root.TryGetProperty("ROW", out var rows)) return [];
+        var list = rows.ValueKind == JsonValueKind.Array ? rows.EnumerateArray().ToList() : [rows];
+        var hits = new List<Hit>();
+        foreach (var row in list)
+        {
+            var registrant = row.TryGetProperty("Name", out var n) ? n.GetString() : null;
+            if (registrant is null || NameMatcher.Compare(name, registrant).Score < NameFloor) continue;
+            var number = row.TryGetProperty("Registration_Number", out var num) ? num.GetRawText() : null;
+            DateTimeOffset? registered = row.TryGetProperty("Registration_Date", out var rd) && DateTimeOffset.TryParseExact(rd.GetString(), "MM/dd/yyyy",
+                CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var d) ? d : null;
+            var state = row.TryGetProperty("State", out var st) ? st.GetString() : null;
+            hits.Add(new Hit(registrant, "Registered foreign agent (FARA)", null, state is null ? null : "United States", null,
+                $"https://efile.fara.gov/api/v1/RegDocs/json/{number}", number is null ? null : $"Registration {number}" + (state is null ? string.Empty : $", {state}"),
+                registered, number is null ? null : "fara:" + number));
+        }
+        return hits;
+    }
+
+    private async Task<Found> OrganisationAsync(string organisation, CancellationToken ct)
+    {
+        var result = await organisations.SearchAsync(organisation, ct);
+        var hits = result.Entities.Take(5).Select(e => new Hit(e.LegalName, "Legal entity (GLEIF)", e.ParentName, e.Country, null, e.Url,
+            string.Join(", ", new[] { e.Status, e.Jurisdiction }.Where(x => !string.IsNullOrWhiteSpace(x))), null, "lei:" + e.Lei, IntelEntityKinds.Organisation)).ToList();
+        return new Found("GLEIF", null, JsonSerializer.Serialize(result.Entities), hits, result.Errors.Count > 0 ? string.Join(" ", result.Errors) : null);
+    }
+
+    private async Task<(IReadOnlyList<UsernameSiteHit>, string?)> AccountsAsync(string username, CancellationToken ct)
+    {
+        try
+        {
+            var scan = await usernames.ScanUsernameAsync(username, ct);
+            return (scan.Hits.Select(h => new UsernameSiteHit(h.Site, h.Url, h.Category)).ToList(),
+                $"{scan.Checked} sites checked" + (scan.Unknown > 0 ? $", {scan.Unknown} couldn't tell" : string.Empty)
+                + ". An account with this username may belong to someone else.");
+        }
+        catch (ArgumentException ex) { return ([], ex.Message); }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException && !ct.IsCancellationRequested)
+        {
+            logger.LogInformation(ex, "People search: the username check failed");
+            return ([], "The username check didn't answer just now.");
+        }
+    }
+
+    private async Task<Found> Safe(string source, Func<Task<Found>> run)
+    {
+        try { return await run(); }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException or InvalidOperationException)
+        {
+            logger.LogInformation(ex, "People search: {Source} failed", source);
+            return new Found(source, null, string.Empty, [], $"{source} didn't answer just now.");
+        }
+    }
+
+    private static string Describe(PeopleSearchRequest r) =>
+        string.Join(" · ", new[]
+        {
+            r.Name.Trim(),
+            r.Organisation is { Length: > 0 } o ? "org: " + o.Trim() : null,
+            r.Country is { Length: > 0 } c ? "country: " + c.Trim() : null,
+            r.BornFrom is not null || r.BornTo is not null ? $"born: {r.BornFrom?.ToString(CultureInfo.InvariantCulture) ?? "…"}–{r.BornTo?.ToString(CultureInfo.InvariantCulture) ?? "…"}" : null,
+            r.Username is { Length: > 0 } u ? "username: " + u.Trim() : null
+        }.Where(x => x is not null));
+
+    private static string TitleCase(string text) => CultureInfo.InvariantCulture.TextInfo.ToTitleCase(text.ToLowerInvariant());
+
+    private static string Clip(string value, int max) => value.Length <= max ? value : value[..max];
+}

@@ -1,0 +1,295 @@
+@using GwsBusinessSuite.Application.Intelligence
+@inject IPeopleSearchService People
+@inject IIntelGraphService Graph
+@inject ICurrentUserAccessor CurrentUserAccessor
+@inject ILogger<ThreatPeoplePanel> Logger
+
+@* People search (10-12-26, intelligence plan P): public records about people in public roles,
+   recorded in the searcher's knowledge graph, with possible matches across sources shown with
+   their reasons for a person to decide. The page is Admin only; every search is logged with its
+   purpose. *@
+<div class="people-search">
+    <section class="card border-0 shadow-sm">
+        <div class="card-body d-flex flex-column gap-3">
+            <div>
+                <h2 class="h5 mb-1"><i class="bi bi-person-vcard me-1" aria-hidden="true"></i>People search</h2>
+                <p class="small text-secondary mb-0">
+                    Public records about people in public roles: sanctions lists, Wikidata, SEC insider filings, Senate lobbying
+                    registrations and FARA foreign-agent registrations, plus GLEIF for an organisation and a username check across sites.
+                    Not included: home addresses, phone numbers, face matching, live location, people-search broker sites, or anyone under 18.
+                    Every search is kept in your search log with its purpose.
+                </p>
+            </div>
+            <form class="people-search-form" @onsubmit="SearchAsync" @onsubmit:preventDefault="true">
+                <div class="people-field people-field-wide">
+                    <label class="form-label small" for="people-name">Name</label>
+                    <input id="people-name" class="form-control" maxlength="120" autocomplete="off" @bind="_name" @bind:event="oninput" placeholder="First and last name" />
+                </div>
+                <div class="people-field">
+                    <label class="form-label small" for="people-org">Organisation <span class="text-secondary">(optional)</span></label>
+                    <input id="people-org" class="form-control" maxlength="200" autocomplete="off" @bind="_organisation" @bind:event="oninput" />
+                </div>
+                <div class="people-field">
+                    <label class="form-label small" for="people-country">Country <span class="text-secondary">(optional)</span></label>
+                    <input id="people-country" class="form-control" maxlength="80" autocomplete="off" @bind="_country" @bind:event="oninput" />
+                </div>
+                <div class="people-field people-field-narrow">
+                    <label class="form-label small" for="people-born-from">Born from</label>
+                    <input id="people-born-from" class="form-control" type="number" min="1850" max="2100" @bind="_bornFrom" @bind:event="oninput" />
+                </div>
+                <div class="people-field people-field-narrow">
+                    <label class="form-label small" for="people-born-to">Born to</label>
+                    <input id="people-born-to" class="form-control" type="number" min="1850" max="2100" @bind="_bornTo" @bind:event="oninput" />
+                </div>
+                <div class="people-field">
+                    <label class="form-label small" for="people-username">Username <span class="text-secondary">(optional)</span></label>
+                    <input id="people-username" class="form-control" maxlength="40" autocomplete="off" @bind="_username" @bind:event="oninput" />
+                </div>
+                <div class="people-field people-field-full">
+                    <label class="form-label small" for="people-purpose">Why are you searching? <span class="text-secondary">(kept in your search log)</span></label>
+                    <textarea id="people-purpose" class="form-control" rows="2" maxlength="500" @bind="_purpose" @bind:event="oninput"
+                              placeholder="For example: checking the directors of a bidder on the county water contract"></textarea>
+                </div>
+                <div class="people-field-full d-flex flex-wrap gap-2 align-items-center">
+                    <button type="submit" class="btn btn-primary" disabled="@(!CanSearch)">
+                        <i class="bi bi-search me-1" aria-hidden="true"></i>@(_busy ? "Searching…" : "Search public records")
+                    </button>
+                    @if (!CanSearch && !_busy)
+                    {
+                        <span class="small text-secondary">A name of 3+ characters and a purpose of @PeopleSearchRequest.MinimumPurposeLength+ characters.</span>
+                    }
+                    @if (_error is not null) { <span class="small text-danger" role="alert">@_error</span> }
+                </div>
+            </form>
+        </div>
+    </section>
+
+    @if (_busy)
+    {
+        <LoadingIndicator Message="Searching public records…" CssClass="py-4" />
+    }
+    else if (_result is { } result)
+    {
+        <section class="people-sources" aria-label="Sources searched">
+            @foreach (var source in result.Sources)
+            {
+                <span class="people-source @(source.Note is null ? "" : "has-note")" title="@source.Note">
+                    @source.Name · @(source.Note is null ? $"{source.Found} found" : "see note")
+                </span>
+            }
+        </section>
+        @foreach (var note in result.Sources.Where(s => s.Note is not null))
+        {
+            <p class="small text-secondary mb-1">@note.Name: @note.Note</p>
+        }
+
+        @if (_candidates.Count > 0)
+        {
+            <section class="card border-0 shadow-sm">
+                <div class="card-body d-flex flex-column gap-3">
+                    <div>
+                        <h3 class="h6 mb-1">Possibly the same person</h3>
+                        <p class="small text-secondary mb-0">Records from different sources whose details agree. Nothing is joined until you decide; your decision is used on every later search.</p>
+                    </div>
+                    @foreach (var candidate in _candidates)
+                    {
+                        var a = Record(candidate.EntityA);
+                        var b = Record(candidate.EntityB);
+                        if (a is null || b is null) continue;
+                        <article class="people-match @(candidate.Confirmed ? "is-confirmed" : "")">
+                            <div class="people-match-pair">
+                                <span><strong>@a.Name</strong> <span class="text-secondary">· @a.Source</span></span>
+                                <i class="bi bi-arrow-left-right" aria-hidden="true"></i>
+                                <span><strong>@b.Name</strong> <span class="text-secondary">· @b.Source</span></span>
+                            </div>
+                            <div class="small">
+                                <strong>@(candidate.Confirmed ? "You confirmed these are the same" : Likelihood.Describe(candidate.Confidence))</strong>
+                                @if (!candidate.Confirmed) { <span class="text-secondary"> that these are the same person</span> }
+                            </div>
+                            <ul class="people-reasons">
+                                @foreach (var reason in candidate.Reasons) { <li>@reason</li> }
+                            </ul>
+                            @if (!candidate.Confirmed)
+                            {
+                                <div class="d-flex flex-wrap gap-2">
+                                    <button type="button" class="btn btn-sm btn-outline-primary" disabled="@_deciding" @onclick="() => DecideAsync(candidate, true)">Same person</button>
+                                    <button type="button" class="btn btn-sm btn-outline-secondary" disabled="@_deciding" @onclick="() => DecideAsync(candidate, false)">Different people</button>
+                                </div>
+                            }
+                        </article>
+                    }
+                </div>
+            </section>
+        }
+
+        <section class="card border-0 shadow-sm">
+            <div class="card-body d-flex flex-column gap-2">
+                <h3 class="h6 mb-0">Records (@result.Records.Count)</h3>
+                @if (result.Records.Count == 0)
+                {
+                    <EmptyState Icon="bi-person-x" Title="No public records matched" Message="Try the full name as it's usually written, or leave out the optional filters." />
+                }
+                @foreach (var record in result.Records)
+                {
+                    <article class="people-record">
+                        <div class="people-record-head">
+                            <a href="@record.Url" target="_blank" rel="noopener noreferrer nofollow" class="fw-semibold">@record.Name</a>
+                            <span class="people-badge">@record.Source</span>
+                        </div>
+                        <div class="small">
+                            @record.Role@(record.Organisation is { } org ? $" · {org}" : "")@(record.Country is { } country ? $" · {country}" : "")@(record.BirthYear is { } born ? $" · born {born}" : "")@(record.Date is { } date ? $" · {date.ToString("dd-MM-yy")}" : "")
+                        </div>
+                        @if (record.Detail is { Length: > 0 }) { <div class="small text-secondary">@record.Detail</div> }
+                        <div class="people-record-foot">
+                            <span class="people-hash" title="SHA-256 of what the source returned: @record.ContentSha256">Read @record.ContentSha256[..12]</span>
+                            <button type="button" class="btn btn-sm btn-link p-0" @onclick="() => ToggleConnectionsAsync(record.EntityId)">
+                                @(_open == record.EntityId ? "Hide connections" : "Connections")
+                            </button>
+                        </div>
+                        @if (_open == record.EntityId)
+                        {
+                            @if (_neighbourhood is not { } hood)
+                            {
+                                <LoadingIndicator Message="Loading connections…" CssClass="py-2" />
+                            }
+                            else
+                            {
+                                <ul class="people-facts">
+                                    @foreach (var fact in hood.Facts)
+                                    {
+                                        var other = fact.ObjectId is { } oid ? hood.Neighbours.FirstOrDefault(n => n.Id == oid) : null;
+                                        <li>
+                                            <span>@Relation(fact.Relation)</span>
+                                            <strong>@(other?.Name ?? fact.Value)</strong>
+                                            <span class="people-fact-source">@fact.Source · learned @fact.LearnedAt.ToString("dd-MM-yy HH:mm")</span>
+                                        </li>
+                                    }
+                                </ul>
+                            }
+                        }
+                    </article>
+                }
+            </div>
+        </section>
+
+        @if (result.AccountsNote is not null || result.Accounts.Count > 0)
+        {
+            <section class="card border-0 shadow-sm">
+                <div class="card-body d-flex flex-column gap-2">
+                    <h3 class="h6 mb-0">Accounts under this username (@result.Accounts.Count)</h3>
+                    @if (result.AccountsNote is not null) { <p class="small text-secondary mb-0">@result.AccountsNote</p> }
+                    <ul class="people-accounts">
+                        @foreach (var account in result.Accounts)
+                        {
+                            <li><a href="@account.Url" target="_blank" rel="noopener noreferrer nofollow">@account.Site</a>@(account.Category is { } cat ? $" · {cat}" : "")</li>
+                        }
+                    </ul>
+                </div>
+            </section>
+        }
+    }
+
+    <details class="people-log" @ontoggle="LoadHistoryAsync">
+        <summary>Your search log</summary>
+        @if (_history is null)
+        {
+            <LoadingIndicator Message="Loading your searches…" CssClass="py-2" />
+        }
+        else if (_history.Count == 0)
+        {
+            <p class="small text-secondary mb-0">No searches yet.</p>
+        }
+        else
+        {
+            <ul class="people-log-list">
+                @foreach (var entry in _history)
+                {
+                    <li><span class="people-fact-source">@entry.At.ToString("dd-MM-yy HH:mm")</span> <strong>@entry.Query</strong> · @entry.ResultCount found<br /><span class="small text-secondary">@entry.Purpose</span></li>
+                }
+            </ul>
+        }
+    </details>
+</div>
+
+@code {
+    private string _name = string.Empty;
+    private string _organisation = string.Empty;
+    private string _country = string.Empty;
+    private int? _bornFrom;
+    private int? _bornTo;
+    private string _username = string.Empty;
+    private string _purpose = string.Empty;
+    private bool _busy;
+    private bool _deciding;
+    private string? _error;
+    private PeopleSearchResult? _result;
+    private List<MatchCandidate> _candidates = [];
+    private Guid? _open;
+    private IntelNeighbourhood? _neighbourhood;
+    private IReadOnlyList<PeopleSearchLogView>? _history;
+
+    private bool CanSearch => !_busy && _name.Trim().Length >= 3 && _purpose.Trim().Length >= PeopleSearchRequest.MinimumPurposeLength;
+
+    private PersonRecord? Record(Guid entityId) => _result?.Records.FirstOrDefault(r => r.EntityId == entityId);
+
+    private async Task SearchAsync()
+    {
+        if (!CanSearch) return;
+        _busy = true;
+        _error = null;
+        _open = null;
+        try
+        {
+            var owner = await CurrentUserAccessor.GetCurrentUsernameAsync();
+            _result = await People.SearchAsync(new PeopleSearchRequest(_name, _purpose, Blank(_organisation), Blank(_country), _bornFrom, _bornTo, Blank(_username)), owner);
+            _candidates = _result.Candidates.ToList();
+            _history = null;
+        }
+        catch (ArgumentException ex) { _error = ex.Message; }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidOperationException)
+        {
+            Logger.LogWarning(ex, "People search failed");
+            _error = "The search didn't finish. Try again in a minute.";
+        }
+        finally { _busy = false; }
+    }
+
+    private async Task DecideAsync(MatchCandidate candidate, bool same)
+    {
+        _deciding = true;
+        try
+        {
+            await Graph.DecideAsync(await CurrentUserAccessor.GetCurrentUsernameAsync(), candidate.EntityA, candidate.EntityB, same, candidate.Reasons);
+            _candidates.Remove(candidate);
+            if (same) _candidates.Insert(0, candidate with { Confirmed = true, Confidence = 1, Reasons = ["You confirmed these are the same"] });
+        }
+        catch (InvalidOperationException ex) { _error = ex.Message; }
+        finally { _deciding = false; }
+    }
+
+    private async Task ToggleConnectionsAsync(Guid entityId)
+    {
+        if (_open == entityId) { _open = null; return; }
+        _open = entityId;
+        _neighbourhood = null;
+        _neighbourhood = await Graph.NeighbourhoodAsync(await CurrentUserAccessor.GetCurrentUsernameAsync(), entityId);
+    }
+
+    private async Task LoadHistoryAsync()
+    {
+        if (_history is not null) return;
+        _history = await People.HistoryAsync(await CurrentUserAccessor.GetCurrentUsernameAsync());
+    }
+
+    private static string? Blank(string value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+
+    private static string Relation(string relation) => relation switch
+    {
+        "role" => "Role",
+        "described_as" => "Described as",
+        "listed_on" => "Listed on",
+        "connected_to" => "Connected to",
+        "has_account" => "Account",
+        _ => relation.Replace('_', ' ')
+    };
+}
