@@ -52,8 +52,10 @@
         // Close in (12-12-26): under OverwatchGlyphs.CloseMetres aircraft and ships show tags and silhouettes.
         ['aircraft', [33.64, -84.43, 20000], 10000, true],
         ['ships', [60.1, 24.9, 20000], 10000, true],
-        // Country shading on the Mac map (12-12-26): People intelligence shades the case's countries.
-        ['case-countries', [25.0, 10.0, 16000000], 9000, false],
+        // Country shading over Ukraine (12-12-26): case hints, People intelligence adverse news, World News.
+        ['case-countries', [49.0, 31.0, 4500000], 9000, false],
+        ['people-news', [49.0, 31.0, 4500000], 12000, false],
+        ['world-news', [49.0, 31.0, 4500000], 9000, false],
     ];
     const LOOKS = ['standard', 'night-ops', 'satellite'];
 
