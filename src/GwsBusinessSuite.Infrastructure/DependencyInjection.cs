@@ -1425,6 +1425,14 @@ public static class DependencyInjection
                 AutomaticDecompression = System.Net.DecompressionMethods.All,
             });
         services.AddScoped<IPersonProfileService, Services.Intelligence.PersonProfileService>();
+        // People search unit C (11-12-26): list screening, adverse news over World News and the Media
+        // Watch crawl, the weekly re-check of watched people, and names from case evidence.
+        services.AddTransient<IPeopleListSources>(sp => (Services.Intelligence.PeopleSearchService)sp.GetRequiredService<IPeopleSearchService>());
+        services.AddSingleton<IAdverseNewsSearch, Services.Intelligence.AdverseNewsSearch>();
+        services.AddScoped<IPeopleScreeningService, Services.Intelligence.PeopleScreeningService>();
+        services.AddSingleton<IPersonWatchService, Services.Intelligence.PersonWatchService>();
+        services.AddHostedService<Services.Intelligence.PersonWatchBackgroundService>();
+        services.AddScoped<IEvidenceNamesService, Services.Intelligence.EvidenceNamesService>();
         services.AddScoped<IThreatIntelWorkspaceService, ThreatIntelWorkspaceService>();
         // Investigation cases (04-12-26, phase 3); the client is for Wayback "save now".
         services.AddHttpClient<IThreatCaseService, ThreatCaseService>(client => ThreatIntelClient(client, TimeSpan.FromSeconds(90)))

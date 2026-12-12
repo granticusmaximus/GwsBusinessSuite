@@ -4,3 +4,28 @@
 .threat-cases-brief ::deep ul, .threat-cases-brief ::deep ol { padding-left: 1.1rem; margin-bottom: .4rem; }
 .threat-cases-brief ::deep p { margin-bottom: .4rem; }
 .threat-cases-brief ::deep a { overflow-wrap: anywhere; }
+
+/* Names in an evidence file (people search unit C). */
+.threat-cases-names {
+    display: flex;
+    flex-direction: column;
+    gap: var(--gws-step-1);
+    margin-top: var(--gws-step-2);
+    min-width: 0;
+}
+
+.threat-cases-name-list {
+    list-style: none;
+    margin: 0 0 var(--gws-step-1);
+    padding: 0;
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--gws-step-1);
+}
+
+.threat-cases-name-list li {
+    border: 1px solid var(--gws-panel-border);
+    border-radius: var(--gws-radius-pill);
+    padding: 0.05rem 0.6rem;
+    overflow-wrap: anywhere;
+}

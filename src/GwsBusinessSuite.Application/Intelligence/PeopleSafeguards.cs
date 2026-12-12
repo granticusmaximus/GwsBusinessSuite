@@ -31,7 +31,8 @@ public static class PeopleSafeguards
     // Every source People search writes into the graph: their reads are what retention removes.
     public static readonly IReadOnlySet<string> SearchSources = new HashSet<string>(PublicRoleSources, StringComparer.Ordinal)
     {
-        PeopleSourceNames.Gleif, PeopleSourceNames.Usernames, PeopleSourceNames.OpenAlex, PeopleSourceNames.OffshoreLeaks
+        PeopleSourceNames.Gleif, PeopleSourceNames.Usernames, PeopleSourceNames.OpenAlex, PeopleSourceNames.OffshoreLeaks,
+        PeopleSourceNames.AdverseNews
     };
 
     // The Wikidata statements People search reads; asking for any other throws, so a sensitive
@@ -126,6 +127,8 @@ public static class PeopleSourceNames
     public const string UkParliament = "UK Parliament";
     public const string UsCongress = "US Congress";
     public const string OffshoreLeaks = "ICIJ Offshore Leaks";
+    // News that names a watched person beside an adverse word (unit C); matched by name only.
+    public const string AdverseNews = "Adverse news";
 }
 
 public sealed record PriorPeopleSearch(string? SubjectKey, bool? PublicRole, DateTimeOffset At);

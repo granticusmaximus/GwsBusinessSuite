@@ -1,0 +1,310 @@
+@using GwsBusinessSuite.Application.Intelligence
+@inject IPeopleScreeningService Screenings
+@inject ICurrentUserAccessor CurrentUserAccessor
+@inject IJSRuntime JS
+@inject ILogger<ThreatScreeningPanel> Logger
+
+@* List screening (people search unit C, 11-12-26): a CSV of names against the sanctions lists, FBI
+   wanted posters, the US Congress and UK Parliament, and adverse news, with a review queue. Owner
+   only; every screening is logged with its purpose. *@
+<div class="screening">
+    <section class="screening-card">
+        <div>
+            <h2 class="h5 mb-1"><i class="bi bi-list-check me-1" aria-hidden="true"></i>Screen a list</h2>
+            <p class="small text-secondary mb-0">
+                Upload a CSV with a <strong>name</strong> column (or first and last name), and optionally a birth year and a country.
+                Each name is checked against the sanctions lists, FBI wanted posters, the current US Congress and UK Parliament, and
+                adverse news in World News and Media Watch. Anything close waits below for you to mark a match or not.
+                Up to @Screening.MaxRows names; other columns are ignored and never kept; anyone under 18 is skipped.
+            </p>
+        </div>
+        <div class="screening-form">
+            <div class="screening-field">
+                <label class="form-label small" for="screening-file">CSV file</label>
+                <InputFile id="screening-file" class="form-control" accept=".csv,.txt,.tsv" OnChange="PickFileAsync" disabled="@_running" />
+                @if (_fileName is not null) { <span class="small text-secondary">@_fileName: @_fileRows</span> }
+            </div>
+            <div class="screening-field screening-field-wide">
+                <label class="form-label small" for="screening-purpose">Why are you screening this list? <span class="text-secondary">(kept in your search log)</span></label>
+                <textarea id="screening-purpose" class="form-control" rows="2" maxlength="500" @bind="_purpose" @bind:event="oninput"
+                          placeholder="For example: onboarding checks for the new supplier's directors"></textarea>
+            </div>
+            <div class="screening-actions">
+                <button type="button" class="btn btn-primary" disabled="@(!CanScreen)" @onclick="ScreenAsync">
+                    @if (_running) { <InlineProgress CssClass="me-1" /> } else { <i class="bi bi-shield-check me-1" aria-hidden="true"></i> }
+                    @(_running ? $"Screening {_done} of {_total}…" : "Screen the list")
+                </button>
+                @if (_running) { <button type="button" class="btn btn-outline-secondary" @onclick="Cancel">Stop</button> }
+                @if (!CanScreen && !_running)
+                {
+                    <span class="small text-secondary">A CSV and a purpose of @PeopleSearchRequest.MinimumPurposeLength+ characters.</span>
+                }
+                @if (_error is not null) { <span class="small text-danger" role="alert">@_error</span> }
+            </div>
+        </div>
+    </section>
+
+    @if (_loading)
+    {
+        <LoadingIndicator Message="Loading your screenings" />
+    }
+    else if (_batches.Count > 0)
+    {
+        <section class="screening-card">
+            <h3 class="h6 mb-0">Your screenings</h3>
+            <ul class="screening-batches" role="list">
+                @foreach (var batch in _batches)
+                {
+                    var on = batch.Id == _batchId;
+                    <li>
+                        <button type="button" class="screening-batch @(on ? "is-on" : "")" aria-pressed="@(on ? "true" : "false")" @onclick="() => OpenAsync(batch.Id)">
+                            <span class="screening-batch-name">@batch.FileName</span>
+                            <span class="small text-secondary">@batch.CreatedAt.ToLocalTime().ToString("dd-MM-yy HH:mm") · @batch.Rows names</span>
+                            @if (batch.ToReview > 0) { <span class="screening-badge is-review">@batch.ToReview to review</span> }
+                            @if (batch.Matches > 0) { <span class="screening-badge is-match">@batch.Matches @(batch.Matches == 1 ? "match" : "matches")</span> }
+                        </button>
+                    </li>
+                }
+            </ul>
+        </section>
+    }
+
+    @if (Current is { } current)
+    {
+        <section class="screening-card" aria-labelledby="screening-queue">
+            <div class="screening-head">
+                <h3 class="h6 mb-0" id="screening-queue">@current.FileName</h3>
+                <div class="screening-filters" role="group" aria-label="Show">
+                    @foreach (var (key, label) in Filters)
+                    {
+                        <button type="button" class="screening-chip @(_filter == key ? "is-on" : "")" aria-pressed="@(_filter == key ? "true" : "false")"
+                                @onclick="() => _filter = key">@label (@Count(key))</button>
+                    }
+                </div>
+                <div class="screening-head-actions">
+                    <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="ExportAsync"><i class="bi bi-download me-1" aria-hidden="true"></i>Export CSV</button>
+                    @if (_confirmDelete)
+                    {
+                        <button type="button" class="btn btn-sm btn-danger" @onclick="DeleteAsync">Delete for good</button>
+                        <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => _confirmDelete = false">Keep</button>
+                    }
+                    else
+                    {
+                        <button type="button" class="btn btn-sm btn-outline-danger" @onclick="() => _confirmDelete = true"><i class="bi bi-trash me-1" aria-hidden="true"></i>Delete</button>
+                    }
+                </div>
+            </div>
+            <p class="small text-secondary mb-0">Purpose: @current.Purpose</p>
+            @if (current.Notes is { } notes)
+            {
+                <ul class="small screening-notes mb-0">
+                    @foreach (var note in notes.Split('\n', StringSplitOptions.RemoveEmptyEntries).Take(12)) { <li>@note</li> }
+                </ul>
+            }
+            <p class="small text-secondary mb-0">A possible match is a reason to look, never proof: names are shared. News is matched by name only.</p>
+
+            @if (Shown.Count == 0)
+            {
+                <p class="small mb-0" role="status">Nothing here.</p>
+            }
+            <ul class="screening-rows" role="list">
+                @foreach (var row in Shown)
+                {
+                    <li class="screening-row" @key="row.Id">
+                        <div class="screening-row-head">
+                            <span class="screening-row-name">@row.Name</span>
+                            <span class="small text-secondary">Row @row.Row@(row.BirthYear is { } y ? $" · born {y}" : "")@(row.Country is { } c ? $" · {c}" : "")</span>
+                            <span class="screening-badge @StatusClass(row.Status)">@ScreeningStatus.Label(row.Status)</span>
+                        </div>
+                        @if (row.Hits.Count > 0)
+                        {
+                            <ul class="screening-hits" role="list">
+                                @foreach (var hit in row.Hits)
+                                {
+                                    <li>
+                                        <span class="screening-kind">@ScreeningKinds.Label(hit.Kind)</span>
+                                        @if (hit.Url is { } url)
+                                        {
+                                            <a href="@url" target="_blank" rel="noopener noreferrer">@hit.Name</a>
+                                        }
+                                        else { <span>@hit.Name</span> }
+                                        <span class="small text-secondary">@hit.Source@(hit.Kind == ScreeningKinds.News ? "" : $" · {hit.Score.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture)} name match")</span>
+                                        @if (hit.Detail is { } detail) { <span class="small screening-detail">@detail</span> }
+                                    </li>
+                                }
+                            </ul>
+                            <div class="screening-decide">
+                                <input class="form-control form-control-sm" maxlength="@Screening.MaxNoteLength" placeholder="Note (optional)" aria-label="Note on @row.Name"
+                                       value="@NoteFor(row)" @oninput="e => _notes[row.Id] = e.Value?.ToString() ?? string.Empty" />
+                                <button type="button" class="btn btn-sm btn-outline-danger" disabled="@(_deciding == row.Id)" @onclick="() => DecideAsync(row, ScreeningStatus.Match)">Match</button>
+                                <button type="button" class="btn btn-sm btn-outline-success" disabled="@(_deciding == row.Id)" @onclick="() => DecideAsync(row, ScreeningStatus.NotMatch)">Not a match</button>
+                                @if (row.Status != ScreeningStatus.Review)
+                                {
+                                    <button type="button" class="btn btn-sm btn-outline-secondary" disabled="@(_deciding == row.Id)" @onclick="() => DecideAsync(row, ScreeningStatus.Review)">Back to review</button>
+                                }
+                            </div>
+                            @if (row.ReviewedBy is not null && row.ReviewedAt is { } at)
+                            {
+                                <span class="small text-secondary">Decided @at.ToLocalTime().ToString("dd-MM-yy HH:mm")@(row.Note is { } n ? $": {n}" : "")</span>
+                            }
+                        }
+                    </li>
+                }
+            </ul>
+        </section>
+    }
+</div>
+
+@code {
+    private static readonly (string Key, string Label)[] Filters =
+    [
+        (ScreeningStatus.Review, "To review"), (ScreeningStatus.Match, "Matches"), (ScreeningStatus.NotMatch, "Not matches"),
+        (ScreeningStatus.Clear, "Clear"), ("all", "All")
+    ];
+
+    private string? _csv;
+    private string? _fileName;
+    private string _fileRows = string.Empty;
+    private string _purpose = string.Empty;
+    private bool _running;
+    private bool _loading = true;
+    private int _done;
+    private int _total;
+    private string? _error;
+    private CancellationTokenSource? _cancel;
+    private List<ScreeningBatchView> _batches = [];
+    private Guid? _batchId;
+    private List<ScreeningRowView> _rows = [];
+    private string _filter = ScreeningStatus.Review;
+    private Guid? _deciding;
+    private bool _confirmDelete;
+    private readonly Dictionary<Guid, string> _notes = [];
+
+    private bool CanScreen => !_running && _csv is not null && _purpose.Trim().Length >= PeopleSearchRequest.MinimumPurposeLength;
+    private ScreeningBatchView? Current => _batches.FirstOrDefault(b => b.Id == _batchId);
+    private List<ScreeningRowView> Shown => _filter == "all" ? _rows : _rows.Where(r => r.Status == _filter).ToList();
+    private int Count(string key) => key == "all" ? _rows.Count : _rows.Count(r => r.Status == key);
+    private string NoteFor(ScreeningRowView row) => _notes.TryGetValue(row.Id, out var note) ? note : row.Note ?? string.Empty;
+
+    private static string StatusClass(string status) => status switch
+    {
+        ScreeningStatus.Review => "is-review",
+        ScreeningStatus.Match => "is-match",
+        ScreeningStatus.NotMatch => "is-clear",
+        _ => "is-clear"
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        try { await LoadAsync(); }
+        finally { _loading = false; }
+    }
+
+    private async Task LoadAsync(Guid? open = null)
+    {
+        _batches = (await Screenings.BatchesAsync(await CurrentUserAccessor.GetCurrentUsernameAsync())).ToList();
+        var target = open ?? _batchId ?? _batches.FirstOrDefault()?.Id;
+        if (target is { } id && _batches.Any(b => b.Id == id)) await OpenAsync(id);
+        else { _batchId = null; _rows = []; }
+    }
+
+    private async Task OpenAsync(Guid batchId)
+    {
+        _batchId = batchId;
+        _confirmDelete = false;
+        _notes.Clear();
+        _rows = (await Screenings.RowsAsync(await CurrentUserAccessor.GetCurrentUsernameAsync(), batchId)).ToList();
+        _filter = _rows.Any(r => r.Status == ScreeningStatus.Review) ? ScreeningStatus.Review : "all";
+    }
+
+    private async Task PickFileAsync(InputFileChangeEventArgs e)
+    {
+        _error = null;
+        _csv = null;
+        _fileName = null;
+        try
+        {
+            using var reader = new StreamReader(e.File.OpenReadStream(Screening.MaxBytes));
+            var text = await reader.ReadToEndAsync();
+            var parsed = Screening.Parse(text, DateTime.UtcNow.Year);
+            _fileName = e.File.Name;
+            _fileRows = parsed.Rows.Count == 0 ? "no names found" : $"{parsed.Rows.Count} names";
+            if (parsed.Rows.Count > 0) _csv = text;
+            else _error = string.Join(" ", parsed.Problems);
+        }
+        catch (IOException)
+        {
+            _error = "The file is over 1 MB. Split it into smaller lists.";
+        }
+    }
+
+    private async Task ScreenAsync()
+    {
+        if (!CanScreen || _csv is null) return;
+        _running = true;
+        _error = null;
+        _done = 0;
+        _total = 0;
+        _cancel = new CancellationTokenSource();
+        var progress = new Progress<ScreeningProgress>(p =>
+        {
+            _done = p.Done;
+            _total = p.Total;
+            _ = InvokeAsync(StateHasChanged);
+        });
+        try
+        {
+            var batch = await Screenings.ScreenAsync(await CurrentUserAccessor.GetCurrentUsernameAsync(), _fileName ?? "list.csv", _csv, _purpose, progress, _cancel.Token);
+            _csv = null;
+            _fileName = null;
+            await LoadAsync(batch.Id);
+        }
+        catch (ArgumentException ex) { _error = ex.Message; }
+        catch (OperationCanceledException) { _error = "Stopped. Nothing from this run was kept."; }
+        catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException)
+        {
+            Logger.LogWarning(ex, "Screening failed");
+            _error = "The screening couldn't finish. Try again shortly.";
+        }
+        finally
+        {
+            _running = false;
+            _cancel.Dispose();
+            _cancel = null;
+        }
+    }
+
+    private void Cancel() => _cancel?.Cancel();
+
+    private async Task DecideAsync(ScreeningRowView row, string decision)
+    {
+        _deciding = row.Id;
+        _error = null;
+        try
+        {
+            var updated = await Screenings.DecideAsync(await CurrentUserAccessor.GetCurrentUsernameAsync(), row.Id, decision, NoteFor(row));
+            var at = _rows.FindIndex(r => r.Id == row.Id);
+            if (at >= 0) _rows[at] = updated;
+            _notes.Remove(row.Id);
+            _batches = (await Screenings.BatchesAsync(await CurrentUserAccessor.GetCurrentUsernameAsync())).ToList();
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException) { _error = ex.Message; }
+        finally { _deciding = null; }
+    }
+
+    private async Task ExportAsync()
+    {
+        if (Current is not { } current) return;
+        var csv = await Screenings.ExportAsync(await CurrentUserAccessor.GetCurrentUsernameAsync(), current.Id);
+        var stem = Path.GetFileNameWithoutExtension(current.FileName);
+        await JS.InvokeVoidAsync("gwsDownload.text", $"screening-{stem}-{DateTime.Now:yyyy-MM-dd-HHmm}.csv", csv, "text/csv");
+    }
+
+    private async Task DeleteAsync()
+    {
+        if (Current is not { } current) return;
+        await Screenings.DeleteAsync(await CurrentUserAccessor.GetCurrentUsernameAsync(), current.Id);
+        _batchId = null;
+        await LoadAsync();
+    }
+}

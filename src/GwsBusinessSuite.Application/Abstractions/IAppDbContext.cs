@@ -73,6 +73,8 @@ public interface IAppDbContext : IAsyncDisposable
     DbSet<IntelFact> IntelFacts { get; }
     DbSet<IntelMatchDecision> IntelMatchDecisions { get; }
     DbSet<IntelNote> IntelNotes { get; }
+    DbSet<IntelScreeningBatch> IntelScreeningBatches { get; }
+    DbSet<IntelScreeningRow> IntelScreeningRows { get; }
     DbSet<IntelSearchLog> IntelSearchLogs { get; }
     DbSet<IntelRequirement> IntelRequirements { get; }
     DbSet<IntelWatch> IntelWatches { get; }

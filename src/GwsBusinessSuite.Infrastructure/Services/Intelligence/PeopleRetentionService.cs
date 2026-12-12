@@ -28,7 +28,19 @@ public sealed class PeopleRetentionService(
         var removed = 0;
         foreach (var owner in owners.OfType<string>().Order(StringComparer.Ordinal))
             removed += await PruneOwnerAsync(db, owner, sources, cutOff, cancellationToken);
+        await PruneScreeningsAsync(db, cutOff, cancellationToken);
         return removed;
+    }
+
+    // Screened lists (unit C) go after the same time as the reads, with every row and decision.
+    internal static async Task<int> PruneScreeningsAsync(ApplicationDbContext db, DateTimeOffset cutOff, CancellationToken ct)
+    {
+        var old = (await db.IntelScreeningBatches.AsNoTracking().Select(b => new { b.Id, b.CreatedAt }).ToListAsync(ct))
+            .Where(b => b.CreatedAt < cutOff).Select(b => b.Id).ToList();
+        if (old.Count == 0) return 0;
+        await db.IntelScreeningRows.Where(r => old.Contains(r.BatchId)).ExecuteDeleteAsync(ct);
+        await db.IntelScreeningBatches.Where(b => old.Contains(b.Id)).ExecuteDeleteAsync(ct);
+        return old.Count;
     }
 
     private async Task<int> PruneOwnerAsync(ApplicationDbContext db, string owner, List<string> sources, DateTimeOffset cutOff, CancellationToken ct)

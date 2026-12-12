@@ -1,0 +1,154 @@
+/* List screening (people search unit C). Neu/gws tokens only; every row wraps, so the queue reads
+   the same on a phone, the PWA and the Mac app. */
+.screening {
+    display: flex;
+    flex-direction: column;
+    gap: var(--gws-step-3);
+    min-width: 0;
+}
+
+.screening-card {
+    display: flex;
+    flex-direction: column;
+    gap: var(--gws-step-3);
+    padding: var(--gws-step-4);
+    border-radius: var(--gws-radius-md);
+    background: var(--gws-panel-bg-2);
+    border: 1px solid var(--gws-panel-border);
+    min-width: 0;
+}
+
+.screening-form {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+    gap: var(--gws-step-3);
+}
+
+.screening-field {
+    display: flex;
+    flex-direction: column;
+    gap: var(--gws-step-1);
+    min-width: 0;
+}
+
+.screening-actions {
+    grid-column: 1 / -1;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--gws-step-2);
+}
+
+.screening-head,
+.screening-head-actions,
+.screening-filters,
+.screening-row-head,
+.screening-decide {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--gws-step-2);
+    min-width: 0;
+}
+
+.screening-head { justify-content: space-between; }
+
+.screening-head h3,
+.screening-row-name,
+.screening-batch-name { overflow-wrap: anywhere; }
+
+.screening-row-name { font-weight: 600; }
+
+.screening-batches,
+.screening-rows,
+.screening-hits {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: var(--gws-step-2);
+}
+
+.screening-batch {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--gws-step-2);
+    width: 100%;
+    text-align: start;
+    padding: var(--gws-step-2) var(--gws-step-3);
+    border-radius: var(--gws-radius-md);
+    border: 1px solid var(--gws-panel-border);
+    background: transparent;
+    color: inherit;
+}
+
+.screening-batch.is-on { border-color: var(--gws-sidebar-accent); }
+
+.screening-chip {
+    border: 1px solid var(--gws-panel-border);
+    border-radius: var(--gws-radius-pill);
+    background: transparent;
+    color: inherit;
+    padding: 0.15rem 0.7rem;
+    font-size: var(--gws-type-sm);
+}
+
+.screening-chip.is-on {
+    border-color: var(--gws-sidebar-accent);
+    color: var(--gws-sidebar-accent);
+}
+
+.screening-row {
+    display: flex;
+    flex-direction: column;
+    gap: var(--gws-step-2);
+    padding: var(--gws-step-3);
+    border-radius: var(--gws-radius-md);
+    border: 1px solid var(--gws-panel-border);
+    min-width: 0;
+}
+
+.screening-hits li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: var(--gws-step-1) var(--gws-step-2);
+    min-width: 0;
+}
+
+.screening-hits a { overflow-wrap: anywhere; }
+
+.screening-detail {
+    flex-basis: 100%;
+    overflow-wrap: anywhere;
+}
+
+.screening-kind,
+.screening-badge {
+    display: inline-block;
+    border-radius: var(--gws-radius-pill);
+    padding: 0.05rem 0.55rem;
+    font-size: var(--gws-type-xs);
+    font-weight: 600;
+    border: 1px solid var(--gws-panel-border);
+    white-space: nowrap;
+}
+
+.screening-badge.is-review { border-color: var(--gws-status-warning-text); color: var(--gws-status-warning-text); }
+.screening-badge.is-match { border-color: var(--gws-status-danger-text); color: var(--gws-status-danger-text); }
+.screening-badge.is-clear { color: var(--gws-text-soft); }
+
+.screening-decide .form-control { flex: 1 1 14rem; width: auto; }
+
+.screening-notes { padding-inline-start: 1.1rem; }
+
+@container gws-main (max-width: 640px) {
+    .screening-form { grid-template-columns: minmax(0, 1fr); }
+    .screening-card { padding: var(--gws-step-3); }
+}
+
+/* Match / Not a match read as their colours, as in the approved design (11-12-26). */
+.screening-decide .btn-outline-danger { color: var(--gws-status-danger-text); border-color: var(--gws-status-danger-text); }
+.screening-decide .btn-outline-success { color: var(--gws-status-success-text); border-color: var(--gws-status-success-text); }

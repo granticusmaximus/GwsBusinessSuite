@@ -140,3 +140,31 @@
     font-size: var(--gws-type-xs);
     color: var(--gws-text-strong);
 }
+
+/* Unit C: adverse news and the ongoing watch. */
+.profile-news {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: var(--gws-step-2);
+}
+
+.profile-news li {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--gws-step-1) var(--gws-step-2);
+    min-width: 0;
+}
+
+.profile-news a { overflow-wrap: anywhere; }
+
+.profile-watch {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: var(--gws-step-1) var(--gws-step-3);
+}
+
+.profile-watch dt { color: var(--gws-text-soft); font-weight: 400; }
+.profile-watch dd { margin: 0; overflow-wrap: anywhere; }

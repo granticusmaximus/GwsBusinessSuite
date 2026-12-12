@@ -140,6 +140,34 @@ public sealed class IntelWatch : AuditableEntity
     public string? Relation { get; set; }
     public int Hops { get; set; } = 1;
     public required string Label { get; set; }
+    // An ongoing watch on a person (unit C, 11-12-26): set = their sources and news are searched
+    // again every PersonWatch.RecheckDays under this purpose.
+    public string? RecheckPurpose { get; set; }
+    public DateTimeOffset? LastRecheckAt { get; set; }
+}
+
+// List screening (unit C, 11-12-26): one uploaded list, and a row per name with its possible
+// matches (JSON) and the owner's decision. Only the name, birth year and country are kept.
+public sealed class IntelScreeningBatch : AuditableEntity
+{
+    public required string FileName { get; set; }
+    public required string Purpose { get; set; }
+    public int RowCount { get; set; }
+    public string? Notes { get; set; }
+}
+
+public sealed class IntelScreeningRow : AuditableEntity
+{
+    public Guid BatchId { get; set; }
+    public int Row { get; set; }
+    public required string Name { get; set; }
+    public int? BirthYear { get; set; }
+    public string? Country { get; set; }
+    public required string Status { get; set; }
+    public string? HitsJson { get; set; }
+    public string? Note { get; set; }
+    public string? ReviewedBy { get; set; }
+    public DateTimeOffset? ReviewedAt { get; set; }
 }
 
 // What a tripwire caught: the new fact and the path that ties it to what's watched, so the alert

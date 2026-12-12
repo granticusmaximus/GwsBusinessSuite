@@ -7,6 +7,8 @@
 @inject ICurrentUserAccessor CurrentUserAccessor
 @inject ILogger<PersonProfilePanel> Logger
 @inject IJSRuntime JS
+@inject IAdverseNewsSearch News
+@inject IPersonWatchService PersonWatches
 
 @* One profile per person (people search unit B): everything the searcher's own graph holds on the
    records they judged to be this person, graded, with conflicts, a timeline, coverage and gaps,
@@ -248,6 +250,62 @@
                 </div>
             </details>
 
+            @* Unit C (11-12-26): adverse news by name, and the ongoing watch. *@
+            <details class="profile-section" open="@(_news is { Count: > 0 })">
+                <summary>Adverse news@(_news is { } found ? $" ({found.Count})" : "")</summary>
+                <p class="small text-secondary mb-0">@AdverseNews.Caveat</p>
+                @if (_news is { Count: > 0 } mentions)
+                {
+                    <ul class="profile-news">
+                        @foreach (var m in mentions)
+                        {
+                            <li>
+                                @if (SafeUrl(m.Url) is { } newsUrl) { <a href="@newsUrl" target="_blank" rel="noopener noreferrer">@m.Title</a> } else { <span>@m.Title</span> }
+                                <span class="small text-secondary">@m.Outlet · @m.Origin@(m.At is { } at ? " · " + at.ToString("dd-MM-yy") : "") · @string.Join(", ", m.Terms)</span>
+                            </li>
+                        }
+                    </ul>
+                }
+                else if (_news is not null)
+                {
+                    <p class="small mb-0" role="status">No adverse reports name this person in the last @AdverseNewsDays days of World News or in Media Watch's crawl.</p>
+                }
+                <button type="button" class="btn btn-sm btn-outline-secondary align-self-start" disabled="@_working" @onclick="CheckNewsAsync">
+                    @if (_checkingNews) { <InlineProgress CssClass="me-1" /> }
+                    @(_news is null ? "Check World News and Media Watch" : "Check again")
+                </button>
+            </details>
+
+            @if (profile.Person.Kind == GwsBusinessSuite.Domain.Entities.IntelEntityKinds.Person)
+            {
+                <div class="profile-section">
+                    <h4 class="h6">Ongoing watch</h4>
+                    @if (_watch is { } watch)
+                    {
+                        <p class="small mb-0">Watching since @watch.Since.ToString("dd-MM-yy"). Sources and news are searched again every @PersonWatch.RecheckDays days; anything new comes to your alerts and the bell.</p>
+                        <dl class="profile-watch small mb-0">
+                            <dt>Last check</dt><dd>@(watch.LastCheckedAt is { } last ? last.ToLocalTime().ToString("dd-MM-yy HH:mm") : "Not yet")</dd>
+                            <dt>Next</dt><dd>@watch.NextCheckAt.ToLocalTime().ToString("dd-MM-yy")</dd>
+                            <dt>Alerts</dt><dd>@watch.AlertCount</dd>
+                            <dt>Purpose</dt><dd>@watch.Purpose</dd>
+                        </dl>
+                        <div class="profile-actions">
+                            <button type="button" class="btn btn-sm btn-primary" disabled="@_working" @onclick="CheckWatchNowAsync">Check now</button>
+                            <button type="button" class="btn btn-sm btn-outline-secondary" disabled="@_working" @onclick="StopWatchAsync">Stop watching</button>
+                        </div>
+                    }
+                    else
+                    {
+                        <p class="small text-secondary mb-0">Search this person's sources and the news again every @PersonWatch.RecheckDays days, and alert you to anything new.</p>
+                        <label class="form-label small mb-1" for="profile-watch-purpose">Why watch this person? <span class="text-secondary">(kept with every re-check)</span></label>
+                        <div class="input-group input-group-sm">
+                            <input id="profile-watch-purpose" class="form-control" maxlength="500" @bind="_watchPurpose" @bind:event="oninput" />
+                            <button type="button" class="btn btn-outline-primary" disabled="@(_working || _watchPurpose.Trim().Length < PeopleSearchRequest.MinimumPurposeLength)" @onclick="StartWatchAsync">Watch this person</button>
+                        </div>
+                    }
+                </div>
+            }
+
             <div class="profile-section">
                 <h4 class="h6">Your notes</h4>
                 @foreach (var note in profile.Notes.Where(n => n.FactId is null))
@@ -297,6 +355,10 @@
         _path = null;
         await LoadAsync();
         _rerunPurpose = _profile?.LastPurpose ?? string.Empty;
+        _watchPurpose = _rerunPurpose;
+        _news = null;
+        try { _watch = await PersonWatches.GetAsync(await OwnerAsync(), EntityId); }
+        catch (InvalidOperationException) { _watch = null; }
         try { _cases = (await Cases.ListAsync(await OwnerAsync())).Where(c => c.Status != "closed").ToList(); }
         catch (Exception ex) when (ex is InvalidOperationException or HttpRequestException) { _cases = []; }
     }
@@ -330,6 +392,42 @@
         _disputing = factId;
         _disputeText = string.Empty;
     }
+
+    private const int AdverseNewsDays = 30;
+    private IReadOnlyList<NewsMention>? _news;
+    private bool _checkingNews;
+    private PersonWatchView? _watch;
+    private string _watchPurpose = string.Empty;
+
+    private Task CheckNewsAsync() => RunAsync(async () =>
+    {
+        if (_profile is not { } profile) return;
+        _checkingNews = true;
+        try { _news = await News.SearchAsync(profile.Person.Name); }
+        finally { _checkingNews = false; }
+    });
+
+    private Task StartWatchAsync() => RunAsync(async () =>
+    {
+        _watch = await PersonWatches.StartAsync(await OwnerAsync(), EntityId, _watchPurpose);
+        _message = "Watching. The first re-check runs within the next few hours.";
+    });
+
+    private Task CheckWatchNowAsync() => RunAsync(async () =>
+    {
+        var owner = await OwnerAsync();
+        var result = await PersonWatches.RecheckAsync(owner, EntityId);
+        _watch = await PersonWatches.GetAsync(owner, EntityId);
+        await LoadAsync();
+        _message = result.Note ?? $"Checked: {result.Records} records and {result.NewsMentions} news report{(result.NewsMentions == 1 ? "" : "s")}. Anything new is in your alerts.";
+    });
+
+    private Task StopWatchAsync() => RunAsync(async () =>
+    {
+        await PersonWatches.StopAsync(await OwnerAsync(), EntityId);
+        _watch = null;
+        _message = "Stopped watching. Earlier alerts stay in your alerts.";
+    });
 
     private async Task RunAsync(Func<Task> action)
     {

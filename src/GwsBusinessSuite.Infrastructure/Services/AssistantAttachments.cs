@@ -25,7 +25,7 @@ public static class AssistantAttachments
     public sealed record Attachment(string Name, string Text, bool Cut);
 
     // The file's text, or why it can't be used.
-    public static (Attachment? File, string? Problem) Read(string name, byte[] content)
+    public static (Attachment? File, string? Problem) Read(string name, byte[] content, int maxCharacters = MaxCharactersPerFile)
     {
         var shown = Path.GetFileName(name);
         var extension = Path.GetExtension(shown).ToLowerInvariant();
@@ -40,7 +40,7 @@ public static class AssistantAttachments
                 foreach (var page in document.GetPages())
                 {
                     pages.AppendLine(string.Join(' ', page.GetWords().Select(word => word.Text)));
-                    if (pages.Length > MaxCharactersPerFile) break;
+                    if (pages.Length > maxCharacters) break;
                 }
                 text = pages.ToString();
             }
@@ -62,8 +62,8 @@ public static class AssistantAttachments
         }
 
         text = text.Replace("\r\n", "\n").Trim();
-        var cut = text.Length > MaxCharactersPerFile;
-        return (new Attachment(shown, cut ? text[..MaxCharactersPerFile] : text, cut), null);
+        var cut = text.Length > maxCharacters;
+        return (new Attachment(shown, cut ? text[..maxCharacters] : text, cut), null);
     }
 
     // The files as the agent reads them.

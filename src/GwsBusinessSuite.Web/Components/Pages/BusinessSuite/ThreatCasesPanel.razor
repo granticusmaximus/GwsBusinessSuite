@@ -3,6 +3,8 @@
 @inject IThreatPlaybookService Playbooks
 @inject ICurrentUserAccessor CurrentUserAccessor
 @inject ILogger<ThreatCasesPanel> Logger
+@inject GwsBusinessSuite.Application.Intelligence.IEvidenceNamesService EvidenceNames
+@inject GwsBusinessSuite.Application.Intelligence.IPeopleScreeningService Screenings
 
 @* Threat Intelligence cases (04-12-26, OSINT expansion phase 3): lookups, notes, hypotheses and
    evidence kept together, with a link graph and timeline worked out from the saved lookups.
@@ -307,8 +309,37 @@
                                     <span>Wayback snapshot of <code class="text-break">@ThreatInvestigationMarkdown.Defang(file.Title)</code></span>
                                     <div class="small"><a href="@file.Url" target="_blank" rel="noopener noreferrer">Open the snapshot</a> · @file.CreatedAt.ToLocalGwsDateTime()</div>
                                 }
-                                <div class="small d-flex gap-3">@GradePicker(file)
+                                <div class="small d-flex flex-wrap gap-3">@GradePicker(file)
+                                @if (file.Kind == "evidence")
+                                {
+                                    <button type="button" class="btn btn-link btn-sm p-0" disabled="@(_namesBusy == file.Id)" @onclick="() => FindNamesAsync(detail.Case.Id, file.Id)">
+                                        @if (_namesBusy == file.Id) { <InlineProgress CssClass="me-1" /> }Names in this file
+                                    </button>
+                                }
                                 <button type="button" class="btn btn-link btn-sm p-0 text-danger" @onclick="() => DeleteEntryAsync(file.Id)">Remove</button></div>
+                                @if (_names.TryGetValue(file.Id, out var found))
+                                {
+                                    @* Unit C (11-12-26): people the file mentions, to screen in one go. *@
+                                    <div class="threat-cases-names small">
+                                        @if (found.Problem is { } problem) { <p class="mb-1" role="status">@problem</p> }
+                                        @if (found.Names.Count > 0)
+                                        {
+                                            <p class="mb-1 text-secondary">A pattern guess at the people this file names: check them before relying on the list.</p>
+                                            <ul class="threat-cases-name-list">
+                                                @foreach (var name in found.Names)
+                                                {
+                                                    <li>@name.Name@(name.Mentions > 1 ? $" ×{name.Mentions}" : "")</li>
+                                                }
+                                            </ul>
+                                            <div class="d-flex flex-wrap gap-2 align-items-center">
+                                                <button type="button" class="btn btn-sm btn-outline-primary" disabled="@(_namesBusy is not null)" @onclick="() => ScreenNamesAsync(detail.Case, file.Id, found)">
+                                                    @if (_screeningNames == file.Id) { <InlineProgress CssClass="me-1" /> }Screen these @found.Names.Count names
+                                                </button>
+                                                @if (_namesNote.TryGetValue(file.Id, out var note)) { <span role="status">@note <a href="admin/threat-intel?view=screening">Open Screening</a></span> }
+                                            </div>
+                                        }
+                                    </div>
+                                }
                             </li>
                         }
                     </ul>
@@ -409,6 +440,46 @@
     private readonly Dictionary<Guid, string> _linkChoice = [];
     private readonly Dictionary<Guid, VerdictDraft> _verdictDrafts = [];
     private string _username = string.Empty;
+    private readonly Dictionary<Guid, GwsBusinessSuite.Application.Intelligence.EvidenceNamesResult> _names = [];
+    private readonly Dictionary<Guid, string> _namesNote = [];
+    private Guid? _namesBusy;
+    private Guid? _screeningNames;
+
+    private async Task FindNamesAsync(Guid caseId, Guid entryId)
+    {
+        _namesBusy = entryId;
+        try
+        {
+            var found = await EvidenceNames.NamesAsync(_username, caseId, entryId);
+            if (found is null) _message = "That file couldn't be opened.";
+            else _names[entryId] = found;
+        }
+        catch (IOException ex)
+        {
+            Logger.LogWarning(ex, "Names from evidence: the file couldn't be read");
+            _message = "That file couldn't be read.";
+        }
+        finally { _namesBusy = null; }
+    }
+
+    private async Task ScreenNamesAsync(ThreatCaseSummary threatCase, Guid entryId, GwsBusinessSuite.Application.Intelligence.EvidenceNamesResult found)
+    {
+        _namesBusy = entryId;
+        _screeningNames = entryId;
+        try
+        {
+            var csv = GwsBusinessSuite.Application.Intelligence.Screening.CsvOfNames(found.Names.Select(n => n.Name));
+            var purpose = $"Names in evidence for the case \"{threatCase.Title}\"";
+            var batch = await Screenings.ScreenAsync(_username, $"{found.FileName} (names).csv", csv, purpose);
+            _namesNote[entryId] = $"Screened {batch.Rows} names: {batch.ToReview} to review.";
+        }
+        catch (ArgumentException ex) { _namesNote[entryId] = ex.Message; }
+        finally
+        {
+            _namesBusy = null;
+            _screeningNames = null;
+        }
+    }
     private DateOnly? _timelineFrom;
     private DateOnly? _timelineThrough;
     private string _timelineSource = string.Empty;

@@ -143,6 +143,8 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
     public DbSet<IntelFact> IntelFacts => Set<IntelFact>();
     public DbSet<IntelMatchDecision> IntelMatchDecisions => Set<IntelMatchDecision>();
     public DbSet<IntelNote> IntelNotes => Set<IntelNote>();
+    public DbSet<IntelScreeningBatch> IntelScreeningBatches => Set<IntelScreeningBatch>();
+    public DbSet<IntelScreeningRow> IntelScreeningRows => Set<IntelScreeningRow>();
     public DbSet<IntelSearchLog> IntelSearchLogs => Set<IntelSearchLog>();
     public DbSet<IntelRequirement> IntelRequirements => Set<IntelRequirement>();
     public DbSet<IntelWatch> IntelWatches => Set<IntelWatch>();
@@ -562,6 +564,17 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
         modelBuilder.Entity<IntelWatch>().Property(x => x.Text).HasMaxLength(200);
         modelBuilder.Entity<IntelWatch>().Property(x => x.Relation).HasMaxLength(80);
         modelBuilder.Entity<IntelWatch>().Property(x => x.Label).HasMaxLength(300);
+        modelBuilder.Entity<IntelWatch>().Property(x => x.RecheckPurpose).HasMaxLength(500);
+        modelBuilder.Entity<IntelScreeningBatch>().HasIndex(x => x.CreatedBy);
+        modelBuilder.Entity<IntelScreeningBatch>().Property(x => x.FileName).HasMaxLength(200);
+        modelBuilder.Entity<IntelScreeningBatch>().Property(x => x.Purpose).HasMaxLength(500);
+        modelBuilder.Entity<IntelScreeningBatch>().Property(x => x.Notes).HasMaxLength(4000);
+        modelBuilder.Entity<IntelScreeningRow>().HasIndex(x => new { x.CreatedBy, x.BatchId });
+        modelBuilder.Entity<IntelScreeningRow>().Property(x => x.Name).HasMaxLength(120);
+        modelBuilder.Entity<IntelScreeningRow>().Property(x => x.Country).HasMaxLength(80);
+        modelBuilder.Entity<IntelScreeningRow>().Property(x => x.Status).HasMaxLength(20);
+        modelBuilder.Entity<IntelScreeningRow>().Property(x => x.Note).HasMaxLength(1000);
+        modelBuilder.Entity<IntelScreeningRow>().Property(x => x.ReviewedBy).HasMaxLength(200);
         modelBuilder.Entity<IntelAlert>().HasIndex(x => new { x.CreatedBy, x.WatchId, x.FactId }).IsUnique();
         modelBuilder.Entity<IntelAlert>().Property(x => x.Title).HasMaxLength(300);
         modelBuilder.Entity<IntelAlert>().Property(x => x.Explanation).HasMaxLength(2000);
