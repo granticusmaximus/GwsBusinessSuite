@@ -588,6 +588,9 @@ public sealed partial class SentinelAgentRunner(IServiceScopeFactory scopes, Tim
         await onEvent(new SentinelAgentStep(tool.Describe(arguments), tool.Name, tool.Risk));
         try
         {
+            var trustLevel = tool.Risk == SentinelAgentRisk.Change
+                ? await SentinelTrustLevels.LevelAsync(db, context.User.Username, tool.Name, cancellationToken)
+                : SentinelTrustLevels.Propose;
             if (tool.Risk == SentinelAgentRisk.Confirm)
             {
                 var proposal = new SentinelAgentAction
@@ -630,7 +633,10 @@ public sealed partial class SentinelAgentRunner(IServiceScopeFactory scopes, Tim
                 await db.SaveChangesAsync(cancellationToken);
                 var view = View(action, tool);
                 actions.Add(view);
-                await onEvent(new SentinelAgentActed(view));
+                if (trustLevel < SentinelTrustLevels.Quiet)
+                    await onEvent(new SentinelAgentActed(view));
+                else
+                    await AddQuietSummaryAsync(db, context.User, action, change, cancellationToken);
             }
 
             return result.ForModel;

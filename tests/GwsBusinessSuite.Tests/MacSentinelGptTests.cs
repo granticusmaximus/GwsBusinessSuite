@@ -55,11 +55,73 @@ public sealed class MacSentinelGptTests : IDisposable
         runs.Should().ContainEquivalentOf(new ChatMarkdown.Run("Media Watch", ChatMarkdown.Style.Link, "/admin/news-intelligence"));
         runs.Should().ContainEquivalentOf(new ChatMarkdown.Run("kw", ChatMarkdown.Style.Code));
         ChatMarkdown.PlainText(runs).Should().Be(
-            "Watching\nYou're now watching Robins AFB. See Media Watch.\n• one kw\n| a | b |\n| 1 | 2 |",
-            "marks are dropped, a bullet becomes •, and a table keeps its rows but not its rule");
+            "Watching\nYou're now watching Robins AFB. See Media Watch.\n• one kw\na  b\n─  ─\n1  2",
+            "marks are dropped, a bullet becomes •, and a table becomes aligned columns under a rule, without pipes");
         ChatMarkdown.Parse("```\nvar x = 1;\n```").Single().Should().Be(new ChatMarkdown.Run("var x = 1;\n", ChatMarkdown.Style.Code));
         ChatMarkdown.Parse("a * b and 2 ** 3").Should().ContainSingle("a lone asterisk is just text");
+        ChatMarkdown.Parse("snake_case_name stays").Should().ContainSingle("underscores inside a word are not italics");
     }
+
+    // 12-12-26 (Grant): whatever is pasted into the chat, Markdown or HTML, reads back formatted. No
+    // mark, hash, pipe, fence or tag is ever left showing.
+    [Fact]
+    public void PastedMarkdown_ShouldReadBackFormatted_WithNoSourceLeftShowing()
+    {
+        var runs = ChatMarkdown.Parse(
+            "# Plan\nThis is *important*, ***very***, ~~old~~ and __done__.\n> a quote with **bold**\n" +
+            "1. first\n2. second\n  - nested\n- [ ] open\n- [x] closed\n---\n" +
+            "Name | Score\n:--- | ---:\n**Ann** | 10\n\n~~~js\nlet a = 1;\n~~~\nSee <https://example.com> or https://gwsapp.net. \\*not italic\\*");
+
+        runs.Should().ContainEquivalentOf(new ChatMarkdown.Run("Plan", ChatMarkdown.Style.Heading));
+        runs.Should().ContainEquivalentOf(new ChatMarkdown.Run("important", ChatMarkdown.Style.Italic));
+        runs.Should().ContainEquivalentOf(new ChatMarkdown.Run("very", ChatMarkdown.Style.BoldItalic));
+        runs.Should().ContainEquivalentOf(new ChatMarkdown.Run("old", ChatMarkdown.Style.Strike));
+        runs.Should().ContainEquivalentOf(new ChatMarkdown.Run("done", ChatMarkdown.Style.Bold));
+        runs.Should().Contain(run => run.Style == ChatMarkdown.Style.Quote && run.Text.Contains("bold"));
+        runs.Should().ContainEquivalentOf(new ChatMarkdown.Run("https://example.com", ChatMarkdown.Style.Link, "https://example.com"));
+        runs.Should().ContainEquivalentOf(new ChatMarkdown.Run("https://gwsapp.net", ChatMarkdown.Style.Link, "https://gwsapp.net"));
+        runs.Should().ContainEquivalentOf(new ChatMarkdown.Run("let a = 1;\n", ChatMarkdown.Style.Code));
+
+        var text = ChatMarkdown.PlainText(runs);
+        text.Should().Contain("1. first\n2. second\n  • nested\n☐ open\n☑ closed\n────");
+        text.Should().Contain("Name  Score\n────  ─────\nAnn   10");
+        text.Should().Contain("*not italic*", "an escaped mark is the character itself");
+        text.Replace("*not italic*", string.Empty).Should().NotContainAny("**", "~~", "__", "```", "~~~", "# ", "> ", "|", "<https", "\\");
+    }
+
+    [Fact]
+    public void PastedHtml_ShouldReadBackFormatted_AsTheSameMarkdown()
+    {
+        const string html = "<h2>Weekly &amp; daily</h2><p>A <strong>bold</strong> and <em>soft</em> word, <a href=\"https://example.com/a\">a link</a>" +
+            " and <a href=\"javascript:alert(1)\">no link</a>.<br>Next line</p><ul><li>one</li><li>two</li></ul><ol><li>first</li><li>second</li></ol>" +
+            "<table><tr><th>Name</th><th>Score</th></tr><tr><td>Ann</td><td>10</td></tr></table><pre><code>if (a &lt; b) {}</code></pre>" +
+            "<script>alert(1)</script><style>p{}</style><blockquote>quoted</blockquote>";
+
+        PastedText.ToMarkdown(html).Should().Be(
+            "## Weekly & daily\n\nA **bold** and *soft* word, [a link](https://example.com/a) and no link.\nNext line\n\n- one\n- two\n\n" +
+            "1. first\n2. second\n\n| Name | Score |\n| --- | --- |\n| Ann | 10 |\n\n```\nif (a < b) {}\n```\n\n> quoted");
+
+        var runs = ChatMarkdown.Parse(html);
+        runs.Should().ContainEquivalentOf(new ChatMarkdown.Run("Weekly & daily", ChatMarkdown.Style.Heading));
+        runs.Should().ContainEquivalentOf(new ChatMarkdown.Run("a link", ChatMarkdown.Style.Link, "https://example.com/a"));
+        ChatMarkdown.PlainText(runs).Should().NotContainAny("<h2", "<p", "</", "<br", "&amp;", "&lt;", "alert", "**", "|");
+
+        PastedText.ToMarkdown("Use List<T> and a <b> tag in prose").Should().Be("Use List<T> and a <b> tag in prose",
+            "one unclosed tag in ordinary text is not a pasted page");
+        PastedText.ToMarkdown("plain\r\ntext").Should().Be("plain\ntext");
+    }
+
+    [Fact]
+    public void YourOwnMessages_ShouldBeDrawnFormatted_LikeTheAnswers()
+    {
+        var page = File.ReadAllText(Path.Combine(RepoRoot, "src/GwsBusinessSuite.App/SentinelGptPage.xaml"));
+        var userBubble = page[page.IndexOf("IsVisible=\"{Binding IsUser}\"", StringComparison.Ordinal)..page.IndexOf("IsVisible=\"{Binding IsAssistant}\"", StringComparison.Ordinal)];
+
+        userBubble.Should().Contain("FormattedText=\"{Binding FormattedText}\"");
+        userBubble.Should().NotContain("Text=\"{Binding Text}\"", "a raw Text binding shows pasted Markdown as source");
+    }
+
+    private static readonly string RepoRoot = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../.."));
 
     [Fact]
     public void CommandMenu_ShouldNarrowAsYouType_AndAddThisMacsSessionCommands()

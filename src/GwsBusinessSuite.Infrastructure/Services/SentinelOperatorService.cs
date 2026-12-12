@@ -1,3 +1,4 @@
+using GwsBusinessSuite.Application.NewsIntelligence;
 using System.Globalization;
 using GwsBusinessSuite.Application.Abstractions;
 using GwsBusinessSuite.Application.AdminPortal;
@@ -191,6 +192,11 @@ public sealed partial class SentinelOperatorService(
         if (user.IsAdmin) cards.AddRange(await InvoiceCardsAsync(services, planner, db, user, deck, ct));
         cards.AddRange(await PrepCardsAsync(services, planner, user, deck, ct));
         cards.AddRange(await PromiseCardsAsync(services, planner, db, user, deck, ct));
+        if (user.IsAdmin)
+        {
+            cards.AddRange(await WatchCardsAsync(services, planner, user, deck, ct));
+            cards.AddRange(await PostDraftCardsAsync(services, planner, user, playbook, deck, ct));
+        }
         foreach (var card in cards.Take(SentinelNightShift.MaxCardsPerNight))
         {
             if (await db.SentinelDecisions.AnyAsync(row => row.OwnerUsername == user.Username && row.DedupeKey == card.DedupeKey, ct)) continue;
@@ -342,6 +348,57 @@ public sealed partial class SentinelOperatorService(
                 promise.SourceLink ?? "/admin/sentinelgpt/commitments", $"promise:{promise.Id:N}"));
         }
         return cards;
+    }
+
+    // Watch refresh: each watched topic with new stories since yesterday becomes a brief page to keep
+    // (admins: Media Watch topics are admin-only).
+    private async Task<IReadOnlyList<SentinelDecision>> WatchCardsAsync(IServiceProvider services, Planner planner, SentinelAgentUser user,
+        string deck, CancellationToken ct)
+    {
+        if (services.GetService<INewsIntelligenceService>() is not { } intel) return [];
+        var since = _time.GetUtcNow().AddDays(-1);
+        var cards = new List<SentinelDecision>();
+        foreach (var topic in (await intel.ListTopicsAsync(ct)).Where(topic => topic.IsActive))
+        {
+            if (cards.Count >= SentinelNightShift.CardsPerKind) break;
+            var feed = await intel.GetFeedAsync(topic.Id, ct);
+            var headlines = SentinelNightShift.NewHeadlines(feed.Items.Select(item => (item.Title, item.Source, item.PublishedAt ?? item.FetchedAt)),
+                since, SentinelNightShift.WatchHeadlines);
+            if (headlines.Count < SentinelNightShift.WatchMinimumStories) continue;
+            var json = SentinelNightShift.Json(await AskAsync(services, planner, SentinelNightShift.WatchSystem,
+                SentinelNightShift.WatchUser(topic.Name, headlines), ct));
+            if (SentinelNightShift.Text(json, "content") is not { } content) continue;
+            var title = SentinelNightShift.Text(json, "title") ?? $"Overnight on {topic.Name}";
+            cards.Add(Card(user, deck, SentinelDecisionKinds.WatchBrief, $"{headlines.Count} new on {topic.Name}",
+                string.Join("\n", headlines.Take(6)), content, "create_sentinel_page", SentinelNightShift.PageArguments(title, content),
+                WorldNewsBrowse.Url(new WorldNewsBrowseState(WorldNewsTab.Watched)), $"watch:{topic.Id:N}:{deck}"));
+        }
+        return cards;
+    }
+
+    // Post drafts: one blog post Draft a night from the watched story most outlets carried. Approving
+    // it makes the Draft; nothing is published.
+    private async Task<IReadOnlyList<SentinelDecision>> PostDraftCardsAsync(IServiceProvider services, Planner planner, SentinelAgentUser user,
+        string? playbook, string deck, CancellationToken ct)
+    {
+        if (services.GetService<INewsIntelligenceService>() is not { } intel) return [];
+        var now = _time.GetUtcNow();
+        var topics = (await intel.ListTopicsAsync(ct)).Where(topic => topic.IsActive).ToList();
+        if (topics.Count == 0) return [];
+        var story = (await WatchedNews.StoriesAsync(intel, topics, now, ct))
+            .Where(candidate => (candidate.Lead.PublishedAt ?? candidate.Lead.FetchedAt) >= now.AddDays(-1))
+            .OrderByDescending(candidate => candidate.OtherReports.Count)
+            .FirstOrDefault();
+        if (story is null) return [];
+        var lead = story.Lead;
+        var others = story.OtherReports.Select(report => $"{report.Title} ({report.Source})").Take(8).ToList();
+        var json = SentinelNightShift.Json(await AskAsync(services, planner, SentinelNightShift.PostSystem,
+            SentinelNightShift.PostUser(lead.Title, lead.Source, string.IsNullOrWhiteSpace(lead.OllamaSummary) ? lead.Description : lead.OllamaSummary, others, playbook), ct));
+        if (SentinelNightShift.Text(json, "body") is not { } body) return [];
+        var title = SentinelNightShift.Text(json, "title") ?? lead.Title;
+        return [Card(user, deck, SentinelDecisionKinds.PostDraft, $"Blog draft: {title}",
+            $"{lead.Title} ({lead.Source}), carried by {story.OtherReports.Count + 1} report(s).", body, "create_blog_post_draft",
+            SentinelNightShift.PostArguments(title, body, SentinelNightShift.Text(json, "description")), lead.Url, $"post:{deck}")];
     }
 
     // ---- Phase 3: second opinions and acting under earned trust ----

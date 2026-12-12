@@ -65,28 +65,56 @@ public sealed class ChatMessageViewModel(bool isUser) : INotifyPropertyChanged
 
     public bool HasText => _text.Length > 0;
 
-    // Native MAUI labels do not understand Markdown. Keep the streaming value as plain text,
-    // then expose styled spans for completed SentinelGPT answers.
+    // Native MAUI labels do not understand Markdown. Both sides of the chat are drawn as styled
+    // spans (yours too since 12-12-26: pasted Markdown or HTML reads back formatted, never as source);
+    // Copy still copies the text exactly as it was written.
     public FormattedString FormattedText
     {
         get
         {
             var formatted = new FormattedString();
-            foreach (var run in ChatMarkdown.Parse(_text))
-            {
-                formatted.Spans.Add(new Span
-                {
-                    Text = run.Text,
-                    FontAttributes = run.Style is ChatMarkdown.Style.Bold or ChatMarkdown.Style.Heading
-                        ? FontAttributes.Bold : FontAttributes.None,
-                    FontFamily = run.Style == ChatMarkdown.Style.Code ? "Menlo" : null,
-                    FontSize = run.Style == ChatMarkdown.Style.Heading ? 17 : 14,
-                    TextColor = run.Style == ChatMarkdown.Style.Link ? Color.FromArgb("#60A5FA") : Color.FromArgb("#FAFAF9"),
-                    TextDecorations = run.Style == ChatMarkdown.Style.Link ? TextDecorations.Underline : TextDecorations.None
-                });
-            }
+            foreach (var run in ChatMarkdown.Parse(_text)) formatted.Spans.Add(SpanFor(run));
             return formatted;
         }
+    }
+
+    private static Span SpanFor(ChatMarkdown.Run run)
+    {
+        var span = new Span
+        {
+            Text = run.Text,
+            FontAttributes = run.Style switch
+            {
+                ChatMarkdown.Style.Bold or ChatMarkdown.Style.Heading => FontAttributes.Bold,
+                ChatMarkdown.Style.Italic or ChatMarkdown.Style.Quote => FontAttributes.Italic,
+                ChatMarkdown.Style.BoldItalic => FontAttributes.Bold | FontAttributes.Italic,
+                _ => FontAttributes.None
+            },
+            FontFamily = run.Style == ChatMarkdown.Style.Code ? "Menlo" : null,
+            FontSize = run.Style switch { ChatMarkdown.Style.Heading => 17, ChatMarkdown.Style.Code => 13, _ => 14 },
+            TextColor = run.Style switch
+            {
+                ChatMarkdown.Style.Link => Color.FromArgb("#60A5FA"),
+                ChatMarkdown.Style.Code => Color.FromArgb("#E7E5E4"),
+                ChatMarkdown.Style.Quote or ChatMarkdown.Style.Muted => Color.FromArgb("#A8A29E"),
+                _ => Color.FromArgb("#FAFAF9")
+            },
+            TextDecorations = run.Style switch
+            {
+                ChatMarkdown.Style.Link => TextDecorations.Underline,
+                ChatMarkdown.Style.Strike => TextDecorations.Strikethrough,
+                _ => TextDecorations.None
+            }
+        };
+        // A web or mail link opens in the default browser or mail app when clicked.
+        if (run.Url is { } url && Uri.TryCreate(url, UriKind.Absolute, out var target)
+            && target.Scheme is "http" or "https" or "mailto")
+        {
+            var tap = new TapGestureRecognizer();
+            tap.Tapped += async (_, _) => await Launcher.Default.OpenAsync(target);
+            span.GestureRecognizers.Add(tap);
+        }
+        return span;
     }
 
     // The dots show only in the genuinely empty window - request sent, nothing streamed back

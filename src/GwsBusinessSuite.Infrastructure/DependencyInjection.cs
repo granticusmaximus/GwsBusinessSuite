@@ -1642,6 +1642,7 @@ public static class DependencyInjection
         services.AddScoped<GwsBusinessSuite.Application.SentinelAgent.ISentinelAgentToolset, Services.SentinelAgent.CivicAgentTools>();
         services.AddSingleton<GwsBusinessSuite.Application.Diagnostics.ILogIssueService, Diagnostics.LogIssueService>();
         services.AddScoped<GwsBusinessSuite.Application.SentinelAgent.ISentinelAgentToolset, Services.SentinelAgent.OperationsAgentTools>();
+        services.AddScoped<GwsBusinessSuite.Application.SentinelAgent.ISentinelAgentToolset, Services.SentinelAgent.OperatorAgentTools>();
         // 30-11-26: "tell me when ..." standing questions (checked by SentinelRoutineRunner).
         services.AddScoped<GwsBusinessSuite.Application.SentinelAgent.ISentinelAgentToolset, Services.SentinelAgent.StandingQuestionAgentTools>();
         services.AddScoped<GwsBusinessSuite.Application.SentinelAgent.SentinelCommandLibrary>();

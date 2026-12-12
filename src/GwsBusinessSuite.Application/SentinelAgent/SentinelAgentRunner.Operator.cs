@@ -51,6 +51,32 @@ public sealed partial class SentinelAgentRunner
         return ToolsFor(scope.ServiceProvider, user).TryGetValue(toolName, out var tool) ? tool.Risk : null;
     }
 
+    // Level-2 chat changes don't interrupt the conversation with an action card. They are kept in
+    // the same morning deck as overnight work, with the original action id so Undo still works.
+    private async Task AddQuietSummaryAsync(IAppDbContext db, SentinelAgentUser user, SentinelAgentAction action,
+        SentinelAgentChange change, CancellationToken cancellationToken)
+    {
+        var at = time.GetUtcNow();
+        db.SentinelDecisions.Add(new SentinelDecision
+        {
+            OwnerUsername = user.Username,
+            Deck = SentinelNightShift.Deck(time.GetLocalNow()),
+            Kind = change.ObjectKind,
+            Title = change.Summary,
+            Evidence = "Started from SentinelGPT chat under earned trust.",
+            Link = change.Link,
+            DedupeKey = $"chat:{action.Id:N}",
+            Status = SentinelDecisionStatuses.DoneOvernight,
+            AtUnixMs = at.ToUnixTimeMilliseconds(),
+            DecidedAtUnixMs = at.ToUnixTimeMilliseconds(),
+            Outcome = change.Summary,
+            ActionId = action.Id,
+            CreatedAt = at,
+            CreatedBy = user.Username
+        });
+        await db.SaveChangesAsync(cancellationToken);
+    }
+
     // Undo by action id for the operator (a card done overnight). Same rules as the panel's Undo.
     public Task<SentinelAgentActionView> UndoActionAsync(Guid actionId, SentinelAgentUser user, CancellationToken cancellationToken) =>
         UndoAsync(actionId, user, cancellationToken);

@@ -102,6 +102,19 @@
     border-bottom: 1px solid var(--gws-panel-border, var(--gws-stone-800));
 }
 
+/* Your own message, rendered like an answer; the bubble's pre-wrap would double its spacing. */
+.gws-assistant-question-text {
+    white-space: normal;
+}
+
+.gws-assistant-question-text ::deep > :last-child {
+    margin-bottom: 0;
+}
+
+.gws-assistant-question-text ::deep :is(pre, :not(pre) > code) {
+    background: var(--gws-panel-bg, var(--gws-stone-900));
+}
+
 .gws-assistant-text {
     overflow-wrap: anywhere;
     font-size: var(--gws-type-md);

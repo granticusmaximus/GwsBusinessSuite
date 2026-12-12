@@ -85,6 +85,8 @@ public static class SentinelDecisionKinds
     public const string InvoiceChase = "invoice reminder";
     public const string MeetingPrep = "meeting prep";
     public const string PromiseDue = "promise due";
+    public const string WatchBrief = "watch brief";
+    public const string PostDraft = "post draft";
     public const string MissionStep = "mission step";
     public const string Rehearsal = "rehearsal";
 }
@@ -138,6 +140,43 @@ public static class SentinelNightShift
 
     public static string PrepUser(string meeting, string when, IReadOnlyList<string> context) =>
         $"Meeting: {meeting}\nWhen: {when}\n\nWhat the app knows:\n" + (context.Count == 0 ? "- Nothing else on record." : string.Join("\n", context.Select(line => "- " + line)));
+
+    // Watch refresh (12-12-26): a watched topic's new stories overnight as one brief page.
+    public const int WatchMinimumStories = 2;
+    public const int WatchHeadlines = 12;
+
+    public const string WatchSystem =
+        "Write a short morning brief of what's new on one watched news topic, from the headlines given. Group related reports, " +
+        "lead with what matters most, one line each with its source, no invented facts. Markdown. " +
+        "Answer only JSON: {\"title\": \"...\", \"content\": \"markdown\"}.";
+
+    public static string WatchUser(string topic, IReadOnlyList<string> headlines) =>
+        $"Topic: {topic}\n\nNew since yesterday:\n" + string.Join("\n", headlines.Select(line => "- " + line));
+
+    // A topic's items new since a moment, newest first, as "headline (source)" lines.
+    public static IReadOnlyList<string> NewHeadlines(IEnumerable<(string Title, string Source, DateTimeOffset At)> items, DateTimeOffset since, int max) =>
+        items.Where(item => item.At >= since && !string.IsNullOrWhiteSpace(item.Title))
+            .OrderByDescending(item => item.At.UtcTicks)
+            .Select(item => $"{item.Title.Trim()} ({item.Source})")
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Take(max)
+            .ToList();
+
+    // Post drafts (12-12-26): one blog post draft a night from the most-covered watched story. It
+    // only ever makes a Draft; publishing stays a person's call in the post editor.
+    public const string PostSystem =
+        "Draft a blog post for the site's own blog about a news story the owner watches: what happened, why it matters to " +
+        "the readers, and what to watch next. Credit the reporting outlets by name, quote nothing you weren't given, no placeholders. " +
+        "Markdown, 300 to 500 words. Answer only JSON: {\"title\": \"...\", \"description\": \"one sentence\", \"body\": \"markdown\"}.";
+
+    public static string PostUser(string headline, string source, string summary, IReadOnlyList<string> otherReports, string? playbook) =>
+        $"Story: {headline} ({source})\nSummary: {summary}\n" +
+        (otherReports.Count == 0 ? "" : "Also reported by:\n" + string.Join("\n", otherReports.Select(line => "- " + line)) + "\n") +
+        (string.IsNullOrWhiteSpace(playbook) ? "" : "\nThe owner's rules:\n" + playbook);
+
+    public static string PostArguments(string title, string body, string? description) =>
+        JsonSerializer.Serialize(new Dictionary<string, string?> { ["title"] = title, ["body"] = body, ["description"] = description }
+            .Where(pair => pair.Value is not null).ToDictionary());
 
     public const string PromiseSystem =
         "Write a short email that either delivers on or gives a status update about a promise the person made, due tomorrow. " +

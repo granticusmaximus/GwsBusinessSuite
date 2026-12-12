@@ -135,6 +135,26 @@ public sealed class SentinelOperatorRulesTests
     }
 
     [Fact]
+    public void NightShift_SelectsNewDistinctHeadlines_NewestFirst()
+    {
+        var headlines = SentinelNightShift.NewHeadlines([
+            (" Older ", "Wire", Now.AddHours(-3)),
+            ("Latest", "Desk", Now.AddHours(-1)),
+            ("latest", "Desk", Now.AddMinutes(-30)),
+            ("Too old", "Archive", Now.AddDays(-2)),
+            (" ", "Desk", Now)], Now.AddDays(-1), 2);
+
+        headlines.Should().Equal("latest (Desk)", "Older (Wire)");
+    }
+
+    [Fact]
+    public void NightShift_PostArguments_UsesAgentToolFieldNames_AndOmitsMissingDescription()
+    {
+        SentinelNightShift.PostArguments("Morning", "Body", "Summary").Should().Be("{\"title\":\"Morning\",\"body\":\"Body\",\"description\":\"Summary\"}");
+        SentinelNightShift.PostArguments("Morning", "Body", null).Should().Be("{\"title\":\"Morning\",\"body\":\"Body\"}");
+    }
+
+    [Fact]
     public void SecondOpinion_SaysWhenTheMachinesDisagree()
     {
         var go = SentinelSecondOpinion.Parse(AiMachines.Droplet, """{"go": true, "why": "accurate"}""")!;

@@ -146,11 +146,14 @@ services:
   # the volume); until it answers, headlines wait for the language model as before.
   # The busiest languages over 24 h on 10-12-26, about 80% of foreign reports; the rest use the
   # language model. LIBRETRANSLATE_LANGUAGES in .env changes the list (each adds roughly 100 MB).
+  # 12-12-26: 18 languages hit the 3 GB cap 766 times in a week (the kernel killing a worker each
+  # time). The 12 busiest stay here; Indonesian, Ukrainian, Vietnamese, Russian and Dutch (the
+  # smallest, about 15-17k reports each) go to the language model like every other language.
   libretranslate:
     image: libretranslate/libretranslate:latest
     restart: always
     environment:
-      LT_LOAD_ONLY: ${LIBRETRANSLATE_LANGUAGES:-en,es,ko,zh,de,ja,ar,pt,fr,pl,el,tr,it,uk,ru,id,vi,nl}
+      LT_LOAD_ONLY: ${LIBRETRANSLATE_LANGUAGES:-en,es,zh,ko,ar,pt,de,ja,fr,el,tr,it,pl}
       LT_UPDATE_MODELS: "true"
       LT_DISABLE_WEB_UI: "true"
       LT_THREADS: "3"

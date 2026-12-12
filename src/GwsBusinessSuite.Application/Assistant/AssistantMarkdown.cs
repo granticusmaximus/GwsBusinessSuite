@@ -18,11 +18,23 @@ public static class AssistantMarkdown
         .DisableHtml()
         .Build();
 
+    // What a person typed or pasted: each line break they made stays one (12-12-26).
+    private static readonly MarkdownPipeline TypedPipeline = new MarkdownPipelineBuilder()
+        .UsePipeTables()
+        .UseEmphasisExtras()
+        .UseAutoLinks()
+        .UseTaskLists()
+        .UseSoftlineBreakAsHardlineBreak()
+        .DisableHtml()
+        .Build();
+
     // linksInNewTab: web links open in a new tab (a document read in a dialog, which a link
     // shouldn't replace).
-    public static string ToSafeHtml(string markdown, bool linksInNewTab = false)
+    // keepLineBreaks: for a person's own message, whose line breaks are meant (an answer's are not).
+    public static string ToSafeHtml(string markdown, bool linksInNewTab = false, bool keepLineBreaks = false)
     {
-        var document = Markdown.Parse(markdown, Pipeline);
+        var pipeline = keepLineBreaks ? TypedPipeline : Pipeline;
+        var document = Markdown.Parse(markdown, pipeline);
         foreach (var link in document.Descendants<LinkInline>())
         {
             link.IsImage = false;
@@ -37,7 +49,7 @@ public static class AssistantMarkdown
 
         using var writer = new StringWriter();
         var renderer = new HtmlRenderer(writer);
-        Pipeline.Setup(renderer);
+        pipeline.Setup(renderer);
         renderer.Render(document);
         return writer.ToString();
     }

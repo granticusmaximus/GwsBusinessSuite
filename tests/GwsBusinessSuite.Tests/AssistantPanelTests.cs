@@ -130,6 +130,25 @@ public sealed class AssistantMarkdownTests
         html.Should().NotContain("target=", "links open in place unless asked");
     }
 
+    // 12-12-26 (Grant): a question pasted as Markdown or HTML reads back rendered in the panel, and its
+    // own line breaks stay; nothing pasted can add markup of its own.
+    [Fact]
+    public void YourQuestion_ShouldRenderAsPasted_MarkdownOrHtml_KeepingItsLineBreaks()
+    {
+        var typed = AssistantMarkdown.ToSafeHtml(GwsBusinessSuite.OllamaKit.PastedText.ToMarkdown("**Hi**\nsecond line\n- [x] done"), keepLineBreaks: true);
+        typed.Should().Contain("<strong>Hi</strong><br />").And.Contain("second line").And.Contain("checkbox");
+
+        var pasted = AssistantMarkdown.ToSafeHtml(GwsBusinessSuite.OllamaKit.PastedText.ToMarkdown(
+            "<p>See <b>this</b> <img src=x onerror=alert(1)></p><script>alert(2)</script>"), keepLineBreaks: true);
+        pasted.Should().Contain("<strong>this</strong>").And.NotContain("&lt;").And.NotContain("onerror").And.NotContain("alert");
+
+        AssistantMarkdown.ToSafeHtml("a\nb").Should().NotContain("<br", "an answer's soft line breaks still join");
+
+        var panel = File.ReadAllText(Path.GetFullPath(Path.Combine(AppContext.BaseDirectory,
+            "../../../../../src/GwsBusinessSuite.Web/Components/Layout/AssistantPanel.razor")));
+        panel.Should().Contain("PastedText.ToMarkdown(turn.Question)").And.NotContain("                    @turn.Question\n");
+    }
+
     [Fact]
     public void ToSafeHtml_ShouldOpenWebLinksInANewTab_WhenAsked()
     {

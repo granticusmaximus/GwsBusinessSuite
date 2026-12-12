@@ -209,7 +209,7 @@
                                         <MenuFlyoutItem Text="Copy" Clicked="OnCopyMessageClicked" CommandParameter="{Binding}" />
                                     </MenuFlyout>
                                 </FlyoutBase.ContextFlyout>
-                                <Label Text="{Binding Text}" TextColor="#FAFAF9" FontSize="14" LineBreakMode="WordWrap" />
+                                <Label FormattedText="{Binding FormattedText}" LineBreakMode="WordWrap" />
                             </Border>
 
                             <VerticalStackLayout IsVisible="{Binding IsAssistant}" Spacing="4">

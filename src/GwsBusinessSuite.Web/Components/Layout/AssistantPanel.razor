@@ -65,7 +65,8 @@
             @foreach (var turn in _turns)
             {
                 <div class="gws-assistant-question">
-                    @turn.Question
+                    @* Shown formatted, as pasted: Markdown or HTML reads back rendered, never as source (12-12-26). *@
+                    <div class="gws-assistant-text gws-assistant-question-text">@((MarkupString)AssistantMarkdown.ToSafeHtml(GwsBusinessSuite.OllamaKit.PastedText.ToMarkdown(turn.Question), linksInNewTab: true, keepLineBreaks: true))</div>
                     @if (turn.Files.Count > 0 || turn.DeepAnalysis)
                     {
                         <span class="gws-assistant-question-extras">
