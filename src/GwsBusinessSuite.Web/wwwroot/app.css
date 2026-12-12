@@ -3065,6 +3065,129 @@ hr { border-color: var(--gws-panel-border); opacity: 1; }
 .wiki-gutter-tip.is-below { transform: translate(-50%, 0); }
 .wiki-gutter-tip.is-visible { opacity: 1; }
 .wiki-gutter-tip-hint { color: rgba(206, 205, 202, .6); }
+/* ── Notion-style motion and menus (Unit H, 12-12-26) ─────────────────────
+   Timings follow Notion: hover highlights in 20 ms, menus fade in over about 120 ms, a toggle's
+   arrow turns in 200 ms, and a dragged block leaves a faint copy under the pointer with a line
+   where it will land. Colours and surfaces come from the GWS tokens. */
+@keyframes wiki-menu-in {
+    from { opacity: 0; transform: translateY(-4px) scale(.98); }
+    to { opacity: 1; transform: none; }
+}
+.wiki-slash-menu,
+.wiki-block-submenu {
+    transform-origin: top left;
+    animation: wiki-menu-in 120ms cubic-bezier(.2, 0, 0, 1);
+}
+.wiki-slash-menu.wiki-block-menu,
+.wiki-slash-menu.wiki-block-submenu {
+    min-width: 0;
+    width: min(265px, calc(100vw - 16px));
+    max-height: min(70vh, 32rem);
+    padding: 6px 0;
+    border: 1px solid var(--gws-panel-border);
+    border-radius: var(--gws-radius-sm);
+    background: var(--gws-panel-bg);
+    color: var(--gws-text-strong);
+    box-shadow: var(--gws-shadow-md);
+    overflow-y: auto;
+}
+.wiki-slash-menu.wiki-block-submenu { width: min(220px, calc(100vw - 16px)); }
+.wiki-block-menu-items { display: flex; flex-direction: column; }
+.wiki-block-menu-search {
+    display: block;
+    width: calc(100% - 16px);
+    height: 28px;
+    margin: 0 8px 6px;
+    padding: 0 8px;
+    border: 1px solid var(--gws-panel-border);
+    border-radius: var(--gws-radius-xs);
+    background: var(--gws-panel-bg-2);
+    color: var(--gws-text-strong);
+    font-size: var(--gws-type-sm);
+    outline: none;
+}
+.wiki-block-menu-search:focus { border-color: color-mix(in srgb, var(--gws-sidebar-accent) 60%, transparent); }
+.wiki-block-menu-search::placeholder { color: var(--gws-text-soft); }
+.wiki-block-menu-heading,
+.wiki-block-menu-empty {
+    padding: 4px 14px 6px;
+    color: var(--gws-text-soft);
+    font-size: var(--gws-type-xs);
+    font-weight: 500;
+}
+.wiki-block-menu .list-group-item,
+.wiki-block-submenu .list-group-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 28px;
+    width: calc(100% - 8px);
+    margin: 0 4px;
+    border: 0;
+    border-radius: var(--gws-radius-xs);
+    background: transparent;
+    color: inherit;
+    font-size: var(--gws-type-sm);
+    text-align: left;
+    transition: background 20ms ease-in;
+}
+.wiki-block-menu .list-group-item:hover,
+.wiki-block-menu .list-group-item.is-active,
+.wiki-block-submenu .list-group-item:hover,
+.wiki-block-submenu .list-group-item:focus-visible {
+    background: var(--sentinel-hover, rgba(55, 53, 47, .08));
+    outline: none;
+}
+.wiki-block-menu-label { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wiki-block-menu-hint { flex: 0 0 auto; color: var(--gws-text-soft); font-size: var(--gws-type-xs); }
+
+/* The block whose menu is open, and blocks picked out with Esc or a drag, share one highlight. */
+.wiki-block.wiki-block-menu-target { background: color-mix(in srgb, var(--gws-sidebar-accent) 16%, transparent); }
+
+/* A toggle's arrow turns rather than changing glyph. */
+.wiki-toggle-button { transition: transform 200ms ease-out, background 20ms ease-in; }
+.wiki-toggle-button[aria-expanded="true"] { transform: rotate(90deg); }
+
+/* Empty headings show their name even when not being edited, as in Notion. */
+.wiki-block:is([data-block-type="heading_1"], [data-block-type="heading_2"], [data-block-type="heading_3"]) .wiki-block-content:empty::before {
+    content: attr(data-placeholder);
+    color: var(--gws-text-soft);
+    opacity: .55;
+    pointer-events: none;
+}
+
+/* Dragging a block (wiki-block-editor.js beginBlockDragVisuals). */
+.wiki-drag-ghost {
+    position: fixed;
+    top: 0;
+    left: 0;
+    z-index: 2002;
+    max-width: min(40rem, calc(100vw - 2rem));
+    max-height: 12rem;
+    overflow: hidden;
+    opacity: .45;
+    pointer-events: none;
+    will-change: transform;
+}
+.wiki-drag-ghost .wiki-block { background: transparent; }
+.wiki-drag-ghost .wiki-block-gutter { visibility: hidden; }
+.wiki-drop-indicator {
+    position: fixed;
+    z-index: 2001;
+    height: 4px;
+    margin-top: -2px;
+    border-radius: 2px;
+    background: color-mix(in srgb, var(--gws-sidebar-accent) 45%, transparent);
+    pointer-events: none;
+}
+body.wiki-block-drag-active,
+body.wiki-block-drag-active * { cursor: grabbing !important; user-select: none; }
+
+@media (prefers-reduced-motion: reduce) {
+    .wiki-slash-menu, .wiki-block-submenu { animation: none; }
+    .wiki-toggle-button { transition: none; }
+}
+
 .wiki-block-menu .list-group-item:disabled,
 .wiki-block-menu .list-group-item[disabled] {
     background: var(--gws-panel-bg) !important;

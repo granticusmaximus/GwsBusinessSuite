@@ -148,7 +148,18 @@ export function initialize(container, dotNetRef, initialBlocksJson, historyKey =
     container.addEventListener('pointerdown', event => onHandlePointerDown(state, event));
     container.addEventListener('pointermove', event => onHandlePointerMove(state, event));
     container.addEventListener('pointerup', event => onHandlePointerUp(state, event));
-    container.addEventListener('pointercancel', event => onHandlePointerUp(state, event));
+    container.addEventListener('pointercancel', event => onHandlePointerUp(state, event, true));
+    // Right-click on a block opens its block menu at the pointer, as in Notion (Shift+right-click
+    // keeps the browser's own menu).
+    // macOS selects the word under a right-click before the menu event, so whether text was
+    // already selected has to be read when the button goes down.
+    container.addEventListener('mousedown', event => {
+        if (event.button !== 2) return;
+        const selection = window.getSelection();
+        state.rightClickOnSelection = !!selection && !selection.isCollapsed
+            && !!event.target.closest?.('.wiki-block')?.contains(selection.anchorNode);
+    }, true);
+    container.addEventListener('contextmenu', event => onBlockContextMenu(state, event));
     container.addEventListener('click', state.linkClickHandler = event => {
         // A parent page may contain only child-page cards. The large blank editor tail must still
         // behave like an editing surface: clicking it creates a paragraph instead of leaving the
@@ -2276,7 +2287,8 @@ function refreshToggleVisibility(container) {
         const isOpen = block.dataset.open === 'true';
         const button = block.querySelector('.wiki-toggle-button');
         if (button) {
-            button.textContent = isOpen ? '▾' : '▸';
+            // One arrow, turned by CSS (200 ms, as in Notion) rather than swapped for another glyph.
+            if (button.textContent !== '▸') button.textContent = '▸';
             button.setAttribute('aria-expanded', String(isOpen));
         }
         if (isOpen) return;
@@ -3568,6 +3580,27 @@ function onContentKeyDown(state, content, event) {
             extendBlockSelectionByArrow(state, event.key === 'ArrowUp' ? -1 : 1);
             return;
         }
+        // Notion: a plain arrow moves the highlight to the block above or below, Enter goes back
+        // to editing the highlighted block, and Cmd/Ctrl+D duplicates it.
+        if (!event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) {
+            event.preventDefault();
+            moveBlockSelectionByArrow(state, event.key === 'ArrowUp' ? -1 : 1);
+            return;
+        }
+        if (event.key === 'Enter' && !event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey) {
+            event.preventDefault();
+            const editing = state.blockSelection.focusEl;
+            clearBlockSelection(state);
+            focusBlockAtEnd(editing);
+            return;
+        }
+        if ((event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === 'd') {
+            event.preventDefault();
+            const last = state.blockSelection.blockEls[state.blockSelection.blockEls.length - 1];
+            clearBlockSelection(state);
+            duplicateBlock(state, last);
+            return;
+        }
         const isCopyOrCut = (event.ctrlKey || event.metaKey) && (event.key.toLowerCase() === 'c' || event.key.toLowerCase() === 'x');
         if (!isCopyOrCut && !event.ctrlKey && !event.metaKey && !event.altKey) {
             // Any other unmodified key (typing, a plain arrow, Enter, Tab...) isn't a selection
@@ -3583,7 +3616,14 @@ function onContentKeyDown(state, content, event) {
     }
 
     if (event.key === 'Escape') {
+        const menuOpen = state.slashMenu || state.wikiLinkMenu || state.mentionMenu || state.inlineToolbar || state.blockMenu;
         closeFloatingMenus(state);
+        // Notion: Esc while typing leaves the text and highlights the whole block.
+        if (!menuOpen && blockEl && blockEl.parentElement === state.container) {
+            event.preventDefault();
+            window.getSelection()?.removeAllRanges();
+            setBlockSelection(state, [blockEl], blockEl, blockEl);
+        }
         return;
     }
 
@@ -3616,13 +3656,35 @@ function onContentKeyDown(state, content, event) {
         return;
     }
 
+    if (handleNotionShortcut(state, blockEl, content, event)) return;
+
     if (event.key === 'Enter' && !event.shiftKey) {
         event.preventDefault();
+        // Notion: Enter on an empty list item, to-do, toggle or quote ends it - an indented one
+        // moves out a level first, then it becomes plain text.
+        if (EXIT_ON_EMPTY_ENTER.has(blockEl.dataset.blockType) && content.textContent.length === 0) {
+            if (blockIndent(blockEl) > 0) outdentBlock(state, blockEl);
+            else turnBlockInto(state, blockEl, 'paragraph');
+            return;
+        }
         splitBlock(state, blockEl, content);
         return;
     }
 
     if (event.key === 'Backspace' && isCaretAtStart(content) && !hasSelection()) {
+        // Notion: Backspace at the start of a heading, list item, to-do, toggle, quote or callout
+        // turns it into plain text, keeping its words; at the start of indented text it moves
+        // the block out a level. Only plain text at the left edge joins the block above.
+        if (TEXT_ON_BACKSPACE.has(blockEl.dataset.blockType)) {
+            event.preventDefault();
+            turnBlockInto(state, blockEl, 'paragraph', 0);
+            return;
+        }
+        if (blockEl.dataset.blockType === 'paragraph' && blockIndent(blockEl) > 0) {
+            event.preventDefault();
+            outdentBlock(state, blockEl);
+            return;
+        }
         const previous = blockEl.previousElementSibling;
         if (previous) {
             event.preventDefault();
@@ -4790,12 +4852,28 @@ function repositionSuggestionMenu(state) {
 function closeFloatingMenus(state, event) {
     if (event && (state.slashMenu?.contains(event.target) || state.wikiLinkMenu?.contains(event.target)
         || state.mentionMenu?.contains(event.target) || state.inlineToolbar?.contains(event.target)
-        || state.blockMenu?.contains(event.target))) return;
+        || state.blockMenu?.contains(event.target) || state.turnIntoMenu?.contains(event.target))) return;
     closeSlashMenu(state);
     closeWikiLinkMenu(state);
     closeMentionMenu(state);
     closeInlineToolbar(state);
     closeBlockMenu(state);
+}
+
+function positionMenuAtPoint(menu, x, y) {
+    const menuWidth = Math.min(352, Math.max(200, window.innerWidth - 16));
+    const left = Math.max(8, Math.min(x, window.innerWidth - menuWidth - 8));
+    menu.style.position = 'absolute';
+    menu.style.left = `${window.scrollX + left}px`;
+    menu.style.top = `${window.scrollY + y}px`;
+    menu.style.zIndex = '2000';
+}
+
+// A menu opened near the bottom of the window moves up so all of it shows.
+function keepMenuInView(menu) {
+    const rect = menu.getBoundingClientRect();
+    const overflow = rect.bottom - (window.innerHeight - 8);
+    if (overflow > 0) menu.style.top = `${Math.max(window.scrollY + 8, parseFloat(menu.style.top) - overflow)}px`;
 }
 
 function positionMenu(menu, anchorEl) {
@@ -5108,34 +5186,173 @@ function onHandlePointerMove(state, event) {
         if (Math.hypot(event.clientX - state.drag.startX, event.clientY - state.drag.startY) < 4) return;
         state.drag.moved = true;
         hideGutterTip();
-        state.drag.branch.forEach(element => element.classList.add('is-dragging'));
+        closeFloatingMenus(state);
+        beginBlockDragVisuals(state);
     }
-    const dragged = new Set(state.drag.branch);
-    const siblings = [...state.container.querySelectorAll('.wiki-block')].filter(el => !dragged.has(el));
-    const target = siblings.find(el => {
-        const rect = el.getBoundingClientRect();
-        return event.clientY >= rect.top && event.clientY <= rect.bottom;
-    });
-    if (!target) return;
-
-    const peer = peerRootAtIndent(target, blockIndent(state.drag.blockEl));
-    if (!peer) return;
-    const peerBranch = getBlockBranch(peer).filter(element => !dragged.has(element));
-    if (peerBranch.length === 0) return;
-    const firstRect = peerBranch[0].getBoundingClientRect();
-    const lastRect = peerBranch[peerBranch.length - 1].getBoundingClientRect();
-    const insertAfter = event.clientY > firstRect.top + ((lastRect.bottom - firstRect.top) / 2);
-    if (insertAfter) peerBranch[peerBranch.length - 1].after(...state.drag.branch);
-    else peer.before(...state.drag.branch);
+    state.drag.lastX = event.clientX;
+    state.drag.lastY = event.clientY;
+    positionDragGhost(state.drag);
+    updateBlockDropTarget(state);
+    updateDragAutoScroll(state);
 }
 
-function onHandlePointerUp(state, event) {
-    if (!state.drag || state.drag.pointerId !== event.pointerId) return;
-    const moved = state.drag.moved;
-    state.drag.branch.forEach(element => element.classList.remove('is-dragging'));
+// Notion's block drag: the block stays where it is (dimmed) while a faint copy follows the
+// pointer, and a blue line shows where it will land. Nothing moves until it is dropped.
+function beginBlockDragVisuals(state) {
+    const drag = state.drag;
+    drag.branch.forEach(element => element.classList.add('is-dragging'));
+    document.body.classList.add('wiki-block-drag-active');
+    const firstRect = drag.blockEl.getBoundingClientRect();
+    drag.grabX = drag.startX - firstRect.left;
+    drag.grabY = drag.startY - firstRect.top;
+
+    const ghost = document.createElement('div');
+    ghost.className = 'wiki-drag-ghost';
+    ghost.setAttribute('aria-hidden', 'true');
+    ghost.style.width = `${Math.round(firstRect.width)}px`;
+    for (const element of drag.branch.slice(0, 3)) {
+        const clone = element.cloneNode(true);
+        clone.classList.remove('is-dragging', 'wiki-block-selected', 'wiki-block-menu-target');
+        clone.querySelectorAll('iframe, video, audio, canvas, script, object, embed').forEach(node => node.remove());
+        clone.querySelectorAll('[id]').forEach(node => node.removeAttribute('id'));
+        clone.querySelectorAll('[contenteditable]').forEach(node => node.removeAttribute('contenteditable'));
+        // The page's type styles hang off .sentinel-workspace, which the copy isn't inside.
+        const source = element.querySelector('.wiki-block-content');
+        const target = clone.querySelector('.wiki-block-content');
+        if (source && target) {
+            const style = getComputedStyle(source);
+            target.style.font = style.font;
+            target.style.letterSpacing = style.letterSpacing;
+            target.style.color = style.color;
+        }
+        ghost.appendChild(clone);
+    }
+    document.body.appendChild(ghost);
+    drag.ghost = ghost;
+
+    const indicator = document.createElement('div');
+    indicator.className = 'wiki-drop-indicator';
+    indicator.setAttribute('aria-hidden', 'true');
+    indicator.hidden = true;
+    document.body.appendChild(indicator);
+    drag.indicator = indicator;
+
+    drag.keyHandler = keyEvent => {
+        if (keyEvent.key !== 'Escape') return;
+        keyEvent.preventDefault();
+        keyEvent.stopPropagation();
+        endBlockDrag(state, true);
+    };
+    document.addEventListener('keydown', drag.keyHandler, true);
+}
+
+function positionDragGhost(drag) {
+    if (!drag.ghost) return;
+    drag.ghost.style.transform = `translate3d(${Math.round(drag.lastX - drag.grabX)}px, ${Math.round(drag.lastY - drag.grabY)}px, 0)`;
+}
+
+function updateBlockDropTarget(state) {
+    const drag = state.drag;
+    if (!drag || !drag.moved) return;
+    const y = drag.lastY;
+    const dragged = new Set(drag.branch);
+    const siblings = [...state.container.querySelectorAll(':scope > .wiki-block')]
+        .filter(el => !dragged.has(el) && !el.classList.contains('is-toggle-hidden'));
+    drag.target = null;
+    if (siblings.length === 0) { drag.indicator.hidden = true; return; }
+    // Above the first block or below the last one still drops at that end, as in Notion.
+    let target = siblings.find(el => {
+        const rect = el.getBoundingClientRect();
+        return y >= rect.top && y <= rect.bottom;
+    });
+    if (!target) {
+        const firstTop = siblings[0].getBoundingClientRect().top;
+        const lastBottom = siblings[siblings.length - 1].getBoundingClientRect().bottom;
+        if (y < firstTop) target = siblings[0];
+        else if (y > lastBottom) target = siblings[siblings.length - 1];
+        else target = siblings.reduce((best, el) => {
+            const rect = el.getBoundingClientRect();
+            const distance = Math.min(Math.abs(y - rect.top), Math.abs(y - rect.bottom));
+            return !best || distance < best.distance ? { el, distance } : best;
+        }, null)?.el;
+    }
+    if (!target) { drag.indicator.hidden = true; return; }
+
+    const peer = peerRootAtIndent(target, blockIndent(drag.blockEl));
+    if (!peer || dragged.has(peer)) { drag.indicator.hidden = true; return; }
+    const peerBranch = getBlockBranch(peer).filter(element => !dragged.has(element));
+    if (peerBranch.length === 0) { drag.indicator.hidden = true; return; }
+    const firstRect = peerBranch[0].getBoundingClientRect();
+    const lastRect = peerBranch[peerBranch.length - 1].getBoundingClientRect();
+    const insertAfter = y > firstRect.top + ((lastRect.bottom - firstRect.top) / 2);
+    drag.target = { peer, last: peerBranch[peerBranch.length - 1], insertAfter };
+
+    const body = peer.querySelector(':scope > .wiki-block-body') || peer;
+    const left = body.getBoundingClientRect().left;
+    const right = state.container.getBoundingClientRect().right;
+    drag.indicator.hidden = false;
+    drag.indicator.style.left = `${Math.round(left)}px`;
+    drag.indicator.style.width = `${Math.max(24, Math.round(right - left))}px`;
+    drag.indicator.style.top = `${Math.round(insertAfter ? lastRect.bottom : firstRect.top)}px`;
+}
+
+function dragScrollParent(element) {
+    for (let node = element.parentElement; node && node !== document.body; node = node.parentElement) {
+        const overflow = getComputedStyle(node).overflowY;
+        if ((overflow === 'auto' || overflow === 'scroll') && node.scrollHeight > node.clientHeight) return node;
+    }
+    return document.scrollingElement || document.documentElement;
+}
+
+// Near the top or bottom edge the page scrolls by itself, faster the closer the pointer is.
+function updateDragAutoScroll(state) {
+    const drag = state.drag;
+    if (!drag || drag.scrollFrame) return;
+    const step = () => {
+        drag.scrollFrame = 0;
+        if (state.drag !== drag || !drag.moved) return;
+        const scroller = drag.scroller || (drag.scroller = dragScrollParent(state.container));
+        const isPage = scroller === document.scrollingElement || scroller === document.documentElement;
+        const rect = isPage ? { top: 0, bottom: window.innerHeight } : scroller.getBoundingClientRect();
+        const top = Math.max(0, rect.top);
+        const bottom = Math.min(window.innerHeight, rect.bottom);
+        const zone = 56;
+        let speed = 0;
+        if (drag.lastY < top + zone) speed = -Math.ceil(14 * (1 - Math.max(0, drag.lastY - top) / zone));
+        else if (drag.lastY > bottom - zone) speed = Math.ceil(14 * (1 - Math.max(0, bottom - drag.lastY) / zone));
+        if (speed === 0) return;
+        const before = scroller.scrollTop;
+        scroller.scrollTop += speed;
+        if (scroller.scrollTop === before) return;
+        updateBlockDropTarget(state);
+        drag.scrollFrame = requestAnimationFrame(step);
+    };
+    drag.scrollFrame = requestAnimationFrame(step);
+}
+
+function endBlockDrag(state, cancel) {
+    const drag = state.drag;
+    if (!drag) return false;
     state.drag = null;
-    if (!moved) return;
+    if (drag.scrollFrame) cancelAnimationFrame(drag.scrollFrame);
+    if (drag.keyHandler) document.removeEventListener('keydown', drag.keyHandler, true);
+    drag.ghost?.remove();
+    drag.indicator?.remove();
+    document.body.classList.remove('wiki-block-drag-active');
+    drag.branch.forEach(element => element.classList.remove('is-dragging'));
+    if (!drag.moved) return false;
     state.handleDragEndedAt = performance.now();
+    if (cancel || !drag.target || !drag.target.peer.isConnected) return false;
+    const before = [...state.container.children];
+    if (drag.target.insertAfter) drag.target.last.after(...drag.branch);
+    else drag.target.peer.before(...drag.branch);
+    const after = [...state.container.children];
+    return before.some((element, index) => element !== after[index]);
+}
+
+function onHandlePointerUp(state, event, cancel = false) {
+    if (!state.drag || state.drag.pointerId !== event.pointerId) return;
+    if (!endBlockDrag(state, cancel)) return;
     refreshBlockPresentation(state.container);
     notifyChanged(state);
 }
@@ -5153,50 +5370,251 @@ function peerRootAtIndent(blockEl, indent) {
 
 // ---- Contextual block actions (⋮ menu, mirrored by keyboard shortcuts) ---
 
-function openBlockMenu(state, blockEl, anchorEl) {
+function openBlockMenu(state, blockEl, anchorEl, point = null) {
     closeFloatingMenus(state);
+    const returnFocus = document.activeElement;
 
     const menu = document.createElement('div');
     menu.className = 'wiki-slash-menu wiki-block-menu list-group shadow-sm';
     menu.setAttribute('role', 'menu');
     menu.setAttribute('aria-label', 'Block actions');
-    positionMenu(menu, anchorEl);
+    if (point) positionMenuAtPoint(menu, point.x, point.y);
+    else positionMenu(menu, anchorEl);
 
     const items = [
-        { label: 'Duplicate', icon: '⧉', action: () => duplicateBlock(state, blockEl) },
+        { label: 'Delete', icon: '🗑', hint: 'Del', action: () => deleteBlockAction(state, blockEl) },
+        { label: 'Duplicate', icon: '⧉', hint: `${isApplePlatform() ? '⌘' : 'Ctrl+'}D`, action: () => duplicateBlock(state, blockEl) },
+        { label: 'Turn into', icon: '↻', submenu: true, hidden: !TURNABLE_TYPES.has(blockEl.dataset.blockType) },
         { label: 'Indent', icon: '→', action: () => indentBlock(state, blockEl), disabled: !canIndentBlock(blockEl) },
         { label: 'Outdent', icon: '←', action: () => outdentBlock(state, blockEl), disabled: blockIndent(blockEl) === 0 },
         { label: 'Move up', icon: '↑', action: () => moveBlock(state, blockEl, -1), disabled: !previousPeerRoot(blockEl) },
         { label: 'Move down', icon: '↓', action: () => moveBlock(state, blockEl, 1), disabled: !nextPeerRoot(blockEl) },
         { label: 'Copy link to block', icon: '🔗', action: () => copyBlockLink(state, blockEl) },
         { label: 'Copy block ID', icon: '#', action: () => navigator.clipboard?.writeText(blockEl.dataset.blockId || '').catch(() => { }) },
-        { label: 'Turn into database', icon: '🗄', action: () => convertBlocksToDatabase(state, blockEl), disabled: blocksForDatabase(state, blockEl).length === 0 },
-        { label: 'Delete', icon: '🗑', action: () => deleteBlockAction(state, blockEl) }
-    ];
+        { label: 'Turn into database', icon: '🗄', action: () => convertBlocksToDatabase(state, blockEl), disabled: blocksForDatabase(state, blockEl).length === 0 }
+    ].filter(item => !item.hidden);
     if (state.discussionsEnabled) {
         items.unshift({ label: 'Comment', icon: '💬', action: () => {
             try { state.dotNetRef.invokeMethodAsync('OpenBlockDiscussion', blockEl.dataset.blockId); }
             catch { /* the Blazor circuit may have disconnected */ }
         } });
     }
+    // Typing in the search finds "Turn into" choices directly, as Notion's action search does.
+    const turnIntoItems = TURN_INTO_TYPES
+        .filter(choice => TURNABLE_TYPES.has(blockEl.dataset.blockType) && choice.type !== blockEl.dataset.blockType)
+        .map(choice => ({ label: `Turn into ${choice.label}`, icon: choice.icon, searchOnly: true, action: () => turnBlockInto(state, blockEl, choice.type) }));
 
-    for (const item of items) {
+    const search = document.createElement('input');
+    search.type = 'text';
+    search.className = 'wiki-block-menu-search';
+    search.placeholder = 'Search actions…';
+    search.setAttribute('aria-label', 'Search actions');
+    search.autocomplete = 'off';
+    menu.appendChild(search);
+    const list = document.createElement('div');
+    list.className = 'wiki-block-menu-items';
+    menu.appendChild(list);
+
+    let activeIndex = -1;
+    let buttons = [];
+    const run = item => {
+        if (item.submenu) { openTurnIntoSubmenu(state, blockEl, menu, buttons.find(button => button.menuItem === item)); return; }
+        closeBlockMenu(state);
+        item.action();
+        // Indent, move and the like leave the caret where it was; a removed block can't take it back.
+        if (returnFocus?.isConnected && (document.activeElement === document.body || !document.activeElement)) returnFocus.focus({ preventScroll: true });
+    };
+    const setActive = index => {
+        const enabled = buttons.filter(button => !button.disabled);
+        if (enabled.length === 0) { activeIndex = -1; return; }
+        const position = ((index % enabled.length) + enabled.length) % enabled.length;
+        buttons.forEach(button => button.classList.remove('is-active'));
+        enabled[position].classList.add('is-active');
+        enabled[position].scrollIntoView({ block: 'nearest' });
+        activeIndex = position;
+    };
+    const render = () => {
+        const query = search.value.trim().toLowerCase();
+        const visible = query
+            ? [...items.filter(item => !item.submenu), ...turnIntoItems].filter(item => item.label.toLowerCase().includes(query))
+            : items;
+        list.replaceChildren();
+        buttons = visible.map(item => {
+            const option = document.createElement('button');
+            option.type = 'button';
+            option.className = 'list-group-item list-group-item-action py-1 px-2 small d-flex align-items-center gap-2';
+            option.setAttribute('role', 'menuitem');
+            option.disabled = !!item.disabled;
+            option.setAttribute('aria-label', item.label);
+            option.menuItem = item;
+            const icon = document.createElement('span');
+            icon.className = 'wiki-slash-icon';
+            icon.textContent = item.icon;
+            const label = document.createElement('span');
+            label.className = 'wiki-block-menu-label';
+            label.textContent = item.label;
+            option.append(icon, label);
+            if (item.hint || item.submenu) {
+                const hint = document.createElement('span');
+                hint.className = 'wiki-block-menu-hint';
+                hint.textContent = item.submenu ? '›' : item.hint;
+                option.appendChild(hint);
+            }
+            if (item.submenu) {
+                option.setAttribute('aria-haspopup', 'menu');
+                option.addEventListener('mouseenter', () => openTurnIntoSubmenu(state, blockEl, menu, option));
+            } else {
+                option.addEventListener('mouseenter', () => closeTurnIntoSubmenu(state));
+            }
+            option.addEventListener('mousedown', event => {
+                event.preventDefault();
+                run(item);
+            });
+            list.appendChild(option);
+            return option;
+        });
+        if (buttons.length === 0) {
+            const empty = document.createElement('div');
+            empty.className = 'wiki-block-menu-empty';
+            empty.textContent = 'No results';
+            list.appendChild(empty);
+        }
+        activeIndex = -1;
+        if (query) setActive(0);
+    };
+    search.addEventListener('input', () => { closeTurnIntoSubmenu(state); render(); });
+    menu.addEventListener('keydown', event => {
+        if (state.turnIntoMenu && state.turnIntoMenu.contains(event.target)) return;
+        const enabled = buttons.filter(button => !button.disabled);
+        if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+            event.preventDefault();
+            setActive(activeIndex < 0 ? (event.key === 'ArrowDown' ? 0 : -1) : activeIndex + (event.key === 'ArrowDown' ? 1 : -1));
+        } else if (event.key === 'Enter') {
+            event.preventDefault();
+            const chosen = enabled[activeIndex] || (search.value.trim() ? enabled[0] : null);
+            if (chosen) run(chosen.menuItem);
+        } else if (event.key === 'ArrowRight' && enabled[activeIndex]?.menuItem.submenu) {
+            event.preventDefault();
+            openTurnIntoSubmenu(state, blockEl, menu, enabled[activeIndex], true);
+        } else if (event.key === 'Escape') {
+            event.preventDefault();
+            event.stopPropagation();
+            closeBlockMenu(state);
+            // Notion leaves the block highlighted after Esc out of its menu.
+            if (blockEl.isConnected && blockEl.parentElement === state.container) {
+                primaryFocusTarget(blockEl)?.focus({ preventScroll: true });
+                window.getSelection()?.removeAllRanges();
+                setBlockSelection(state, [blockEl], blockEl, blockEl);
+            }
+        }
+    });
+    render();
+
+    document.body.appendChild(menu);
+    keepMenuInView(menu);
+    state.blockMenu = menu;
+    blockEl.classList.add('wiki-block-menu-target');
+    state.blockMenuTarget = blockEl;
+    // On a phone the keyboard would cover the menu, so the search waits for a tap there.
+    if (window.matchMedia?.('(pointer: fine)').matches) search.focus({ preventScroll: true });
+}
+
+// The "Turn into" flyout beside the block menu: the text block types, with a tick on the current one.
+function openTurnIntoSubmenu(state, blockEl, menu, anchor, focusFirst = false) {
+    if (!anchor) return;
+    if (state.turnIntoMenu && state.turnIntoMenu.anchor === anchor) {
+        if (focusFirst) state.turnIntoMenu.querySelector('button')?.focus();
+        return;
+    }
+    closeTurnIntoSubmenu(state);
+    const submenu = document.createElement('div');
+    submenu.className = 'wiki-slash-menu wiki-block-submenu list-group shadow-sm';
+    submenu.setAttribute('role', 'menu');
+    submenu.setAttribute('aria-label', 'Turn into');
+    submenu.anchor = anchor;
+    const heading = document.createElement('div');
+    heading.className = 'wiki-block-menu-heading';
+    heading.textContent = 'Turn into';
+    submenu.appendChild(heading);
+    const current = blockEl.dataset.blockType;
+    for (const choice of TURN_INTO_TYPES) {
         const option = document.createElement('button');
         option.type = 'button';
         option.className = 'list-group-item list-group-item-action py-1 px-2 small d-flex align-items-center gap-2';
-        option.setAttribute('role', 'menuitem');
-        option.disabled = !!item.disabled;
-        option.innerHTML = `<span class="wiki-slash-icon">${item.icon}</span><span>${item.label}</span>`;
+        option.setAttribute('role', 'menuitemradio');
+        option.setAttribute('aria-checked', String(choice.type === current));
+        option.setAttribute('aria-label', choice.label);
+        const icon = document.createElement('span');
+        icon.className = 'wiki-slash-icon';
+        icon.textContent = choice.icon;
+        const label = document.createElement('span');
+        label.className = 'wiki-block-menu-label';
+        label.textContent = choice.label;
+        option.append(icon, label);
+        if (choice.type === current) {
+            const tick = document.createElement('span');
+            tick.className = 'wiki-block-menu-hint';
+            tick.textContent = '✓';
+            option.appendChild(tick);
+        }
         option.addEventListener('mousedown', event => {
             event.preventDefault();
             closeBlockMenu(state);
-            item.action();
+            turnBlockInto(state, blockEl, choice.type);
         });
-        menu.appendChild(option);
+        submenu.appendChild(option);
     }
+    submenu.addEventListener('keydown', event => {
+        const options = [...submenu.querySelectorAll('button')];
+        const index = options.indexOf(document.activeElement);
+        if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+            event.preventDefault();
+            options[(index + (event.key === 'ArrowDown' ? 1 : -1) + options.length) % options.length].focus();
+        } else if (event.key === 'Enter' && index >= 0) {
+            event.preventDefault();
+            options[index].dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+        } else if (event.key === 'ArrowLeft' || event.key === 'Escape') {
+            event.preventDefault();
+            event.stopPropagation();
+            closeTurnIntoSubmenu(state);
+            menu.querySelector('.wiki-block-menu-search')?.focus();
+        }
+    });
+    const anchorRect = anchor.getBoundingClientRect();
+    const menuRect = menu.getBoundingClientRect();
+    submenu.style.position = 'fixed';
+    submenu.style.zIndex = '2001';
+    submenu.style.top = `${Math.round(anchorRect.top - 6)}px`;
+    document.body.appendChild(submenu);
+    const width = submenu.offsetWidth;
+    const roomRight = window.innerWidth - menuRect.right - 8;
+    submenu.style.left = `${Math.round(roomRight >= width ? menuRect.right + 4 : Math.max(8, menuRect.left - width - 4))}px`;
+    const bottomOverflow = submenu.getBoundingClientRect().bottom - (window.innerHeight - 8);
+    if (bottomOverflow > 0) submenu.style.top = `${Math.max(8, Math.round(anchorRect.top - 6 - bottomOverflow))}px`;
+    state.turnIntoMenu = submenu;
+    if (focusFirst) submenu.querySelector('button')?.focus();
+}
 
-    document.body.appendChild(menu);
-    state.blockMenu = menu;
+function closeTurnIntoSubmenu(state) {
+    if (state.turnIntoMenu) { state.turnIntoMenu.remove(); state.turnIntoMenu = null; }
+}
+
+function onBlockContextMenu(state, event) {
+    if (event.shiftKey || state.container.classList.contains('is-edit-locked')) return;
+    const target = event.target instanceof Element ? event.target : null;
+    const blockEl = target?.closest('.wiki-block');
+    if (!blockEl || blockEl.parentElement !== state.container) return;
+    // Links, form fields, media and embedded views keep their own menus.
+    if (target.closest('a[href], input, textarea, select, img, video, audio, iframe, canvas, .wiki-inline-database, .wiki-linked-database')) return;
+    // Text selected before the right-click keeps the browser's menu, for Copy and Look Up.
+    const hadSelection = state.rightClickOnSelection;
+    state.rightClickOnSelection = false;
+    if (hadSelection) return;
+    event.preventDefault();
+    // Drop the word macOS selected on the way in.
+    window.getSelection()?.removeAllRanges();
+    hideGutterTip();
+    openBlockMenu(state, blockEl, null, { x: event.clientX, y: event.clientY });
 }
 
 // F-030 (03-12-26): the page's address with this block in it; opening it scrolls to the block.
@@ -5260,7 +5678,9 @@ function convertBlocksToDatabase(state, blockEl) {
 }
 
 function closeBlockMenu(state) {
+    closeTurnIntoSubmenu(state);
     if (state.blockMenu) { state.blockMenu.remove(); state.blockMenu = null; }
+    if (state.blockMenuTarget) { state.blockMenuTarget.classList.remove('wiki-block-menu-target'); state.blockMenuTarget = null; }
 }
 
 function duplicateBlock(state, blockEl) {
@@ -5290,6 +5710,123 @@ function moveBlock(state, blockEl, direction) {
     }
     refreshBlockPresentation(state.container);
     notifyChanged(state);
+}
+
+function moveBlockSelectionByArrow(state, direction) {
+    const blocks = [...state.container.querySelectorAll(':scope > .wiki-block')].filter(el => !el.classList.contains('is-toggle-hidden'));
+    const from = direction < 0 ? state.blockSelection.blockEls[0] : state.blockSelection.blockEls[state.blockSelection.blockEls.length - 1];
+    const index = blocks.indexOf(from);
+    const next = blocks[Math.min(blocks.length - 1, Math.max(0, index + direction))];
+    if (!next) return;
+    primaryFocusTarget(next)?.focus({ preventScroll: true });
+    window.getSelection()?.removeAllRanges();
+    setBlockSelection(state, [next], next, next);
+    next.scrollIntoView({ block: 'nearest' });
+}
+
+// Notion's "Turn into": the text block types, with the Cmd/Ctrl+Option/Alt+digit shortcut each has.
+const TURN_INTO_TYPES = [
+    { type: 'paragraph', label: 'Text', icon: 'T', digit: '0' },
+    { type: 'heading_1', label: 'Heading 1', icon: 'H1', digit: '1' },
+    { type: 'heading_2', label: 'Heading 2', icon: 'H2', digit: '2' },
+    { type: 'heading_3', label: 'Heading 3', icon: 'H3', digit: '3' },
+    { type: 'to_do', label: 'To-do list', icon: '☐', digit: '4' },
+    { type: 'bulleted_list_item', label: 'Bulleted list', icon: '•', digit: '5' },
+    { type: 'numbered_list_item', label: 'Numbered list', icon: '1.', digit: '6' },
+    { type: 'toggle', label: 'Toggle list', icon: '▸', digit: '7' },
+    { type: 'code', label: 'Code', icon: '</>', digit: '8' },
+    { type: 'quote', label: 'Quote', icon: '❝' },
+    { type: 'callout', label: 'Callout', icon: '💡' }
+];
+const TURNABLE_TYPES = new Set(TURN_INTO_TYPES.map(choice => choice.type));
+const EXIT_ON_EMPTY_ENTER = new Set(['bulleted_list_item', 'numbered_list_item', 'to_do', 'toggle', 'quote']);
+const TEXT_ON_BACKSPACE = new Set(['heading_1', 'heading_2', 'heading_3', 'bulleted_list_item', 'numbered_list_item', 'to_do', 'toggle', 'quote', 'callout']);
+
+function caretTextOffset(content) {
+    const range = getCaretRange(content);
+    if (!range) return null;
+    const preRange = range.cloneRange();
+    preRange.selectNodeContents(content);
+    preRange.setEnd(range.startContainer, range.startOffset);
+    return preRange.toString().length;
+}
+
+// Changes a text block's type and keeps its words, formatting, indent and the caret's place.
+function turnBlockInto(state, blockEl, type, caretOffset = null) {
+    if (!blockEl?.isConnected || !TURNABLE_TYPES.has(blockEl.dataset.blockType) || !TURNABLE_TYPES.has(type)) return blockEl;
+    if (blockEl.dataset.blockType === type) return blockEl;
+    const content = blockEl.querySelector('.wiki-block-content');
+    const offset = caretOffset ?? (content ? caretTextOffset(content) : null);
+    const block = serializeBlock(blockEl);
+    const props = {};
+    if (type === 'to_do') props.checked = 'false';
+    if (type === 'toggle') props.open = 'false';
+    if (type === 'callout' && block.props?.icon) props.icon = block.props.icon;
+    block.type = type;
+    block.props = props;
+    const newEl = createBlockElement(block, state);
+    if (state.blockSelection?.blockEls.includes(blockEl)) clearBlockSelection(state);
+    blockEl.replaceWith(newEl);
+    refreshBlockPresentation(state.container);
+    const newContent = newEl.querySelector('.wiki-block-content');
+    if (newContent) placeCaretAtTextOffset(newContent, offset ?? newContent.textContent.length);
+    else primaryFocusTarget(newEl)?.focus();
+    notifyChanged(state);
+    return newEl;
+}
+
+// Notion's keyboard shortcuts on a block being edited. Returns true when one was handled.
+function handleNotionShortcut(state, blockEl, content, event) {
+    const mod = event.ctrlKey || event.metaKey;
+    if (!mod || !blockEl) return false;
+    const key = event.key.toLowerCase();
+    if (event.shiftKey && !event.altKey && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) {
+        event.preventDefault();
+        const offset = caretTextOffset(content);
+        moveBlock(state, blockEl, event.key === 'ArrowUp' ? -1 : 1);
+        placeCaretAtTextOffset(content, offset ?? 0);
+        return true;
+    }
+    if (!event.shiftKey && !event.altKey && key === 'd') {
+        event.preventDefault();
+        duplicateBlock(state, blockEl);
+        return true;
+    }
+    if (!event.shiftKey && !event.altKey && key === 'e') {
+        event.preventDefault();
+        toggleInlineTag('code');
+        scheduleNotify(state);
+        return true;
+    }
+    if (event.shiftKey && !event.altKey && key === 's') {
+        event.preventDefault();
+        toggleInlineTag('s');
+        scheduleNotify(state);
+        return true;
+    }
+    if (!event.shiftKey && !event.altKey && event.key === 'Enter') {
+        // Ticks a to-do, or opens and closes a toggle.
+        if (blockEl.dataset.blockType === 'to_do') {
+            event.preventDefault();
+            blockEl.querySelector('.wiki-todo-checkbox')?.click();
+            return true;
+        }
+        if (blockEl.dataset.blockType === 'toggle') {
+            event.preventDefault();
+            blockEl.querySelector('.wiki-toggle-button')?.click();
+            content.focus({ preventScroll: true });
+            return true;
+        }
+        return false;
+    }
+    if (event.altKey && !event.shiftKey && /^Digit[0-8]$/.test(event.code || '')) {
+        const choice = TURN_INTO_TYPES.find(item => item.digit === event.code.slice(5));
+        if (!choice || !TURNABLE_TYPES.has(blockEl.dataset.blockType)) return false;
+        event.preventDefault();
+        turnBlockInto(state, blockEl, choice.type);
+        return true;
+    }
+    return false;
 }
 
 function deleteBlockAction(state, blockEl) {
