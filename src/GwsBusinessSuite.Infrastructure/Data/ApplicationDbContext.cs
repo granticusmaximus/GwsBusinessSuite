@@ -274,6 +274,8 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
     public DbSet<SentinelStandingQuestion> SentinelStandingQuestions => Set<SentinelStandingQuestion>();
     public DbSet<SentinelEvent> SentinelEvents => Set<SentinelEvent>();
     public DbSet<SentinelEventRule> SentinelEventRules => Set<SentinelEventRule>();
+    public DbSet<SentinelCommitment> SentinelCommitments => Set<SentinelCommitment>();
+    public DbSet<SentinelCommitmentScan> SentinelCommitmentScans => Set<SentinelCommitmentScan>();
     public DbSet<PodcastShow> PodcastShows => Set<PodcastShow>();
     public DbSet<PodcastEpisode> PodcastEpisodes => Set<PodcastEpisode>();
     public DbSet<CmsKnowledgeSource> CmsKnowledgeSources => Set<CmsKnowledgeSource>();
@@ -1166,6 +1168,28 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
             entity.Property(x => x.Instruction).HasMaxLength(1000);
             entity.Property(x => x.LastOutcome).HasMaxLength(300);
             entity.HasIndex(x => x.OwnerUsername);
+        });
+        modelBuilder.Entity<SentinelCommitment>(entity =>
+        {
+            entity.Property(x => x.OwnerUsername).HasMaxLength(256);
+            entity.Property(x => x.What).HasMaxLength(300);
+            entity.Property(x => x.Who).HasMaxLength(200);
+            entity.Property(x => x.Direction).HasMaxLength(10);
+            entity.Property(x => x.Status).HasMaxLength(10);
+            entity.Property(x => x.SourceKind).HasMaxLength(10);
+            entity.Property(x => x.SourceRef).HasMaxLength(300);
+            entity.Property(x => x.SourceTitle).HasMaxLength(300);
+            entity.Property(x => x.SourceLink).HasMaxLength(500);
+            entity.Property(x => x.Quote).HasMaxLength(500);
+            entity.Property(x => x.Key).HasMaxLength(800);
+            entity.HasIndex(x => new { x.OwnerUsername, x.Status });
+            entity.HasIndex(x => new { x.OwnerUsername, x.Key });
+        });
+        modelBuilder.Entity<SentinelCommitmentScan>(entity =>
+        {
+            entity.Property(x => x.OwnerUsername).HasMaxLength(256);
+            entity.Property(x => x.SourceRef).HasMaxLength(300);
+            entity.HasIndex(x => new { x.OwnerUsername, x.SourceRef }).IsUnique();
         });
         modelBuilder.Entity<LocalEvent>(entity =>
         {

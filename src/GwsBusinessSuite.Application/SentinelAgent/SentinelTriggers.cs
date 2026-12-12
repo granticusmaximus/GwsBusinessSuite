@@ -50,6 +50,8 @@ public static class SentinelTriggers
     public const string CaseHit = "threat.case_hit";
     public const string IdentityHit = "identity.hit";
     public const string IntelAlert = "intel.alert";
+    public const string CommitmentDue = "commitment.due";
+    public const string CommitmentOverdue = "commitment.overdue";
 
     public static readonly IReadOnlyList<SentinelEventKind> Kinds =
     [
@@ -61,7 +63,9 @@ public static class SentinelTriggers
         new(ThreatFinding, "A high or critical exposure finding", true),
         new(CaseHit, "An indicator in one of your cases shows up on a threat feed", false),
         new(IdentityHit, "One of your watched identities shows up in a breach or paste", false),
-        new(IntelAlert, "One of your intelligence watches trips", false)
+        new(IntelAlert, "One of your intelligence watches trips", false),
+        new(CommitmentDue, "One of your commitments is due within a day", false),
+        new(CommitmentOverdue, "One of your commitments goes overdue", false)
     ];
 
     public static SentinelEventKind? Kind(string? key) => Kinds.FirstOrDefault(kind => kind.Key == key);

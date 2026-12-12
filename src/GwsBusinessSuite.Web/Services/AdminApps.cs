@@ -80,6 +80,7 @@ public static class AdminApps
     [
         new("admin/sentinelgpt/activity", "What it did", "Its changes, Undo and memories", "bi-clock-history", AdminTabAccess.Content),
         new("admin/sentinelgpt/commands", "Commands", "The / commands, and your own", "bi-terminal", AdminTabAccess.Content),
+        new("admin/sentinelgpt/commitments", "Commitments", "What you promised, and were promised", "bi-check2-square", AdminTabAccess.Content),
         new("admin/ai-health", "AI health", "The Mac and the AI droplet: up, busy, recent jobs", "bi-heart-pulse", AdminTabAccess.Admin)
     ]);
 

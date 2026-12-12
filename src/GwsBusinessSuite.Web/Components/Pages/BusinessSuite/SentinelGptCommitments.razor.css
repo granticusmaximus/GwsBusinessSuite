@@ -1,0 +1,160 @@
+/* The commitments ledger (12-12-26). */
+.sgm {
+    display: grid;
+    gap: 1rem;
+    max-width: 60rem;
+}
+
+.sgm-card {
+    padding: 1.25rem;
+    border-radius: var(--gws-radius-lg);
+    background: var(--gws-neu-surface);
+    box-shadow: var(--gws-neu-raised-shadow);
+}
+
+.sgm-card h2 {
+    margin: 0;
+    font-size: var(--gws-type-lg);
+    font-weight: 700;
+}
+
+.sgm-card > h2 {
+    margin-bottom: .75rem;
+}
+
+.sgm-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: .75rem;
+    margin-bottom: .75rem;
+}
+
+.sgm-form {
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1.4fr) minmax(0, 1.2fr) minmax(0, 1fr) auto;
+    align-items: end;
+    gap: .75rem;
+    margin-bottom: .9rem;
+    padding: 1rem;
+    border-radius: var(--gws-radius-md);
+    background: var(--gws-neu-well);
+    box-shadow: var(--gws-neu-inset-shadow);
+}
+
+.sgm-form label {
+    display: grid;
+    gap: .3rem;
+    min-width: 0;
+    font-weight: 600;
+}
+
+.sgm-wide {
+    grid-column: 1 / -1;
+}
+
+.sgm-actions,
+.sgm-row-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: .5rem;
+}
+
+.sgm-soft {
+    color: var(--gws-text-soft);
+    font-weight: 400;
+    overflow-wrap: anywhere;
+}
+
+.sgm-group {
+    margin: 1rem 0 .25rem;
+    color: var(--gws-text-soft);
+    font-size: var(--gws-type-xs);
+    font-weight: 700;
+    letter-spacing: .04em;
+    text-transform: uppercase;
+}
+
+.sgm-group:first-of-type {
+    margin-top: 0;
+}
+
+.sgm-overdue {
+    color: var(--gws-status-danger-text);
+}
+
+.sgm-items {
+    display: grid;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.sgm-items li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: .5rem 1rem;
+    padding: .6rem 0;
+    border-top: 1px solid var(--gws-panel-border);
+}
+
+.sgm-items li:first-child {
+    border-top: 0;
+}
+
+.sgm-text {
+    display: grid;
+    flex: 1 1 18rem;
+    gap: .15rem;
+    min-width: 0;
+}
+
+.sgm-what-text {
+    color: var(--gws-text-strong);
+    font-weight: 650;
+    overflow-wrap: anywhere;
+}
+
+.sgm-closed {
+    color: var(--gws-text-soft);
+    text-decoration: line-through;
+}
+
+.sgm-quote {
+    color: var(--gws-text-soft);
+    font-size: var(--gws-type-sm);
+    font-style: italic;
+    overflow-wrap: anywhere;
+}
+
+@container gws-main (max-width: 900px) {
+    .sgm-form {
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    }
+
+    .sgm-what {
+        grid-column: 1 / -1;
+    }
+}
+
+@container gws-main (max-width: 520px) {
+    .sgm-form {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .sgm-card {
+        padding: 1rem;
+    }
+
+    .sgm-head .btn-group {
+        width: 100%;
+    }
+
+    .sgm-head .btn-group .btn {
+        flex: 1 1 0;
+    }
+}

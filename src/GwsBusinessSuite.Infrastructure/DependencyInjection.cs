@@ -1619,6 +1619,10 @@ public static class DependencyInjection
         // 12-12-26: the app's events, and people's rules on them (SentinelGPT operator plan 1.1).
         services.AddSingleton<GwsBusinessSuite.Application.SentinelAgent.ISentinelEventBus, SentinelEventBus>();
         services.AddHostedService<SentinelEventBridge>();
+        // 12-12-26: the commitments ledger (SentinelGPT operator plan 1.2).
+        services.AddSingleton<SentinelCommitmentScanner>();
+        services.AddHostedService(sp => sp.GetRequiredService<SentinelCommitmentScanner>());
+        services.AddScoped<GwsBusinessSuite.Application.SentinelAgent.ISentinelAgentToolset, Services.SentinelAgent.CommitmentAgentTools>();
         services.AddScoped<GwsBusinessSuite.Application.SentinelAgent.ISentinelAgentToolset, Services.SentinelAgent.TriggerAgentTools>();
         // 29-11-26: tools chosen by meaning as well as by words (keeps the areas' vectors).
         services.AddSingleton<GwsBusinessSuite.Application.SentinelAgent.SentinelAreaRouter>();

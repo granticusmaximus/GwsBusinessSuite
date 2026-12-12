@@ -1,0 +1,224 @@
+@page "/admin/sentinelgpt/commitments"
+@rendermode AdminRenderMode.Interactive
+@attribute [Authorize(Policy = "ContentAccess")]
+@using GwsBusinessSuite.Application.SentinelAgent
+@using GwsBusinessSuite.Domain.Entities
+@inject IServiceScopeFactory ScopeFactory
+@inject ICurrentUserAccessor CurrentUserAccessor
+@inject TimeProvider Time
+@inject ILogger<SentinelGptCommitments> Logger
+
+@* The commitments ledger (12-12-26, SentinelGPT operator plan 1.2): what you promised and what you were
+   promised, found in your own mail, chats and meeting notes, or added here. Private to you. *@
+
+<PageTitle>Commitments</PageTitle>
+
+<PageHeader Title="Commitments" Icon="bi-check2-square"
+            Description="What you promised and what you were promised, found in your mail, chats and meeting notes." />
+
+<div class="sgm">
+    <section class="sgm-card" aria-labelledby="sgm-add">
+        <h2 id="sgm-add">Add one</h2>
+        <form class="sgm-form" @onsubmit="AddAsync" @onsubmit:preventDefault>
+            <label class="sgm-what">
+                What
+                <input class="form-control" @bind="_what" @bind:event="oninput" maxlength="@SentinelCommitments.MaxWhat" placeholder="Send the quote" />
+            </label>
+            <label>
+                Who <span class="sgm-soft">(optional)</span>
+                <input class="form-control" @bind="_who" @bind:event="oninput" maxlength="@SentinelCommitments.MaxWho" placeholder="Acme Ltd" />
+            </label>
+            <label>
+                Whose
+                <select class="form-select" @bind="_direction" aria-label="Whose promise">
+                    <option value="@SentinelCommitments.Mine">I promised it</option>
+                    <option value="@SentinelCommitments.Theirs">They promised me</option>
+                </select>
+            </label>
+            <label>
+                Due <span class="sgm-soft">(optional)</span>
+                <input class="form-control" type="date" @bind="_due" @bind:format="yyyy-MM-dd" />
+            </label>
+            <div class="sgm-actions">
+                <button type="submit" class="btn btn-primary" disabled="@(_saving || string.IsNullOrWhiteSpace(_what))">Add</button>
+            </div>
+            @if (_problem is not null)
+            {
+                <p class="text-danger small mb-0 sgm-wide" role="alert">@_problem</p>
+            }
+        </form>
+        <p class="sgm-soft small mb-0">
+            SentinelGPT reads your own new mail, the chats you're in and your pages with meeting or notes in the title every 15
+            minutes, and adds the promises it finds, with the words it found them in. Nobody else sees them. When one is due within a
+            day or goes overdue, the bell and your phone tell you, and a <a href="@SentinelTriggers.Link">when this happens</a> rule can act on it.
+        </p>
+    </section>
+
+    <section class="sgm-card" aria-labelledby="sgm-list">
+        <div class="sgm-head">
+            <h2 id="sgm-list">Your commitments</h2>
+            <div class="btn-group btn-group-sm" role="group" aria-label="Show">
+                @foreach (var (value, label) in Filters)
+                {
+                    <button type="button" class="btn @(_filter == value ? "btn-primary" : "btn-outline-secondary")" aria-pressed="@(_filter == value)"
+                            @onclick="() => _filter = value">@label (@Count(value))</button>
+                }
+            </div>
+        </div>
+
+        @if (_items is null)
+        {
+            <LoadingIndicator Message="Loading your commitments…" />
+        }
+        else if (!Shown().Any())
+        {
+            <p class="sgm-soft mb-0">@(_filter == "closed" ? "Nothing marked done or dropped yet." : "Nothing here yet.")</p>
+        }
+        else
+        {
+            @foreach (var group in Groups())
+            {
+                <h3 class="sgm-group @(group.Key == "Overdue" ? "sgm-overdue" : string.Empty)">@group.Key</h3>
+                <ul class="sgm-items">
+                    @foreach (var item in group)
+                    {
+                        <li @key="item.Id">
+                            <div class="sgm-text">
+                                <span class="sgm-what-text @(item.Status != SentinelCommitments.Open ? "sgm-closed" : string.Empty)">@item.What</span>
+                                <small class="sgm-soft">
+                                    @Side(item)
+                                    @if (item.SourceTitle is { } title)
+                                    {
+                                        <span> · from </span>
+                                        @if (item.SourceLink is { } link)
+                                        {
+                                            <a href="@link">@title</a>
+                                        }
+                                        else
+                                        {
+                                            <span>@title</span>
+                                        }
+                                    }
+                                </small>
+                                @if (item.Quote is { } quote)
+                                {
+                                    <q class="sgm-quote">@quote</q>
+                                }
+                            </div>
+                            <div class="sgm-row-actions">
+                                @if (item.Status == SentinelCommitments.Open)
+                                {
+                                    <button type="button" class="btn btn-sm btn-outline-success" @onclick="() => SetAsync(item.Id, SentinelCommitments.Done)"
+                                            aria-label="@($"Mark done: {item.What}")"><i class="bi bi-check-lg me-1" aria-hidden="true"></i>Done</button>
+                                    <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => SetAsync(item.Id, SentinelCommitments.Dropped)"
+                                            aria-label="@($"Drop: {item.What}")">Drop</button>
+                                }
+                                else
+                                {
+                                    <span class="sgm-soft small">@(item.Status == SentinelCommitments.Done ? "Done" : "Dropped")</span>
+                                    <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => SetAsync(item.Id, SentinelCommitments.Open)"
+                                            aria-label="@($"Reopen: {item.What}")">Reopen</button>
+                                }
+                            </div>
+                        </li>
+                    }
+                </ul>
+            }
+        }
+    </section>
+</div>
+
+@code {
+    private static readonly (string Value, string Label)[] Filters =
+        [(SentinelCommitments.Mine, "I promised"), (SentinelCommitments.Theirs, "Promised to me"), ("closed", "Done")];
+
+    private IReadOnlyList<SentinelCommitment>? _items;
+    private string _username = string.Empty;
+    private string _filter = SentinelCommitments.Mine;
+    private string _what = string.Empty;
+    private string _who = string.Empty;
+    private string _direction = SentinelCommitments.Mine;
+    private DateOnly? _due;
+    private string? _problem;
+    private bool _saving;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _username = await CurrentUserAccessor.GetCurrentUsernameAsync();
+        await ReloadAsync();
+    }
+
+    private async Task ReloadAsync()
+    {
+        await using var scope = ScopeFactory.CreateAsyncScope();
+        _items = await SentinelCommitments.ListAsync(scope.ServiceProvider.GetRequiredService<IAppDbContext>(), _username, includeClosed: true, CancellationToken.None);
+    }
+
+    private IEnumerable<SentinelCommitment> Shown() => (_items ?? []).Where(item => _filter == "closed"
+        ? item.Status != SentinelCommitments.Open
+        : item.Status == SentinelCommitments.Open && item.Direction == _filter);
+
+    private int Count(string filter) => (_items ?? []).Count(item => filter == "closed"
+        ? item.Status != SentinelCommitments.Open
+        : item.Status == SentinelCommitments.Open && item.Direction == filter);
+
+    private IEnumerable<IGrouping<string, SentinelCommitment>> Groups()
+    {
+        var now = Time.GetUtcNow();
+        string Bucket(SentinelCommitment item) =>
+            item.Status != SentinelCommitments.Open ? "Closed"
+            : SentinelCommitments.IsOverdue(item, now) ? "Overdue"
+            : SentinelCommitments.IsDueSoon(item, now) ? "Due within a day"
+            : item.DueUnixMs is not null ? "Later"
+            : "No date";
+        string[] order = ["Overdue", "Due within a day", "Later", "No date", "Closed"];
+        return Shown().GroupBy(Bucket).OrderBy(group => Array.IndexOf(order, group.Key));
+    }
+
+    private string Side(SentinelCommitment item)
+    {
+        var side = item.Direction == SentinelCommitments.Mine
+            ? item.Who is null ? "You promised" : $"You promised {item.Who}"
+            : item.Who is null ? "Promised to you" : $"{item.Who} promised you";
+        return item.DueUnixMs is { } due ? $"{side} · due {SentinelCommitments.FormatDue(due, Time.LocalTimeZone)}" : side;
+    }
+
+    private async Task AddAsync()
+    {
+        _problem = null;
+        _saving = true;
+        try
+        {
+            await using var scope = ScopeFactory.CreateAsyncScope();
+            long? due = _due is { } day ? SentinelCommitments.Due(day.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture), Time.GetUtcNow(), Time.LocalTimeZone) : null;
+            if (_due is not null && due is null) throw new ArgumentException("Pick a due date within the next two years.");
+            await SentinelCommitments.AddAsync(scope.ServiceProvider.GetRequiredService<IAppDbContext>(), _username, _what, _who, _direction, due, null, null,
+                Time.GetUtcNow(), CancellationToken.None);
+            _filter = _direction;
+            _what = string.Empty;
+            _who = string.Empty;
+            _due = null;
+            await ReloadAsync();
+        }
+        catch (ArgumentException ex)
+        {
+            _problem = ex.Message;
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "Couldn't add a commitment");
+            _problem = "That didn't save. Try again in a moment.";
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private async Task SetAsync(Guid id, string status)
+    {
+        await using (var scope = ScopeFactory.CreateAsyncScope())
+            await SentinelCommitments.SetStatusAsync(scope.ServiceProvider.GetRequiredService<IAppDbContext>(), _username, id, status, Time.GetUtcNow(), CancellationToken.None);
+        await ReloadAsync();
+    }
+}

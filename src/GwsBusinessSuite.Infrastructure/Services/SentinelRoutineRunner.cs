@@ -296,6 +296,7 @@ public sealed partial class SentinelRoutineRunner(IServiceScopeFactory scopes, T
         return rows.Where(r => r.LastRunAt >= since).Select(r => (At: r.LastRunAt!.Value, Item: Notice(r)))
             .Concat(fired.Where(q => q.FiredAt >= since).Select(q => (At: q.FiredAt!.Value, Item: QuestionNotice(q))))
             .Concat(triggered.Where(rule => rule.LastRunAt >= since).Select(rule => (At: rule.LastRunAt!.Value, Item: TriggerNotice(rule))))
+            .Concat(await CommitmentNoticesAsync(owner, since, ct))
             .OrderByDescending(entry => entry.At.UtcTicks).Select(entry => entry.Item).ToList();
     }
 
