@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
+using GwsBusinessSuite.Application.Intelligence;
 using GwsBusinessSuite.Application.ThreatIntel;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging;
@@ -18,7 +19,7 @@ namespace GwsBusinessSuite.Infrastructure.Services;
 public sealed partial class SanctionsService(
     HttpClient httpClient,
     IMemoryCache cache,
-    ILogger<SanctionsService> logger) : ISanctionsService
+    ILogger<SanctionsService> logger) : ISanctionsService, ISanctionsCountryTally
 {
     private const string OfacBase = "https://www.treasury.gov/ofac/downloads/";
     private const string UkCsv = "https://sanctionslist.fcdo.gov.uk/docs/UK-Sanctions-List.csv";
@@ -35,6 +36,17 @@ public sealed partial class SanctionsService(
         // Mode S code -> the listed aircraft (OFAC remarks and comments).
         public Dictionary<string, SanctionsMatch> Aircraft { get; } = new(StringComparer.Ordinal);
     }
+
+    // People (not companies, vessels or aliases twice) under each country's programmes (unit F).
+    public async Task<IReadOnlyDictionary<string, int>> PeopleByProgrammeCountryAsync(CancellationToken cancellationToken = default) =>
+        TallyByProgrammeCountry((await LoadAsync(cancellationToken)).Entries);
+
+    internal static IReadOnlyDictionary<string, int> TallyByProgrammeCountry(IEnumerable<Entry> entries) =>
+        entries.Where(e => e.Type is not null && Regex.IsMatch(e.Type, "individual|person", RegexOptions.IgnoreCase))
+            .DistinctBy(e => (e.List, e.Reference ?? e.Name))
+            .SelectMany(e => PeopleCountryLayers.ProgrammeCountries(e.Programme))
+            .GroupBy(code => code, StringComparer.Ordinal)
+            .ToDictionary(g => g.Key, g => g.Count(), StringComparer.Ordinal);
 
     public async Task<IReadOnlyDictionary<string, SanctionsMatch>> ListedAircraftAsync(CancellationToken cancellationToken = default) =>
         (await LoadAsync(cancellationToken)).Aircraft;

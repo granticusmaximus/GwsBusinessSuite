@@ -170,6 +170,9 @@ public static class NativeOverwatchOperations
     public const string ClearInfrastructure = "clearInfrastructure";
     public const string SetCaseCountries = "setCaseCountries";
     public const string ClearCaseCountries = "clearCaseCountries";
+    // People intelligence (12-12-26, unit F): one country layer at a time, a pin per country.
+    public const string SetPeopleCountries = "setPeopleCountries";
+    public const string ClearPeopleCountries = "clearPeopleCountries";
 
     public static IReadOnlyList<string> All { get; } =
     [
@@ -185,7 +188,8 @@ public static class NativeOverwatchOperations
         SetHazards, ClearHazards, SetShips, SetCoverageMarkers, ClearCoverageMarkers, SetRoute,
         ClearRoute, SetRouteHighlights, SetRouteConditions, SetStreetViewMarker, ClearStreetViewMarker, FocusLayer,
         SetPhoto, ClearPhoto, SplitSatelliteScene, SetSurveillance, ClearSurveillance, SetRailways, SetShadowBand, ClearShadowBand,
-        SetSubmarineCables, ClearSubmarineCables, SetC2Servers, ClearC2Servers, SetInfrastructure, ClearInfrastructure, SetCaseCountries, ClearCaseCountries
+        SetSubmarineCables, ClearSubmarineCables, SetC2Servers, ClearC2Servers, SetInfrastructure, ClearInfrastructure, SetCaseCountries, ClearCaseCountries,
+        SetPeopleCountries, ClearPeopleCountries
     ];
 
     /// <summary>
@@ -198,6 +202,7 @@ public static class NativeOverwatchOperations
     {
         SetCameraPins, SetWorldNews, SetNewsShading, SetAircraft, SetRoadWeather, SetMessageSigns,
         SetTrafficIncidents, SetConvergence, SetSatellites, SetHazards, SetInternetOutages,
-        SetAirportStatus, SetChokepoints, SetWeatherWarnings, SetTravelAdvice, SetFireHotspots, SetConflict, SetHumanitarian, SetMapNotes, SetPhoto, SetCaseCountries
+        SetAirportStatus, SetChokepoints, SetWeatherWarnings, SetTravelAdvice, SetFireHotspots, SetConflict, SetHumanitarian, SetMapNotes, SetPhoto, SetCaseCountries,
+        SetPeopleCountries
     };
 }

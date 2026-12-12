@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using GwsBusinessSuite.Application.Intelligence;
 using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.Logging;
 
 namespace GwsBusinessSuite.Infrastructure.Services.Intelligence;
 
@@ -156,8 +157,47 @@ public sealed partial class PeopleSearchService
         using var response = await http.PostAsync(OffshoreLeaksReconcile, content, ct);
         response.EnsureSuccessStatusCode();
         var body = await response.Content.ReadAsStringAsync(ct);
-        return new Found(PeopleSourceNames.OffshoreLeaks, OffshoreLeaksReconcile, body, ParseOffshoreLeaks(body),
+        var hits = ParseOffshoreLeaks(body);
+        // The countries ICIJ gives each record, in one more call (unit F's offshore layer counts
+        // them per country). Without it the records still stand.
+        if (hits.Count > 0)
+        {
+            try
+            {
+                var ids = hits.Select(h => h.SourceKey![5..]).ToList();
+                var extend = JsonSerializer.Serialize(new { extend = new { ids, properties = new[] { new { id = "country_codes" } } } });
+                using var extendContent = new StringContent(extend, System.Text.Encoding.UTF8, "application/json");
+                using var extended = await http.PostAsync(OffshoreLeaksReconcile, extendContent, ct);
+                if (extended.IsSuccessStatusCode)
+                {
+                    var countries = ParseOffshoreCountries(await extended.Content.ReadAsStringAsync(ct));
+                    hits = hits.Select(h => countries.TryGetValue(h.SourceKey![5..], out var codes) ? h with { Country = codes } : h).ToList();
+                }
+            }
+            catch (Exception ex) when (ex is HttpRequestException or JsonException or TaskCanceledException && !ct.IsCancellationRequested)
+            {
+                logger.LogInformation(ex, "People search: Offshore Leaks countries didn't load");
+            }
+        }
+        return new Found(PeopleSourceNames.OffshoreLeaks, OffshoreLeaksReconcile, body, hits,
             "Being named in the Offshore Leaks doesn't mean wrongdoing (ICIJ).");
+    }
+
+    // {"rows":{"80125949":{"country_codes":[{"str":"MH"},{"str":"GB"}]}}} -> 80125949: "Marshall Islands, United Kingdom".
+    internal static Dictionary<string, string> ParseOffshoreCountries(string json)
+    {
+        using var doc = JsonDocument.Parse(json);
+        var result = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (!doc.RootElement.TryGetProperty("rows", out var rows) || rows.ValueKind != JsonValueKind.Object) return result;
+        foreach (var row in rows.EnumerateObject())
+        {
+            if (!row.Value.TryGetProperty("country_codes", out var list) || list.ValueKind != JsonValueKind.Array) continue;
+            var codes = list.EnumerateArray().Select(c => Str(c, "str")?.Trim().ToUpperInvariant())
+                .Where(c => c is { Length: 2 } && c.All(char.IsAsciiLetter)).Distinct().ToList();
+            // Shown on the record, so names ("Marshall Islands, United Kingdom"), not codes.
+            if (codes.Count > 0) result[row.Name] = string.Join(", ", codes.Select(c => WorldNewsPlaces.Instance.Country(c)?.Name ?? c));
+        }
+        return result;
     }
 
     public const string OffshoreLeaksReconcile = "https://offshoreleaks.icij.org/api/v1/reconcile";

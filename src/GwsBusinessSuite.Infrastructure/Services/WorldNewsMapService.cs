@@ -198,6 +198,14 @@ public sealed class WorldNewsMapService(WorldNewsStore store, WorldNewsMapCache?
             .OrderByDescending(total => total.Outlets)
             .ToList();
 
+    // Stories placed in each country whose title mentions wrongdoing, legal action or sanctions
+    // (AdverseNews.Flags): Overwatch's adverse news layer (people search unit F).
+    public IReadOnlyDictionary<string, int> AdverseStoriesByCountry(DateTimeOffset since) =>
+        Placed(since, kinds: null)
+            .Where(item => GwsBusinessSuite.Application.Intelligence.AdverseNews.Flags(item.Situation.Title).Count > 0)
+            .GroupBy(item => item.Location.CountryCode.ToUpperInvariant(), StringComparer.Ordinal)
+            .ToDictionary(g => g.Key, g => g.Count(), StringComparer.Ordinal);
+
     // Where a story's outlets are: their edition countries, at each country's label point.
     public IReadOnlyList<WorldNewsCoverage> Coverage(string situationId) =>
         store.SituationCoverage(situationId)

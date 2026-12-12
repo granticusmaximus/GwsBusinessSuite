@@ -398,6 +398,27 @@
                 </div>
             }
         </div>
+        <div class="tg-layer-group" data-tg-group="people">
+            <div class="tg-layer-group-title">PEOPLE INTELLIGENCE</div>
+            @* People intelligence (12-12-26, unit F): one country shading at a time; never where anyone is. *@
+            @foreach (var layer in GwsBusinessSuite.Application.Intelligence.PeopleCountryLayers.All)
+            {
+                var on = _peopleLayer == layer.Key;
+                <button type="button" data-tg-toggle="@("people-" + layer.Key)" class="tg-toggle tg-layer-row @(on ? "tg-toggle-on" : "")"
+                        title="@(layer.Legend + ". " + GwsBusinessSuite.Application.Intelligence.PeopleCountryLayers.Caveat)"
+                        aria-pressed="@(on ? "true" : "false")" disabled="@_peopleLoading"
+                        @onclick="() => TogglePeopleLayerAsync(layer.Key)">
+                    <span class="tg-row-name">@layer.Label.ToUpperInvariant()</span>
+                    @if (on && !_peopleLoading) { <span class="tg-row-count">@_peopleCount.ToString("N0", System.Globalization.CultureInfo.InvariantCulture)</span> }
+                    <span class="tg-row-state">@(_peopleLoading && _peoplePending == layer.Key ? "LOADING" : on ? "ON" : "OFF")</span>
+                    <span class="tg-switch" aria-hidden="true"></span>
+                </button>
+            }
+            @if (_peopleSummary is not null)
+            {
+                <div class="tg-hazard-summary" data-tg-people-legend>@_peopleSummary</div>
+            }
+        </div>
         <div class="tg-layer-group">
             <div class="tg-layer-group-title">HAZARDS</div>
             <div class="tg-layer-buttons">
@@ -5532,6 +5553,60 @@
         finally
         {
             _caseCountriesLoading = false;
+        }
+    }
+
+    // ---- People intelligence (12-12-26, people search unit F): country shading, one layer at a time. ----
+    private string? _peopleLayer;
+    private string? _peoplePending;
+    private bool _peopleLoading;
+    private int _peopleCount;
+    private string? _peopleSummary;
+
+    private async Task TogglePeopleLayerAsync(string key)
+    {
+        if (_peopleLoading) return;
+        if (_peopleLayer == key)
+        {
+            _peopleLayer = null;
+            _peopleSummary = null;
+            await JS.InvokeVoidAsync("tacticalGlobe.clearPeopleCountries");
+            return;
+        }
+        var layer = GwsBusinessSuite.Application.Intelligence.PeopleCountryLayers.Find(key);
+        if (layer is null) return;
+        _peopleLoading = true;
+        _peoplePending = key;
+        try
+        {
+            await using var scope = ScopeFactory.CreateAsyncScope();
+            var layers = scope.ServiceProvider.GetRequiredService<GwsBusinessSuite.Application.Intelligence.IPeopleCountryLayerService>();
+            var counts = await layers.CountsAsync(key, _username);
+            var places = GwsBusinessSuite.Infrastructure.Services.WorldNewsPlaces.Instance;
+            var shades = GwsBusinessSuite.Application.Intelligence.PeopleCountryLayers.Shade(counts, code => places.Country(code)?.Name);
+            var now = DateTimeOffset.UtcNow;
+            var pins = shades
+                .Select(shade => (shade, country: places.Country(shade.Code)!))
+                .Select(x => GwsBusinessSuite.Application.Intelligence.PeopleCountryLayers.Pin(layer, x.shade, x.country.Latitude, x.country.Longitude, now))
+                .ToList();
+            await JS.InvokeVoidAsync("tacticalGlobe.setPeopleCountries", HazardPayload(pins),
+                shades.Select(s => new { code = s.Code, step = s.Step }), layer.Tone);
+            _peopleLayer = key;
+            _peopleCount = shades.Count;
+            _peopleSummary = shades.Count == 0
+                ? $"{layer.Label.ToUpperInvariant()}: NOTHING TO SHOW YET"
+                : $"{layer.Label.ToUpperInvariant()}: {shades.Count} COUNTRIES, FAINT TO STRONG = FEWER TO MORE · "
+                  + $"{layer.Legend.ToUpperInvariant()} · {GwsBusinessSuite.Application.Intelligence.PeopleCountryLayers.Caveat.ToUpperInvariant()} · CLICK A PIN TO SEARCH PEOPLE THERE";
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "Overwatch people intelligence layer {Layer} failed", key);
+            NoteLayerProblem("people intelligence", ex);
+        }
+        finally
+        {
+            _peopleLoading = false;
+            _peoplePending = null;
         }
     }
 

@@ -690,6 +690,72 @@ public sealed class OverwatchGridScriptBrowserTestsB(PlaywrightBrowserFixture fi
         severity.Should().BeNull("turning ALERTS off must clear every camera pin's highlight, not just the alert polygons");
     }
 
+    // People intelligence (12-12-26, people search unit F): a country's pin and shading on the globe;
+    // its window is a count with People search for that country, not a World News briefing.
+    [Fact]
+    public async Task PeopleCountries_ShouldShadeAndPin_AndOpenPeopleSearchForTheCountry()
+    {
+        var (page, consoleErrors) = await OpenHarnessAsync(fixture.Browser);
+        await using var pageScope = page;
+        var outlines = await File.ReadAllTextAsync(Path.GetFullPath(Path.Combine(AppContext.BaseDirectory,
+            "../../../../../src/GwsBusinessSuite.Infrastructure/WorldNewsPlaces/countries.geojson")));
+        await page.RouteAsync("http://localhost/admin/api/world-news/countries.geojson", route => route.FulfillAsync(new()
+        {
+            Status = 200, ContentType = "application/json", Body = outlines
+        }));
+        string? opened = null;
+        await page.RouteAsync("http://localhost/admin/threat-intel**", route =>
+        {
+            opened = route.Request.Url;
+            return route.FulfillAsync(new() { Status = 200, ContentType = "text/html", Body = "<p>people</p>" });
+        });
+        (await InitAsync(page)).Should().BeNull();
+
+        var shaded = await page.EvaluateAsync<int>("""
+            async () => {
+                let shapes = 0;
+                const add = Cesium.EntityCollection.prototype.add;
+                Cesium.EntityCollection.prototype.add = function (entity) { if (entity && entity.polygon) shapes++; return add.call(this, entity); };
+                await window.tacticalGlobe.setPeopleCountries([
+                    { id: 'sanctions:US', kind: 'people-country', title: 'United States: 42', detail: 'Sanctions exposure. Counts per country, never where anyone is.',
+                      severity: 'major', url: 'admin/threat-intel?view=people&country=US', observedAt: '12-12-26 09:00', lat: 39.8, lon: -98.5 }
+                ], [{ code: 'US', step: 4 }], '#ef233c');
+                return shapes;
+            }
+            """);
+        shaded.Should().BeGreaterThan(0, "the United States' outline is shaded");
+        await page.WaitForTimeoutAsync(800);
+
+        await page.Mouse.ClickAsync(400, 300);
+        await page.WaitForSelectorAsync(".tg-incident-panel:has-text('United States: 42')", new PageWaitForSelectorOptions { Timeout = GlobePickTimeout });
+        var panel = await page.InnerTextAsync(".tg-incident-panel");
+        panel.Should().Contain("PEOPLE INTELLIGENCE").And.Contain("never where anyone is").And.NotContain("SEVERITY").And.NotContain("OPEN IN WORLD NEWS");
+
+        await page.ClickAsync(".tg-incident-panel .tg-hazard-people-search");
+        await page.WaitForURLAsync("**/admin/threat-intel**");
+        opened.Should().Be("http://localhost/admin/threat-intel?view=people&country=US");
+        consoleErrors.Should().BeEmpty();
+    }
+
+    // On the Mac app the same call goes to the Apple map as pins (it has no country outlines).
+    [Fact]
+    public async Task MacApp_PeopleCountries_ShouldSendThePinsToTheNativeMap()
+    {
+        var (page, _) = await OpenHarnessAsync(fixture.Browser, macApp: true);
+        await using var pageScope = page;
+        (await InitAsync(page)).Should().BeNull();
+        await page.EvaluateAsync("""
+            () => {
+                window.__nativeMessages = [];
+                window.tacticalGlobe.setPeopleCountries([{ id: 'news:FR', kind: 'people-country', title: 'France: 3', severity: 'minor', lat: 46.2, lon: 2.2 }],
+                    [{ code: 'FR', step: 1 }], '#ffd166');
+                window.tacticalGlobe.clearPeopleCountries();
+            }
+            """);
+        var operations = await page.EvaluateAsync<string[]>("() => window.__nativeMessages.map(m => m.operation)");
+        operations.Should().ContainInOrder("setPeopleCountries", "clearPeopleCountries");
+    }
+
     [Fact]
     public async Task OverlappingDecorativeMarker_ShouldNotPreventTheActionablePinFromOpening()
     {

@@ -23,6 +23,7 @@ public static class OverwatchLayerCatalog
         ("botnet c2", "abuse.ch Feodo Tracker"),
         ("infrastructure", "OpenStreetMap volunteers (Overpass)"),
         ("my case countries", "saved IP lookups in your Threat Intelligence cases"),
+        ("people intelligence", "sanctions lists, World News, your own people searches, ICIJ Offshore Leaks"),
         ("humanitarian", "IFRC GO"),
         ("hazards", "USGS, NIFC, NOAA, GDACS, NASA EONET"),
         ("power outages", "US DOE ODIN"),

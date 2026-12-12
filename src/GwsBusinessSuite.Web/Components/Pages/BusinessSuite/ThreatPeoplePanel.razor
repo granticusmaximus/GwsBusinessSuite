@@ -6,6 +6,7 @@
 @inject ILogger<ThreatPeoplePanel> Logger
 @inject IJSRuntime JS
 @inject IPersonProfileService Profiles
+@inject NavigationManager Navigation
 
 @* People search (10-12-26, intelligence plan P): public records about people in public roles,
    recorded in the searcher's knowledge graph, with possible matches across sources shown with
@@ -370,6 +371,11 @@
 
     protected override async Task OnInitializedAsync()
     {
+        // From an Overwatch People intelligence pin (unit F): ?country=GB fills the country in.
+        var query = Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(Navigation.ToAbsoluteUri(Navigation.Uri).Query);
+        if (query.TryGetValue("country", out var code)
+            && GwsBusinessSuite.Infrastructure.Services.WorldNewsPlaces.Instance.Country(code.ToString().ToUpperInvariant()) is { } country)
+            _country = country.Name;
         try { _recentPurposes = await People.RecentPurposesAsync(await CurrentUserAccessor.GetCurrentUsernameAsync()); }
         catch (InvalidOperationException ex) { Logger.LogInformation(ex, "People search: recent purposes unavailable"); }
     }

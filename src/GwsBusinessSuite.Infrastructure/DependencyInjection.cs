@@ -1433,6 +1433,9 @@ public static class DependencyInjection
         services.AddSingleton<IPersonWatchService, Services.Intelligence.PersonWatchService>();
         services.AddHostedService<Services.Intelligence.PersonWatchBackgroundService>();
         services.AddScoped<IEvidenceNamesService, Services.Intelligence.EvidenceNamesService>();
+        // Overwatch's People intelligence layers (unit F): the sanctions service tallies by programme country.
+        services.AddTransient(sp => (ISanctionsCountryTally)sp.GetRequiredService<GwsBusinessSuite.Application.ThreatIntel.ISanctionsService>());
+        services.AddScoped<IPeopleCountryLayerService, Services.Intelligence.PeopleCountryLayerService>();
         services.AddScoped<IThreatIntelWorkspaceService, ThreatIntelWorkspaceService>();
         // Investigation cases (04-12-26, phase 3); the client is for Wayback "save now".
         services.AddHttpClient<IThreatCaseService, ThreatCaseService>(client => ThreatIntelClient(client, TimeSpan.FromSeconds(90)))

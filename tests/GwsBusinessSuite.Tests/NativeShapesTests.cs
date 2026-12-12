@@ -185,10 +185,24 @@ public sealed class NativeShapesTests
             "setChokepoints", "setWeatherWarnings", "setSatellites", "setTravelAdvice", "setFireHotspots", "setConflict", "setHumanitarian", "setHazards",
             "setShips", "setCoverageMarkers", "setRoute", "setRouteHighlights", "setRouteConditions", "setStreetViewMarker", "setPhoto",
             "setSurveillance", "setC2Servers", "setSubmarineCables", "setShadowBand", "setInfrastructure", "setCaseCountries",
+            "setPeopleCountries",
         };
         var sets = NativeOverwatchOperations.All.Where(op => op.StartsWith("set", StringComparison.Ordinal)).ToList();
 
         Assert.DoesNotContain(sets, op => !NativeShapes.Handled.Contains(op) && !pointsAndPaths.Contains(op));
+    }
+
+    // 12-12-26 (people search unit F): a People intelligence country is a person pin on the Apple map,
+    // its tone stepping up with the count (the web globe shades the country itself), and opens a window.
+    [Fact]
+    public void PeopleCountries_ShouldBePersonPinsWhoseToneFollowsTheCount()
+    {
+        Assert.Equal(new NativeShapes.MarkerStyle("person.2.fill", NativeShapes.MarkerTone.Red, true),
+            NativeShapes.Marker("setPeopleCountries", O(("severity", "major"))));
+        Assert.Equal(NativeShapes.MarkerTone.Orange, NativeShapes.Marker("setPeopleCountries", O(("severity", "moderate"))).Tone);
+        Assert.Equal(NativeShapes.MarkerTone.Yellow, NativeShapes.Marker("setPeopleCountries", O(("severity", "minor"))).Tone);
+        Assert.Contains("setPeopleCountries", NativeOverwatchOperations.Selectable);
+        Assert.Contains("clearPeopleCountries", NativeOverwatchOperations.All);
     }
 
     // 04-12-26: Overwatch's new layers draw on the Mac's Apple map too: a cable's paths as lines and
