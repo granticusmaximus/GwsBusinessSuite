@@ -177,10 +177,10 @@ public sealed class DesignSystemGuardTests
     public void MacWorkspaceApps_ShouldEachInstallWithTheirOwnIcon()
     {
         var scripts = Path.GetFullPath(Path.Combine(Web, "../../scripts"));
-        var icons = new[] { "sentinel", "kanban", "overwatch", "world-news" }
+        var icons = new[] { "sentinel", "kanban", "overwatch", "world-news", "threat-intel" }
             .Select(key => File.ReadAllBytes(Path.Combine(scripts, "workspace-icons", key + ".icns"))).ToList();
         icons.Should().OnlyContain(icon => icon.Length > 1000 && icon[0] == (byte)'i' && icon[1] == (byte)'c' && icon[2] == (byte)'n' && icon[3] == (byte)'s');
-        icons.Select(Convert.ToBase64String).Distinct().Should().HaveCount(4);
+        icons.Select(Convert.ToBase64String).Distinct().Should().HaveCount(5);
         var installer = File.ReadAllText(Path.Combine(scripts, "install-gws-workspaces.sh"));
         installer.Should().Contain("workspace-icons").And.Contain("$icons/$key.icns").And.Contain("Delete :CFBundleIconName").And.Contain("CFBundleIconFile");
     }

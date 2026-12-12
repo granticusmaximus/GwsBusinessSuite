@@ -15,6 +15,8 @@ public static class StandaloneWorkspaceRoutes
         "kanban" => "/admin/boards",
         "overwatch" => "/admin/osint",
         "world-news" => "/admin/world-news",
+        // 12-12-26 (Grant): Threat Intelligence as its own app, like the others.
+        "threat-intel" => "/admin/threat-intel",
         _ => null
     };
 
@@ -24,6 +26,7 @@ public static class StandaloneWorkspaceRoutes
         "kanban" => "admin/(?:boards(?:/[^/]+)?|shared-boards)",
         "overwatch" => "admin/(?:osint(?:/.*)?|field-kit/" + Id + ")",
         "world-news" => "admin/world-news(?:/.*)?|world-news/(?:live|corrections)(?:/[^/]+)?|tip",
+        "threat-intel" => "admin/threat-intel(?:/.*)?",
         _ => throw new ArgumentOutOfRangeException(nameof(key))
     };
 
@@ -33,6 +36,7 @@ public static class StandaloneWorkspaceRoutes
             + "|databases/" + Id + @"/export\.csv)",
         "overwatch" => "admin/api/overwatch/incident-report",
         "world-news" => @"admin/world-news/events/[^/]+/(?:document|dossier)\.pdf|world-news/shared/[^/]+\.pdf",
+        "threat-intel" => "admin/threat-intel/cases/" + Id + "/(?:evidence/" + Id + @"|report\.[a-z]+)",
         _ => null
     };
 

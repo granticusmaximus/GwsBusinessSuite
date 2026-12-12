@@ -118,7 +118,7 @@ for project in GwsBusinessSuite.App GwsBusinessSuite.Application GwsBusinessSuit
 done
 
 workspaces_need_update="false"
-for title in Sentinel Kanban Overwatch "World News"; do
+for title in Sentinel Kanban Overwatch "World News" "Threat Intelligence"; do
   stamp="$INSTALL_DIR/GWS $title.app/Contents/Info.plist"
   if [ ! -f "$stamp" ] || [ "$INSTALLED_APP/Contents/Info.plist" -nt "$stamp" ] \
     || [ "$REPO_ROOT/scripts/install-gws-workspaces.sh" -nt "$stamp" ] \
@@ -135,7 +135,7 @@ if [ "$CHECK_ONLY" = "true" ]; then
 fi
 
 if [ "$app_needs_update" = "true" ]; then
-  for title in Sentinel Kanban Overwatch "World News"; do
+  for title in Sentinel Kanban Overwatch "World News" "Threat Intelligence"; do
     workspace_app="$INSTALL_DIR/GWS $title.app"
     if /usr/bin/pgrep -f "$workspace_app/Contents/MacOS/" >/dev/null; then
       echo "Quit GWS $title before updating the apps, then run the installer again." >&2

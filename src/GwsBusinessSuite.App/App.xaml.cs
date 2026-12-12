@@ -110,7 +110,8 @@ public partial class App : Microsoft.Maui.Controls.Application
 		var page = services.GetRequiredService<MainPage>();
 		page.WorkspaceKind = kind;
 		page.SentinelWindowQuery = query;
-		page.RestoredWorkspaceLocation = location;
+		// A launch link's page (from another workspace app) wins over the last place this one was.
+		page.RestoredWorkspaceLocation = GwsBusinessSuite.App.MainPage.TakeLaunchPath() is { } launch ? AppEndpoints.BaseUrl + launch : location;
 		var window = new Window(page) { Title = MacWorkspaceNavigation.Title(kind), MinimumWidth = 480, MinimumHeight = 480 };
 		_workspaceWindows.Add(window);
 		window.Destroying += (_, _) =>

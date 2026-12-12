@@ -17,7 +17,10 @@
     display: block;
     min-height: calc(100vh - 3.5rem);
     min-height: calc(100dvh - 3.5rem);
-    margin: -1.5rem;
+    /* Bleeds to the edges of the content area, matching its padding, so the page fills the window
+       (and the standalone app's window edge to edge): .gws-content > * caps children at 100%. */
+    max-width: none;
+    margin: calc(-1 * var(--gws-content-pad-y)) calc(-1 * var(--gws-content-pad-x)) 0;
     padding: clamp(1rem, 2.5vw, 2.5rem);
     color: var(--civic-ink);
     background:

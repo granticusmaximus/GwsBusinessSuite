@@ -29,7 +29,12 @@ public class SceneDelegate : MauiUISceneDelegate
     {
         if (!Uri.TryCreate(url?.AbsoluteString, UriKind.Absolute, out var link)) return false;
         if (App.StandaloneKind is { } standalone)
-            return link.Scheme == MacWorkspaceNavigation.LaunchScheme(standalone) && link.Host == "open";
+        {
+            if (link.Scheme != MacWorkspaceNavigation.LaunchScheme(standalone) || link.Host != "open") return false;
+            // ?path= from another workspace app: one of this workspace's own pages, or nothing.
+            if (MacWorkspaceNavigation.LaunchPath(standalone, link) is { } path) MainPage.OpenLaunchPath(path);
+            return true;
+        }
         if (GwsBusinessSuite.SentinelAgentKit.SentinelLink.Read(link) is not { } question) return false;
         SentinelLaunch.Ask(question);
         return true;

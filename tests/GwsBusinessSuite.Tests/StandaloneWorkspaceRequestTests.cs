@@ -10,6 +10,7 @@ public sealed class StandaloneWorkspaceRequestTests
     [InlineData("kanban", "/admin/osint", "/admin/boards")]
     [InlineData("overwatch", "/admin/boards", "/admin/osint")]
     [InlineData("world-news", "/admin", "/admin/world-news")]
+    [InlineData("threat-intel", "/admin/osint", "/admin/threat-intel")]
     [InlineData("sentinel", "/auth/mfa/enroll", "/admin/sentinel/window")]
     [InlineData("overwatch", "/auth/touchid/web-login", "/admin/osint")]
     public async Task CrossWorkspaceDocumentsReturnToTheWorkspace(string workspace, string path, string home)

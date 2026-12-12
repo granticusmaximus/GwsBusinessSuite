@@ -34,6 +34,7 @@ public class PortalNavigationTests
     [InlineData("kanban", (int)MacWorkspaceKind.Kanban, "/admin/boards")]
     [InlineData("overwatch", (int)MacWorkspaceKind.Overwatch, "/admin/osint")]
     [InlineData("world-news", (int)MacWorkspaceKind.WorldNews, "/admin/world-news")]
+    [InlineData("threat-intel", (int)MacWorkspaceKind.ThreatIntel, "/admin/threat-intel")]
     public void StandaloneSignInFallback_GoesDirectlyToTheHomeTheMacAllows(string workspace, int kind, string home)
     {
         const string origin = "https://gws.test";

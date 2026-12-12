@@ -7,7 +7,8 @@ internal enum MacWorkspaceKind
     Sentinel,
     Kanban,
     Overwatch,
-    WorldNews
+    WorldNews,
+    ThreatIntel
 }
 
 internal enum StandaloneNavigationDestination
@@ -30,6 +31,7 @@ internal static class MacWorkspaceNavigation
         MacWorkspaceKind.Kanban => "kanban",
         MacWorkspaceKind.Overwatch => "overwatch",
         MacWorkspaceKind.WorldNews => "world-news",
+        MacWorkspaceKind.ThreatIntel => "threat-intel",
         _ => throw new ArgumentOutOfRangeException(nameof(kind))
     };
 
@@ -39,6 +41,7 @@ internal static class MacWorkspaceNavigation
         MacWorkspaceKind.Kanban => "Kanban",
         MacWorkspaceKind.Overwatch => "Overwatch",
         MacWorkspaceKind.WorldNews => "World News",
+        MacWorkspaceKind.ThreatIntel => "Threat Intelligence",
         _ => throw new ArgumentOutOfRangeException(nameof(kind))
     };
 
@@ -51,6 +54,7 @@ internal static class MacWorkspaceNavigation
         "kanban" => MacWorkspaceKind.Kanban,
         "overwatch" => MacWorkspaceKind.Overwatch,
         "world-news" => MacWorkspaceKind.WorldNews,
+        "threat-intel" => MacWorkspaceKind.ThreatIntel,
         _ => null
     };
 
@@ -71,6 +75,32 @@ internal static class MacWorkspaceNavigation
         standalone ?? SceneKind(state, mainWindowOpen);
 
     public static string LaunchScheme(MacWorkspaceKind kind) => "gws-workspace-" + Key(kind);
+
+    // 12-12-26: a link from one workspace into another (Overwatch's People intelligence pin into
+    // People search) opens that workspace's own app at the page. ?path= carries the page.
+    public static string LaunchUrl(MacWorkspaceKind kind, string? pathAndQuery = null) =>
+        LaunchScheme(kind) + "://open" + (string.IsNullOrEmpty(pathAndQuery) ? "" : "?path=" + Uri.EscapeDataString(pathAndQuery));
+
+    // The other workspace a same-site page belongs to, if any.
+    public static MacWorkspaceKind? OwnerOf(string baseUrl, Uri uri, MacWorkspaceKind except) =>
+        IsSameOrigin(baseUrl, uri)
+            ? Enum.GetValues<MacWorkspaceKind>().Where(k => k != except).Cast<MacWorkspaceKind?>()
+                .FirstOrDefault(k => IsWorkspacePath(k!.Value, uri.AbsolutePath))
+            : null;
+
+    // The page a launch link asks this workspace to open: only one of its own pages, as a path.
+    public static string? LaunchPath(MacWorkspaceKind kind, Uri link)
+    {
+        if (link.Scheme != LaunchScheme(kind) || link.Host != "open") return null;
+        var query = link.Query.TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries)
+            .Select(part => part.Split('=', 2))
+            .FirstOrDefault(pair => pair[0] == "path");
+        if (query is not { Length: 2 }) return null;
+        var path = Uri.UnescapeDataString(query[1]);
+        if (!path.StartsWith('/') || path.StartsWith("//", StringComparison.Ordinal)) return null;
+        var pathOnly = path.Split('?', '#')[0];
+        return IsWorkspacePath(kind, pathOnly) ? path : null;
+    }
 
     public static bool IsWorkspacePath(MacWorkspaceKind kind, string path) =>
         StandaloneWorkspaceRoutes.IsWorkspacePath(Key(kind), path);

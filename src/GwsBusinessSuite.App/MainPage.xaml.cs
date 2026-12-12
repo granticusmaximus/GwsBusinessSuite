@@ -38,6 +38,21 @@ public partial class MainPage : ContentPage
     // The page or database the Sentinel window opens on (from gws-native://sentinel-window?page=...).
     internal string? SentinelWindowQuery { get; set; }
     internal string? RestoredWorkspaceLocation { get; set; }
+
+    // A page another workspace app asked this one to open (12-12-26). Opened at once when the
+    // workspace is running, else kept for the window about to be built.
+    private static string? _pendingLaunchPath;
+
+    internal static string? TakeLaunchPath() => Interlocked.Exchange(ref _pendingLaunchPath, null);
+
+    internal static void OpenLaunchPath(string path) => MainThread.BeginInvokeOnMainThread(() =>
+    {
+        var page = Microsoft.Maui.Controls.Application.Current?.Windows.Select(window => window.Page)
+            .OfType<MainPage>().FirstOrDefault(p => p.IsWorkspaceWindow);
+        if (page is { _startedLoading: true }) page.WorkspaceView.Source = AppEndpoints.BaseUrl + path;
+        else if (page is not null) page.RestoredWorkspaceLocation = AppEndpoints.BaseUrl + path;
+        else _pendingLaunchPath = path;
+    });
     private string WorkspaceStartUrl => WorkspaceKind is { } kind
         ? MacWorkspaceNavigation.StartUrl(AppEndpoints.BaseUrl, kind, RestoredWorkspaceLocation, SentinelWindowQuery)
         : AppEndpoints.StartUrl;
@@ -406,6 +421,25 @@ public partial class MainPage : ContentPage
     }
 
 #if MACCATALYST
+    // A page of another workspace opens in that workspace's app (12-12-26); any other page, or a
+    // workspace app that isn't installed, asks to open it in the suite.
+    private async Task OpenElsewhereAsync(MacWorkspaceKind kind, Uri uri)
+    {
+        if (MacWorkspaceNavigation.OwnerOf(AppEndpoints.BaseUrl, uri, kind) is { } other)
+        {
+            try
+            {
+                if (await Launcher.Default.TryOpenAsync(new Uri(MacWorkspaceNavigation.LaunchUrl(other, uri.PathAndQuery)))) return;
+            }
+            catch (Exception ex) when (ex is UriFormatException or InvalidOperationException or FeatureNotSupportedException)
+            {
+                DebugLog($"Workspace link: {MacWorkspaceNavigation.Title(other)} didn't open: {ex.Message}");
+            }
+        }
+        await DisplayAlertAsync("Open in GWS Business Suite",
+            $"This page is outside {MacWorkspaceNavigation.Title(kind)}. Open it in GWS Business Suite instead.", "OK");
+    }
+
     internal void HandleStandaloneDestination(StandaloneNavigationDestination destination, Uri uri) =>
         Dispatcher.Dispatch(() =>
         {
@@ -425,8 +459,7 @@ public partial class MainPage : ContentPage
             if (destination == StandaloneNavigationDestination.External)
                 _ = Launcher.Default.OpenAsync(uri);
             else if (App.StandaloneKind is { } kind)
-                _ = DisplayAlertAsync("Open in GWS Business Suite",
-                    $"This page is outside {MacWorkspaceNavigation.Title(kind)}. Open it in GWS Business Suite instead.", "OK");
+                _ = OpenElsewhereAsync(kind, uri);
         });
 
     internal void ClearStandaloneNavigationProgress()

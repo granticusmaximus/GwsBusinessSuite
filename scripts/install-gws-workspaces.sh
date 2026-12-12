@@ -23,7 +23,7 @@ if [ ! -f "$source_app/Contents/Info.plist" ] || [ ! -d "$install_dir" ]; then
   echo "The built GWS app and installation directory must exist." >&2
   exit 1
 fi
-for key in sentinel kanban overwatch world-news; do
+for key in sentinel kanban overwatch world-news threat-intel; do
   if [ ! -f "$icons/$key.icns" ]; then
     echo "Missing icon: $icons/$key.icns" >&2
     exit 1
@@ -141,8 +141,10 @@ validate_target sentinel Sentinel
 validate_target kanban Kanban
 validate_target overwatch Overwatch
 validate_target world-news "World News"
+validate_target threat-intel "Threat Intelligence"
 
 install_workspace sentinel Sentinel
 install_workspace kanban Kanban
 install_workspace overwatch Overwatch
 install_workspace world-news "World News"
+install_workspace threat-intel "Threat Intelligence"

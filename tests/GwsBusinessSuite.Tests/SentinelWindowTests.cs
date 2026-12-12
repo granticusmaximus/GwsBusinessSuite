@@ -55,6 +55,7 @@ public sealed class SentinelWindowTests
     [InlineData("kanban", "Kanban", "/admin/boards")]
     [InlineData("overwatch", "Overwatch", "/admin/osint")]
     [InlineData("world-news", "World News", "/admin/world-news")]
+    [InlineData("threat-intel", "Threat Intelligence", "/admin/threat-intel")]
     public void WorkspaceIdentity_DrivesSceneAndStandaloneDestination(string key, string title, string path)
     {
         var kind = MacWorkspaceNavigation.FromBundleId("net.gwsapp.businesssuite.workspace." + key);

@@ -54,12 +54,14 @@ public class AppDelegate : MauiUIApplicationDelegate
 		var openKanbanWindow = UICommand.Create("Open Kanban in New Window", null, new Selector("gwsOpenKanbanWindow:"), null);
 		var openOverwatchWindow = UICommand.Create("Open Overwatch in New Window", null, new Selector("gwsOpenOverwatchWindow:"), null);
 		var openNewsWindow = UICommand.Create("Open World News in New Window", null, new Selector("gwsOpenNewsWindow:"), null);
+		var openThreatIntelWindow = UICommand.Create("Open Threat Intelligence in New Window", null, new Selector("gwsOpenThreatIntelWindow:"), null);
 		var openApps = UIMenu.Create("Open Apps", null, UIMenuIdentifier.None, default,
 			[
 				UICommand.Create("Sentinel", null, new Selector("gwsLaunchSentinel:"), null),
 				UICommand.Create("Kanban", null, new Selector("gwsLaunchKanban:"), null),
 				UICommand.Create("Overwatch", null, new Selector("gwsLaunchOverwatch:"), null),
-				UICommand.Create("World News", null, new Selector("gwsLaunchNews:"), null)
+				UICommand.Create("World News", null, new Selector("gwsLaunchNews:"), null),
+				UICommand.Create("Threat Intelligence", null, new Selector("gwsLaunchThreatIntel:"), null)
 			]);
 		// PWA phase 4 (07-11-26): this Mac is SentinelGPT's model for your phone and tablet.
 		var openAtLogin = UICommand.Create("Open at Login…", null, new Selector("gwsOpenAtLogin:"), null);
@@ -68,7 +70,7 @@ public class AppDelegate : MauiUIApplicationDelegate
 		builder.InsertSiblingMenuAfter(
 			UIMenu.Create(string.Empty, null, UIMenuIdentifier.None, UIMenuOptions.DisplayInline,
 				App.StandaloneKind is null
-					? [checkForUpdates, deviceLogin, openApps, openSentinelWindow, openKanbanWindow, openOverwatchWindow, openNewsWindow, openAtLogin]
+					? [checkForUpdates, deviceLogin, openApps, openSentinelWindow, openKanbanWindow, openOverwatchWindow, openNewsWindow, openThreatIntelWindow, openAtLogin]
 					: [checkForUpdates, deviceLogin, reload, signOut]),
 			UIMenuIdentifier.About.GetConstant()!);
 
@@ -118,6 +120,9 @@ public class AppDelegate : MauiUIApplicationDelegate
 
 	[Export("gwsLaunchNews:")]
 	public void LaunchNews(NSObject sender) => LaunchWorkspace(MacWorkspaceKind.WorldNews);
+
+	[Export("gwsLaunchThreatIntel:")]
+	public void LaunchThreatIntel(NSObject sender) => LaunchWorkspace(MacWorkspaceKind.ThreatIntel);
 
 	private static void LaunchWorkspace(MacWorkspaceKind kind) => MainThread.BeginInvokeOnMainThread(async () =>
 	{
@@ -181,6 +186,9 @@ public class AppDelegate : MauiUIApplicationDelegate
 
 	[Export("gwsOpenNewsWindow:")]
 	public void OpenNewsWindow(NSObject sender) => OpenWorkspaceWindow(MacWorkspaceKind.WorldNews);
+
+	[Export("gwsOpenThreatIntelWindow:")]
+	public void OpenThreatIntelWindow(NSObject sender) => OpenWorkspaceWindow(MacWorkspaceKind.ThreatIntel);
 
 	private static void OpenWorkspaceWindow(MacWorkspaceKind kind) => MainThread.BeginInvokeOnMainThread(() =>
 	{

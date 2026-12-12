@@ -1,6 +1,6 @@
 #!/bin/bash
 # Renders every app icon from the SVG sources in branding/icons (04-12-26, slate blue design kit):
-#   - the four standalone Mac workspace apps (scripts/workspace-icons/*.icns)
+#   - the five standalone Mac workspace apps (scripts/workspace-icons/*.icns)
 #   - the Sentinel menu bar app (SentinelMenuBar AppIcon.appiconset)
 #   - the Sentinel web clipper extension (extensions/sentinel-web-clipper/icons)
 #   - the installed web app / home screen icons and favicon.png (wwwroot)
@@ -36,7 +36,7 @@ icns() {
   iconutil -c icns "$set" -o "$2"
 }
 
-for app in kanban overwatch sentinel world-news; do
+for app in kanban overwatch sentinel world-news threat-intel; do
   icns "$SRC/$app.svg" "scripts/workspace-icons/$app.icns"
 done
 
