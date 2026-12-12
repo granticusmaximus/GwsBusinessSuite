@@ -280,8 +280,13 @@
 .kb-help kbd { padding: .05rem .35rem; font-size: var(--gws-type-xs); }
 .kb-card.kb-dragging { opacity: .35; }
 
-/* The floating copy kanban-board.js drags (a clone of a card, so it carries this scope). */
-.kb-ghost {
+/* The floating copy kanban-board.js drags (a clone of a card, so it carries this scope). It's an
+   <li> moved out of its list, so it takes no list marker (the stray dot, 12-12-26), and it follows
+   the pointer exactly: a card's own transform transition made it trail and fly in from the corner. */
+.kb-card.kb-ghost {
+    list-style: none;
+    transition: none;
+    will-change: transform;
     position: fixed;
     top: 0;
     left: 0;

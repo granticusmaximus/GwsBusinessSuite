@@ -52,6 +52,8 @@ export function init(root, dotnet) {
         drag.ghost.style.transform = `translate(${drag.x - drag.offsetX}px, ${drag.y - drag.offsetY}px) rotate(${(still ? 2 : drag.tilt).toFixed(2)}deg) scale(${still ? 1 : 1.03})`;
     }
 
+    // The grab point is where the card was pressed, not where the pointer is once it passes
+    // DRAG_THRESHOLD: measured there, the card jumped by that first move (12-12-26).
     function begin(event) {
         const card = press.card;
         const rect = card.getBoundingClientRect();
@@ -68,7 +70,7 @@ export function init(root, dotnet) {
         document.body.appendChild(line);
         card.classList.add('kb-dragging');
         root.classList.add('kb-is-dragging');
-        drag = { card, ghost, line, offsetX: event.clientX - rect.left, offsetY: event.clientY - rect.top, x: event.clientX, y: event.clientY, vx: 0, tilt: 2, gap: calm() ? 0 : rect.height + 8, target: null, frame: 0 };
+        drag = { card, ghost, line, offsetX: press.x - rect.left, offsetY: press.y - rect.top, x: event.clientX, y: event.clientY, vx: 0, tilt: 2, gap: calm() ? 0 : rect.height + 8, target: null, frame: 0 };
         try { card.setPointerCapture(event.pointerId); } catch { /* the pointer may be gone */ }
         drag.frame = requestAnimationFrame(autoScroll);
     }
