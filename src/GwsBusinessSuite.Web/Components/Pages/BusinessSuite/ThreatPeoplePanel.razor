@@ -111,7 +111,7 @@
 
     @if (_profileId is { } profileId)
     {
-        <PersonProfilePanel EntityId="profileId" OnClose="CloseProfile" />
+        <PersonProfilePanel EntityId="profileId" OnClose="CloseProfile" OnOpenEntity="OpenProfile" />
     }
     else if (_busy)
     {

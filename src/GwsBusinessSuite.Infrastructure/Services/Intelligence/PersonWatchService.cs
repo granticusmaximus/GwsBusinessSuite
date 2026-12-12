@@ -91,7 +91,7 @@ public sealed class PersonWatchService(
             var bar = entity.Key.IndexOf('|');
             var person = new IntelEntityInput("person", entity.Kind, entity.Name, entity.SourceKey, IdentityKey: bar < 0 ? null : entity.Key[(bar + 1)..]);
             await graph.RecordAsync(owner, new IntelReadInput(PeopleSourceNames.AdverseNews, null, JsonSerializer.Serialize(mentions), time.GetUtcNow()),
-                [person], mentions.Select(m => new IntelFactInput("person", PersonWatch.NewsRelation, Value: PersonWatch.NewsFact(m), Confidence: 0.4)).ToList(),
+                [person], mentions.Select(m => new IntelFactInput("person", PersonWatch.NewsRelation, Value: PersonWatch.NewsFact(m), Confidence: 0.4, ValidFrom: m.At)).ToList(),
                 cancellationToken);
         }
 

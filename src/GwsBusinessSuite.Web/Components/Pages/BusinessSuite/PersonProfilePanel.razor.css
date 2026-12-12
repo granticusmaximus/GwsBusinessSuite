@@ -168,3 +168,77 @@
 
 .profile-watch dt { color: var(--gws-text-soft); font-weight: 400; }
 .profile-watch dd { margin: 0; overflow-wrap: anywhere; }
+
+/* The overview (unit E, approved design): main column and a side column that drops below it on
+   a narrow screen. */
+.profile-overview {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: var(--gws-step-3);
+}
+
+.profile-overview-main {
+    flex: 999 1 34rem;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: var(--gws-step-3);
+}
+
+.profile-overview-side {
+    flex: 1 1 18rem;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: var(--gws-step-3);
+}
+
+.profile-years { width: 100%; height: auto; max-height: 14rem; }
+.profile-years-axis { stroke: var(--gws-panel-border); }
+.profile-years-bar .is-event { fill: var(--gws-sidebar-accent); }
+.profile-years-bar .is-adverse { fill: var(--gws-status-warning-text); }
+.profile-years ::deep text { fill: var(--gws-text-soft); font-size: var(--gws-type-xs); }
+
+.profile-coverage-bars {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: var(--gws-step-1);
+}
+
+.profile-coverage-bars li {
+    display: grid;
+    grid-template-columns: minmax(0, 9rem) minmax(0, 1fr) 2rem;
+    align-items: center;
+    gap: var(--gws-step-2);
+    font-size: var(--gws-type-sm);
+}
+
+.profile-coverage-name { overflow-wrap: anywhere; }
+.profile-coverage-count { text-align: end; }
+
+.profile-coverage-track {
+    height: 0.65rem;
+    border-radius: 4px;
+    background: var(--gws-neu-well);
+    overflow: hidden;
+}
+
+.profile-coverage-track span { display: block; height: 100%; }
+.profile-coverage-track .is-a { background: var(--gws-sidebar-accent); }
+.profile-coverage-track .is-b { background: color-mix(in srgb, var(--gws-sidebar-accent) 70%, var(--gws-text-strong)); }
+.profile-coverage-track .is-c { background: var(--gws-text-soft); }
+.profile-coverage-track .is-d,
+.profile-coverage-track .is-f { background: color-mix(in srgb, var(--gws-text-soft) 55%, var(--gws-panel-bg)); }
+
+.profile-watch-start {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--gws-step-2);
+}
+
+.profile-watch-start .form-control { width: 100%; }

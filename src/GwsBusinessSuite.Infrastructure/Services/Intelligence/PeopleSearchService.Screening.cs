@@ -19,7 +19,7 @@ public sealed partial class PeopleSearchService : IPeopleListSources
         };
         var answers = await Task.WhenAll(sources.Select(async s =>
         {
-            try { return (s.Source, s.Kind, Found: (Found?)await s.Run()); }
+            try { return (s.Source, s.Kind, Found: (Found?)await s.Run().WaitAsync(SourceBudget)); }
             catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
             {
                 logger.LogInformation(ex, "Screening: {Source} didn't answer", s.Source);

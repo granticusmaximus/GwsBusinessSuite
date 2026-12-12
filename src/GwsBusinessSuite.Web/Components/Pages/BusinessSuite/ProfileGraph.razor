@@ -1,0 +1,183 @@
+@using System.Net
+@using GwsBusinessSuite.Application.Intelligence
+@using GwsBusinessSuite.Domain.Entities
+@inject IIntelGraphService Graph
+@inject ICurrentUserAccessor CurrentUserAccessor
+@inject IJSRuntime JS
+@implements IAsyncDisposable
+
+@* A person's connections as a graph (people search unit E, 11-12-26): the person and the records
+   marked the same person in the middle, then one or two links out, as the graph stood on a date.
+   Click a person to open their profile; nodes drag to rearrange (in the browser only). *@
+<section class="profile-graph" aria-labelledby="profile-graph-title">
+    <div class="profile-graph-head">
+        <h4 class="h6 mb-0" id="profile-graph-title">Connections</h4>
+        <div class="profile-graph-controls" role="group" aria-label="How far out">
+            @foreach (var hops in new[] { 1, 2 })
+            {
+                <button type="button" class="people-chip @(_hops == hops ? "is-on" : "")" aria-pressed="@(_hops == hops ? "true" : "false")"
+                        @onclick="() => SetHopsAsync(hops)">@hops @(hops == 1 ? "link" : "links")</button>
+            }
+            <label class="small profile-graph-asof">As of
+                <input type="date" class="form-control form-control-sm" value="@(_asOf?.ToString("yyyy-MM-dd") ?? string.Empty)" @onchange="SetAsOfAsync" />
+            </label>
+        </div>
+    </div>
+    @if (_graph is null)
+    {
+        <LoadingIndicator Message="Drawing the connections…" CssClass="py-2" />
+    }
+    else if (_graph.Edges.Count == 0 && SameLinks.Count == 0)
+    {
+        <p class="small text-secondary mb-0">No links in your graph yet@(_asOf is null ? "" : " on that date").</p>
+    }
+    else
+    {
+        <svg @ref="_svg" class="profile-graph-svg" viewBox="0 0 @IntelGraphLayout.Number(IntelGraphLayout.Width) @IntelGraphLayout.Number(IntelGraphLayout.Height)"
+             role="img" aria-label="@($"Connection graph of {_graph.Nodes.Count} records and {_links.Count + SameLinks.Count} links; the same is listed below.")">
+            @foreach (var link in _links)
+            {
+                if (!_positions.TryGetValue(link.From, out var a) || !_positions.TryGetValue(link.To, out var b)) continue;
+                <line data-from="@link.From" data-to="@link.To" x1="@IntelGraphLayout.Number(a.X)" y1="@IntelGraphLayout.Number(a.Y)"
+                      x2="@IntelGraphLayout.Number(b.X)" y2="@IntelGraphLayout.Number(b.Y)" class="profile-graph-edge @(link.Current ? "" : "is-stale")" />
+            }
+            @foreach (var (from, to) in SameLinks)
+            {
+                if (!_positions.TryGetValue(from, out var a) || !_positions.TryGetValue(to, out var b)) continue;
+                <line data-from="@from" data-to="@to" x1="@IntelGraphLayout.Number(a.X)" y1="@IntelGraphLayout.Number(a.Y)"
+                      x2="@IntelGraphLayout.Number(b.X)" y2="@IntelGraphLayout.Number(b.Y)" class="profile-graph-edge is-same" />
+            }
+            @foreach (var node in _graph.Nodes)
+            {
+                var p = _positions[node.Entity.Id];
+                <g class="profile-graph-node is-@Kind(node) @(node.Entity.Id == Profile.Person.Id ? "is-seed" : "")" data-node="@node.Entity.Id"
+                   @onclick="() => OpenAsync(node.Entity)">
+                    @Shape(node, p)
+                    @Label(node, p)
+                </g>
+            }
+        </svg>
+        <div class="profile-graph-legend small">
+            <span><i class="profile-graph-key is-person"></i>Person</span>
+            <span><i class="profile-graph-key is-organisation"></i>Organisation</span>
+            <span><i class="profile-graph-key is-list"></i>List entry</span>
+            <span><i class="profile-graph-line is-same"></i>Same person (your decision)</span>
+            <span class="text-secondary">Click a person to open them; drag to rearrange</span>
+        </div>
+        <details class="small">
+            <summary>The connections as a list (@(_links.Count + SameLinks.Count))</summary>
+            <ul class="profile-graph-list">
+                @foreach (var link in _links)
+                {
+                    <li>@Name(link.From) <span class="text-secondary">@IntelPaths.Words(link.Relation)</span> @Name(link.To) <span class="text-secondary">· @string.Join(", ", link.Sources)</span></li>
+                }
+                @foreach (var (from, to) in SameLinks)
+                {
+                    <li>@Name(from) <span class="text-secondary">is the same person as</span> @Name(to)</li>
+                }
+            </ul>
+        </details>
+    }
+</section>
+
+@code {
+    [Parameter, EditorRequired] public PersonProfile Profile { get; set; } = default!;
+    [Parameter] public EventCallback<Guid> OnOpen { get; set; }
+
+    private IntelSubgraph? _graph;
+    private IReadOnlyList<DrawnLink> _links = [];
+    private IReadOnlyDictionary<Guid, IntelNodePosition> _positions = new Dictionary<Guid, IntelNodePosition>();
+    private int _hops = 1;
+    private DateTimeOffset? _asOf;
+    private Guid _loadedFor;
+    private ElementReference _svg;
+    private bool _attach;
+
+    private List<(Guid From, Guid To)> SameLinks =>
+        _graph is null ? [] : Profile.SamePerson.Where(s => _graph.Nodes.Any(n => n.Entity.Id == s.Id)).Select(s => (Profile.Person.Id, s.Id)).ToList();
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (_loadedFor == Profile.Person.Id) return;
+        _loadedFor = Profile.Person.Id;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _graph = null;
+        var owner = await CurrentUserAccessor.GetCurrentUsernameAsync() ?? string.Empty;
+        var seeds = Profile.SamePerson.Select(s => s.Id).Prepend(Profile.Person.Id).Distinct().ToList();
+        _graph = await Graph.SubgraphAsync(owner, seeds, _hops, _asOf, maxNodes: 40);
+        _links = GraphLinks.Distinct(_graph.Edges);
+        _positions = IntelGraphLayout.Radial(_graph);
+        _attach = true;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!_attach || _graph is null || _graph.Nodes.Count == 0) return;
+        _attach = false;
+        try { await JS.InvokeVoidAsync("gwsGraphDrag.attach", _svg); }
+        catch (JSException) { }
+        catch (JSDisconnectedException) { }
+    }
+
+    private Task SetHopsAsync(int hops)
+    {
+        if (_hops == hops) return Task.CompletedTask;
+        _hops = hops;
+        return LoadAsync();
+    }
+
+    private Task SetAsOfAsync(ChangeEventArgs e)
+    {
+        _asOf = DateTime.TryParseExact(e.Value?.ToString(), "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture,
+            System.Globalization.DateTimeStyles.None, out var day)
+            ? new DateTimeOffset(day.AddDays(1).AddTicks(-1), TimeSpan.Zero)
+            : null;
+        return LoadAsync();
+    }
+
+    private async Task OpenAsync(IntelEntityView entity)
+    {
+        if (entity.Kind != IntelEntityKinds.Person || entity.Id == Profile.Person.Id) return;
+        await OnOpen.InvokeAsync(entity.Id);
+    }
+
+    private string Name(Guid id) => _graph?.Nodes.FirstOrDefault(n => n.Entity.Id == id)?.Entity.Name ?? "a record";
+
+    // A list (a sanctions list, a register) is drawn red, like the design's list entries.
+    private static string Kind(IntelGraphNode node) => node.Entity.Kind switch
+    {
+        IntelEntityKinds.Person => "person",
+        IntelEntityKinds.List => "list",
+        IntelEntityKinds.Organisation => "organisation",
+        _ => "other"
+    };
+
+    // Razor reserves <text>, so shapes and labels are written as encoded SVG markup.
+    private static MarkupString Shape(IntelGraphNode node, IntelNodePosition p)
+    {
+        var x = IntelGraphLayout.Number(p.X);
+        var y = IntelGraphLayout.Number(p.Y);
+        if (node.Entity.Kind == IntelEntityKinds.Person)
+            return new MarkupString($"<circle cx=\"{x}\" cy=\"{y}\" r=\"{(node.Depth == 0 ? 16 : 11)}\"></circle>");
+        return new MarkupString($"<rect x=\"{IntelGraphLayout.Number(p.X - 14)}\" y=\"{IntelGraphLayout.Number(p.Y - 10)}\" width=\"28\" height=\"20\" rx=\"4\"></rect>");
+    }
+
+    private static MarkupString Label(IntelGraphNode node, IntelNodePosition p)
+    {
+        var name = node.Entity.Name.Length > 28 ? node.Entity.Name[..27] + "…" : node.Entity.Name;
+        return new MarkupString(
+            $"<text x=\"{IntelGraphLayout.Number(p.X)}\" y=\"{IntelGraphLayout.Number(p.Y + (node.Depth == 0 ? 32 : 26))}\" text-anchor=\"middle\">{WebUtility.HtmlEncode(name)}</text>");
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        try { await JS.InvokeVoidAsync("gwsGraphDrag.detach", _svg); }
+        catch (JSException) { }
+        catch (JSDisconnectedException) { }
+        catch (InvalidOperationException) { }
+    }
+}

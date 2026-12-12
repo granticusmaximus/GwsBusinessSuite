@@ -1,0 +1,92 @@
+@using System.Globalization
+@using GwsBusinessSuite.Application.Intelligence
+
+@* The screening dashboard (people search unit E, 11-12-26): one batch's totals, its review
+   progress, possible matches by kind (a bar filters the queue), and screening over the weeks. *@
+<section class="screening-dashboard" aria-label="Screening dashboard">
+    <div class="screening-tiles">
+        <div class="screening-tile"><span class="small text-secondary">Names screened</span><strong>@Totals.Rows</strong></div>
+        <div class="screening-tile is-review"><span class="small text-secondary">To review</span><strong>@Totals.Review</strong></div>
+        <div class="screening-tile is-match"><span class="small text-secondary">Matches</span><strong>@Totals.Match</strong></div>
+        <div class="screening-tile is-clear"><span class="small text-secondary">Clear</span><strong>@Totals.Clear</strong></div>
+    </div>
+
+    <div class="screening-charts">
+        <div class="screening-chart">
+            <h4 class="h6 mb-0">Review progress</h4>
+            <div class="screening-progress" role="img"
+                 aria-label="@($"{Totals.Clear} clear, {Totals.NotMatch} not a match, {Totals.Match} match, {Totals.Review} to review")">
+                <span class="is-clear" style="width: @(ScreeningCharts.Percent(Totals.Clear, Totals.Rows))%"></span>
+                <span class="is-not" style="width: @(ScreeningCharts.Percent(Totals.NotMatch, Totals.Rows))%"></span>
+                <span class="is-match" style="width: @(ScreeningCharts.Percent(Totals.Match, Totals.Rows))%"></span>
+                <span class="is-review" style="width: @(ScreeningCharts.Percent(Totals.Review, Totals.Rows))%"></span>
+            </div>
+            <div class="screening-keys small">
+                <span><i class="screening-key is-clear"></i>Clear @Totals.Clear</span>
+                <span><i class="screening-key is-not"></i>Not a match @Totals.NotMatch</span>
+                <span><i class="screening-key is-match"></i>Match @Totals.Match</span>
+                <span><i class="screening-key is-review"></i>To review @Totals.Review</span>
+            </div>
+        </div>
+
+        <div class="screening-chart">
+            <h4 class="h6 mb-0">Possible matches by kind</h4>
+            <ul class="screening-kinds" role="list">
+                @foreach (var kind in Kinds)
+                {
+                    var on = Kind == kind.Kind;
+                    <li>
+                        <button type="button" class="screening-kind-bar @(on ? "is-on" : "")" aria-pressed="@(on ? "true" : "false")"
+                                disabled="@(kind.Count == 0)" title="@(on ? "Show every kind" : $"Show only rows with {ScreeningKinds.Label(kind.Kind).ToLowerInvariant()} matches")"
+                                @onclick="() => OnKind.InvokeAsync(on ? null : kind.Kind)">
+                            <span class="screening-kind-label">@ScreeningKinds.Label(kind.Kind)</span>
+                            <span class="screening-kind-track"><span class="is-@kind.Kind" style="width: @(Math.Max(kind.Share * 100, kind.Count > 0 ? 3 : 0).ToString("0.#", CultureInfo.InvariantCulture))%"></span></span>
+                            <span class="screening-kind-count">@kind.Count</span>
+                        </button>
+                    </li>
+                }
+            </ul>
+        </div>
+    </div>
+
+    <div class="screening-chart">
+        <h4 class="h6 mb-0">Your screenings over time</h4>
+        <svg class="screening-weeks" viewBox="0 0 @ChartWidth 150" role="img"
+             aria-label="@($"Names screened per week over the last {ScreeningCharts.Weeks} weeks: {string.Join(", ", Weeks.Select(w => $"{w.Start:dd-MM-yy} {w.Names}"))}")">
+            <line x1="10" y1="125" x2="@(ChartWidth - 10)" y2="125" class="screening-axis" />
+            <polyline class="screening-line" points="@Points" />
+            @foreach (var (week, i) in Weeks.Select((w, i) => (w, i)))
+            {
+                if (week.Matches > 0)
+                {
+                    <circle class="screening-dot" cx="@X(i)" cy="@Y(week.Names)" r="6"><title>@week.Start.ToString("dd-MM-yy"): @week.Names names, @week.Matches @(week.Matches == 1 ? "match" : "matches")</title></circle>
+                }
+            }
+            @Labels
+        </svg>
+        <p class="small text-secondary mb-0">Names screened per week (line) and weeks with a confirmed match (red dots), weeks starting Monday.</p>
+    </div>
+</section>
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyCollection<ScreeningRowView> Rows { get; set; } = [];
+    [Parameter, EditorRequired] public IReadOnlyCollection<ScreeningBatchView> Batches { get; set; } = [];
+    [Parameter] public string? Kind { get; set; }
+    [Parameter] public EventCallback<string?> OnKind { get; set; }
+
+    private const int ChartWidth = 1100;
+    private ScreeningTotals Totals => ScreeningCharts.Totals(Rows);
+    private IReadOnlyList<KindCount> Kinds => ScreeningCharts.Kinds(Rows);
+    private IReadOnlyList<ScreeningWeek> Weeks => ScreeningCharts.Weekly(Batches, DateTimeOffset.UtcNow);
+    private int Max => Math.Max(1, Weeks.Max(w => w.Names));
+
+    private string X(int i) => (20 + i * (ChartWidth - 40.0) / (ScreeningCharts.Weeks - 1)).ToString("0.#", CultureInfo.InvariantCulture);
+    private string Y(int names) => (120 - names * 100.0 / Max).ToString("0.#", CultureInfo.InvariantCulture);
+    private string Points => string.Join(' ', Weeks.Select((w, i) => $"{X(i)},{Y(w.Names)}"));
+
+    // Razor reserves <text>, so the axis dates are written as encoded SVG markup: every third week.
+    private MarkupString Labels => new(string.Concat(Weeks.Select((w, i) => (w, i)).Where(x => x.i % 3 == 0 || x.i == Weeks.Count - 1)
+        .Select(x => $"<text x=\"{X(x.i)}\" y=\"145\" text-anchor=\"middle\">{Day(x.w)}</text>")));
+
+    private static string Day(ScreeningWeek week) => week.Start.ToString("dd-MM-yy", CultureInfo.InvariantCulture);
+}

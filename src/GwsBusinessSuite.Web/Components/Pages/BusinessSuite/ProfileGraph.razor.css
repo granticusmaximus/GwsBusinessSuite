@@ -1,0 +1,88 @@
+/* A profile's connection graph (people search unit E). Tokens only; the drawing scales to its
+   column, so it reads the same on a phone, the PWA and the Mac app. Its panel and chips match the
+   profile's own sections (PersonProfilePanel) and the People tab's chips (ThreatPeoplePanel). */
+.profile-graph {
+    display: flex;
+    flex-direction: column;
+    gap: var(--gws-step-2);
+    padding: var(--gws-step-3);
+    border-radius: var(--gws-radius-md);
+    background: var(--gws-panel-bg-2);
+    border: 1px solid var(--gws-panel-border);
+    min-width: 0;
+}
+
+.people-chip {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    border-radius: var(--gws-radius-pill);
+    padding: var(--gws-step-1) var(--gws-step-3);
+    background: var(--gws-panel-bg-2);
+    border: 1px solid var(--gws-panel-border);
+    color: var(--gws-text-strong);
+    font-size: var(--gws-type-xs);
+}
+
+.people-chip.is-on { border-color: var(--gws-sidebar-accent); background: var(--gws-neu-well); font-weight: 600; }
+
+.profile-graph-head,
+.profile-graph-controls,
+.profile-graph-legend {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--gws-step-2);
+}
+
+.profile-graph-head { justify-content: space-between; }
+
+.profile-graph-asof {
+    display: flex;
+    align-items: center;
+    gap: var(--gws-step-1);
+}
+
+.profile-graph-asof .form-control { width: auto; }
+
+.profile-graph-svg {
+    width: 100%;
+    height: auto;
+    max-height: 32rem;
+    background: var(--gws-neu-well);
+    border-radius: var(--gws-radius-md);
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+}
+
+.profile-graph-svg ::deep .profile-graph-edge { stroke: var(--gws-panel-border); stroke-width: 2; }
+.profile-graph-svg ::deep .profile-graph-edge.is-stale { stroke-dasharray: 2 4; opacity: 0.6; }
+.profile-graph-svg ::deep .profile-graph-edge.is-same { stroke: var(--gws-sidebar-accent); stroke-dasharray: 6 5; }
+
+.profile-graph-svg ::deep .profile-graph-node { cursor: grab; }
+.profile-graph-svg ::deep .profile-graph-node circle,
+.profile-graph-svg ::deep .profile-graph-node rect { fill: var(--gws-panel-bg-2); stroke: var(--gws-text-soft); stroke-width: 2; }
+.profile-graph-svg ::deep .profile-graph-node.is-person circle { stroke: var(--gws-sidebar-accent); }
+.profile-graph-svg ::deep .profile-graph-node.is-seed circle { stroke-width: 4; }
+.profile-graph-svg ::deep .profile-graph-node.is-list rect { stroke: var(--gws-status-danger-text); }
+.profile-graph-svg ::deep .profile-graph-node text { fill: var(--gws-text-strong); font-size: var(--gws-type-sm); }
+
+.profile-graph-key,
+.profile-graph-line {
+    display: inline-block;
+    margin-inline-end: var(--gws-step-1);
+    vertical-align: middle;
+}
+
+.profile-graph-key { width: 0.8rem; height: 0.8rem; border: 2px solid var(--gws-text-soft); border-radius: 3px; }
+.profile-graph-key.is-person { border-radius: 50%; border-color: var(--gws-sidebar-accent); }
+.profile-graph-key.is-list { border-color: var(--gws-status-danger-text); }
+.profile-graph-line.is-same { width: 1.4rem; border-top: 2px dashed var(--gws-sidebar-accent); }
+
+.profile-graph-list {
+    margin: var(--gws-step-1) 0 0;
+    padding-inline-start: 1.1rem;
+    overflow-wrap: anywhere;
+}

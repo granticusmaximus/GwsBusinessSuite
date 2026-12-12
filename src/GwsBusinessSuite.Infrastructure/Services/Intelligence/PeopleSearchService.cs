@@ -799,9 +799,21 @@ public sealed partial class PeopleSearchService(
         }
     }
 
+    // One slow outside source must not hold the whole search: past this it counts as not answering
+    // (its download carries on and is cached for the next search).
+    internal TimeSpan SourceBudget { get; set; } = TimeSpan.FromSeconds(45);
+
+    internal static Found TookTooLong(string source) =>
+        new(source, null, string.Empty, [], $"{source} took too long to answer just now.");
+
     private async Task<Found> Safe(string source, Func<Task<Found>> run)
     {
-        try { return await run(); }
+        try { return await run().WaitAsync(SourceBudget); }
+        catch (TimeoutException)
+        {
+            logger.LogInformation("People search: {Source} took longer than {Seconds} s", source, SourceBudget.TotalSeconds);
+            return TookTooLong(source);
+        }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException or InvalidOperationException)
         {
             logger.LogInformation(ex, "People search: {Source} failed", source);

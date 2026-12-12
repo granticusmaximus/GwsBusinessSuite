@@ -71,6 +71,8 @@
 
     @if (Current is { } current)
     {
+        <ScreeningDashboard Rows="@_rows" Batches="@_batches" Kind="@_kind" OnKind="k => _kind = k" />
+
         <section class="screening-card" aria-labelledby="screening-queue">
             <div class="screening-head">
                 <h3 class="h6 mb-0" id="screening-queue">@current.FileName</h3>
@@ -103,6 +105,11 @@
             }
             <p class="small text-secondary mb-0">A possible match is a reason to look, never proof: names are shared. News is matched by name only.</p>
 
+            @if (_kind is { } kind)
+            {
+                <p class="small mb-0" role="status">Showing rows with @ScreeningKinds.Label(kind).ToLowerInvariant() matches.
+                    <button type="button" class="btn btn-link btn-sm p-0" @onclick="() => _kind = null">Show every kind</button></p>
+            }
             @if (Shown.Count == 0)
             {
                 <p class="small mb-0" role="status">Nothing here.</p>
@@ -182,7 +189,9 @@
 
     private bool CanScreen => !_running && _csv is not null && _purpose.Trim().Length >= PeopleSearchRequest.MinimumPurposeLength;
     private ScreeningBatchView? Current => _batches.FirstOrDefault(b => b.Id == _batchId);
-    private List<ScreeningRowView> Shown => _filter == "all" ? _rows : _rows.Where(r => r.Status == _filter).ToList();
+    private string? _kind;
+    private List<ScreeningRowView> Shown => (_filter == "all" ? _rows : _rows.Where(r => r.Status == _filter))
+        .Where(r => _kind is null || r.Hits.Any(h => h.Kind == _kind)).ToList();
     private int Count(string key) => key == "all" ? _rows.Count : _rows.Count(r => r.Status == key);
     private string NoteFor(ScreeningRowView row) => _notes.TryGetValue(row.Id, out var note) ? note : row.Note ?? string.Empty;
 
@@ -211,6 +220,7 @@
     private async Task OpenAsync(Guid batchId)
     {
         _batchId = batchId;
+        _kind = null;
         _confirmDelete = false;
         _notes.Clear();
         _rows = (await Screenings.RowsAsync(await CurrentUserAccessor.GetCurrentUsernameAsync(), batchId)).ToList();

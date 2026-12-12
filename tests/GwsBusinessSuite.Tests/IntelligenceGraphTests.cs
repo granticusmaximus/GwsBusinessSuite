@@ -236,6 +236,26 @@ public sealed class IntelligenceGraphTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task PeopleSearch_ShouldNotWaitOnASourceThatNeverAnswers()
+    {
+        var factory = await FactoryAsync();
+        var http = new HttpClient(new Routes(new() { ["wbsearchentities"] = """{"search":[]}""" }));
+        var search = new PeopleSearchService(http, new IntelGraphService(factory, _time), new SilentSanctions(), new NoOrganisations(),
+            new NoUsernames(), factory, new MemoryCache(new MemoryCacheOptions()),
+            Options.Create(new SecEdgarOptions { ContactEmail = "ops@example.org" }), _time, NullLogger<PeopleSearchService>.Instance)
+        {
+            SourceBudget = TimeSpan.FromMilliseconds(200)
+        };
+
+        var result = await search.SearchAsync(new PeopleSearchRequest("Timothy Cook", "Checking a board member for a report"), "grant")
+            .WaitAsync(TimeSpan.FromSeconds(30));
+
+        result.Sources.Should().Contain(s => s.Name == "Sanctions lists" && s.Note == "Sanctions lists took too long to answer just now.");
+        (await search.ScreenAsync(new ScreeningRowInput(1, "Timothy Cook", null, null)).WaitAsync(TimeSpan.FromSeconds(30)))
+            .Unavailable.Should().Contain("Sanctions lists");
+    }
+
+    [Fact]
     public void PeopleSearchPage_ShouldStayAdminOnly()
     {
         var page = File.ReadAllText(Path.GetFullPath(Path.Combine(AppContext.BaseDirectory,
@@ -275,6 +295,18 @@ public sealed class IntelligenceGraphTests : IAsyncDisposable
             var body = answers.FirstOrDefault(a => url.Contains(a.Key, StringComparison.Ordinal)).Value;
             return Task.FromResult(new HttpResponseMessage(body is null ? HttpStatusCode.NotFound : HttpStatusCode.OK) { Content = new StringContent(body ?? string.Empty) });
         }
+    }
+
+    // Answers nothing, ever: the search has to give up on it by itself.
+    private sealed class SilentSanctions : ISanctionsService
+    {
+        private readonly NoSanctions _rest = new();
+        public Task<IReadOnlyList<SanctionsMatch>> SearchAsync(string name, CancellationToken cancellationToken = default) =>
+            new TaskCompletionSource<IReadOnlyList<SanctionsMatch>>().Task;
+        public Task<IReadOnlyList<SanctionsMatch>> FindAddressAsync(string address, CancellationToken cancellationToken = default) => _rest.FindAddressAsync(address, cancellationToken);
+        public Task<IReadOnlyDictionary<string, SanctionsMatch>> ListedVesselsAsync(CancellationToken cancellationToken = default) => _rest.ListedVesselsAsync(cancellationToken);
+        public Task<IReadOnlyDictionary<long, SanctionsMatch>> ListedVesselImosAsync(CancellationToken cancellationToken = default) => _rest.ListedVesselImosAsync(cancellationToken);
+        public Task<IReadOnlyDictionary<string, SanctionsMatch>> ListedAircraftAsync(CancellationToken cancellationToken = default) => _rest.ListedAircraftAsync(cancellationToken);
     }
 
     private sealed class NoSanctions : ISanctionsService

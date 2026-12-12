@@ -1,0 +1,131 @@
+/* The screening dashboard (people search unit E). Tokens only; tiles and charts wrap to one
+   column on a phone. */
+.screening-dashboard {
+    display: flex;
+    flex-direction: column;
+    gap: var(--gws-step-3);
+    padding: var(--gws-step-4);
+    border-radius: var(--gws-radius-md);
+    background: var(--gws-panel-bg-2);
+    border: 1px solid var(--gws-panel-border);
+    min-width: 0;
+}
+
+.screening-tiles {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: var(--gws-step-3);
+}
+
+.screening-tile {
+    display: flex;
+    flex-direction: column;
+    gap: var(--gws-step-1);
+    padding: var(--gws-step-3);
+    border-radius: var(--gws-radius-md);
+    border: 1px solid var(--gws-panel-border);
+    min-width: 0;
+}
+
+.screening-tile strong { font-size: var(--gws-type-xl); line-height: 1.1; }
+.screening-tile.is-review strong { color: var(--gws-status-warning-text); }
+.screening-tile.is-match strong { color: var(--gws-status-danger-text); }
+.screening-tile.is-clear strong { color: var(--gws-status-success-text); }
+
+.screening-charts {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--gws-step-3);
+}
+
+.screening-chart {
+    display: flex;
+    flex-direction: column;
+    gap: var(--gws-step-2);
+    min-width: 0;
+}
+
+.screening-progress {
+    display: flex;
+    height: 1.4rem;
+    border-radius: var(--gws-radius-md);
+    overflow: hidden;
+    background: var(--gws-neu-well);
+}
+
+.screening-progress span,
+.screening-kind-track span { display: block; height: 100%; }
+
+.is-clear.screening-key, .screening-progress .is-clear { background: var(--gws-status-success-text); }
+.is-not.screening-key, .screening-progress .is-not { background: var(--gws-text-soft); }
+.is-match.screening-key, .screening-progress .is-match { background: var(--gws-status-danger-text); }
+.is-review.screening-key, .screening-progress .is-review { background: var(--gws-status-warning-text); }
+
+.screening-keys {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--gws-step-1) var(--gws-step-3);
+    color: var(--gws-text-soft);
+}
+
+.screening-key {
+    display: inline-block;
+    width: 0.7rem;
+    height: 0.7rem;
+    border-radius: 2px;
+    margin-inline-end: var(--gws-step-1);
+}
+
+.screening-kinds {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: var(--gws-step-1);
+}
+
+.screening-kind-bar {
+    display: grid;
+    grid-template-columns: 7rem minmax(0, 1fr) 2.5rem;
+    align-items: center;
+    gap: var(--gws-step-2);
+    width: 100%;
+    min-height: 2.25rem;
+    padding: 0 var(--gws-step-2);
+    border: 1px solid transparent;
+    border-radius: var(--gws-radius-md);
+    background: transparent;
+    color: inherit;
+    text-align: start;
+    font-size: var(--gws-type-sm);
+}
+
+.screening-kind-bar.is-on { border-color: var(--gws-sidebar-accent); }
+.screening-kind-bar:disabled { opacity: 0.6; }
+
+.screening-kind-track {
+    height: 0.85rem;
+    border-radius: 4px;
+    background: var(--gws-neu-well);
+    overflow: hidden;
+}
+
+.screening-kind-track .is-sanctions,
+.screening-kind-track .is-wanted { background: var(--gws-status-danger-text); }
+.screening-kind-track .is-official { background: var(--gws-sidebar-accent); }
+.screening-kind-track .is-news { background: var(--gws-status-warning-text); }
+
+.screening-kind-count { text-align: end; }
+
+.screening-weeks { width: 100%; height: auto; }
+.screening-weeks ::deep text { fill: var(--gws-text-soft); font-size: var(--gws-type-sm); }
+.screening-axis { stroke: var(--gws-panel-border); }
+.screening-line { fill: none; stroke: var(--gws-sidebar-accent); stroke-width: 3; }
+.screening-dot { fill: var(--gws-status-danger-text); }
+
+@container gws-main (max-width: 640px) {
+    .screening-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .screening-charts { grid-template-columns: minmax(0, 1fr); }
+    .screening-dashboard { padding: var(--gws-step-3); }
+}
