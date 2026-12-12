@@ -18,7 +18,7 @@
         {
             <span class="intel-proof-result @(check.Intact ? "is-intact" : "is-broken")" role="status">
                 @(check.Intact
-                    ? $"Intact: {check.Entries} entries" + (check.LastHash is { } last ? $", last hash {last[..12]}" : string.Empty)
+                    ? $"Intact: {check.Entries} entries" + (check.Deleted > 0 ? $", {check.Deleted} deleted" : string.Empty) + (check.LastHash is { } last ? $", last hash {last[..12]}" : string.Empty)
                     : $"Broken at entry {check.BrokenAt}: {check.Problem}")
             </span>
         }
@@ -36,12 +36,30 @@
         <ul class="intel-proof-list">
             @foreach (var entry in _entries)
             {
-                <li>
+                <li class="@(entry.Kind == IntelLedgerKinds.Deletion ? "is-receipt" : null)">
                     <span class="intel-proof-kind">#@entry.Seq @entry.Kind</span>
                     <span>@entry.Summary</span>
                     <span class="intel-proof-meta" title="Hash @entry.Hash, previous @entry.PreviousHash, payload @entry.PayloadSha256">
                         @entry.At.ToLocalTime().ToString("dd-MM-yy HH:mm") · @entry.Hash[..12]
                     </span>
+                    @if (entry.Kind != IntelLedgerKinds.Deletion)
+                    {
+                        @if (_confirmDelete == entry.Seq)
+                        {
+                            <span class="intel-proof-confirm" role="group" aria-label="@($"Delete entry {entry.Seq}?")">
+                                <span>Delete?</span>
+                                <button type="button" class="btn btn-sm btn-danger" disabled="@_busy" @onclick="() => DeleteAsync(entry.Seq)">Delete</button>
+                                <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => _confirmDelete = null">Keep</button>
+                            </span>
+                        }
+                        else
+                        {
+                            <button type="button" class="btn btn-sm btn-link intel-proof-delete" title="Delete this entry"
+                                    aria-label="@($"Delete entry {entry.Seq}")" @onclick="() => _confirmDelete = entry.Seq">
+                                <i class="bi bi-trash" aria-hidden="true"></i>
+                            </button>
+                        }
+                    }
                 </li>
             }
         </ul>
@@ -57,6 +75,7 @@
     private IntelLedgerVerification? _check;
     private bool _busy;
     private int _shown = 50;
+    private long? _confirmDelete;
     private string _owner = string.Empty;
 
     protected override async Task OnInitializedAsync()
@@ -69,6 +88,20 @@
     {
         _shown += 100;
         _entries = await Ledger.ListAsync(_owner, _shown);
+    }
+
+    // The entry goes for good; the chain keeps a receipt (number, kind, hash) so it still verifies.
+    private async Task DeleteAsync(long seq)
+    {
+        _busy = true;
+        try
+        {
+            await Ledger.DeleteAsync(_owner, seq);
+            _confirmDelete = null;
+            _check = null;
+            _entries = await Ledger.ListAsync(_owner, _shown);
+        }
+        finally { _busy = false; }
     }
 
     private async Task VerifyAsync()

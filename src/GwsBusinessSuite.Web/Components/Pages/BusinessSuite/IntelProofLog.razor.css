@@ -44,3 +44,22 @@
 }
 
 .intel-proof-kind { min-width: 8rem; }
+
+/* Deleting one entry (12-12-26): a quiet trash button at the row's end, confirmed in place. */
+.intel-proof-list li { align-items: center; }
+.intel-proof-delete {
+    margin-left: auto;
+    padding: 0 var(--gws-step-1);
+    color: var(--gws-text-soft);
+    line-height: 1;
+}
+.intel-proof-delete:hover,
+.intel-proof-delete:focus-visible { color: var(--gws-status-danger-text); }
+.intel-proof-confirm {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--gws-step-1);
+    margin-left: auto;
+    font-size: var(--gws-type-xs);
+}
+.intel-proof-list li.is-receipt { color: var(--gws-text-soft); font-style: italic; }

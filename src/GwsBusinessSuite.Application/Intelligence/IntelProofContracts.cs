@@ -17,6 +17,11 @@ public interface IIntelLedger
     Task<IntelLedgerVerification> VerifyAsync(string owner, CancellationToken cancellationToken = default);
     // The whole chain as JSON, oldest first, with what anyone needs to check it again.
     Task<string> ExportAsync(string owner, CancellationToken cancellationToken = default);
+    // Removes one entry for good (12-12-26, Grant: individual entries must be deletable). The chain
+    // gets a receipt in its place, naming only the entry's number, kind and hash, so it still
+    // verifies and a removal any other way still shows. Receipts themselves can't be deleted.
+    // False when there's no such entry of the owner's, or it's a receipt.
+    Task<bool> DeleteAsync(string owner, long seq, CancellationToken cancellationToken = default);
 }
 
 public static class IntelLedgerKinds
@@ -34,13 +39,15 @@ public static class IntelLedgerKinds
     public const string Evidence = "evidence";
     public const string Retention = "retention";
     public const string Export = "export";
+    public const string Deletion = "deletion";
 }
 
 public sealed record IntelLedgerEntryView(long Seq, string Kind, string Summary, string? SubjectRef, string PayloadSha256,
     string PreviousHash, string Hash, DateTimeOffset At);
 
 // BrokenAt = the first entry whose hash doesn't follow (null when intact).
-public sealed record IntelLedgerVerification(bool Intact, int Entries, long? BrokenAt, string? Problem, string? LastHash);
+// Deleted = entries removed with a receipt (DeleteAsync), which the chain accounts for.
+public sealed record IntelLedgerVerification(bool Intact, int Entries, long? BrokenAt, string? Problem, string? LastHash, int Deleted = 0);
 
 public static class IntelLedgerChain
 {
@@ -57,13 +64,33 @@ public static class IntelLedgerChain
 
     public static string Sha256(string content) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(content)));
 
-    // Entries oldest first. Checks numbering, links and every hash.
+    // A deletion receipt's SubjectRef: "deleted:<seq>:<the deleted entry's hash>".
+    public static string DeletionRef(long seq, string hash) => $"deleted:{seq.ToString(CultureInfo.InvariantCulture)}:{hash}";
+
+    private static readonly Regex DeletionRefPattern = new(@"^deleted:(\d+):([0-9a-f]{64})$", RegexOptions.CultureInvariant);
+
+    // Entries oldest first. Checks numbering, links and every hash. A missing entry is accepted only
+    // where a later receipt names it: its recorded hash then stands in for it in the chain.
     public static IntelLedgerVerification Verify(string owner, IReadOnlyList<IntelLedgerEntryView> entries)
     {
+        var deleted = new Dictionary<long, string>();
+        foreach (var receipt in entries.Where(e => e.Kind == IntelLedgerKinds.Deletion && e.SubjectRef is not null))
+        {
+            var match = DeletionRefPattern.Match(receipt.SubjectRef!);
+            if (match.Success && long.TryParse(match.Groups[1].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var gone) && gone < receipt.Seq)
+                deleted.TryAdd(gone, match.Groups[2].Value);
+        }
         var previous = Genesis;
         long expected = 1;
+        var skipped = 0;
         foreach (var entry in entries)
         {
+            while (entry.Seq > expected && deleted.TryGetValue(expected, out var goneHash))
+            {
+                previous = goneHash;
+                expected++;
+                skipped++;
+            }
             if (entry.Seq != expected)
                 return new(false, entries.Count, entry.Seq, $"Entry {expected} is missing (found {entry.Seq} next).", null);
             if (!string.Equals(entry.PreviousHash, previous, StringComparison.Ordinal))
@@ -74,7 +101,7 @@ public static class IntelLedgerChain
             previous = entry.Hash;
             expected++;
         }
-        return new(true, entries.Count, null, null, entries.Count == 0 ? null : previous);
+        return new(true, entries.Count, null, null, entries.Count == 0 ? null : previous, skipped);
     }
 }
 

@@ -44,6 +44,43 @@ public sealed class IntelligenceProofTests : IAsyncDisposable
         (await ledger.AppendAsync("someone-else", IntelLedgerKinds.Search, "theirs", "x")).Seq.Should().Be(1, "each person has their own chain");
     }
 
+    // 12-12-26 (Grant): individual entries can be deleted. The entry goes; a receipt keeps the chain whole.
+    [Fact]
+    public async Task Ledger_ShouldDeleteAnEntry_LeaveAReceipt_AndStillVerify()
+    {
+        var ledger = await LedgerAsync();
+        for (var i = 1; i <= 4; i++) await ledger.AppendAsync(Grant, IntelLedgerKinds.Search, $"People search {i}", $"payload {i}");
+        var second = (await ledger.ListAsync(Grant)).Single(e => e.Seq == 2);
+
+        (await ledger.DeleteAsync(Grant, 2)).Should().BeTrue();
+
+        var entries = await ledger.ListAsync(Grant);
+        entries.Should().NotContain(e => e.Summary == "People search 2");
+        var receipt = entries.First();
+        (receipt.Seq, receipt.Kind, receipt.Summary).Should().Be((5L, IntelLedgerKinds.Deletion, "Deleted entry #2 (search)"));
+        receipt.SubjectRef.Should().Be(IntelLedgerChain.DeletionRef(2, second.Hash));
+        var check = await ledger.VerifyAsync(Grant);
+        (check.Intact, check.Entries, check.Deleted).Should().Be((true, 4, 1));
+
+        // The newest entry too, and then entries carry on numbering after the receipts.
+        (await ledger.DeleteAsync(Grant, 5)).Should().BeFalse("a receipt can't be deleted");
+        (await ledger.DeleteAsync(Grant, 4)).Should().BeTrue();
+        (await ledger.DeleteAsync(Grant, 4)).Should().BeFalse("it's already gone");
+        (await ledger.DeleteAsync("someone-else", 1)).Should().BeFalse("only the owner's own entries");
+        (await ledger.AppendAsync(Grant, IntelLedgerKinds.Read, "Read after", "x")).Seq.Should().Be(7);
+        (await ledger.VerifyAsync(Grant)).Should().Match<IntelLedgerVerification>(c => c.Intact && c.Deleted == 2 && c.Entries == 5);
+        JsonDocument.Parse(await ledger.ExportAsync(Grant)).RootElement.GetProperty("deleted").GetInt32().Should().Be(2);
+
+        // A row removed any other way, with no receipt, still breaks the chain.
+        await using (var db = new Factory(_connection).CreateDbContext())
+        {
+            db.IntelLedgerEntries.Remove(await db.IntelLedgerEntries.SingleAsync(e => e.CreatedBy == Grant && e.Seq == 3));
+            await db.SaveChangesAsync();
+        }
+        var broken = await ledger.VerifyAsync(Grant);
+        (broken.Intact, broken.BrokenAt).Should().Be((false, 5L));
+    }
+
     [Fact]
     public async Task Ledger_ShouldShowAChangedEntry_AndAMissingOne()
     {
