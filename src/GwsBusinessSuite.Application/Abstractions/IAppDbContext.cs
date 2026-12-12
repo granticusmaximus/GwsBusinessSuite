@@ -127,6 +127,7 @@ public interface IAppDbContext : IAsyncDisposable
     DbSet<SentinelWorkspaceMember> SentinelWorkspaceMembers { get; }
     DbSet<SentinelWorkspace> SentinelWorkspaces { get; }
     DbSet<SentinelAccessRequest> SentinelAccessRequests { get; }
+    DbSet<SentinelAccessLogEntry> SentinelAccessLog { get; }
     DbSet<SentinelWorkspaceMembership> SentinelWorkspaceMemberships { get; }
     DbSet<SentinelResourcePermission> SentinelResourcePermissions { get; }
     DbSet<SentinelPublicShare> SentinelPublicShares { get; }

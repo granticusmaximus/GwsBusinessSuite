@@ -194,9 +194,17 @@ public interface IAutomationTemplateService
 
 public interface IAutomationCredentialService
 {
+    // Every credential, for the app's own use only. People see ListOwnedAsync: a credential is its
+    // owner's alone (Grant, 12-12-26), and only that owner's workflows can use it.
     Task<IReadOnlyList<AutomationCredentialSummary>> ListAsync(CancellationToken cancellationToken = default);
-    Task<Guid> SaveAsync(Guid? id, string name, string typeKey, string credentialJson, string description = "", CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<AutomationCredentialSummary>> ListOwnedAsync(string username, CancellationToken cancellationToken = default);
+    Task<bool> IsOwnedByAsync(Guid credentialId, string? username, CancellationToken cancellationToken = default);
+    // owner: the person saving. A new credential is theirs; changing one needs them to own it.
+    Task<Guid> SaveAsync(Guid? id, string name, string typeKey, string credentialJson, string description = "", CancellationToken cancellationToken = default, string? owner = null);
     Task<string?> GetDecryptedDataAsync(Guid credentialId, CancellationToken cancellationToken = default);
+    // For a workflow run: the secret, only when the credential belongs to the workflow's owner.
+    // Throws UnauthorizedAccessException otherwise; null when the credential no longer exists.
+    Task<string?> GetDecryptedDataForOwnerAsync(Guid credentialId, string? workflowOwner, CancellationToken cancellationToken = default);
 
     // Rotates an oauth2-type credential's access/refresh tokens against its own stored
     // tokenEndpoint, mirroring NotionOAuthService.RefreshAsync's pattern generically for any

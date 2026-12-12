@@ -19,6 +19,58 @@ public sealed class AutomationCredentialService(
 {
     public const string OAuth2TypeKey = "oauth2";
 
+    // Grant (12-12-26): "If the owner has not granted access, another user cannot access that data."
+    // A credential belongs to the person who saved or connected it, and only that person's own
+    // workflows can use it. One saved before owners were kept ("user", or another app name)
+    // belongs to the longest-standing Admin, the same fallback Sentinel uses for app-made pages.
+    public const string NoOwnerMessage = "This step uses a credential that belongs to someone else. The workflow's owner can pick one of their own in the editor.";
+
+    public async Task<IReadOnlyList<AutomationCredentialSummary>> ListOwnedAsync(string username, CancellationToken cancellationToken = default)
+    {
+        var owners = await OwnerResolverAsync(cancellationToken);
+        var rows = await db.AutomationCredentials.AsNoTracking()
+            .OrderBy(item => item.Name)
+            .Select(item => new { item.Id, item.Name, item.TypeKey, item.Description, item.LastUsedAt, Updated = item.UpdatedAt ?? item.CreatedAt, item.CreatedBy })
+            .ToListAsync(cancellationToken);
+        return rows.Where(item => SameUser(owners(item.CreatedBy), username))
+            .Select(item => new AutomationCredentialSummary(item.Id, item.Name, item.TypeKey, item.Description, item.LastUsedAt, item.Updated))
+            .ToList();
+    }
+
+    public async Task<bool> IsOwnedByAsync(Guid credentialId, string? username, CancellationToken cancellationToken = default)
+    {
+        var createdBy = await db.AutomationCredentials.AsNoTracking().Where(item => item.Id == credentialId).Select(item => item.CreatedBy).FirstOrDefaultAsync(cancellationToken);
+        if (createdBy is null) return false;
+        return SameUser((await OwnerResolverAsync(cancellationToken))(createdBy), username);
+    }
+
+    public async Task<string?> GetDecryptedDataForOwnerAsync(Guid credentialId, string? workflowOwner, CancellationToken cancellationToken = default)
+    {
+        if (!await db.AutomationCredentials.AsNoTracking().AnyAsync(item => item.Id == credentialId, cancellationToken)) return null;
+        if (!await IsOwnedByAsync(credentialId, await OwnerOfAsync(workflowOwner, cancellationToken), cancellationToken))
+            throw new UnauthorizedAccessException(NoOwnerMessage);
+        return await GetDecryptedDataAsync(credentialId, cancellationToken);
+    }
+
+    // The person a workflow's CreatedBy stands for (an app-made workflow: the longest-standing Admin).
+    private async Task<string?> OwnerOfAsync(string? createdBy, CancellationToken cancellationToken) =>
+        (await OwnerResolverAsync(cancellationToken))(createdBy ?? string.Empty);
+
+    private async Task<Func<string, string?>> OwnerResolverAsync(CancellationToken cancellationToken)
+    {
+        var users = await db.AppUsers.AsNoTracking().Select(item => new { item.Username, item.Role, item.CreatedAt }).ToListAsync(cancellationToken);
+        var canonical = users.GroupBy(item => item.Username, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(group => group.Key, group => group.First().Username, StringComparer.OrdinalIgnoreCase);
+        // SQLite can't order DateTimeOffset: sorted here, in memory.
+        var fallback = users.Where(item => item.Role == AppRoles.Admin).OrderBy(item => item.CreatedAt).ThenBy(item => item.Username).FirstOrDefault()?.Username;
+        return createdBy => canonical.TryGetValue(createdBy, out var owner) ? owner : fallback;
+    }
+
+    private static bool SameUser(string? a, string? b) =>
+        a is not null && b is not null && string.Equals(a.Trim(), b.Trim(), StringComparison.OrdinalIgnoreCase);
+
+    // Every credential, for the app's own use (the server's mail account, the token refresh sweep).
+    // Never show this list to a person: they get ListOwnedAsync.
     public async Task<IReadOnlyList<AutomationCredentialSummary>> ListAsync(CancellationToken cancellationToken = default) =>
         await db.AutomationCredentials.AsNoTracking()
             .OrderBy(item => item.Name)
@@ -32,7 +84,8 @@ public sealed class AutomationCredentialService(
         string typeKey,
         string credentialJson,
         string description = "",
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        string? owner = null)
     {
         if (string.IsNullOrWhiteSpace(name)) throw new ArgumentException("Credential name is required.", nameof(name));
         if (string.IsNullOrWhiteSpace(typeKey)) throw new ArgumentException("Credential type is required.", nameof(typeKey));
@@ -44,10 +97,12 @@ public sealed class AutomationCredentialService(
         {
             credential = await db.AutomationCredentials.FirstOrDefaultAsync(item => item.Id == id.Value, cancellationToken)
                 ?? throw new KeyNotFoundException("Credential was not found.");
+            if (owner is not null && !await IsOwnedByAsync(credential.Id, owner, cancellationToken))
+                throw new UnauthorizedAccessException("Only the person who saved this credential can change it.");
         }
         else
         {
-            credential = new AutomationCredential { Name = name.Trim(), TypeKey = typeKey.Trim(), CreatedBy = "user" };
+            credential = new AutomationCredential { Name = name.Trim(), TypeKey = typeKey.Trim(), CreatedBy = owner?.Trim() is { Length: > 0 } me ? me : "user" };
             db.AutomationCredentials.Add(credential);
         }
 
@@ -56,7 +111,7 @@ public sealed class AutomationCredentialService(
         credential.ProtectedData = secretProtector.Protect(credentialJson);
         credential.Description = description?.Trim() ?? string.Empty;
         credential.UpdatedAt = timeProvider.GetUtcNow();
-        credential.UpdatedBy = "user";
+        credential.UpdatedBy = owner ?? "user";
         await db.SaveChangesAsync(cancellationToken);
         return credential.Id;
     }

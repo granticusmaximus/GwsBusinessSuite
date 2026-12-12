@@ -11,7 +11,8 @@ public sealed class SentinelWorkspaceService(
     IAppDbContext dbContext,
     TimeProvider timeProvider,
     ISentinelAccessService? accessService = null,
-    IHybridSearchService? hybridSearchService = null) : ISentinelWorkspaceService
+    IHybridSearchService? hybridSearchService = null,
+    ISentinelAccessLog? accessLog = null) : ISentinelWorkspaceService
 {
     // Every call here loads full row content (BlocksJson/PropertyValuesJson blobs, not just
     // a title) into memory, and search re-runs this on every keystroke of live search. These
@@ -24,11 +25,26 @@ public sealed class SentinelWorkspaceService(
 
     // "#client" in the query (Sentinel item 21) limits results to pages tagged client (or a tag
     // under it); a query of only tags lists those pages.
+    // Every search (Quick Find, the Developer API, SentinelGPT's search tool) shows titles and
+    // snippets, so someone else's page in the results goes in its owner's log (12-12-26).
     public async Task<IReadOnlyList<SentinelSearchResult>> SearchAsync(
         string query,
         string username,
         int maxResults = 25,
         CancellationToken cancellationToken = default)
+    {
+        var results = await SearchVisibleAsync(query, username, maxResults, cancellationToken);
+        if (accessLog is not null && results.Count > 0)
+            await accessLog.RecordAsync(username, results.Select(result => new SentinelAccessTarget(result.Id, result.IsDatabase)).ToList(),
+                SentinelAccessLogActions.Searched, cancellationToken);
+        return results;
+    }
+
+    private async Task<IReadOnlyList<SentinelSearchResult>> SearchVisibleAsync(
+        string query,
+        string username,
+        int maxResults,
+        CancellationToken cancellationToken)
     {
         var (tags, remainder) = SentinelTags.SplitQuery(query ?? string.Empty);
         if (tags.Count == 0) return await SearchCoreAsync(query ?? string.Empty, username, maxResults, cancellationToken);

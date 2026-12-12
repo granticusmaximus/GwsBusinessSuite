@@ -70,7 +70,8 @@ public sealed record KanbanBoard(Guid DatabaseId, string Title, string? Icon, Ka
 
 // K9g: what a signed-in user may do on a board. Edit access is required for rename, column and card changes,
 // while View lets someone inspect a board they were shared with.
-public sealed record KanbanBoardAccess(bool CanView, bool CanEdit, bool IsAdmin);
+// IsOwner (12-12-26): only the board's owner invites people to it.
+public sealed record KanbanBoardAccess(bool CanView, bool CanEdit, bool IsAdmin, bool IsOwner = false);
 
 // K9e: an epic and how it's going. Cards counts its archived ones too; Forecast is for the open ones.
 public sealed record KanbanEpicView(string OptionId, string Name, string Color, int Cards, int Done, KanbanForecast? Forecast)

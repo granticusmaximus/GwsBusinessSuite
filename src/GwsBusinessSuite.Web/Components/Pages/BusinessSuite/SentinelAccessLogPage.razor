@@ -1,0 +1,84 @@
+@page "/admin/sentinel/access-log"
+@rendermode AdminRenderMode.Interactive
+@attribute [Authorize(Policy = "ContentAccess")]
+@using GwsBusinessSuite.Application.Wiki
+@inject ISentinelAccessLog AccessLog
+@inject ICurrentUserAccessor CurrentUserAccessor
+
+@* Who has looked at your things (12-12-26, Grant): "user A gets to see exactly what user B looks
+   at". Every look by someone you shared with - opened, previewed, presented, exported, kept
+   offline, found in search, or read by SentinelGPT or the Developer API for them - newest first.
+   Only your own things, and only you: nobody else, Admins included, sees this list. *@
+
+<PageTitle>Who has looked</PageTitle>
+
+<PageHeader Title="Who has looked" Icon="bi-eye"
+            Description="Everything someone else has looked at of yours: your pages, databases and boards they were invited to. Only you see this. Kept for a year.">
+    <Filters>
+        @if (_entries is { } entries && _viewers.Count > 1)
+        {
+            <label class="visually-hidden" for="access-log-person">Person</label>
+            <select id="access-log-person" class="form-select form-select-sm sal-filter" @bind="_viewer" @bind:event="onchange">
+                <option value="">Everyone (@entries.Count)</option>
+                @foreach (var viewer in _viewers)
+                {
+                    <option value="@viewer">@viewer (@entries.Count(entry => string.Equals(entry.Viewer, viewer, StringComparison.OrdinalIgnoreCase)))</option>
+                }
+            </select>
+        }
+    </Filters>
+</PageHeader>
+
+@if (_entries is null)
+{
+    <LoadingIndicator Message="Loading who has looked…" />
+}
+else if (_entries.Count == 0)
+{
+    <div class="sal-empty">
+        <i class="bi bi-eye-slash" aria-hidden="true"></i>
+        <p>Nobody else has looked at anything of yours. When you share a page or invite someone to a board, what they open shows here.</p>
+    </div>
+}
+else
+{
+    <div class="table-responsive gws-list-table-wrap">
+        <table class="table table-hover align-middle mb-0 gws-list-table sal-table">
+            <thead>
+                <tr><th scope="col">When</th><th scope="col">Who</th><th scope="col">What they did</th><th scope="col">Of yours</th></tr>
+            </thead>
+            <tbody>
+                @foreach (var entry in Shown)
+                {
+                    <tr>
+                        <td class="text-nowrap">@entry.At.ToLocalTime().ToString("dd-MM-yy HH:mm")</td>
+                        <td class="text-nowrap"><i class="bi bi-person me-1" aria-hidden="true"></i>@entry.Viewer</td>
+                        <td>@entry.ActionLabel</td>
+                        <td><a href="@Link(entry)"><i class="bi @(entry.IsDatabase ? "bi-table" : "bi-file-earmark-text") me-1" aria-hidden="true"></i>@entry.Title</a></td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+}
+
+@code {
+    private List<SentinelAccessLogView>? _entries;
+    private List<string> _viewers = [];
+    private string _viewer = string.Empty;
+
+    private IEnumerable<SentinelAccessLogView> Shown => _viewer.Length == 0
+        ? _entries ?? []
+        : (_entries ?? []).Where(entry => string.Equals(entry.Viewer, _viewer, StringComparison.OrdinalIgnoreCase));
+
+    protected override async Task OnInitializedAsync()
+    {
+        var username = await CurrentUserAccessor.GetCurrentUsernameAsync();
+        _entries = (await AccessLog.ForOwnerAsync(username, take: 2000)).ToList();
+        _viewers = _entries.Select(entry => entry.Viewer).Distinct(StringComparer.OrdinalIgnoreCase)
+            .OrderBy(viewer => viewer, StringComparer.OrdinalIgnoreCase).ToList();
+    }
+
+    internal static string Link(SentinelAccessLogView entry) =>
+        entry.IsDatabase ? $"/admin/sentinel?database={entry.TargetId}" : $"/admin/sentinel?page={entry.TargetId}";
+}

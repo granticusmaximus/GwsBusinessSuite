@@ -8,7 +8,7 @@ namespace GwsBusinessSuite.Infrastructure.Services.SentinelAgent;
 // Sentinel pages and to-do lists for the agent. A to-do list is a Sentinel page of to-do blocks,
 // the same as one made by hand. Everything goes through IWikiService, so permissions, revisions
 // and the concurrency check still apply. Same roles as the Sentinel page (ContentAccess).
-public sealed class SentinelPageAgentTools(IWikiService wiki, ISentinelAccessService access) : ISentinelAgentToolset
+public sealed class SentinelPageAgentTools(IWikiService wiki, ISentinelAccessService access, ISentinelAccessLog? accessLog = null) : ISentinelAgentToolset
 {
     private static readonly string[] Roles = [AppRoles.Admin, AppRoles.Author, AppRoles.Contributor];
     private const int MaxMarkdown = 6_000;
@@ -300,9 +300,11 @@ public sealed class SentinelPageAgentTools(IWikiService wiki, ISentinelAccessSer
     {
         if (!await access.CanAccessAsync(pageId, isDatabase: false, context.User.Username, level, ct))
             throw new SentinelAgentToolException($"{context.User.Username} doesn't have {level.ToLowerInvariant()} access to that Sentinel page.");
-        return await wiki.GetPageAsync(pageId, ct) is { } page && page.TrashedAt is null
-            ? page
-            : throw new SentinelAgentToolException($"There's no Sentinel page with id {pageId}. Search for it first.");
+        if (await wiki.GetPageAsync(pageId, ct) is not { TrashedAt: null } page)
+            throw new SentinelAgentToolException($"There's no Sentinel page with id {pageId}. Search for it first.");
+        // SentinelGPT read someone else's page for this person: its owner's log shows it (12-12-26).
+        if (accessLog is not null) await accessLog.RecordAsync(context.User.Username, pageId, false, SentinelAccessLogActions.ReadBySentinelGpt, ct);
+        return page;
     }
 
     private static IReadOnlyList<WikiBlock> ToDoBlocks(IEnumerable<string> items) =>

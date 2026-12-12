@@ -1171,6 +1171,7 @@ app.MapGet("/admin/sentinel/pages/{wikiPageId:guid}/export.md", async (
     Guid wikiPageId,
     IWikiService wikiService,
     ISentinelAccessService access,
+    GwsBusinessSuite.Application.Wiki.ISentinelAccessLog accessLog,
     HttpContext httpContext,
     CancellationToken cancellationToken) =>
 {
@@ -1181,6 +1182,7 @@ app.MapGet("/admin/sentinel/pages/{wikiPageId:guid}/export.md", async (
     {
         return Results.NotFound();
     }
+    await accessLog.RecordAsync(httpContext.User.Identity?.Name, wikiPageId, false, GwsBusinessSuite.Application.Wiki.SentinelAccessLogActions.Exported, cancellationToken);
 
     var markdown = WikiMarkdownExporter.ExportPage(page.Title, WikiBlockJson.ParseBlocks(page.BlocksJson));
     return Results.File(
@@ -1214,6 +1216,7 @@ app.MapGet("/admin/sentinel/databases/{wikiDatabaseId:guid}/export.csv", async (
     Guid wikiDatabaseId,
     IWikiDatabaseService wikiDatabaseService,
     ISentinelAccessService access,
+    GwsBusinessSuite.Application.Wiki.ISentinelAccessLog accessLog,
     HttpContext httpContext,
     CancellationToken cancellationToken) =>
 {
@@ -1224,6 +1227,7 @@ app.MapGet("/admin/sentinel/databases/{wikiDatabaseId:guid}/export.csv", async (
     {
         return Results.NotFound();
     }
+    await accessLog.RecordAsync(httpContext.User.Identity?.Name, wikiDatabaseId, true, GwsBusinessSuite.Application.Wiki.SentinelAccessLogActions.Exported, cancellationToken);
 
     var csv = WikiCsvExporter.ExportDatabase(database);
     return Results.File(
@@ -2502,7 +2506,7 @@ app.MapGet("/auth/slack/callback", async (
         return Results.LocalRedirect("/admin/automation/credentials?slackOAuth=denied");
     }
 
-    var result = await slackOAuth.CompleteAuthorizationAsync(code ?? string.Empty, cancellationToken);
+    var result = await slackOAuth.CompleteAuthorizationAsync(code ?? string.Empty, cancellationToken, httpContext.User.Identity?.Name);
     return Results.LocalRedirect(
         result.IsSuccess ? "/admin/automation/credentials?slackOAuth=connected" : "/admin/automation/credentials?slackOAuth=failed");
 })
@@ -2599,7 +2603,7 @@ app.MapGet("/auth/google/callback", async (
         return Results.LocalRedirect($"/admin/mail?google=connected&account={connected.Id}");
     }
 
-    var result = await googleOAuth.CompleteAuthorizationAsync(code ?? string.Empty, cancellationToken);
+    var result = await googleOAuth.CompleteAuthorizationAsync(code ?? string.Empty, cancellationToken, httpContext.User.Identity?.Name);
     return Results.LocalRedirect(
         result.IsSuccess ? "/admin/automation/credentials?googleOAuth=connected" : "/admin/automation/credentials?googleOAuth=failed");
 })

@@ -15,14 +15,16 @@ public sealed class SentinelPageTypeService(IAppDbContext db, ISentinelAccessSer
 
     public async Task<IReadOnlyList<SentinelPageTypeView>> ListTypesAsync(string username, CancellationToken cancellationToken = default)
     {
-        var types = await db.SentinelPageTypes.AsNoTracking().ToListAsync(cancellationToken);
+        // Your own types, and the types on pages you were invited to (12-12-26, Grant): another
+        // person's types are theirs. Only the person who made a type changes it.
+        var visible = await VisibleTypeIdsAsync(username, cancellationToken);
+        var types = (await db.SentinelPageTypes.AsNoTracking().ToListAsync(cancellationToken)).Where(type => visible.Contains(type.Id)).ToList();
         var counts = await db.SentinelPageTypeAssignments.AsNoTracking()
             .GroupBy(assignment => assignment.PageTypeId)
             .Select(group => new { group.Key, Count = group.Count() })
             .ToDictionaryAsync(group => group.Key, group => group.Count, cancellationToken);
-        var isAdmin = await IsAdminAsync(username, cancellationToken);
         return types.OrderBy(type => type.Name, StringComparer.OrdinalIgnoreCase)
-            .Select(type => ToView(type, counts.GetValueOrDefault(type.Id), isAdmin || IsCreator(type, username)))
+            .Select(type => ToView(type, counts.GetValueOrDefault(type.Id), IsCreator(type, username)))
             .ToList();
     }
 
@@ -32,19 +34,21 @@ public sealed class SentinelPageTypeService(IAppDbContext db, ISentinelAccessSer
         if (name.Length is 0 or > 60) throw new ArgumentException("Give the type a name of up to 60 characters.");
         var fields = SentinelPageTypes.NormalizeFields(editor.Fields ?? []);
         var normalized = SentinelPageTypes.NormalizeName(name);
-        var clash = await db.SentinelPageTypes.AnyAsync(type => type.NormalizedName == normalized && type.Id != editor.Id, cancellationToken);
-        if (clash) throw new ArgumentException($"There's already a type called \"{name}\".");
+        // Names are unique among your own types; someone else's are never looked at.
+        var me = username.Trim().ToLowerInvariant();
+        var clash = await db.SentinelPageTypes.AnyAsync(type => type.NormalizedName == normalized && type.Id != editor.Id && type.CreatedBy.ToLower() == me, cancellationToken);
+        if (clash) throw new ArgumentException($"You already have a type called \"{name}\".");
 
         SentinelPageType type;
         if (editor.Id is { } id)
         {
             type = await db.SentinelPageTypes.FirstOrDefaultAsync(item => item.Id == id, cancellationToken)
                 ?? throw new ArgumentException("That type no longer exists.");
-            await RequireCanEditAsync(type, username, cancellationToken);
+            RequireCanEdit(type, username);
         }
         else
         {
-            if (await db.SentinelPageTypes.CountAsync(cancellationToken) >= MaxTypes) throw new ArgumentException($"The workspace already has {MaxTypes} types.");
+            if (await db.SentinelPageTypes.CountAsync(type => type.CreatedBy.ToLower() == me, cancellationToken) >= MaxTypes) throw new ArgumentException($"You already have {MaxTypes} types.");
             type = new SentinelPageType { Name = name, NormalizedName = normalized, CreatedBy = username };
             db.SentinelPageTypes.Add(type);
         }
@@ -68,7 +72,7 @@ public sealed class SentinelPageTypeService(IAppDbContext db, ISentinelAccessSer
     {
         var type = await db.SentinelPageTypes.FirstOrDefaultAsync(item => item.Id == typeId, cancellationToken)
             ?? throw new ArgumentException("That type no longer exists.");
-        await RequireCanEditAsync(type, username, cancellationToken);
+        RequireCanEdit(type, username);
         var assignments = await db.SentinelPageTypeAssignments.Where(assignment => assignment.PageTypeId == typeId).ToListAsync(cancellationToken);
         db.SentinelPageTypeAssignments.RemoveRange(assignments);
         db.SentinelPageTypes.Remove(type);
@@ -93,7 +97,7 @@ public sealed class SentinelPageTypeService(IAppDbContext db, ISentinelAccessSer
     public async Task AssignAsync(Guid pageId, Guid typeId, string username, CancellationToken cancellationToken = default)
     {
         await RequireEditAsync(pageId, username, cancellationToken);
-        if (!await db.SentinelPageTypes.AnyAsync(type => type.Id == typeId, cancellationToken)) throw new ArgumentException("That type no longer exists.");
+        if (!(await VisibleTypeIdsAsync(username, cancellationToken)).Contains(typeId)) throw new ArgumentException("That type no longer exists.");
         if (await db.SentinelPageTypeAssignments.AnyAsync(item => item.WikiPageId == pageId && item.PageTypeId == typeId, cancellationToken)) return;
         db.SentinelPageTypeAssignments.Add(new SentinelPageTypeAssignment { WikiPageId = pageId, PageTypeId = typeId, CreatedBy = username });
         await db.SaveChangesAsync(cancellationToken);
@@ -186,17 +190,26 @@ public sealed class SentinelPageTypeService(IAppDbContext db, ISentinelAccessSer
             throw new ArgumentException("You don't have edit access to this page.");
     }
 
-    private async Task RequireCanEditAsync(SentinelPageType type, string username, CancellationToken cancellationToken)
+    private static void RequireCanEdit(SentinelPageType type, string username)
     {
-        if (!IsCreator(type, username) && !await IsAdminAsync(username, cancellationToken))
-            throw new ArgumentException("Only the person who created this type, or an admin, can change it.");
+        if (!IsCreator(type, username))
+            throw new ArgumentException("Only the person who created this type can change it.");
     }
 
     private static bool IsCreator(SentinelPageType type, string username) =>
         string.Equals(type.CreatedBy, username, StringComparison.OrdinalIgnoreCase);
 
-    private Task<bool> IsAdminAsync(string username, CancellationToken cancellationToken) =>
-        db.AppUsers.AnyAsync(user => user.Username == username && user.Role == AppRoles.Admin && user.IsActive, cancellationToken);
+    private async Task<HashSet<Guid>> VisibleTypeIdsAsync(string username, CancellationToken cancellationToken)
+    {
+        var me = username.Trim().ToLowerInvariant();
+        var visible = (await db.SentinelPageTypes.AsNoTracking().Where(type => type.CreatedBy.ToLower() == me).Select(type => type.Id).ToListAsync(cancellationToken)).ToHashSet();
+        var assigned = await db.SentinelPageTypeAssignments.AsNoTracking().Select(item => new { item.WikiPageId, item.PageTypeId }).ToListAsync(cancellationToken);
+        if (assigned.Count == 0) return visible;
+        var pages = await accessService.GetAccessibleTargetsAsync(
+            assigned.Select(item => new SentinelAccessTarget(item.WikiPageId, false)).Distinct().ToList(), username, SentinelAccessLevels.View, cancellationToken);
+        visible.UnionWith(assigned.Where(item => pages.Contains(new SentinelAccessTarget(item.WikiPageId, false))).Select(item => item.PageTypeId));
+        return visible;
+    }
 
     private static SentinelPageTypeView ToView(SentinelPageType type, int count, bool canEdit) =>
         new(type.Id, type.Name, type.Icon, type.Description, SentinelPageTypes.ParseFields(type.FieldsJson), count, canEdit);

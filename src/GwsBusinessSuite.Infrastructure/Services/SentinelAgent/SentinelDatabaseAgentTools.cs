@@ -7,7 +7,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace GwsBusinessSuite.Infrastructure.Services.SentinelAgent;
 
-public sealed class SentinelDatabaseAgentTools(IWikiDatabaseService databases, ISentinelAccessService access, IAppDbContext db) : ISentinelAgentToolset
+public sealed class SentinelDatabaseAgentTools(IWikiDatabaseService databases, ISentinelAccessService access, IAppDbContext db, ISentinelAccessLog? accessLog = null) : ISentinelAgentToolset
 {
     private static readonly string[] Roles = [AppRoles.Admin, AppRoles.Author, AppRoles.Contributor];
     public SentinelAgentArea Area { get; } = new("databases", "Sentinel databases, rows and properties", ["database", "table", "row", "property", "record"]);
@@ -167,6 +167,7 @@ public sealed class SentinelDatabaseAgentTools(IWikiDatabaseService databases, I
     {
         if (!await access.CanAccessAsync(id, true, context.User.Username, level, ct))
             throw new SentinelAgentToolException($"{context.User.Username} doesn't have {level.ToLowerInvariant()} access to that database.");
+        if (accessLog is not null) await accessLog.RecordAsync(context.User.Username, id, true, SentinelAccessLogActions.ReadBySentinelGpt, ct);
     }
 
     private static Dictionary<string, JsonNode?> Values(JsonObject args) => ParseValues(args.Text("values"));

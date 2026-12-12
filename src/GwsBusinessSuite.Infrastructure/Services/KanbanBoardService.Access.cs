@@ -20,12 +20,13 @@ public sealed partial class KanbanBoardService
 {
     public async Task<KanbanBoardAccess> GetAccessAsync(Guid databaseId, string username, CancellationToken cancellationToken = default)
     {
-        if (access is null) return new KanbanBoardAccess(true, true, true);
+        if (access is null) return new KanbanBoardAccess(true, true, true, true);
         if (await RoleOfAsync(username, cancellationToken) is not { } role) return new KanbanBoardAccess(false, false, false);
         var isAdmin = role == AppRoles.Admin;
         var canEdit = await access.CanAccessAsync(databaseId, true, username, SentinelAccessLevels.Edit, cancellationToken);
         var canView = canEdit || await access.CanAccessAsync(databaseId, true, username, SentinelAccessLevels.View, cancellationToken);
-        return new KanbanBoardAccess(canView, canEdit, isAdmin && canView);
+        var isOwner = canView && string.Equals(await access.GetOwnerAsync(databaseId, true, cancellationToken), username.Trim(), StringComparison.OrdinalIgnoreCase);
+        return new KanbanBoardAccess(canView, canEdit, isAdmin && canView, isOwner);
     }
 
     public async Task<IReadOnlyList<KanbanBoardSummary>> ListBoardsForAsync(string username, CancellationToken cancellationToken = default)

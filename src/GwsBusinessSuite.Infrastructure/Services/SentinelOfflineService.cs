@@ -6,7 +6,7 @@ using Microsoft.EntityFrameworkCore;
 namespace GwsBusinessSuite.Infrastructure.Services;
 
 // Offline reading (Sentinel item 12). See SentinelOffline.
-public sealed class SentinelOfflineService(IAppDbContext db, ISentinelAccessService accessService) : ISentinelOfflineService
+public sealed class SentinelOfflineService(IAppDbContext db, ISentinelAccessService accessService, ISentinelAccessLog? accessLog = null) : ISentinelOfflineService
 {
     public Task<bool> IsKeptOfflineAsync(Guid pageId, string username, CancellationToken cancellationToken = default) =>
         db.SentinelOfflinePages.AnyAsync(item => item.WikiPageId == pageId && item.Username == username, cancellationToken);
@@ -64,6 +64,10 @@ public sealed class SentinelOfflineService(IAppDbContext db, ISentinelAccessServ
             if (html.Length > SentinelOffline.MaxHtmlLength) html = "<p><em>This page is too large to keep offline.</em></p>";
             copies.Add(new SentinelOfflinePageCopy(page.Id, title, page.Icon, updatedAtUnix, html));
         }
+        // A fresh copy on a device is a look at the page, for its owner's log (12-12-26).
+        if (accessLog is not null)
+            await accessLog.RecordAsync(username, copies.Where(copy => !copy.Unchanged).Select(copy => new SentinelAccessTarget(copy.Id, false)).ToList(),
+                SentinelAccessLogActions.SavedOffline, cancellationToken);
         return copies;
     }
 }

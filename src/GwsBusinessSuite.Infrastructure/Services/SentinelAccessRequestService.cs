@@ -34,12 +34,8 @@ public sealed class SentinelAccessRequestService(
 
         if (notifier is not null)
         {
-            var managers = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            if (await access.GetOwnerAsync(targetId, isDatabase, cancellationToken) is { } owner) managers.Add(owner);
-            managers.UnionWith(await db.SentinelResourcePermissions.AsNoTracking()
-                .Where(item => item.TargetId == targetId && item.IsDatabase == isDatabase && item.AccessLevel == SentinelAccessLevels.FullAccess)
-                .Select(item => item.Username).ToListAsync(cancellationToken));
-            foreach (var manager in managers.Where(name => !SentinelPrincipals.IsDepartment(name))) notifier.Notify(manager);
+            // Only the owner answers (12-12-26, Grant), so only the owner is told.
+            if (await access.GetOwnerAsync(targetId, isDatabase, cancellationToken) is { } owner) notifier.Notify(owner);
         }
         return true;
     }
@@ -88,17 +84,23 @@ public sealed class SentinelAccessRequestService(
         var request = await db.SentinelAccessRequests.FirstOrDefaultAsync(item => item.Id == requestId, cancellationToken)
             ?? throw new InvalidOperationException("That request isn't there any more.");
         if (request.Status != SentinelAccessRequestStatuses.Pending) throw new InvalidOperationException("That request was already answered.");
-        if (!await new SentinelAccessService(db, systemOwnerUsername).CanAccessAsync(request.TargetId, request.IsDatabase, performedBy, SentinelAccessLevels.FullAccess, cancellationToken))
-            throw new InvalidOperationException("Only someone who manages this page's sharing can answer.");
+        // The owner, and nobody else, says whether someone may see their things (12-12-26, Grant).
+        var owner = await new SentinelAccessService(db, systemOwnerUsername).GetOwnerAsync(request.TargetId, request.IsDatabase, cancellationToken);
+        if (!string.Equals(owner, performedBy?.Trim(), StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("Only the owner of this page can answer.");
         return request;
     }
 
     private async Task<IReadOnlyList<SentinelAccessRequestView>> ViewsAsync(ApplicationDbContext db, List<SentinelAccessRequest> pending, string username, CancellationToken cancellationToken)
     {
         if (pending.Count == 0) return [];
-        var managed = await new SentinelAccessService(db, systemOwnerUsername).GetAccessibleTargetsAsync(
-            pending.Select(item => new SentinelAccessTarget(item.TargetId, item.IsDatabase)).Distinct().ToList(), username, SentinelAccessLevels.FullAccess, cancellationToken);
-        var mine = pending.Where(item => managed.Contains(new SentinelAccessTarget(item.TargetId, item.IsDatabase))).ToList();
+        // Only the requests for things this person owns: nobody else answers them.
+        var access = new SentinelAccessService(db, systemOwnerUsername);
+        var owned = new HashSet<SentinelAccessTarget>();
+        foreach (var target in pending.Select(item => new SentinelAccessTarget(item.TargetId, item.IsDatabase)).Distinct())
+            if (string.Equals(await access.GetOwnerAsync(target.TargetId, target.IsDatabase, cancellationToken), username?.Trim(), StringComparison.OrdinalIgnoreCase))
+                owned.Add(target);
+        var mine = pending.Where(item => owned.Contains(new SentinelAccessTarget(item.TargetId, item.IsDatabase))).ToList();
         var pageIds = mine.Where(item => !item.IsDatabase).Select(item => item.TargetId).ToList();
         var databaseIds = mine.Where(item => item.IsDatabase).Select(item => item.TargetId).ToList();
         var titles = (await db.WikiPages.AsNoTracking().Where(item => pageIds.Contains(item.Id)).Select(item => new { item.Id, item.Title }).ToListAsync(cancellationToken))

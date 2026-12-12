@@ -3,14 +3,16 @@
 @using GwsBusinessSuite.Domain.Entities
 @inject ISentinelAccessService AccessService
 @inject ISentinelAccessRequestService AccessRequests
+@inject ISentinelAccessLog AccessLog
 @inject ICurrentUserAccessor CurrentUserAccessor
 @inject IJSRuntime JS
 @inject NavigationManager Navigation
 @inject ISentinelPublishedSiteService PublishedSiteService
 @inject GwsBusinessSuite.Application.Community.ICommunityDirectoryService CommunityDirectory
 
-@* Only someone with Full access (the owner, or whoever they gave it to) manages sharing (private
-   Sentinel, 12-11-26). Before, anyone who could view a page could share it on or make a public link. *@
+@* Only the owner manages sharing (12-12-26, Grant: "user A has to explicitly state that this data
+   can be viewed"). Before 12-11-26 anyone who could view a page could share it on; until 12-12-26
+   anyone the owner gave Full access to could. *@
 @if (_canManage)
 {
 <div class="sentinel-share-panel">
@@ -56,7 +58,7 @@
             </div>
             @if (_departments.Count > 0)
             {
-                <label class="form-label small">Share with a department</label>
+                <label class="form-label small">Invite everyone in a department</label>
                 <div class="input-group input-group-sm mb-3">
                     <select class="form-select" @bind="_departmentId" aria-label="Department">
                         <option value="">Choose a department…</option>
@@ -71,8 +73,13 @@
                         <option value="@SentinelAccessLevels.Edit">Can edit</option>
                         <option value="@SentinelAccessLevels.FullAccess">Full access</option>
                     </select>
-                    <button type="button" class="btn btn-warning" @onclick="SaveDepartmentPermissionAsync" disabled="@(!Guid.TryParse(_departmentId, out _))">Share</button>
+                    <button type="button" class="btn btn-warning" @onclick="SaveDepartmentPermissionAsync" disabled="@(!Guid.TryParse(_departmentId, out _))">Invite</button>
                 </div>
+                <div class="small text-secondary mb-3 mt-n2">Each person in it now gets their own invitation. Anyone who joins the department later doesn't.</div>
+            }
+            @if (!string.IsNullOrEmpty(_notice))
+            {
+                <div class="small text-success mb-2">@_notice</div>
             }
             @if (!string.IsNullOrEmpty(_error))
             {
@@ -95,12 +102,33 @@
                     @if (explanation.Inherited.Count > 0) { <div class="text-secondary">A share set here replaces the one from above for this page.</div> }
                 </div>
             }
+            @* Who has looked at this, for its owner only (12-12-26). *@
+            @if (_looks.Count > 0)
+            {
+                <div class="sentinel-share-looks small mb-2">
+                    <div class="fw-semibold mb-1"><i class="bi bi-eye me-1" aria-hidden="true"></i>Who has looked</div>
+                    @foreach (var look in _looks.Take(6))
+                    {
+                        <div>@look.Viewer · @look.ActionLabel.ToLowerInvariant() · <span class="text-secondary">@look.At.ToLocalTime().ToString("dd-MM-yy HH:mm")</span></div>
+                    }
+                    <a href="/admin/sentinel/access-log">Everything anyone has looked at of yours</a>
+                </div>
+            }
             @foreach (var permission in _snapshot.Permissions)
             {
                 <div class="sentinel-share-entry">
                     <span><i class="bi @(permission.IsDepartment ? "bi-people-fill" : "bi-person-circle") me-2"></i>@(permission.DisplayLabel ?? permission.Username)</span>
-                    <small>@permission.AccessLevel</small>
-                    <button type="button" @onclick="() => RemovePermissionAsync(permission.Id)"><i class="bi bi-x"></i></button>
+                    @if (permission.IsDepartment)
+                    {
+                        @* Since 12-12-26 a department share opens nothing: only people the owner invites by name. *@
+                        <small class="text-warning">No longer gives access</small>
+                        <button type="button" class="btn btn-link btn-sm p-0" @onclick="() => InviteDepartmentPeopleAsync(permission)">Invite its people</button>
+                    }
+                    else
+                    {
+                        <small>@permission.AccessLevel</small>
+                    }
+                    <button type="button" aria-label="Remove" @onclick="() => RemovePermissionAsync(permission.Id)"><i class="bi bi-x"></i></button>
                 </div>
             }
             <hr />
@@ -202,10 +230,12 @@
 
     private IReadOnlyList<GwsBusinessSuite.Application.Community.DepartmentView> _departments = [];
     private string _departmentId = string.Empty;
+    private string _notice = string.Empty;
     private string _departmentAccessLevel = SentinelAccessLevels.View;
     private string _error = string.Empty;
 
     private bool _canManage;
+    private IReadOnlyList<SentinelAccessLogView> _looks = [];
     private Guid? _checkedTarget;
 
     protected override async Task OnParametersSetAsync()
@@ -217,8 +247,9 @@
     }
 
     // Checked again before every change, not just when the panel appears.
+    // Only the owner shares (12-12-26, Grant): Full Access edits a page, it doesn't hand it on.
     private async Task<bool> CanManageAsync() =>
-        await AccessService.CanAccessAsync(TargetId, IsDatabase, await CurrentUserAccessor.GetCurrentUsernameAsync(), SentinelAccessLevels.FullAccess);
+        await AccessService.MaySetSharingAsync(TargetId, IsDatabase, await CurrentUserAccessor.GetCurrentUsernameAsync());
 
     private IReadOnlyList<SentinelAccessRequestView> _requests = [];
 
@@ -250,24 +281,40 @@
         {
             await LoadAsync();
             await LoadRequestsAsync();
+            _looks = await AccessLog.ForOwnerAsync(await CurrentUserAccessor.GetCurrentUsernameAsync(), new SentinelAccessTarget(TargetId, IsDatabase), take: 20);
             _departments = await CommunityDirectory.ListDepartmentsAsync();
         }
     }
 
-    // Every member of the department (primary or additional membership) gets this access.
+    // Everyone in the department now gets their own invitation (12-12-26): people who join later don't.
     private async Task SaveDepartmentPermissionAsync()
     {
         if (!await CanManageAsync()) return;
         if (!Guid.TryParse(_departmentId, out var departmentId)) return;
+        await InviteAsync(departmentId, _departmentAccessLevel, null);
+        _departmentId = string.Empty;
+    }
+
+    // An old department share: invite the people in it now, by name, then remove it.
+    private async Task InviteDepartmentPeopleAsync(SentinelPermissionView permission)
+    {
+        if (!await CanManageAsync() || SentinelPrincipals.DepartmentId(permission.Username) is not { } departmentId) return;
+        await InviteAsync(departmentId, permission.AccessLevel, permission.Id);
+    }
+
+    private async Task InviteAsync(Guid departmentId, string level, Guid? replacing)
+    {
         _error = string.Empty;
+        _notice = string.Empty;
         try
         {
-            await AccessService.SetPermissionAsync(TargetId, IsDatabase, SentinelPrincipals.Department(departmentId), _departmentAccessLevel,
-                await CurrentUserAccessor.GetCurrentUsernameAsync());
-            _departmentId = string.Empty;
+            var performedBy = await CurrentUserAccessor.GetCurrentUsernameAsync();
+            var invited = await AccessService.InviteDepartmentAsync(TargetId, IsDatabase, departmentId, level, performedBy);
+            if (replacing is { } id) await AccessService.RemovePermissionAsync(id, performedBy);
+            _notice = invited.Count == 0 ? "Nobody else is in that department." : $"Invited {string.Join(", ", invited)}.";
             await LoadAsync();
         }
-        catch (ArgumentException ex)
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
         {
             _error = ex.Message;
         }

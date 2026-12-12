@@ -12,7 +12,7 @@ public interface ISlackOAuthService
 {
     bool IsConfigured { get; }
     string CreateAuthorizationUrl(string state);
-    Task<AutomationOAuthConnectionResult> CompleteAuthorizationAsync(string code, CancellationToken cancellationToken = default);
+    Task<AutomationOAuthConnectionResult> CompleteAuthorizationAsync(string code, CancellationToken cancellationToken = default, string? owner = null);
 }
 
 // A person's own Gmail connected for Mail (31-10-26): the address Google signed in as and the
@@ -26,8 +26,8 @@ public interface IGoogleOAuthService
 {
     bool IsConfigured { get; }
     string CreateAuthorizationUrl(string state);
-    Task<AutomationOAuthConnectionResult> CompleteAuthorizationAsync(string code, CancellationToken cancellationToken = default);
+    Task<AutomationOAuthConnectionResult> CompleteAuthorizationAsync(string code, CancellationToken cancellationToken = default, string? owner = null);
     // Mail (/admin/mail): the same consent, handed back for that person's own mail account rather
-    // than saved as an Automation credential (which every admin can use).
+    // than saved as an Automation credential (which only its owner's workflows can use).
     Task<GoogleMailConnectionResult> CompleteMailAuthorizationAsync(string code, CancellationToken cancellationToken = default);
 }

@@ -48,7 +48,7 @@ public sealed class SlackOAuthService(
             + $"&state={Uri.EscapeDataString(state)}";
     }
 
-    public async Task<AutomationOAuthConnectionResult> CompleteAuthorizationAsync(string code, CancellationToken cancellationToken = default)
+    public async Task<AutomationOAuthConnectionResult> CompleteAuthorizationAsync(string code, CancellationToken cancellationToken = default, string? owner = null)
     {
         if (!IsConfigured)
         {
@@ -102,7 +102,7 @@ public sealed class SlackOAuthService(
         });
         await credentialService.SaveAsync(
             null, $"Slack ({teamName})", AutomationCredentialService.OAuth2TypeKey, credentialJson,
-            "Connected via Slack OAuth.", cancellationToken);
+            "Connected via Slack OAuth.", cancellationToken, owner);
 
         return new AutomationOAuthConnectionResult(true, $"Connected to the Slack workspace \"{teamName}\".");
     }

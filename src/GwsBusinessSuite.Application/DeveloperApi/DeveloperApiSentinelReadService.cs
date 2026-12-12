@@ -11,7 +11,8 @@ namespace GwsBusinessSuite.Application.DeveloperApi;
 public sealed class DeveloperApiSentinelReadService(
     IAppDbContext db,
     ISentinelWorkspaceService workspaceService,
-    ISentinelAccessService accessService) : IDeveloperApiSentinelReadService
+    ISentinelAccessService accessService,
+    ISentinelAccessLog? accessLog = null) : IDeveloperApiSentinelReadService
 {
     public async Task<IReadOnlyList<DeveloperApiSentinelSearchResult>> SearchWikiAsync(
         string query, string ownerUsername, CancellationToken cancellationToken = default)
@@ -29,6 +30,7 @@ public sealed class DeveloperApiSentinelReadService(
 
         var page = await db.WikiPages.AsNoTracking().FirstOrDefaultAsync(item => item.Id == pageId, cancellationToken);
         if (page is null) return null;
+        if (accessLog is not null) await accessLog.RecordAsync(ownerUsername, pageId, false, SentinelAccessLogActions.ReadByApi, cancellationToken);
 
         var text = string.Join(" ", WikiBlockJson.ParseBlocks(page.BlocksJson).Select(block => WikiBlockHtmlRenderer.PlainTextPreview(block, 500)));
         return new DeveloperApiSentinelPage(page.Id, page.Title, Limit(text, 4_000));

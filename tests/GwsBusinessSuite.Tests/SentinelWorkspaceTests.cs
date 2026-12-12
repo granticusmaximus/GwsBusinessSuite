@@ -76,10 +76,10 @@ public sealed class SentinelWorkspaceTests : IAsyncLifetime
         await _access.SetPermissionAsync(page.Id, false, "ann", SentinelAccessLevels.View, "grant");
         (await CanViewAsync(page.Id, "ann")).Should().BeTrue();
 
-        // Someone else can't bring a non-member in by sharing.
+        // Someone else can't bring anyone in by sharing: only the owner shares (12-12-26).
         await _access.SetPermissionAsync(page.Id, false, "ann", SentinelAccessLevels.Edit, "grant");
         await _access.Invoking(a => a.SetPermissionAsync(page.Id, false, "bea", SentinelAccessLevels.View, "ann"))
-            .Should().ThrowAsync<InvalidOperationException>().WithMessage("*Ask its owner, grant*");
+            .Should().ThrowAsync<InvalidOperationException>().WithMessage("Only grant, who owns this*");
 
         await _workspaces.Invoking(w => w.RemoveMemberAsync(personal, "ann", "bea")).Should().ThrowAsync<InvalidOperationException>();
         await _workspaces.Invoking(w => w.AddMemberAsync(personal, "bea", "ann")).Should().ThrowAsync<InvalidOperationException>();

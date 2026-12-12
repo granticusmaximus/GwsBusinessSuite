@@ -202,6 +202,7 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
     public DbSet<SentinelWorkspaceMember> SentinelWorkspaceMembers => Set<SentinelWorkspaceMember>();
     public DbSet<SentinelWorkspace> SentinelWorkspaces => Set<SentinelWorkspace>();
     public DbSet<SentinelAccessRequest> SentinelAccessRequests => Set<SentinelAccessRequest>();
+    public DbSet<SentinelAccessLogEntry> SentinelAccessLog => Set<SentinelAccessLogEntry>();
     public DbSet<SentinelWorkspaceMembership> SentinelWorkspaceMemberships => Set<SentinelWorkspaceMembership>();
     public DbSet<SentinelResourcePermission> SentinelResourcePermissions => Set<SentinelResourcePermission>();
     public DbSet<SentinelPublicShare> SentinelPublicShares => Set<SentinelPublicShare>();
@@ -658,7 +659,8 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
         modelBuilder.Entity<SentinelInboundEmail>().HasIndex(x => x.ProcessedAtUnix);
         modelBuilder.Entity<SupportInboundEmail>().HasIndex(x => x.MessageId).IsUnique();
         modelBuilder.Entity<SupportInboundEmail>().HasIndex(x => x.ProcessedAtUnix);
-        modelBuilder.Entity<SentinelPageType>().HasIndex(x => x.NormalizedName).IsUnique();
+        // Unique per person (12-12-26): each person's types are their own.
+        modelBuilder.Entity<SentinelPageType>().HasIndex(x => new { x.CreatedBy, x.NormalizedName }).IsUnique();
         modelBuilder.Entity<SentinelPageType>().Property(x => x.Name).HasMaxLength(60);
         modelBuilder.Entity<SentinelPageTypeAssignment>().HasIndex(x => new { x.WikiPageId, x.PageTypeId }).IsUnique();
         modelBuilder.Entity<SentinelPageTypeAssignment>().HasIndex(x => x.PageTypeId);
@@ -761,6 +763,12 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
         modelBuilder.Entity<SentinelWorkspace>().Property(x => x.Name).HasMaxLength(SentinelWorkspace.MaxNameLength);
         modelBuilder.Entity<SentinelAccessRequest>().Property(x => x.Message).HasMaxLength(SentinelAccessRequest.MaxMessageLength);
         modelBuilder.Entity<SentinelAccessRequest>().HasIndex(x => new { x.TargetId, x.IsDatabase, x.Status });
+        modelBuilder.Entity<SentinelAccessLogEntry>().Property(x => x.Owner).HasMaxLength(256);
+        modelBuilder.Entity<SentinelAccessLogEntry>().Property(x => x.Viewer).HasMaxLength(256);
+        modelBuilder.Entity<SentinelAccessLogEntry>().Property(x => x.Action).HasMaxLength(64);
+        modelBuilder.Entity<SentinelAccessLogEntry>().Property(x => x.Title).HasMaxLength(SentinelAccessLogEntry.MaxTitleLength);
+        modelBuilder.Entity<SentinelAccessLogEntry>().HasIndex(x => x.Owner);
+        modelBuilder.Entity<SentinelAccessLogEntry>().HasIndex(x => new { x.TargetId, x.IsDatabase });
         modelBuilder.Entity<SentinelWorkspace>().HasIndex(x => new { x.OwnerUsername, x.IsPersonal });
         modelBuilder.Entity<SentinelWorkspaceMembership>().HasIndex(x => new { x.WorkspaceId, x.Username }).IsUnique();
         modelBuilder.Entity<SentinelWorkspaceMembership>().HasIndex(x => x.Username);

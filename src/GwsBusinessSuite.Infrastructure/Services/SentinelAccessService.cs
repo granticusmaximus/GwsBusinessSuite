@@ -80,13 +80,12 @@ public sealed class SentinelAccessService(IAppDbContext dbContext, string? syste
         username = username.Trim();
         if (username.Length == 0) throw new ArgumentException("Username is required.", nameof(username));
         if (!AccessRanks.ContainsKey(accessLevel)) throw new ArgumentException("Unknown access level.", nameof(accessLevel));
-        if (SentinelPrincipals.IsDepartment(username)
-            && (SentinelPrincipals.DepartmentId(username) is not { } departmentId
-                || !await dbContext.Departments.AnyAsync(d => d.Id == departmentId, cancellationToken)))
-        {
-            throw new ArgumentException("That department no longer exists.", nameof(username));
-        }
-        if (!SentinelPrincipals.IsDepartment(username)) await RequireWorkspaceMemberAsync(targetId, isDatabase, username, accessLevel, performedBy, cancellationToken);
+        // A department isn't a person the owner approved: someone who joins it later never was
+        // (12-12-26, Grant). InviteDepartmentAsync invites its members, each by name.
+        if (SentinelPrincipals.IsDepartment(username))
+            throw new ArgumentException("Share with people by name. Inviting a department invites the people in it now.", nameof(username));
+        await RequireOwnerAsync(targetId, isDatabase, performedBy, cancellationToken);
+        await RequireWorkspaceMemberAsync(targetId, isDatabase, username, accessLevel, performedBy, cancellationToken);
         var permission = await dbContext.SentinelResourcePermissions
             .FirstOrDefaultAsync(item => item.TargetId == targetId && item.IsDatabase == isDatabase && item.Username == username, cancellationToken);
         if (permission is null)
@@ -102,6 +101,24 @@ public sealed class SentinelAccessService(IAppDbContext dbContext, string? syste
         permission.UpdatedAt = DateTimeOffset.UtcNow;
         permission.UpdatedBy = performedBy;
         await dbContext.SaveChangesAsync(cancellationToken);
+    }
+
+    // Everyone in the department now, each with their own invitation from the owner. People who
+    // join it later get nothing unless the owner invites them too. Returns who was invited.
+    public async Task<IReadOnlyList<string>> InviteDepartmentAsync(Guid targetId, bool isDatabase, Guid departmentId, string accessLevel, string performedBy, CancellationToken cancellationToken = default)
+    {
+        await RequireOwnerAsync(targetId, isDatabase, performedBy, cancellationToken);
+        if (!await dbContext.Departments.AnyAsync(d => d.Id == departmentId, cancellationToken))
+            throw new ArgumentException("That department no longer exists.");
+        var primary = await dbContext.MemberProfiles.AsNoTracking().Where(item => item.DepartmentId == departmentId).Select(item => item.AppUserId).ToListAsync(cancellationToken);
+        var additional = await dbContext.DepartmentMemberships.AsNoTracking().Where(item => item.DepartmentId == departmentId).Select(item => item.AppUserId).ToListAsync(cancellationToken);
+        var ids = primary.Concat(additional).Distinct().ToList();
+        var owner = await GetOwnerAsync(targetId, isDatabase, cancellationToken);
+        var people = (await dbContext.AppUsers.AsNoTracking().Where(user => ids.Contains(user.Id) && user.IsActive).Select(user => user.Username).ToListAsync(cancellationToken))
+            .Where(name => !string.Equals(name, owner, StringComparison.OrdinalIgnoreCase))
+            .OrderBy(name => name, StringComparer.OrdinalIgnoreCase).ToList();
+        foreach (var person in people) await SetPermissionAsync(targetId, isDatabase, person, accessLevel, performedBy, cancellationToken);
+        return people;
     }
 
     // E-001 (Grant, 02-12-26): a share reaches only members of the item's workspace, and only the
@@ -140,6 +157,9 @@ public sealed class SentinelAccessService(IAppDbContext dbContext, string? syste
     {
         var permission = await dbContext.SentinelResourcePermissions.FirstOrDefaultAsync(item => item.Id == permissionId, cancellationToken)
             ?? throw new InvalidOperationException("Permission not found.");
+        // The owner takes a share back, or the person it was shared with gives it up.
+        if (!string.Equals(permission.Username, performedBy?.Trim(), StringComparison.OrdinalIgnoreCase))
+            await RequireOwnerAsync(permission.TargetId, permission.IsDatabase, performedBy, cancellationToken);
         dbContext.SentinelResourcePermissions.Remove(permission);
         await dbContext.SaveChangesAsync(cancellationToken);
     }
@@ -151,6 +171,7 @@ public sealed class SentinelAccessService(IAppDbContext dbContext, string? syste
     {
         if (formViewId is not null && !isDatabase) throw new ArgumentException("A form link belongs to a database.", nameof(formViewId));
         if (isRoadmap && (!isDatabase || formViewId is not null)) throw new ArgumentException("A roadmap link belongs to a board's database.", nameof(isRoadmap));
+        await RequireOwnerAsync(targetId, isDatabase, performedBy, cancellationToken);
         // A site is a page-tree feature; databases and automation status pages are single views.
         includeSubpages = includeSubpages && !isDatabase && !isAutomationWorkflow;
         siteTitle = includeSubpages && !string.IsNullOrWhiteSpace(siteTitle) ? siteTitle.Trim()[..Math.Min(siteTitle.Trim().Length, SentinelPublishedSite.MaxSiteTitleLength)] : null;
@@ -190,6 +211,7 @@ public sealed class SentinelAccessService(IAppDbContext dbContext, string? syste
     {
         var share = await dbContext.SentinelPublicShares.FirstOrDefaultAsync(item => item.Id == shareId, cancellationToken)
             ?? throw new InvalidOperationException("Public share not found.");
+        await RequireOwnerAsync(share.TargetId, share.IsDatabase, performedBy, cancellationToken);
         share.RevokedAt = DateTimeOffset.UtcNow;
         share.UpdatedAt = DateTimeOffset.UtcNow;
         share.UpdatedBy = performedBy;
@@ -258,53 +280,27 @@ public sealed class SentinelAccessService(IAppDbContext dbContext, string? syste
         return accessibleTargets.Contains(target);
     }
 
-    public async Task<bool> HasDirectPermissionAsync(Guid targetId, bool isDatabase, string username, string requiredAccessLevel, CancellationToken cancellationToken = default)
+    public async Task<bool> HasDirectPermissionAsync(Guid targetId, bool isDatabase, string username, string requiredAccessLevel, CancellationToken cancellationToken = default) =>
+        !isDatabase && (await GetAccessibleWorkflowsAsync([targetId], username, requiredAccessLevel, cancellationToken)).Contains(targetId);
+
+    // Automations (12-12-26, Grant): its creator, and whoever the creator invited. Nobody else,
+    // Admins included: before this an Admin saw and changed every automation.
+    public async Task<IReadOnlySet<Guid>> GetAccessibleWorkflowsAsync(IReadOnlyCollection<Guid> workflowIds, string username, string requiredAccessLevel, CancellationToken cancellationToken = default)
     {
-        if (!AccessRanks.TryGetValue(requiredAccessLevel, out var requiredRank)) return false;
-        if (await IsOwnerOrAdminAsync(username, cancellationToken)) return true;
-
-        var principals = await GetPrincipalsAsync(username, cancellationToken);
-        var accessLevels = await dbContext.SentinelResourcePermissions.AsNoTracking()
-            .Where(item => item.TargetId == targetId && item.IsDatabase == isDatabase && principals.Contains(item.Username))
-            .Select(item => item.AccessLevel)
-            .ToListAsync(cancellationToken);
-        return accessLevels.Count > 0 && accessLevels.Max(level => AccessRanks.GetValueOrDefault(level, -1)) >= requiredRank;
+        var name = username?.Trim();
+        if (string.IsNullOrEmpty(name) || workflowIds.Count == 0 || !AccessRanks.TryGetValue(requiredAccessLevel, out var requiredRank)) return new HashSet<Guid>();
+        var ids = workflowIds.Distinct().ToList();
+        var owners = await OwnerResolverAsync(cancellationToken);
+        var visible = (await dbContext.AutomationWorkflows.AsNoTracking().Where(item => ids.Contains(item.Id)).Select(item => new { item.Id, item.CreatedBy }).ToListAsync(cancellationToken))
+            .Where(item => string.Equals(owners(item.CreatedBy), name, StringComparison.OrdinalIgnoreCase))
+            .Select(item => item.Id).ToHashSet();
+        var lowered = name.ToLowerInvariant();
+        var grants = await dbContext.SentinelResourcePermissions.AsNoTracking()
+            .Where(item => !item.IsDatabase && ids.Contains(item.TargetId) && item.Username.ToLower() == lowered)
+            .Select(item => new { item.TargetId, item.AccessLevel }).ToListAsync(cancellationToken);
+        visible.UnionWith(grants.Where(grant => AccessRanks.GetValueOrDefault(grant.AccessLevel, -1) >= requiredRank).Select(grant => grant.TargetId));
+        return visible;
     }
-
-    // Two independent "has full access to everything" overrides: a SentinelWorkspaceMembers
-    // Owner row (per-workspace concept, populated by the Sentinel-specific membership flow), and
-    // an AppUsers.Role == Admin account (the app-wide role every other admin-only surface - e.g.
-    // Wiki.razor's `_isAdmin ||` gate - already trusts). Without the second check here, an Admin
-    // who was never separately added as a SentinelWorkspaceMembers Owner gets denied by every
-    // access-gated action that doesn't have its own redundant admin bypass (this was the root
-    // cause of "Unable to update favorite: you don't have access" for an Admin user).
-    // The user plus every department they belong to (primary or additional), as grant principals.
-    private async Task<List<string>> GetPrincipalsAsync(string username, CancellationToken cancellationToken)
-    {
-        var principals = new List<string> { username };
-        var userId = await dbContext.AppUsers.AsNoTracking()
-            .Where(item => item.Username == username)
-            .Select(item => (Guid?)item.Id)
-            .FirstOrDefaultAsync(cancellationToken);
-        if (userId is null) return principals;
-
-        var primary = await dbContext.MemberProfiles.AsNoTracking()
-            .Where(item => item.AppUserId == userId && item.DepartmentId != null)
-            .Select(item => item.DepartmentId!.Value)
-            .ToListAsync(cancellationToken);
-        var additional = await dbContext.DepartmentMemberships.AsNoTracking()
-            .Where(item => item.AppUserId == userId)
-            .Select(item => item.DepartmentId)
-            .ToListAsync(cancellationToken);
-        principals.AddRange(primary.Concat(additional).Distinct().Select(SentinelPrincipals.Department));
-        return principals;
-    }
-
-    private async Task<bool> IsOwnerOrAdminAsync(string username, CancellationToken cancellationToken) =>
-        await dbContext.SentinelWorkspaceMembers.AsNoTracking()
-            .AnyAsync(item => item.Username == username && item.Role == SentinelWorkspaceRoles.Owner, cancellationToken)
-        || await dbContext.AppUsers.AsNoTracking()
-            .AnyAsync(item => item.Username == username && item.Role == AppRoles.Admin, cancellationToken);
 
     public async Task<IReadOnlySet<SentinelAccessTarget>> GetAccessibleTargetsAsync(
         IReadOnlyCollection<SentinelAccessTarget> targets,
@@ -320,7 +316,7 @@ public sealed class SentinelAccessService(IAppDbContext dbContext, string? syste
         var distinctTargets = targets.ToHashSet();
         // Private Sentinel (12-11-26, Grant): every person has their own Sentinel. A page or
         // database is visible to its owner, to the owner of any page above it, and to whoever it
-        // was shared with (a grant on it or an ancestor, personally or through a department).
+        // was shared with by name (a grant on it or an ancestor).
         // Nobody else, Admins and workspace Owners included: before this, both saw everything.
 
         // The batch API is intended for full workspace tree/search filtering. Loading these small
@@ -335,7 +331,9 @@ public sealed class SentinelAccessService(IAppDbContext dbContext, string? syste
         var owners = await OwnerResolverAsync(cancellationToken);
         var ownedPages = pageNodes.Where(item => string.Equals(owners(item.CreatedBy), username, StringComparison.OrdinalIgnoreCase)).Select(item => item.Id).ToHashSet();
         var ownedDatabases = databaseNodes.Where(item => string.Equals(owners(item.CreatedBy), username, StringComparison.OrdinalIgnoreCase)).Select(item => item.Id).ToHashSet();
-        var principals = await GetPrincipalsAsync(username, cancellationToken);
+        // Only grants to this person by name count. Department grants count for nobody since
+        // 12-12-26 (Grant): the owner approves people, not whoever is in a department later.
+        var principals = new List<string> { username };
         var permissionRows = await dbContext.SentinelResourcePermissions.AsNoTracking()
             .Where(item => principals.Contains(item.Username))
             .Select(item => new { item.TargetId, item.IsDatabase, item.AccessLevel })
@@ -402,9 +400,26 @@ public sealed class SentinelAccessService(IAppDbContext dbContext, string? syste
     {
         var createdBy = isDatabase
             ? await dbContext.WikiDatabases.AsNoTracking().Where(item => item.Id == targetId).Select(item => item.CreatedBy).FirstOrDefaultAsync(cancellationToken)
-            : await dbContext.WikiPages.AsNoTracking().Where(item => item.Id == targetId).Select(item => item.CreatedBy).FirstOrDefaultAsync(cancellationToken);
+            : await dbContext.WikiPages.AsNoTracking().Where(item => item.Id == targetId).Select(item => item.CreatedBy).FirstOrDefaultAsync(cancellationToken)
+              // An automation is owned the same way: by whoever made it (12-12-26).
+              ?? await dbContext.AutomationWorkflows.AsNoTracking().Where(item => item.Id == targetId).Select(item => item.CreatedBy).FirstOrDefaultAsync(cancellationToken);
         if (createdBy is null) return null;
         return (await OwnerResolverAsync(cancellationToken))(createdBy);
+    }
+
+    // Grant (12-12-26): "if user B wants to see user A's data, user A has to explicitly state that
+    // this data can be viewed." So only the owner shares, makes a public link or answers a request:
+    // Full Access lets someone edit and arrange a page, not hand it on. A target with no Sentinel
+    // owner (an automation workflow, checked by its own editor) keeps its own rules.
+    public async Task<bool> MaySetSharingAsync(Guid targetId, bool isDatabase, string username, CancellationToken cancellationToken = default) =>
+        await GetOwnerAsync(targetId, isDatabase, cancellationToken) is not { } owner
+        || string.Equals(owner, username?.Trim(), StringComparison.OrdinalIgnoreCase);
+
+    private async Task RequireOwnerAsync(Guid targetId, bool isDatabase, string? performedBy, CancellationToken cancellationToken)
+    {
+        if (await GetOwnerAsync(targetId, isDatabase, cancellationToken) is not { } owner) return;
+        if (!string.Equals(owner, performedBy?.Trim(), StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException($"Only {owner}, who owns this, can decide who else sees it.");
     }
 
     // True when the person owns the target or any page above it, so a sub-page someone else

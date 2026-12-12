@@ -543,7 +543,7 @@ public sealed class AutomationExecutionService(
             try
             {
                 var credentialJson = node.CredentialId.HasValue
-                    ? await credentialService.GetDecryptedDataAsync(node.CredentialId.Value, cancellationToken)
+                    ? await credentialService.GetDecryptedDataForOwnerAsync(node.CredentialId.Value, workflowOwnerUsername, cancellationToken)
                     : null;
                 var result = node.TimeoutMs > 0
                     ? await ExecuteWithTimeoutAsync(node, input, credentialJson, workflowOwnerUsername, subWorkflowChain, nodeOutputsByName, allowDownstreamTriggers, isDryRun, historicalOutputByNodeId, cancellationToken)

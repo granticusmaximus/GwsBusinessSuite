@@ -12,7 +12,7 @@ namespace GwsBusinessSuite.Infrastructure.Services.SentinelAgent;
 
 // Boards for the agent, through IKanbanBoardService like the board page itself. Boards are an
 // Admin page (Board.razor's AdminOnly), so these are Admin only too.
-public sealed class BoardAgentTools(IKanbanBoardService boards, IWikiDatabaseService databases, IAppDbContext db) : ISentinelAgentToolset
+public sealed class BoardAgentTools(IKanbanBoardService boards, IWikiDatabaseService databases, IAppDbContext db, ISentinelAccessLog? accessLog = null) : ISentinelAgentToolset
 {
     private static readonly string[] AdminRoles = [AppRoles.Admin];
     private static readonly string[] BoardRoles = AppRoles.Portal;
@@ -514,12 +514,14 @@ public sealed class BoardAgentTools(IKanbanBoardService boards, IWikiDatabaseSer
     {
         var allowed = await boards.GetAccessAsync(boardId, user.Username, ct);
         if (!allowed.CanView) throw new SentinelAgentToolException("You don't have access to that board.");
+        if (accessLog is not null) await accessLog.RecordAsync(user.Username, boardId, true, SentinelAccessLogActions.ReadBySentinelGpt, ct);
     }
 
     private async Task RequireEditAsync(Guid boardId, SentinelAgentUser user, CancellationToken ct)
     {
         var allowed = await boards.GetAccessAsync(boardId, user.Username, ct);
-        if (!allowed.CanEdit) throw new SentinelAgentToolException("That board is view-only for you; ask an admin for Edit access.");
+        if (!allowed.CanEdit) throw new SentinelAgentToolException("That board is view-only for you; ask its owner for Edit access.");
+        if (accessLog is not null) await accessLog.RecordAsync(user.Username, boardId, true, SentinelAccessLogActions.ReadBySentinelGpt, ct);
     }
 
     private async Task<WikiDatabase> DatabaseAsync(Guid boardId, CancellationToken ct) =>

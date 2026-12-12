@@ -26,7 +26,7 @@ public interface ISentinelInsightsService
     Task<IReadOnlyList<SentinelReadPage>> ListMostReadAsync(string username, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<SentinelReadPage>> ListNeverReadAsync(string username, CancellationToken cancellationToken = default);
 
-    // Knowledge gaps (item 23). Admins see everyone's questions; others only their own.
+    // Knowledge gaps (item 23): your own unanswered questions; nobody sees anyone else's (12-12-26).
     Task<IReadOnlyList<SentinelKnowledgeGap>> ListKnowledgeGapsAsync(string username, CancellationToken cancellationToken = default);
     // Creates the page for a gap (its questions as the brief), marks them resolved, returns its id.
     Task<Guid> WriteGapPageAsync(SentinelKnowledgeGap gap, string username, CancellationToken cancellationToken = default);

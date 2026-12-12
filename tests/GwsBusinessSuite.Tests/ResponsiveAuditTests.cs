@@ -75,7 +75,7 @@ public sealed class ResponsiveAuditTests(PlaywrightBrowserFixture fixture)
         "/admin/news-intelligence", "/admin/osint", "/admin/osint/camera-sources", "/admin/osint/directions",
         "/admin/pages", "/admin/pages/all",
         "/admin/podcasts", "/admin/privacy-operations", "/admin/scheduling", "/admin/security-audit",
-        "/admin/sentinel", "/admin/sentinel/window", "/admin/sentinelgpt/activity",
+        "/admin/sentinel", "/admin/sentinel/access-log", "/admin/sentinel/window", "/admin/sentinelgpt/activity",
         "/admin/sentinelgpt/commands", "/admin/sentinelgpt/commitments", "/admin/sentinelgpt/operator", "/admin/seo-audit",
         "/admin/settings", "/admin/settings/sentinel-tools", "/admin/ssh-terminal-window", "/admin/support", "/admin/mail", "/admin/threat-intel",
         "/admin/time", "/admin/users", "/admin/wiki", "/admin/world-news", "/admin/world-news/about",

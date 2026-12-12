@@ -11,3 +11,18 @@
 
 .kb-share-name { min-width: 0; overflow-wrap: anywhere; }
 .kb-share-person select { width: auto; min-width: 8rem; }
+
+/* Who has looked (12-12-26): the owner's view of what invited people opened. */
+.kb-share-looks {
+    margin-top: 1rem;
+    padding-top: .75rem;
+    border-top: 1px solid var(--gws-panel-border, var(--gws-stone-800));
+    font-size: var(--gws-type-sm);
+    overflow-wrap: anywhere;
+}
+
+.kb-share-looks-title {
+    margin: 0 0 .35rem;
+    font-size: var(--gws-type-sm);
+    font-weight: 600;
+}

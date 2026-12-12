@@ -73,6 +73,9 @@ public interface ISentinelAccessService
     // Who owns a page or database (private Sentinel, 12-11-26): its creator, or the Sentinel system
     // owner for anything the app or a sync made. Null when the target doesn't exist.
     Task<string?> GetOwnerAsync(Guid targetId, bool isDatabase, CancellationToken cancellationToken = default);
+    // Grant (12-12-26): only the owner says who else may see a page, database or board. True when
+    // this person owns it, and for a target that isn't a Sentinel page or database (an automation).
+    Task<bool> MaySetSharingAsync(Guid targetId, bool isDatabase, string username, CancellationToken cancellationToken = default);
     // A file in Sentinel (/admin/sentinel/files/{id}) belongs to no page of its own: the person who
     // uploaded it can open it, and so can anyone who can view a page or database that links it.
     Task<bool> CanViewFileAsync(Guid fileId, string username, CancellationToken cancellationToken = default);
@@ -85,6 +88,10 @@ public interface ISentinelAccessService
     // reference, not a different resource kind) - conflating the two would silently break that
     // invariant for real Sentinel targets.
     Task<bool> HasDirectPermissionAsync(Guid targetId, bool isDatabase, string username, string requiredAccessLevel, CancellationToken cancellationToken = default);
+    // Automations someone may see or change (12-12-26): the ones they made and the ones its maker invited them to.
+    Task<IReadOnlySet<Guid>> GetAccessibleWorkflowsAsync(IReadOnlyCollection<Guid> workflowIds, string username, string requiredAccessLevel, CancellationToken cancellationToken = default);
+    // Sharing with a department invites each person in it now, by name; returns who was invited.
+    Task<IReadOnlyList<string>> InviteDepartmentAsync(Guid targetId, bool isDatabase, Guid departmentId, string accessLevel, string performedBy, CancellationToken cancellationToken = default);
     // Resolves a complete target set in one graph/permission load so tree and search callers do
     // not issue one authorization query per item. A direct target permission wins; otherwise the
     // nearest page-ancestor permission is inherited. Broken/cyclic ancestry fails closed.

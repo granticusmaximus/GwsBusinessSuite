@@ -1701,6 +1701,10 @@ public static class DependencyInjection
         // Sentinel:SystemOwner owns what the app or a sync made (private Sentinel, 12-11-26).
         services.AddScoped<ISentinelAccessService>(sp => new SentinelAccessService(sp.GetRequiredService<IAppDbContext>(), configuration["Sentinel:SystemOwner"]));
         services.AddSingleton<SentinelAccessRequestNotifier>();
+        // The "who looked" log (12-12-26): one singleton, a context per call.
+        services.AddSingleton<ISentinelAccessLog>(sp => new SentinelAccessLogService(
+            sp.GetRequiredService<IDbContextFactory<ApplicationDbContext>>(), sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<SentinelAccessLogService>>(),
+            configuration["Sentinel:SystemOwner"], sp.GetService<TimeProvider>()));
         services.AddScoped<ISentinelAccessRequestService>(sp => new SentinelAccessRequestService(
             sp.GetRequiredService<IDbContextFactory<ApplicationDbContext>>(), sp.GetService<SentinelAccessRequestNotifier>(), configuration["Sentinel:SystemOwner"], sp.GetService<TimeProvider>()));
         services.AddScoped<ISentinelWorkspaceManager>(sp => new SentinelWorkspaceManager(sp.GetRequiredService<IAppDbContext>(), configuration["Sentinel:SystemOwner"], sp.GetService<TimeProvider>()));

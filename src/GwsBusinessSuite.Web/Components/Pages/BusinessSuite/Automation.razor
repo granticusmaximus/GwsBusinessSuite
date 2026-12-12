@@ -261,24 +261,13 @@ else
         try
         {
             var workflows = (await WorkflowService.ListAsync()).ToList();
-            var isAdmin = AuthState is not null && (await AuthState).User.IsInRole(AppRoles.Admin);
-            _isAdmin = isAdmin;
-            if (!isAdmin)
-            {
-                // Part 4.9: an Author/Contributor sees only workflows an admin has explicitly
-                // shared with them, not the full suite-wide list - the same per-workflow grant
-                // AutomationEditor.razor's "Share this workflow" section creates.
-                var username = await CurrentUserAccessor.GetCurrentUsernameAsync();
-                var accessible = new List<AutomationWorkflowSummary>();
-                foreach (var workflow in workflows)
-                {
-                    if (await AccessService.HasDirectPermissionAsync(workflow.Id, isDatabase: false, username, SentinelAccessLevels.View))
-                        accessible.Add(workflow);
-                }
-                workflows = accessible;
-            }
-            _workflows = workflows;
-            _recentFailures = (await WorkflowService.ListRecentFailuresAsync()).ToList();
+            _isAdmin = AuthState is not null && (await AuthState).User.IsInRole(AppRoles.Admin);
+            // 12-12-26 (Grant): everyone, Admins included, sees only the automations they made
+            // and the ones their maker invited them to.
+            var visible = await AccessService.GetAccessibleWorkflowsAsync(workflows.Select(workflow => workflow.Id).ToList(),
+                await CurrentUserAccessor.GetCurrentUsernameAsync(), SentinelAccessLevels.View);
+            _workflows = workflows.Where(workflow => visible.Contains(workflow.Id)).ToList();
+            _recentFailures = (await WorkflowService.ListRecentFailuresAsync()).Where(failure => visible.Contains(failure.WorkflowId)).ToList();
         }
         catch (Exception ex) { Logger.LogError(ex, "Unable to load automation workflows."); _error = ex.Message; }
         finally { _loading = false; }

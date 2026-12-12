@@ -3,6 +3,7 @@
 @using GwsBusinessSuite.Domain.Entities
 @implements IAsyncDisposable
 @inject IWikiService WikiService
+@inject GwsBusinessSuite.Application.Wiki.ISentinelAccessLog AccessLog
 @inject ISentinelAccessService SentinelAccessService
 @inject ICurrentUserAccessor CurrentUserAccessor
 @inject IJSRuntime JS
@@ -98,6 +99,7 @@
             return;
         }
         _page = await WikiService.GetPageAsync(WikiPageId);
+        if (_page is not null) await AccessLog.RecordAsync(username, WikiPageId, false, SentinelAccessLogActions.Opened);
         if (_page is null || _page.TrashedAt is not null)
         {
             _error = "This page no longer exists.";

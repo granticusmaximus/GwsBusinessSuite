@@ -2,6 +2,7 @@
 @using GwsBusinessSuite.Application.Automation
 @using GwsBusinessSuite.Application.Wiki
 @using GwsBusinessSuite.Domain.Entities
+@inject GwsBusinessSuite.Application.Wiki.ISentinelAccessService AccessService
 @inject ISentinelDatabaseRuleService RuleService
 @inject IAutomationWorkflowService WorkflowService
 @inject ICurrentUserAccessor CurrentUserAccessor
@@ -159,8 +160,12 @@
     {
         _rules = await RuleService.ListAsync(Database.Id);
         var ruleIds = _rules.Select(rule => rule.WorkflowId).ToHashSet();
-        _workflows = (await WorkflowService.ListAsync())
-            .Where(workflow => !ruleIds.Contains(workflow.Id) && workflow.CurrentVersion > 0)
+        var all = await WorkflowService.ListAsync();
+        // Only automations you made or were invited to (12-12-26).
+        var mine = await AccessService.GetAccessibleWorkflowsAsync(all.Select(workflow => workflow.Id).ToList(),
+            await CurrentUserAccessor.GetCurrentUsernameAsync(), SentinelAccessLevels.View);
+        _workflows = all
+            .Where(workflow => mine.Contains(workflow.Id) && !ruleIds.Contains(workflow.Id) && workflow.CurrentVersion > 0)
             .OrderBy(workflow => workflow.Name)
             .ToList();
     }

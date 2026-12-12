@@ -742,21 +742,17 @@ public sealed partial class SentinelAgentTests
     }
 
     [Fact]
-    public async Task Activity_ShouldListYourChangesNewestFirst_AndEveryonesOnlyForAnAdmin()
+    public async Task Activity_ShouldListOnlyYourOwnChangesNewestFirst_EvenForAnAdmin()
     {
         await using var harness = await Harness.CreateAsync();
         await harness.TurnAsync(Guid.NewGuid(), Admin, "a", Call("create_todo_list", new { title = "First" }), Say("ok"));
         await harness.TurnAsync(Guid.NewGuid(), Admin, "b", Call("create_todo_list", new { title = "Second" }), Say("ok"));
         await harness.TurnAsync(Guid.NewGuid(), Author, "c", Call("create_todo_list", new { title = "Theirs" }), Say("ok"));
 
-        var mine = await harness.Runner.ListActivityAsync(Admin, everyone: false, default);
+        var mine = await harness.Runner.ListActivityAsync(Admin, default);
         mine.Select(row => row.Action.Summary).Should().Equal("Created to-do list 'Second'", "Created to-do list 'First'");
-        mine.Should().OnlyContain(row => row.Mine && row.Action.CanUndo);
-
-        var all = await harness.Runner.ListActivityAsync(Admin, everyone: true, default);
-        all.Should().HaveCount(3);
-        all.Single(row => row.Who == "writer").Action.CanUndo.Should().BeFalse("an Admin sees others' changes but only undoes their own");
-        (await harness.Runner.ListActivityAsync(Author, everyone: true, default)).Should().ContainSingle("only an Admin sees everyone's");
+        mine.Should().OnlyContain(row => row.Mine && row.Action.CanUndo, "12-12-26: an Admin no longer sees anyone else's");
+        (await harness.Runner.ListActivityAsync(Author, default)).Select(row => row.Action.Summary).Should().Equal("Created to-do list 'Theirs'");
     }
 
     [Fact]

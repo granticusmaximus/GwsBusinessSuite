@@ -2076,7 +2076,10 @@ else
                 await CurrentUserNameAsync(), SentinelAccessLevels.View);
             _databaseChoices = allDatabases.Where(database => visibleDatabases.Contains(new SentinelAccessTarget(database.Id, IsDatabase: true)))
                 .OrderBy(database => database.Title).ToList();
-            _workflowChoices = (await AutomationWorkflowService.ListAsync()).OrderBy(workflow => workflow.Name).ToList();
+            var workflows = await AutomationWorkflowService.ListAsync();
+            var myWorkflows = await SentinelAccessService.GetAccessibleWorkflowsAsync(workflows.Select(workflow => workflow.Id).ToList(),
+                await CurrentUserNameAsync(), SentinelAccessLevels.View);
+            _workflowChoices = workflows.Where(workflow => myWorkflows.Contains(workflow.Id)).OrderBy(workflow => workflow.Name).ToList();
             _usernames = await SentinelWorkspaceService.ListActiveUsernamesAsync();
             if (Database is not null)
             {

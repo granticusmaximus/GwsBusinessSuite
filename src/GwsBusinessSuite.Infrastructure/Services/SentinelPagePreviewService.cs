@@ -10,7 +10,8 @@ namespace GwsBusinessSuite.Infrastructure.Services;
 public sealed class SentinelPagePreviewService(
     IAppDbContext dbContext,
     TimeProvider timeProvider,
-    ISentinelAccessService? accessService = null) : ISentinelPagePreviewService
+    ISentinelAccessService? accessService = null,
+    ISentinelAccessLog? accessLog = null) : ISentinelPagePreviewService
 {
     public async Task<SentinelPagePreview?> GetAsync(Guid pageId, string username, CancellationToken cancellationToken = default)
     {
@@ -20,6 +21,7 @@ public sealed class SentinelPagePreviewService(
         if (accessService is not null
             && !await accessService.CanAccessAsync(pageId, isDatabase: false, username, SentinelAccessLevels.View, cancellationToken))
             return null;
+        if (accessLog is not null) await accessLog.RecordAsync(username, pageId, false, SentinelAccessLogActions.Previewed, cancellationToken);
         return SentinelPagePreviewBuilder.Build(page, WikiBlockJson.ParseBlocks(page.BlocksJson), timeProvider.GetUtcNow());
     }
 }

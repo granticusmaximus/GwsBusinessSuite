@@ -101,12 +101,12 @@ public sealed class SentinelInsightsTests
         await db.SaveChangesAsync();
         (await insights.ListKnowledgeGapsAsync("sam")).Single().Questions.Should().Equal("How do refunds work?");
         var gap = (await insights.ListKnowledgeGapsAsync("grant")).Single();
-        gap.Asks.Should().Be(2);
+        gap.Asks.Should().Be(1, "Sam's question is Sam's: nobody else sees what they asked");
 
         var pageId = await insights.WriteGapPageAsync(gap, "grant");
         var written = await db.WikiPages.AsNoTracking().SingleAsync(p => p.Id == pageId);
         written.Title.Should().Be(gap.Topic);
-        WikiBlockJson.ParseBlocks(written.BlocksJson).Select(b => b.PlainText).Should().Contain(["Refund timing?", "How do refunds work?"]);
+        WikiBlockJson.ParseBlocks(written.BlocksJson).Select(b => b.PlainText).Should().Contain("Refund timing?").And.NotContain("How do refunds work?");
         (await insights.ListKnowledgeGapsAsync("grant")).Should().BeEmpty("those questions are resolved now");
     }
 }

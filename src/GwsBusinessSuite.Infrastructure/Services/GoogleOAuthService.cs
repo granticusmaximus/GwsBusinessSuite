@@ -64,14 +64,14 @@ public sealed class GoogleOAuthService(
             + $"&state={Uri.EscapeDataString(state)}";
     }
 
-    public async Task<AutomationOAuthConnectionResult> CompleteAuthorizationAsync(string code, CancellationToken cancellationToken = default)
+    public async Task<AutomationOAuthConnectionResult> CompleteAuthorizationAsync(string code, CancellationToken cancellationToken = default, string? owner = null)
     {
         var (tokens, error) = await ExchangeAsync(code, cancellationToken);
         if (tokens is null) return new AutomationOAuthConnectionResult(false, error!);
 
         var canRead = tokens.CanReadMail;
         var what = canRead ? "Gmail read + send, Calendar events" : "Gmail send + Calendar events";
-        await SaveAsync("Google", tokens, $"Connected via Google OAuth{(tokens.Address is null ? "" : $" as {tokens.Address}")} ({what}).", cancellationToken);
+        await SaveAsync("Google", tokens, $"Connected via Google OAuth{(tokens.Address is null ? "" : $" as {tokens.Address}")} ({what}).", cancellationToken, owner);
         return new AutomationOAuthConnectionResult(true, $"Connected to Google ({what}).");
     }
 
@@ -161,7 +161,7 @@ public sealed class GoogleOAuthService(
 
     // Reconnecting updates the credential with this name rather than adding a second one (the
     // first "Google" found is the one mail goes out through).
-    private async Task<Guid> SaveAsync(string name, Tokens tokens, string description, CancellationToken cancellationToken)
+    private async Task<Guid> SaveAsync(string name, Tokens tokens, string description, CancellationToken cancellationToken, string? owner = null)
     {
         var credentialJson = JsonSerializer.Serialize(new
         {
@@ -174,9 +174,11 @@ public sealed class GoogleOAuthService(
             scope = tokens.Scope,
             email = tokens.Address
         });
-        var existing = (await credentialService.ListAsync(cancellationToken)).FirstOrDefault(c =>
+        // Reconnecting replaces your own Google credential, never someone else's.
+        var candidates = owner is null ? await credentialService.ListAsync(cancellationToken) : await credentialService.ListOwnedAsync(owner, cancellationToken);
+        var existing = candidates.FirstOrDefault(c =>
             string.Equals(c.Name, name, StringComparison.OrdinalIgnoreCase)
             && string.Equals(c.TypeKey, AutomationCredentialService.OAuth2TypeKey, StringComparison.OrdinalIgnoreCase));
-        return await credentialService.SaveAsync(existing?.Id, name, AutomationCredentialService.OAuth2TypeKey, credentialJson, description, cancellationToken);
+        return await credentialService.SaveAsync(existing?.Id, name, AutomationCredentialService.OAuth2TypeKey, credentialJson, description, cancellationToken, owner);
     }
 }

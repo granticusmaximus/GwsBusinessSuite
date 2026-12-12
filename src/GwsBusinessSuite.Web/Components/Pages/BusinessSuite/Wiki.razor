@@ -13,6 +13,7 @@
 @using Microsoft.AspNetCore.WebUtilities
 @inject GwsBusinessSuite.Web.Services.AssistantContext Assistant
 @inject IWikiService WikiService
+@inject ISentinelAccessLog AccessLog
 @inject IWikiDatabaseService WikiDatabaseService
 @inject IWikiSyncedBlockService WikiSyncedBlockService
 @inject ISentinelWorkspaceService SentinelWorkspaceService
@@ -2113,8 +2114,10 @@
     public async Task<IReadOnlyList<ButtonWorkflowOption>> ListButtonWorkflows()
     {
         if (!await IsAdminNowAsync()) return [];
-        return (await AutomationWorkflowService.ListAsync())
-            .Where(workflow => workflow.CurrentVersion > 0)
+        var workflows = await AutomationWorkflowService.ListAsync();
+        var mine = await SentinelAccessService.GetAccessibleWorkflowsAsync(workflows.Select(workflow => workflow.Id).ToList(), CurrentUsername, SentinelAccessLevels.View);
+        return workflows
+            .Where(workflow => workflow.CurrentVersion > 0 && mine.Contains(workflow.Id))
             .OrderBy(workflow => workflow.Name, StringComparer.OrdinalIgnoreCase)
             .Select(workflow => new ButtonWorkflowOption(workflow.Id.ToString(), workflow.Name))
             .ToList();
@@ -4617,6 +4620,7 @@
             return;
         }
         _canEditOpenDatabase = await CanAccessPageOrDatabaseAsync(wikiDatabaseId, isDatabase: true, SentinelAccessLevels.Edit);
+        await AccessLog.RecordAsync(CurrentUsername, wikiDatabaseId, true, SentinelAccessLogActions.Opened);
         await FollowIntoWorkspaceAsync(wikiDatabaseId, isDatabase: true);
         await TrackTabAsync(new SentinelTab(wikiDatabaseId, true));
 
@@ -4884,6 +4888,8 @@
                 StatusMessage = "The selected Sentinel page no longer exists.";
                 return;
             }
+            // Someone else's page: its owner sees this look in their log (12-12-26).
+            await AccessLog.RecordAsync(CurrentUsername, page.Id, false, SentinelAccessLogActions.Opened);
             // Page lock: the real content only comes from the lock service, for its owner with a
             // live unlock; otherwise the lock screen shows and the editor holds nothing.
             _lockStatus = page.LockedBy is null ? null : await PageLockService.GetStatusAsync(page.Id, CurrentUsername, _sessionId);

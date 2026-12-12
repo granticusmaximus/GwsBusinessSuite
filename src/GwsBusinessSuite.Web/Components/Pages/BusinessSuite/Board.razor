@@ -10,6 +10,7 @@
 @using GwsBusinessSuite.Application.Wiki
 @using GwsBusinessSuite.Domain.Entities
 @inject IKanbanBoardService BoardService
+@inject GwsBusinessSuite.Application.Wiki.ISentinelAccessLog AccessLog
 @inject GwsBusinessSuite.Web.Services.AssistantContext Assistant
 @inject IWikiDatabaseService Databases
 @inject ICurrentUserAccessor CurrentUserAccessor
@@ -72,7 +73,7 @@ else
             <span class="kb-summary">@OpenCount open · @TotalCount @(TotalCount == 1 ? "card" : "cards")</span>
             @if (!_access.CanEdit)
             {
-                <span class="badge text-bg-secondary" title="This board is shared with you to look at; ask an admin for Edit access">View only</span>
+                <span class="badge text-bg-secondary" title="This board is shared with you to look at; ask its owner for Edit access">View only</span>
             }
             @* Live (K6): changes saved anywhere else show here within a moment. *@
             <span class="kb-live @(_liveNote is null ? "" : "is-fresh")" title="Live: changes made anywhere else appear here as they happen" role="status">
@@ -108,7 +109,7 @@ else
                     @if (_showMore)
                     {
                         <div class="kb-more-menu" role="menu">
-                            @if (_access.IsAdmin)
+                            @if (_access.IsOwner)
                             {
                                 <button type="button" role="menuitem" @onclick="OpenSharePeople"><i class="bi bi-people" aria-hidden="true"></i><span><strong>Share with the team</strong><small>View or Edit for authors and contributors</small></span></button>
                             }
@@ -757,6 +758,8 @@ else
             _access = await BoardService.GetAccessAsync(DatabaseId, await CurrentUserAccessor.GetCurrentUsernameAsync());
             _notShared = !_access.CanView;
             _board = _notShared ? null : await BoardService.GetBoardForAsync(DatabaseId, await CurrentUserAccessor.GetCurrentUsernameAsync());
+            if (_board is not null)
+                await AccessLog.RecordAsync(await CurrentUserAccessor.GetCurrentUsernameAsync(), DatabaseId, true, GwsBusinessSuite.Application.Wiki.SentinelAccessLogActions.Opened);
             _columns = _board?.Columns.Select(column => new ColumnState(column)).ToList() ?? [];
             _sprints = _board?.Fields.SprintPropertyId is not null ? await BoardService.ListSprintsAsync(DatabaseId) : [];
             _rules = _board is not null && _access.IsAdmin ? await RuleService.ListAsync(DatabaseId) : [];

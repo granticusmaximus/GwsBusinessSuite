@@ -160,10 +160,8 @@ internal static class SentinelPersonalWorkspaces
         var people = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var principal in grants)
         {
-            if (SentinelPrincipals.DepartmentId(principal) is { } departmentId)
-                people.UnionWith(await DepartmentMembersAsync(db, departmentId, cancellationToken));
-            else if (!SentinelPrincipals.IsDepartment(principal))
-                people.Add(principal);
+            // Department grants give no access since 12-12-26, so they bring nobody in.
+            if (!SentinelPrincipals.IsDepartment(principal)) people.Add(principal);
         }
         people.Remove(owner);
         foreach (var person in people)
@@ -173,13 +171,5 @@ internal static class SentinelPersonalWorkspaces
             });
         await db.SaveChangesAsync(cancellationToken);
         return workspace;
-    }
-
-    private static async Task<List<string>> DepartmentMembersAsync(IAppDbContext db, Guid departmentId, CancellationToken cancellationToken)
-    {
-        var primary = await db.MemberProfiles.AsNoTracking().Where(item => item.DepartmentId == departmentId).Select(item => item.AppUserId).ToListAsync(cancellationToken);
-        var additional = await db.DepartmentMemberships.AsNoTracking().Where(item => item.DepartmentId == departmentId).Select(item => item.AppUserId).ToListAsync(cancellationToken);
-        var ids = primary.Concat(additional).Distinct().ToList();
-        return await db.AppUsers.AsNoTracking().Where(item => ids.Contains(item.Id)).Select(item => item.Username).ToListAsync(cancellationToken);
     }
 }

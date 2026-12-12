@@ -1355,6 +1355,19 @@ public static class SentinelAccessRequestStatuses
     public const string Declined = "declined";
 }
 
+// What someone looked at of another person's Sentinel (12-12-26, Grant): "user A gets to see
+// exactly what user B looks at". One row per look, kept for a year; only the owner reads them.
+public sealed class SentinelAccessLogEntry : AuditableEntity
+{
+    public const int MaxTitleLength = 300;
+    public required string Owner { get; set; }
+    public required string Viewer { get; set; }
+    public Guid TargetId { get; set; }
+    public bool IsDatabase { get; set; }
+    public string Title { get; set; } = string.Empty;
+    public required string Action { get; set; }
+}
+
 public sealed class SentinelResourcePermission : AuditableEntity
 {
     public Guid TargetId { get; set; }

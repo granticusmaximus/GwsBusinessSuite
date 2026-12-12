@@ -52,7 +52,7 @@ public sealed class SentinelPageTypeTests
     public async Task Pages_ShouldGainTheTypesFields_AndTheTypeShouldListFilterAndSortThem()
     {
         var (db, wiki, service) = await CreateAsync();
-        var type = await service.SaveTypeAsync(new SentinelPageTypeEditor(null, "Client", "🏢", "", [Stage, Value]), "sam");
+        var type = await service.SaveTypeAsync(new SentinelPageTypeEditor(null, "Client", "🏢", "", [Stage, Value]), "grant");
         var acme = await wiki.SavePageAsync(new WikiPageEditorModel { Title = "Acme" }, "grant");
         var globex = await wiki.SavePageAsync(new WikiPageEditorModel { Title = "Globex" }, "grant");
         var initech = await wiki.SavePageAsync(new WikiPageEditorModel { Title = "Initech" }, "grant");
@@ -80,27 +80,34 @@ public sealed class SentinelPageTypeTests
     }
 
     [Fact]
-    public async Task Access_ShouldNeedEditToChangeAPage_HideUnviewablePages_AndLimitTypeChangesToCreatorOrAdmin()
+    public async Task Access_ShouldNeedEditToChangeAPage_HideOthersTypes_AndLetOnlyTheCreatorChangeAType()
     {
         var (db, wiki, service) = await CreateAsync();
-        var type = await service.SaveTypeAsync(new SentinelPageTypeEditor(null, "Client", "🏢", "", [Stage]), "sam");
+        var type = await service.SaveTypeAsync(new SentinelPageTypeEditor(null, "Client", "🏢", "", [Stage]), "grant");
         var page = await wiki.SavePageAsync(new WikiPageEditorModel { Title = "Private client" }, "grant");
         await service.AssignAsync(page.Id, type.Id, "grant");
 
-        await service.Invoking(s => s.SetValueAsync(page.Id, type.Id, "stage", "Won", "sam")).Should().ThrowAsync<ArgumentException>().WithMessage("*edit access*");
+        (await service.ListTypesAsync("sam")).Should().BeEmpty("someone else's type stays theirs until one of its pages is shared");
+        await service.Invoking(s => s.SetValueAsync(page.Id, type.Id, "stage", "Won", "sam")).Should().ThrowAsync<ArgumentException>();
         (await service.QueryAsync(type.Id, "sam", [], null, false)).Should().BeEmpty();
         (await service.GetForPageAsync(page.Id, "sam")).Should().BeEmpty();
+        var samsPage = await wiki.SavePageAsync(new WikiPageEditorModel { Title = "Sam's" }, "sam");
+        await service.Invoking(s => s.AssignAsync(samsPage.Id, type.Id, "sam")).Should().ThrowAsync<ArgumentException>();
 
         await new SentinelAccessService(db).SetPermissionAsync(page.Id, false, "sam", SentinelAccessLevels.View, "grant");
         (await service.QueryAsync(type.Id, "sam", [], null, false)).Should().ContainSingle();
+        var seen = (await service.ListTypesAsync("sam")).Single();
+        seen.CanEdit.Should().BeFalse();
+        await service.Invoking(s => s.SetValueAsync(page.Id, type.Id, "stage", "Won", "sam")).Should().ThrowAsync<ArgumentException>().WithMessage("*edit access*");
 
-        db.AppUsers.Add(new AppUser { Username = "kim", Role = AppRoles.Author });
-        await db.SaveChangesAsync();
-        await service.Invoking(s => s.SaveTypeAsync(new SentinelPageTypeEditor(type.Id, "Renamed", "🏢", "", [Stage]), "kim")).Should().ThrowAsync<ArgumentException>();
+        await service.Invoking(s => s.SaveTypeAsync(new SentinelPageTypeEditor(type.Id, "Renamed", "🏢", "", [Stage]), "sam")).Should().ThrowAsync<ArgumentException>().WithMessage("*created this type*");
+        await service.Invoking(s => s.DeleteTypeAsync(type.Id, "sam")).Should().ThrowAsync<ArgumentException>();
         await service.SaveTypeAsync(new SentinelPageTypeEditor(type.Id, "Customer", "🏢", "", [Stage, Value]), "grant");
-        await service.Invoking(s => s.SaveTypeAsync(new SentinelPageTypeEditor(null, "customer", "x", "", []), "kim")).Should().ThrowAsync<ArgumentException>().WithMessage("*already*");
+        await service.Invoking(s => s.SaveTypeAsync(new SentinelPageTypeEditor(null, "customer", "x", "", []), "grant")).Should().ThrowAsync<ArgumentException>().WithMessage("*already*");
+        // Names are per person: Sam may have a "Customer" type of their own.
+        await service.SaveTypeAsync(new SentinelPageTypeEditor(null, "customer", "x", "", []), "sam");
 
-        await service.DeleteTypeAsync(type.Id, "sam");
+        await service.DeleteTypeAsync(type.Id, "grant");
         (await db.SentinelPageTypeAssignments.CountAsync()).Should().Be(0);
     }
 

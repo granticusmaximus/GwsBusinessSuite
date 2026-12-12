@@ -156,9 +156,9 @@ public sealed class SentinelInsightsService(
 
     public async Task<IReadOnlyList<SentinelKnowledgeGap>> ListKnowledgeGapsAsync(string username, CancellationToken cancellationToken = default)
     {
-        var isAdmin = await dbContext.AppUsers.AsNoTracking().AnyAsync(u => u.Username == username && u.Role == AppRoles.Admin, cancellationToken);
+        // Your own questions only, Admins included (12-12-26): what someone asked is theirs.
         var rows = await dbContext.SentinelQuestions.AsNoTracking()
-            .Where(q => q.ResolvedUnix == null && (q.NotFound || q.Uncited) && (isAdmin || q.Username == username))
+            .Where(q => q.ResolvedUnix == null && (q.NotFound || q.Uncited) && q.Username == username)
             .OrderByDescending(q => q.AskedUnix).Take(500)
             .Select(q => new { q.Id, q.Question, q.Terms, q.AskedUnix }).ToListAsync(cancellationToken);
         return SentinelGaps.Group(rows.Select(r => new SentinelGaps.GapQuestion(r.Id, r.Question,

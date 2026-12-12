@@ -63,13 +63,28 @@ public sealed class SentinelAccessServiceTests
     }
 
     [Fact]
-    public async Task HasDirectPermissionAsync_ShouldAlwaysGrantAdmins()
+    public async Task HasDirectPermissionAsync_ShouldNotLetAnAdminIntoAnotherPersonsAutomation()
     {
         await using var fixture = await Fixture.CreateAsync();
-        fixture.Db.AppUsers.Add(new AppUser { Username = "root", Role = AppRoles.Admin, IsActive = true });
+        fixture.Db.AppUsers.AddRange(
+            new AppUser { Username = "root", Role = AppRoles.Admin, IsActive = true },
+            new AppUser { Username = "maker", Role = AppRoles.Contributor, IsActive = true });
+        var workflow = new AutomationWorkflow { Name = "Maker's flow", CreatedBy = "maker" };
+        fixture.Db.AutomationWorkflows.Add(workflow);
         await fixture.Db.SaveChangesAsync();
 
-        (await fixture.Service.HasDirectPermissionAsync(Guid.NewGuid(), false, "root", SentinelAccessLevels.FullAccess)).Should().BeTrue();
+        (await fixture.Service.HasDirectPermissionAsync(workflow.Id, false, "root", SentinelAccessLevels.View)).Should().BeFalse("an Admin sees only what the owner invites them to");
+        (await fixture.Service.HasDirectPermissionAsync(workflow.Id, false, "Maker", SentinelAccessLevels.FullAccess)).Should().BeTrue("the creator owns it");
+        (await fixture.Service.GetAccessibleWorkflowsAsync([workflow.Id], "root", SentinelAccessLevels.View)).Should().BeEmpty();
+
+        var share = () => fixture.Service.SetPermissionAsync(workflow.Id, false, "root", SentinelAccessLevels.View, "root");
+        await share.Should().ThrowAsync<InvalidOperationException>();
+        var link = () => fixture.Service.CreatePublicShareAsync(workflow.Id, false, null, false, null, "root");
+        await link.Should().ThrowAsync<InvalidOperationException>();
+
+        await fixture.Service.SetPermissionAsync(workflow.Id, false, "root", SentinelAccessLevels.View, "maker");
+        (await fixture.Service.GetAccessibleWorkflowsAsync([workflow.Id], "root", SentinelAccessLevels.View)).Should().Equal(workflow.Id);
+        (await fixture.Service.HasDirectPermissionAsync(workflow.Id, false, "root", SentinelAccessLevels.Edit)).Should().BeFalse("they were invited to view only");
     }
 
     [Fact]
@@ -274,7 +289,7 @@ public sealed class SentinelAccessServiceTests
     }
 
     [Fact]
-    public async Task DepartmentGrant_ReachesPrimaryAndAdditionalMembers_AndTheHighestLevelWins()
+    public async Task ADepartment_ShouldGiveNoAccess_AndInvitingItInvitesOnlyThePeopleInItNow()
     {
         await using var fixture = await Fixture.CreateAsync();
         var engineering = new Department { Name = "Engineering" };
@@ -283,28 +298,33 @@ public sealed class SentinelAccessServiceTests
         var primaryMember = new AppUser { Username = "ana", Role = AppRoles.Contributor, IsActive = true };
         var extraMember = new AppUser { Username = "ben", Role = AppRoles.Contributor, IsActive = true };
         var outsider = new AppUser { Username = "cal", Role = AppRoles.Contributor, IsActive = true };
-        fixture.Db.AppUsers.AddRange(primaryMember, extraMember, outsider);
+        var later = new AppUser { Username = "dan", Role = AppRoles.Contributor, IsActive = true };
+        fixture.Db.AppUsers.AddRange(primaryMember, extraMember, outsider, later, new AppUser { Username = "owner", Role = AppRoles.Contributor, IsActive = true });
         fixture.Db.MemberProfiles.Add(new MemberProfile { AppUserId = primaryMember.Id, DepartmentId = engineering.Id });
         fixture.Db.MemberProfiles.Add(new MemberProfile { AppUserId = extraMember.Id, DepartmentId = sales.Id });
         fixture.Db.DepartmentMemberships.Add(new DepartmentMembership { DepartmentId = engineering.Id, AppUserId = extraMember.Id });
-        var root = AddPage(fixture, "Runbooks");
-        var child = AddPage(fixture, "On-call", root.Id);
+        var root = AddPage(fixture, "Runbooks", createdBy: "owner");
+        var child = AddPage(fixture, "On-call", root.Id, "owner");
+        // An old department grant, from before 12-12-26, counts for nobody.
+        fixture.Db.SentinelResourcePermissions.Add(new SentinelResourcePermission { TargetId = root.Id, IsDatabase = false, Username = SentinelPrincipals.Department(engineering.Id), AccessLevel = SentinelAccessLevels.Edit });
         await fixture.Db.SaveChangesAsync();
+        (await fixture.Service.CanAccessAsync(child.Id, false, "ana", SentinelAccessLevels.View)).Should().BeFalse("a department grant gives nobody access");
 
-        await fixture.Service.SetPermissionAsync(root.Id, false, SentinelPrincipals.Department(engineering.Id), SentinelAccessLevels.Edit, "owner");
-        // A personal grant on the same page is lower than the department's - the higher one wins.
-        await fixture.Service.SetPermissionAsync(root.Id, false, "ana", SentinelAccessLevels.View, "owner");
+        var direct = () => fixture.Service.SetPermissionAsync(root.Id, false, SentinelPrincipals.Department(engineering.Id), SentinelAccessLevels.Edit, "owner");
+        await direct.Should().ThrowAsync<ArgumentException>().WithMessage("*by name*");
+        var notOwner = () => fixture.Service.InviteDepartmentAsync(root.Id, false, engineering.Id, SentinelAccessLevels.Edit, "ana");
+        await notOwner.Should().ThrowAsync<InvalidOperationException>();
 
-        (await fixture.Service.CanAccessAsync(child.Id, false, "ana", SentinelAccessLevels.Edit)).Should().BeTrue("inherited from the department grant on the parent");
-        (await fixture.Service.CanAccessAsync(child.Id, false, "ben", SentinelAccessLevels.Edit)).Should().BeTrue("an additional department counts too");
+        var invited = await fixture.Service.InviteDepartmentAsync(root.Id, false, engineering.Id, SentinelAccessLevels.Edit, "owner");
+        invited.Should().BeEquivalentTo(["ana", "ben"]);
+        (await fixture.Service.CanAccessAsync(child.Id, false, "ana", SentinelAccessLevels.Edit)).Should().BeTrue("ana was invited by name");
+        (await fixture.Service.CanAccessAsync(child.Id, false, "ben", SentinelAccessLevels.Edit)).Should().BeTrue("an additional department counts when inviting");
         (await fixture.Service.CanAccessAsync(child.Id, false, "cal", SentinelAccessLevels.View)).Should().BeFalse();
-        (await fixture.Service.HasDirectPermissionAsync(root.Id, false, "ben", SentinelAccessLevels.Edit)).Should().BeTrue();
 
-        var snapshot = await fixture.Service.GetAccessAsync(root.Id, false);
-        snapshot.Permissions.Should().Contain(p => p.IsDepartment && p.DisplayLabel == "Engineering (department)");
-
-        var act = () => fixture.Service.SetPermissionAsync(root.Id, false, SentinelPrincipals.Department(Guid.NewGuid()), SentinelAccessLevels.View, "owner");
-        await act.Should().ThrowAsync<ArgumentException>();
+        // Someone who joins afterwards gets nothing until the owner invites them.
+        fixture.Db.MemberProfiles.Add(new MemberProfile { AppUserId = later.Id, DepartmentId = engineering.Id });
+        await fixture.Db.SaveChangesAsync();
+        (await fixture.Service.CanAccessAsync(child.Id, false, "dan", SentinelAccessLevels.View)).Should().BeFalse();
     }
 
     [Fact]

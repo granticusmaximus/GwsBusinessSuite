@@ -144,8 +144,6 @@
             <div class="card-header bg-white border-bottom py-3 d-flex flex-wrap justify-content-between align-items-center gap-2">
                 <span class="fw-semibold">Week of @WeekStart.ToString("dd-MM-yy") <span class="text-secondary small fw-normal">· @FormatMinutes(WeekEntries.Sum(e => e.Minutes))</span></span>
                 <div class="d-flex flex-wrap gap-1">
-                    <button type="button" class="btn btn-sm @(ShowEveryone ? "btn-outline-secondary" : "btn-primary")" @onclick="() => SetEveryoneAsync(false)">Mine</button>
-                    <button type="button" class="btn btn-sm @(ShowEveryone ? "btn-primary" : "btn-outline-secondary")" @onclick="() => SetEveryoneAsync(true)">Everyone</button>
                     <button type="button" class="btn btn-sm btn-outline-secondary" aria-label="Previous week" @onclick="() => MoveWeekAsync(-7)"><i class="bi bi-chevron-left"></i></button>
                     <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => MoveWeekAsync(0)">This week</button>
                     <button type="button" class="btn btn-sm btn-outline-secondary" aria-label="Next week" @onclick="() => MoveWeekAsync(7)"><i class="bi bi-chevron-right"></i></button>
@@ -169,7 +167,6 @@
                                 @if (!string.IsNullOrWhiteSpace(entry.Description)) { <div class="small">@entry.Description</div> }
                                 <div class="small text-secondary">
                                     @entry.StartedAt.ToLocalTime().ToString("HH:mm")@(entry.IsRunning ? " · running" : "")
-                                    @(ShowEveryone ? $" · {entry.Username}" : "")
                                     · @(entry.Billable ? entry.InvoiceId is null ? $"unbilled {GwsMoney.UsdCents(entry.AmountUsd)}" : $"billed {GwsMoney.UsdCents(entry.AmountUsd)}" : "not billable")
                                 </div>
                             </div>
@@ -201,7 +198,6 @@
     private DateOnly WeekStart { get; set; } = StartOfWeek(DateOnly.FromDateTime(DateTime.Now));
     private DateOnly ManualDate { get; set; } = DateOnly.FromDateTime(DateTime.Now);
     private decimal ManualHours { get; set; } = 1;
-    private bool ShowEveryone { get; set; }
     private bool IsBusy { get; set; }
     private string ErrorMessage { get; set; } = string.Empty;
     private string StatusMessage { get; set; } = string.Empty;
@@ -238,7 +234,8 @@
         Running = await TimeTrackingService.GetRunningAsync(_username);
         var from = new DateTimeOffset(WeekStart.ToDateTime(TimeOnly.MinValue), TimeZoneInfo.Local.GetUtcOffset(WeekStart.ToDateTime(TimeOnly.MinValue)));
         var to = from.AddDays(7);
-        WeekEntries = (await TimeTrackingService.ListAsync(from, to, ShowEveryone ? null : _username)).ToList();
+        // Your own week only, Admins included (12-12-26): another person's time is theirs.
+        WeekEntries = (await TimeTrackingService.ListAsync(from, to, _username)).ToList();
         Unbilled = (await TimeTrackingService.ListUnbilledAsync()).ToList();
     }
 
@@ -305,12 +302,6 @@
         var invoice = await TimeTrackingService.BillUnbilledAsync(summary.ContactId, _username);
         StatusMessage = $"Draft invoice \"{invoice.Title}\" created for {summary.ContactName} ({GwsMoney.UsdCents(invoice.TotalUsd)}) - review and send it from Billing.";
     });
-
-    private async Task SetEveryoneAsync(bool everyone)
-    {
-        ShowEveryone = everyone;
-        await RefreshAsync();
-    }
 
     private async Task MoveWeekAsync(int days)
     {

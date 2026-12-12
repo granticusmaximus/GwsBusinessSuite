@@ -82,7 +82,7 @@ public sealed class SentinelLiveBlockService(
             SentinelLiveBlockKinds.Ticket => await TicketCardAsync(id, cancellationToken),
             SentinelLiveBlockKinds.Chart => await ChartCardAsync(id, username, cancellationToken),
             SentinelLiveBlockKinds.Calendar => await CalendarCardAsync(cancellationToken),
-            _ => await TimeCardAsync(cancellationToken)
+            _ => await TimeCardAsync(username, cancellationToken)
         };
     }
 
@@ -181,10 +181,11 @@ public sealed class SentinelLiveBlockService(
             [new("Scheduled", items.Count == 0 ? "Nothing this week" : items.Count.ToString(Invariant))], [], rows, Now());
     }
 
-    private async Task<SentinelLiveCard> TimeCardAsync(CancellationToken cancellationToken)
+    // Your own week only (12-12-26): a live card never adds up anyone else's time.
+    private async Task<SentinelLiveCard> TimeCardAsync(string username, CancellationToken cancellationToken)
     {
         var (from, to) = ThisWeek();
-        var entries = await timeTrackingService.ListAsync(from.ToUniversalTime(), to.ToUniversalTime(), cancellationToken: cancellationToken);
+        var entries = await timeTrackingService.ListAsync(from.ToUniversalTime(), to.ToUniversalTime(), username, cancellationToken);
         var totalMinutes = entries.Sum(entry => entry.Minutes);
         var billableMinutes = entries.Where(entry => entry.Billable).Sum(entry => entry.Minutes);
         var byContact = entries

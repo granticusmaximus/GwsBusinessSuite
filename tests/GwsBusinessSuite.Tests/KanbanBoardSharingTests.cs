@@ -63,7 +63,7 @@ public sealed class KanbanBoardSharingTests : IAsyncLifetime
         _db.SentinelResourcePermissions.Remove(grant);
         await _db.SaveChangesAsync();
 
-        (await _boards.GetAccessAsync(_id, "ann")).Should().Be(new KanbanBoardAccess(true, true, false));
+        (await _boards.GetAccessAsync(_id, "ann")).Should().Be(new KanbanBoardAccess(true, true, false, IsOwner: true));
     }
 
     [Fact]
@@ -131,6 +131,32 @@ public sealed class KanbanBoardSharingTests : IAsyncLifetime
         await _boards.DeleteBoardAsync(_id, "grant");
     }
 
+    // 12-12-26 (Grant): only the owner invites people to a board. Being invited, even with Full
+    // Access, never lets you invite someone else or take another person's invitation away.
+    [Fact]
+    public async Task OnlyTheOwner_ShouldInvitePeopleToABoard_EvenFullAccessCannot()
+    {
+        _db.AppUsers.Add(new AppUser { Username = "bea", Role = AppRoles.Author, IsActive = true });
+        await _db.SaveChangesAsync();
+        await _access.SetPermissionAsync(_id, true, "ann", SentinelAccessLevels.FullAccess, "grant");
+
+        (await _boards.GetAccessAsync(_id, "ann")).IsOwner.Should().BeFalse();
+        await _access.Invoking(a => a.SetPermissionAsync(_id, true, "bea", SentinelAccessLevels.View, "ann"))
+            .Should().ThrowAsync<InvalidOperationException>().WithMessage("Only grant, who owns this*");
+        await _access.Invoking(a => a.CreatePublicShareAsync(_id, true, null, false, null, "ann"))
+            .Should().ThrowAsync<InvalidOperationException>().WithMessage("Only grant*");
+        (await _boards.GetAccessAsync(_id, "bea")).CanView.Should().BeFalse();
+
+        await _access.SetPermissionAsync(_id, true, "bea", SentinelAccessLevels.View, "grant");
+        var bea = (await _access.GetAccessAsync(_id, true)).Permissions.Single(p => p.Username == "bea");
+        await _access.Invoking(a => a.RemovePermissionAsync(bea.Id, "ann")).Should().ThrowAsync<InvalidOperationException>();
+
+        // The person invited can always leave.
+        var ann = (await _access.GetAccessAsync(_id, true)).Permissions.Single(p => p.Username == "ann");
+        await _access.RemovePermissionAsync(ann.Id, "ann");
+        (await _boards.GetAccessAsync(_id, "ann")).CanView.Should().BeFalse();
+    }
+
     [Fact]
     public async Task ANameThatIsntAnExactMatch_ShouldGetTheSameAccessAsThePerson_NeverFullAccess()
     {
@@ -139,7 +165,7 @@ public sealed class KanbanBoardSharingTests : IAsyncLifetime
         (await _boards.ListBoardsForAsync("ANN")).Should().BeEmpty();
         await _boards.Invoking(b => b.RenameBoardAsync(_id, "Mine now", null, "ANN")).Should().ThrowAsync<InvalidOperationException>();
 
-        (await _boards.GetAccessAsync(_id, "Grant")).Should().Be(new KanbanBoardAccess(true, true, true));
+        (await _boards.GetAccessAsync(_id, "Grant")).Should().Be(new KanbanBoardAccess(true, true, true, IsOwner: true));
         (await _boards.ListBoardsForAsync("Grant")).Should().HaveCount(2);
     }
 

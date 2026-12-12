@@ -20,7 +20,8 @@ public sealed partial class SentinelPageExportService(
     TimeProvider timeProvider,
     ILogger<SentinelPageExportService> logger,
     IMediaLibraryService? mediaLibrary = null,
-    ISentinelAccessService? accessService = null) : ISentinelPageExportService
+    ISentinelAccessService? accessService = null,
+    ISentinelAccessLog? accessLog = null) : ISentinelPageExportService
 {
     public const int MaxPages = 50;
     public const int MaxDepth = 6;
@@ -86,6 +87,8 @@ public sealed partial class SentinelPageExportService(
         {
             if (await LoadImageAsync(url, cancellationToken) is { } image) images[url] = image;
         }
+        if (accessLog is not null)
+            await accessLog.RecordAsync(username, pages.Select(page => new SentinelAccessTarget(page.Id, false)).ToList(), SentinelAccessLogActions.Exported, cancellationToken);
         return new SentinelExportDocument(Title(root), timeProvider.GetUtcNow(), username, pages, images);
     }
 

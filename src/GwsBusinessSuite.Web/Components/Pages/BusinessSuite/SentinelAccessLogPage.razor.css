@@ -1,0 +1,30 @@
+.sal-filter {
+    min-width: 12rem;
+    max-width: 100%;
+}
+
+.sal-empty {
+    display: flex;
+    align-items: center;
+    gap: .75rem;
+    padding: 1.25rem;
+    border-radius: var(--gws-radius-md);
+    background: var(--gws-neu-surface);
+    box-shadow: var(--gws-neu-inset-shadow);
+    color: var(--gws-text-soft);
+}
+
+.sal-empty i {
+    font-size: var(--gws-type-2xl);
+}
+
+.sal-empty p {
+    margin: 0;
+}
+
+@container gws-main (max-width: 640px) {
+    .sal-table th:first-child,
+    .sal-table td:first-child {
+        white-space: normal;
+    }
+}

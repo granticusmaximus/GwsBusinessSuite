@@ -35,7 +35,7 @@ public sealed class AutomationTriggerService(
             ?? throw new InvalidOperationException("The active workflow has no enabled Webhook Trigger.");
         if (trigger.CredentialId.HasValue)
         {
-            var credentialJson = await credentialService.GetDecryptedDataAsync(trigger.CredentialId.Value, cancellationToken)
+            var credentialJson = await credentialService.GetDecryptedDataForOwnerAsync(trigger.CredentialId.Value, workflow.CreatedBy, cancellationToken)
                 ?? throw new UnauthorizedAccessException("Webhook credential is unavailable.");
             using var document = JsonDocument.Parse(credentialJson);
             var requiredSecret = document.RootElement.TryGetProperty("secret", out var value) ? value.GetString() : null;

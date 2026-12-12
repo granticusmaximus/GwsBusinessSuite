@@ -739,16 +739,15 @@ public sealed partial class SentinelAgentRunner(IServiceScopeFactory scopes, Tim
         return SentinelAgentJson.Serialize(new { status = "shown; waiting for the person to press Go", note = "Stop here. Don't start the steps yet." });
     }
 
-    // The What SentinelGPT did page: this person's changes and proposals (or everyone's, for an
-    // Admin), newest first.
-    public async Task<IReadOnlyList<SentinelAgentActivity>> ListActivityAsync(SentinelAgentUser user, bool everyone, CancellationToken cancellationToken)
+    // The What SentinelGPT did page: this person's own changes and proposals, newest first. Nobody
+    // sees anyone else's, Admins included (12-12-26, Grant; an Admin could see everyone's before).
+    public async Task<IReadOnlyList<SentinelAgentActivity>> ListActivityAsync(SentinelAgentUser user, CancellationToken cancellationToken)
     {
         await using var scope = scopes.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<IAppDbContext>();
         var tools = ToolsFor(scope.ServiceProvider, user);
-        var all = everyone && user.Roles.Contains(AppRoles.Admin, StringComparer.OrdinalIgnoreCase);
         var actions = await db.SentinelAgentActions.AsNoTracking()
-            .Where(action => all || action.CreatedBy == user.Username)
+            .Where(action => action.CreatedBy == user.Username)
             .ToListAsync(cancellationToken);
         return actions
             .OrderByDescending(action => action.CreatedAt)

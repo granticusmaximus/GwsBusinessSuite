@@ -33,11 +33,6 @@
     flex: 0 1 13rem;
 }
 
-.sga-everyone {
-    margin-inline-start: auto;
-    white-space: nowrap;
-}
-
 .sga-ledger {
     overflow: hidden;
 }
@@ -97,10 +92,6 @@
     .sga-filters .form-select {
         flex-basis: 100%;
         max-width: none;
-    }
-
-    .sga-everyone {
-        margin-inline-start: 0;
     }
 }
 

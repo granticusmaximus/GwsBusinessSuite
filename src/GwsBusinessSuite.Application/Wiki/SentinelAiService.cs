@@ -40,7 +40,9 @@ public sealed class SentinelAiService(
     // World News for admins' conversations; optional for the same reason as the rest.
     IWorldNewsSearch? worldNews = null,
     // Auto on the server (30-11-26): per-prompt model choice; optional for the same reason as the rest.
-    ISentinelModelChooser? modelChooser = null) : ISentinelAiService
+    ISentinelModelChooser? modelChooser = null,
+    // The owner's "who looked" log (12-12-26); optional for the same reason as the rest.
+    ISentinelAccessLog? accessLog = null) : ISentinelAiService
 {
     private static readonly HashSet<string> AllowedActions =
     [
@@ -377,6 +379,7 @@ public sealed class SentinelAiService(
                     {
                         return """{"error":"Page not found"}""";
                     }
+                    if (accessLog is not null) await accessLog.RecordAsync(performedBy, page.Id, false, SentinelAccessLogActions.ReadBySentinelGpt, cancellationToken);
                     citations.Add(new SentinelAiCitation(page.Id, false, page.Title));
                     var text = string.Join(" ", WikiBlockJson.ParseBlocks(page.BlocksJson).Select(block => WikiBlockHtmlRenderer.PlainTextPreview(block, 500)));
                     return JsonSerializer.Serialize(new { title = page.Title, content = LimitRaw(text, 4_000) });

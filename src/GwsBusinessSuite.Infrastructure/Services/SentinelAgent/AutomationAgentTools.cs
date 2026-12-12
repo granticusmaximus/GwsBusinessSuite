@@ -119,13 +119,14 @@ public sealed class AutomationAgentTools(
             preview: async (args, context, ct) => $"Delete the automation '{(await EditableAsync(args.Id("workflowId"), context, ct)).Name}' and its run history for good")
     ];
 
-    // 05-11-26 (role coverage pass): editing and deleting need Edit on the automation (Admins always).
+    // 05-11-26 (role coverage pass): editing and deleting need Edit on the automation; since 12-12-26
+    // that's its maker or someone they invited with Edit, Admins included.
     private sealed record MetadataUndo(Guid WorkflowId, string Name, string Description, string TagsCsv);
 
     private async Task<AutomationWorkflowView> EditableAsync(Guid workflowId, SentinelAgentToolContext context, CancellationToken ct)
     {
         var workflow = await WorkflowAsync(workflowId, context, ct);
-        if (!context.User.IsAdmin && !await access.HasDirectPermissionAsync(workflowId, isDatabase: false, context.User.Username, SentinelAccessLevels.Edit, ct))
+        if (!await access.HasDirectPermissionAsync(workflowId, isDatabase: false, context.User.Username, SentinelAccessLevels.Edit, ct))
             throw new SentinelAgentToolException($"{context.User.Username} can see that automation but not change it.");
         return workflow;
     }
@@ -180,15 +181,10 @@ public sealed class AutomationAgentTools(
 
     private async Task<SentinelAgentToolResult> ListAsync(JsonObject args, SentinelAgentToolContext context, CancellationToken ct)
     {
-        var list = await workflows.ListAsync(ct);
-        if (!context.User.IsAdmin)
-        {
-            var allowed = new List<AutomationWorkflowSummary>();
-            foreach (var workflow in list)
-                if (await access.HasDirectPermissionAsync(workflow.Id, isDatabase: false, context.User.Username, SentinelAccessLevels.View, ct))
-                    allowed.Add(workflow);
-            list = allowed;
-        }
+        var all = await workflows.ListAsync(ct);
+        // Only the person's own automations and the ones they were invited to (12-12-26).
+        var visible = await access.GetAccessibleWorkflowsAsync(all.Select(workflow => workflow.Id).ToList(), context.User.Username, SentinelAccessLevels.View, ct);
+        var list = all.Where(workflow => visible.Contains(workflow.Id)).ToList();
         return SentinelAgentToolResult.Of(new
         {
             automations = list.Select(workflow => new
@@ -331,7 +327,7 @@ public sealed class AutomationAgentTools(
 
     private async Task<AutomationWorkflowView> WorkflowAsync(Guid workflowId, SentinelAgentToolContext context, CancellationToken ct)
     {
-        if (!context.User.IsAdmin && !await access.HasDirectPermissionAsync(workflowId, isDatabase: false, context.User.Username, SentinelAccessLevels.View, ct))
+        if (!await access.HasDirectPermissionAsync(workflowId, isDatabase: false, context.User.Username, SentinelAccessLevels.View, ct))
             throw new SentinelAgentToolException($"{context.User.Username} doesn't have access to that automation.");
         return await workflows.GetAsync(workflowId, ct)
             ?? throw new SentinelAgentToolException($"There's no automation with id {workflowId}. List the automations first.");

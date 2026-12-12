@@ -70,6 +70,25 @@ public sealed class SentinelAccessRequestTests : IAsyncLifetime
         (await _requests.RequestAsync(page.Id, false, "ann", null)).Should().BeFalse("she can open it now");
     }
 
+    // 12-12-26 (Grant): user A, and only user A, says whether user B may see A's page. Someone A gave
+    // Full Access to is neither told about a request nor able to answer it.
+    [Fact]
+    public async Task OnlyTheOwner_ShouldHearAboutOrAnswerARequest_NotAFullAccessHolder()
+    {
+        var page = await new WikiService(_db).SavePageAsync(new WikiPageEditorModel { Title = "Plans" }, "grant");
+        await new SentinelAccessService(_db).SetPermissionAsync(page.Id, false, "bea", SentinelAccessLevels.FullAccess, "grant");
+
+        (await _requests.RequestAsync(page.Id, false, "ann", null)).Should().BeTrue();
+        _told.Should().Equal("grant");
+        (await _requests.ListForManagerAsync("bea")).Should().BeEmpty();
+        (await _requests.ListForTargetAsync(page.Id, false, "bea")).Should().BeEmpty();
+        var request = (await _requests.ListForManagerAsync("grant")).Single();
+        await _requests.Invoking(r => r.ApproveAsync(request.Id, SentinelAccessLevels.View, "bea"))
+            .Should().ThrowAsync<InvalidOperationException>().WithMessage("Only the owner*");
+        await _requests.Invoking(r => r.DeclineAsync(request.Id, "bea")).Should().ThrowAsync<InvalidOperationException>();
+        (await new SentinelAccessService(_db).CanAccessAsync(page.Id, false, "ann", SentinelAccessLevels.View)).Should().BeFalse();
+    }
+
     [Fact]
     public async Task ADeclinedRequest_ShouldGrantNothing()
     {

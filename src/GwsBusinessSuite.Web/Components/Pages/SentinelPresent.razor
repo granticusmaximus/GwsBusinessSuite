@@ -5,6 +5,7 @@
 @using GwsBusinessSuite.Application.Wiki
 @using GwsBusinessSuite.Domain.Entities
 @inject IWikiService WikiService
+@inject GwsBusinessSuite.Application.Wiki.ISentinelAccessLog AccessLog
 @inject ISentinelAccessService AccessService
 
 @* Presentation mode (Sentinel item 18). A static page: every slide is rendered here and
@@ -74,6 +75,7 @@ else
         var page = await WikiService.GetPageAsync(PageId);
         if (page is null || page.TrashedAt is not null) return;
         _page = page;
+        await AccessLog.RecordAsync(username, PageId, false, GwsBusinessSuite.Application.Wiki.SentinelAccessLogActions.Presented);
         _slides = SentinelPresentation.Split(WikiBlockJson.ParseBlocks(page.BlocksJson));
     }
 
