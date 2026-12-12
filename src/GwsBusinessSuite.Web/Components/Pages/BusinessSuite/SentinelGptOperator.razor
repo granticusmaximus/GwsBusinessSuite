@@ -1,0 +1,647 @@
+@page "/admin/sentinelgpt/operator"
+@rendermode AdminRenderMode.Interactive
+@attribute [Authorize(Policy = "ContentAccess")]
+@implements IAsyncDisposable
+@using GwsBusinessSuite.Application.SentinelAgent
+@using GwsBusinessSuite.Domain.Entities
+@using GwsBusinessSuite.Infrastructure.Services
+@using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.EntityFrameworkCore
+@inject SentinelOperatorService Operator
+@inject IServiceProvider Services
+@inject AuthenticationStateProvider AuthState
+@inject ICurrentUserAccessor CurrentUserAccessor
+@inject IJSRuntime JS
+
+@* SentinelGPT as an operator (12-12-26, operator plan phases 2-6): the morning decision deck the night
+   shift prepares, missions with a number, how far SentinelGPT may act on its own (earned trust), the
+   playbook it learned from your corrections, rehearsals on a copy of the database, and for admins the
+   replay scores and the incident lead. Everything here is the signed-in person's own. *@
+
+<PageTitle>SentinelGPT operator</PageTitle>
+
+<PageHeader Title="SentinelGPT operator" Icon="bi-lightning-charge"
+            Description="What SentinelGPT prepared overnight, the goals it's working on, and how far it may act on its own.">
+    <Actions>
+        <div class="btn-group flex-wrap" role="group" aria-label="Show">
+            @foreach (var tab in Tabs())
+            {
+                <button type="button" class="btn @(_tab == tab.Key ? "btn-primary" : "btn-outline-secondary")"
+                        aria-pressed="@(_tab == tab.Key ? "true" : "false")" @onclick="() => _tab = tab.Key">@tab.Label</button>
+            }
+        </div>
+    </Actions>
+</PageHeader>
+
+@if (_message is not null)
+{
+    <div class="alert alert-info sgo-alert" role="status">@_message</div>
+}
+
+@if (_user is null)
+{
+    <LoadingIndicator Message="Loading SentinelGPT's operator…" />
+}
+else
+{
+    <div class="sgo">
+        @switch (_tab)
+        {
+            case "deck":
+                <section class="sgo-card" aria-label="Morning decisions">
+                    <div class="sgo-head">
+                        <h2>Morning decisions</h2>
+                        <div class="sgo-actions">
+                            <div class="form-check form-switch mb-0">
+                                <input id="sgo-night" class="form-check-input" type="checkbox" checked="@_nightOn" @onchange="ToggleNightAsync" />
+                                <label class="form-check-label" for="sgo-night">Night shift</label>
+                            </div>
+                            <button type="button" class="btn btn-sm btn-outline-primary" @onclick="RunNightNowAsync" disabled="@(_busy is not null)">
+                                @if (_busy == "night") { <InlineProgress CssClass="me-1" /> }
+                                Prepare now
+                            </button>
+                        </div>
+                    </div>
+                    <p class="small text-muted">
+                        Overnight SentinelGPT drafts replies your unread mail needs, reminders for overdue invoices, prep for tomorrow's meetings and notes for
+                        promises due. Swipe a card right to approve it or left to reject it, or use its buttons. Nothing leaves the app until you approve it.
+                    </p>
+                    @if (_deck is null)
+                    {
+                        <LoadingIndicator Message="Loading your deck…" />
+                    }
+                    else if (_deck.Count == 0)
+                    {
+                        <p class="mb-0">Nothing waiting. The night shift runs between 02:00 and 06:00@(_nightOn ? "." : " once you turn it on.")</p>
+                    }
+                    else
+                    {
+                        <div class="sgo-deck" @ref="_deckRef">
+                            @foreach (var entry in _deck)
+                            {
+                                var card = entry.Card;
+                                <article class="deck-card @(card.HighStakes ? "deck-card--stakes" : "") @(card.OpinionsAgree == false ? "deck-card--disagree" : "")"
+                                         data-card-id="@card.Id" aria-label="@card.Title">
+                                    <span class="deck-card-swipe deck-card-swipe--approve" aria-hidden="true"><i class="bi bi-check-lg"></i> Approve</span>
+                                    <span class="deck-card-swipe deck-card-swipe--reject" aria-hidden="true">Reject <i class="bi bi-x-lg"></i></span>
+                                    <div class="deck-card-body">
+                                        <div class="deck-card-kind">
+                                            <span class="badge text-bg-secondary">@card.Kind</span>
+                                            @if (card.HighStakes) { <span class="badge text-bg-warning">high stakes</span> }
+                                            @if (card.Status == SentinelDecisionStatuses.DoneOvernight) { <span class="badge text-bg-success">done overnight</span> }
+                                            <span class="small text-muted">@DateTimeOffset.FromUnixTimeMilliseconds(card.AtUnixMs).ToLocalGwsDateTime()</span>
+                                        </div>
+                                        <h3>@card.Title</h3>
+                                        <p class="deck-card-evidence">@card.Evidence</p>
+                                        @if (card.SecondOpinion is { Length: > 0 } opinion)
+                                        {
+                                            <p class="deck-card-opinion small"><i class="bi bi-people" aria-hidden="true"></i> @opinion</p>
+                                        }
+                                        @if (card.Draft is not null && card.Status == SentinelDecisionStatuses.Pending)
+                                        {
+                                            @if (_editing == card.Id)
+                                            {
+                                                <label class="visually-hidden" for="draft-@card.Id">Edit the draft</label>
+                                                <textarea id="draft-@card.Id" class="form-control deck-card-draft" rows="8" @bind="_draft" @bind:event="oninput"></textarea>
+                                            }
+                                            else
+                                            {
+                                                <pre class="deck-card-draft">@card.Draft</pre>
+                                            }
+                                        }
+                                        else if (card.Outcome is { Length: > 0 } outcome)
+                                        {
+                                            <p class="small mb-0">@outcome</p>
+                                        }
+                                        <div class="deck-card-buttons">
+                                            @if (card.Status == SentinelDecisionStatuses.Pending)
+                                            {
+                                                <button type="button" class="btn btn-sm btn-primary" @onclick="() => ApproveAsync(card)" disabled="@(_busy is not null)">
+                                                    @(_editing == card.Id ? "Approve the edit" : "Approve")
+                                                </button>
+                                                @if (card.Draft is not null && _editing != card.Id)
+                                                {
+                                                    <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => Edit(card)" disabled="@(_busy is not null)">Edit</button>
+                                                }
+                                                <button type="button" class="btn btn-sm btn-outline-danger" @onclick="() => RejectAsync(card.Id)" disabled="@(_busy is not null)">Reject</button>
+                                            }
+                                            else if (card.ActionId is not null)
+                                            {
+                                                <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => UndoAsync(card.Id)" disabled="@(_busy is not null)">Undo</button>
+                                            }
+                                            @if (card.Link is { Length: > 0 } link)
+                                            {
+                                                <a class="btn btn-sm btn-link" href="@link.TrimStart('/')">Open</a>
+                                            }
+                                            <span class="small text-muted ms-auto">SentinelGPT @SentinelTrustLevels.Label(entry.TrustLevel) here</span>
+                                        </div>
+                                    </div>
+                                </article>
+                            }
+                        </div>
+                    }
+                </section>
+                break;
+
+            case "missions":
+                <section class="sgo-card" aria-label="Missions">
+                    <h2>Missions</h2>
+                    <p class="small text-muted">A goal with a number. Each week SentinelGPT measures it, writes a plan, puts the steps in your morning deck and reports on a private page.</p>
+                    <div class="sgo-form">
+                        <label class="visually-hidden" for="mission-goal">Goal</label>
+                        <input id="mission-goal" class="form-control" placeholder="Goal, e.g. Keep overdue invoices under 3" @bind="_goal" @bind:event="oninput" />
+                        <label class="visually-hidden" for="mission-measure">Measure</label>
+                        <select id="mission-measure" class="form-select" @bind="_measure">
+                            @foreach (var measure in SentinelMissions.Measures.Where(measure => _isAdmin || !measure.AdminOnly))
+                            {
+                                <option value="@measure.Key">@measure.Label</option>
+                            }
+                        </select>
+                        <label class="visually-hidden" for="mission-direction">At most or at least</label>
+                        <select id="mission-direction" class="form-select" @bind="_atMost">
+                            <option value="true">at most</option>
+                            <option value="false">at least</option>
+                        </select>
+                        <label class="visually-hidden" for="mission-target">Target</label>
+                        <input id="mission-target" class="form-control" type="number" step="any" @bind="_target" @bind:event="oninput" />
+                        <button type="button" class="btn btn-primary" @onclick="AddMissionAsync" disabled="@(_busy is not null || string.IsNullOrWhiteSpace(_goal))">Add mission</button>
+                    </div>
+                    @if (_missions is { Count: > 0 })
+                    {
+                        <ul class="list-unstyled sgo-list">
+                            @foreach (var (mission, readings) in _missions)
+                            {
+                                var measure = SentinelMissions.Find(mission.Measure);
+                                <li class="sgo-row @(mission.IsActive ? "" : "is-stopped")">
+                                    <div>
+                                        <strong>@mission.Goal</strong>
+                                        <div class="small">
+                                            @(measure?.Label ?? mission.Measure): @(mission.LastValue?.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture) ?? "not measured yet")
+                                            (goal @(mission.AtMost ? "at most" : "at least") @mission.Target.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture))
+                                            · @SentinelMissions.Trend(readings.Select(reading => reading.Value).ToList(), mission.AtMost)
+                                            @if (!mission.IsActive) { <span> · stopped</span> }
+                                        </div>
+                                        @if (mission.Plan is { Length: > 0 } plan) { <div class="small text-muted">@plan</div> }
+                                    </div>
+                                    <div class="sgo-row-actions">
+                                        @if (mission.PageId is { } reportId) { <a class="btn btn-sm btn-link" href="admin/sentinel?page=@reportId">Report</a> }
+                                        @if (mission.IsActive)
+                                        {
+                                            <button type="button" class="btn btn-sm btn-outline-primary" @onclick="() => ReviewMissionAsync(mission.Id)" disabled="@(_busy is not null)">Review now</button>
+                                            <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => StopMissionAsync(mission.Id)" disabled="@(_busy is not null)">Stop</button>
+                                        }
+                                    </div>
+                                </li>
+                            }
+                        </ul>
+                    }
+                </section>
+                break;
+
+            case "trust":
+                <section class="sgo-card" aria-label="Earned trust">
+                    <h2>Earned trust</h2>
+                    <p class="small text-muted">
+                        For each kind of action SentinelGPT starts by proposing. @SentinelTrustLevels.PromoteAfter[0] approvals in a row without an edit or Undo let it act with Undo;
+                        @SentinelTrustLevels.PromoteAfter[1] more let it act quietly and list it in your morning summary. One Undo or rejection takes it back a step.
+                        Sending, publishing, deleting and money always wait for you.
+                    </p>
+                    @if (_trust is { Count: > 0 })
+                    {
+                        <ul class="list-unstyled sgo-list">
+                            @foreach (var row in _trust)
+                            {
+                                <li class="sgo-row">
+                                    <div>
+                                        <code>@row.ActionKind</code> <span class="small">@SentinelTrustLevels.Label(row.Level)</span>
+                                        <div class="small text-muted">@row.Approvals approval(s) toward the next step · @row.Reverts revert(s)@(row.LastReason is { Length: > 0 } why ? " · last change: " + why : "")</div>
+                                    </div>
+                                    @if (row.Level > 0)
+                                    {
+                                        <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => ResetTrustAsync(row.ActionKind)" disabled="@(_busy is not null)">Back to propose</button>
+                                    }
+                                </li>
+                            }
+                        </ul>
+                    }
+                    else
+                    {
+                        <p class="mb-0">No record yet: it builds as you approve and undo what SentinelGPT does.</p>
+                    }
+                </section>
+                break;
+
+            case "playbook":
+                <section class="sgo-card" aria-label="Playbook">
+                    <div class="sgo-head">
+                        <h2>Your playbook</h2>
+                        <div class="sgo-actions">
+                            <button type="button" class="btn btn-sm btn-outline-primary" @onclick="RewriteNowAsync" disabled="@(_busy is not null)">
+                                @if (_busy == "rewrite") { <InlineProgress CssClass="me-1" /> }
+                                Rewrite now
+                            </button>
+                            <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="ClearPlaybookAsync" disabled="@(_busy is not null)">Clear</button>
+                        </div>
+                    </div>
+                    <p class="small text-muted">
+                        Every Undo, declined Confirm, rejected or edited card is a lesson. Each night they're folded into a few rules SentinelGPT follows for you,
+                        adopted only when the new version does at least as well on the replay set as the old one.
+                    </p>
+                    @if (_playbooks is { Count: > 0 })
+                    {
+                        @foreach (var book in _playbooks.Take(5))
+                        {
+                            <div class="sgo-book @(book.IsCurrent ? "is-current" : "")">
+                                <div class="small"><strong>Version @book.Version</strong>@(book.IsCurrent ? " (in use)" : "") · @DateTimeOffset.FromUnixTimeMilliseconds(book.AtUnixMs).ToLocalGwsDateTime() · @book.Note</div>
+                                <pre class="mb-0">@book.Text</pre>
+                            </div>
+                        }
+                    }
+                    else
+                    {
+                        <p>No playbook yet.</p>
+                    }
+                    <p class="small mb-0">@_lessons lesson(s) waiting to be folded in.</p>
+                </section>
+                break;
+
+            case "rehearsals":
+                <section class="sgo-card" aria-label="Rehearsals">
+                    <h2>Rehearsals</h2>
+                    <p class="small text-muted">
+                        A bulk or risky job runs first on a copy of the database. You see every row it would add, change or remove, then do it for real
+                        (the exact same calls) or discard it. Nothing reaches the real database during a rehearsal.
+                    </p>
+                    <div class="sgo-form">
+                        <label class="visually-hidden" for="rehearse-job">The job</label>
+                        <textarea id="rehearse-job" class="form-control" rows="2" placeholder="e.g. Archive every card in Done older than 30 days on my Operations board"
+                                  @bind="_job" @bind:event="oninput"></textarea>
+                        <button type="button" class="btn btn-primary" @onclick="RehearseAsync" disabled="@(_busy is not null || string.IsNullOrWhiteSpace(_job))">
+                            @if (_busy == "rehearse") { <InlineProgress CssClass="me-1" /> }
+                            Rehearse
+                        </button>
+                    </div>
+                    @if (_busy == "rehearse") { <LoadingIndicator Message="Rehearsing on a copy of the database…" /> }
+                    @if (_rehearsals is { Count: > 0 })
+                    {
+                        @foreach (var rehearsal in _rehearsals)
+                        {
+                            var changes = SentinelRehearsals.ReadChanges(rehearsal.ChangesJson);
+                            var steps = SentinelRehearsals.ReadSteps(rehearsal.StepsJson);
+                            <div class="sgo-book">
+                                <div class="sgo-head">
+                                    <div class="small"><strong>@rehearsal.Summary</strong> · @DateTimeOffset.FromUnixTimeMilliseconds(rehearsal.AtUnixMs).ToLocalGwsDateTime() · @rehearsal.Status</div>
+                                    @if (rehearsal.Status == "ready")
+                                    {
+                                        <div class="sgo-actions">
+                                            <button type="button" class="btn btn-sm btn-primary" @onclick="() => ApplyRehearsalAsync(rehearsal.Id)" disabled="@(_busy is not null || steps.Count == 0)">Do it for real</button>
+                                            <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => DiscardRehearsalAsync(rehearsal.Id)" disabled="@(_busy is not null)">Discard</button>
+                                        </div>
+                                    }
+                                </div>
+                                @if (rehearsal.Problem is { Length: > 0 } problem) { <p class="small text-warning mb-1">@problem</p> }
+                                <div class="small">@steps.Count step(s): @string.Join("; ", steps.Select(step => step.Summary))</div>
+                                @if (changes.Count > 0)
+                                {
+                                    <details>
+                                        <summary class="small">@changes.Count row change(s), before and after</summary>
+                                        <ul class="small sgo-changes">
+                                            @foreach (var change in changes) { <li>@SentinelRehearsals.Describe(change)</li> }
+                                        </ul>
+                                    </details>
+                                }
+                            </div>
+                        }
+                    }
+                </section>
+                break;
+
+            case "models":
+                <section class="sgo-card" aria-label="Replay scores">
+                    <div class="sgo-head">
+                        <h2>Replay scores</h2>
+                        <button type="button" class="btn btn-sm btn-outline-primary" @onclick="ReplayNowAsync" disabled="@(_busy is not null || _replay is null)">
+                            @if (_busy == "replay") { <InlineProgress CssClass="me-1" /> }
+                            Replay now
+                        </button>
+                    </div>
+                    <p class="small text-muted">
+                        @SentinelReplaySet.Everyday.Count everyday requests, each with the tools a good answer reaches for and the ones it mustn't. Every chat model is replayed
+                        nightly at background priority (the Mac's only while its Ollama is running). Only the choice of tools is graded: nothing is run.
+                    </p>
+                    @if (_replay?.LastRun is { } last) { <p class="small">Last run: @last</p> }
+                    @if (_scores is { Count: > 0 })
+                    {
+                        <div class="table-responsive">
+                            <table class="table table-sm align-middle mb-0">
+                                <thead><tr><th scope="col">Model</th><th scope="col">Machine</th><th scope="col">Score</th><th scope="col">When</th><th scope="col">Missed</th></tr></thead>
+                                <tbody>
+                                    @foreach (var score in _scores)
+                                    {
+                                        <tr>
+                                            <td><code>@score.Model</code></td>
+                                            <td>@AiMachines.Label(score.Machine)</td>
+                                            <td>@score.Passed/@score.Total</td>
+                                            <td>@DateTimeOffset.FromUnixTimeMilliseconds(score.RunAtUnixMs).ToLocalGwsDateTime()</td>
+                                            <td class="small">@Missed(score.FailedJson)</td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                    }
+                    else
+                    {
+                        <p class="mb-0">No scores yet.</p>
+                    }
+                </section>
+                break;
+
+            case "incidents":
+                <section class="sgo-card" aria-label="Incidents">
+                    <h2>Incident lead</h2>
+                    <p class="small text-muted">Log issues new since the running release or suddenly frequent, from the last two hours. Copy one for Claude with its latest trace.</p>
+                    @if (_incidents is { Count: > 0 })
+                    {
+                        <ul class="list-unstyled sgo-list">
+                            @foreach (var incident in _incidents)
+                            {
+                                <li class="sgo-row">
+                                    <div>
+                                        <strong>@incident.Issue.Title</strong>
+                                        <div class="small">@incident.Why · @incident.Issue.Origin · last seen @incident.Issue.LastSeen.ToLocalGwsDateTime()</div>
+                                    </div>
+                                    <div class="sgo-row-actions">
+                                        <a class="btn btn-sm btn-link" href="admin/logs?issue=@incident.Issue.Id">Open</a>
+                                        <button type="button" class="btn btn-sm btn-outline-primary" @onclick="() => CopyIncidentAsync(incident.Issue.Id)">Copy for Claude</button>
+                                    </div>
+                                </li>
+                            }
+                        </ul>
+                    }
+                    else
+                    {
+                        <p class="mb-0">No incidents right now.</p>
+                    }
+                </section>
+                break;
+        }
+    </div>
+}
+
+@code {
+    private string _tab = "deck";
+    private SentinelAgentUser? _user;
+    private bool _isAdmin;
+    private bool _nightOn;
+    private string? _busy;
+    private string? _message;
+    private IReadOnlyList<SentinelOperatorService.DeckCard>? _deck;
+    private Guid? _editing;
+    private string _draft = string.Empty;
+    private ElementReference _deckRef;
+    private IJSObjectReference? _deckModule;
+    private int? _swipeHandle;
+    private DotNetObjectReference<SentinelGptOperator>? _self;
+    private IReadOnlyList<(SentinelMission Mission, IReadOnlyList<SentinelMissionReading> Readings)>? _missions;
+    private string _goal = string.Empty;
+    private string _measure = SentinelMissions.Measures[0].Key;
+    private bool _atMost = true;
+    private double _target;
+    private IReadOnlyList<SentinelTrust>? _trust;
+    private IReadOnlyList<SentinelPlaybook>? _playbooks;
+    private int _lessons;
+    private string _job = string.Empty;
+    private IReadOnlyList<SentinelRehearsal>? _rehearsals;
+    private SentinelReplayService? _replay;
+    private IReadOnlyList<SentinelReplayScore>? _scores;
+    private IReadOnlyList<SentinelIncidents.Incident>? _incidents;
+
+    private IEnumerable<(string Key, string Label)> Tabs()
+    {
+        yield return ("deck", "Decisions");
+        yield return ("missions", "Missions");
+        yield return ("trust", "Trust");
+        yield return ("playbook", "Playbook");
+        yield return ("rehearsals", "Rehearsals");
+        if (_isAdmin)
+        {
+            yield return ("models", "Replay scores");
+            yield return ("incidents", "Incidents");
+        }
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        var principal = (await AuthState.GetAuthenticationStateAsync()).User;
+        _isAdmin = principal.IsInRole(AppRoles.Admin);
+        _user = new SentinelAgentUser(await CurrentUserAccessor.GetCurrentUsernameAsync(), AppRoles.All.Where(principal.IsInRole).ToList());
+        _replay = Services.GetService<SentinelReplayService>();
+        if (!_isAdmin) _measure = SentinelMissions.Measures.First(measure => !measure.AdminOnly).Key;
+        await LoadAsync();
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_tab != "deck" || _deck is not { Count: > 0 } || _swipeHandle is not null) return;
+        try
+        {
+            _deckModule ??= await JS.InvokeAsync<IJSObjectReference>("import", "./js/decision-deck.js");
+            _self ??= DotNetObjectReference.Create(this);
+            _swipeHandle = await _deckModule.InvokeAsync<int>("attach", _deckRef, _self);
+        }
+        catch (JSDisconnectedException) { }
+    }
+
+    private async Task LoadAsync()
+    {
+        if (_user is null) return;
+        var ct = CancellationToken.None;
+        _nightOn = await Operator.NightShiftOnAsync(_user, ct);
+        _deck = await Operator.DeckAsync(_user, includeDecided: false, ct);
+        _missions = await Operator.MissionsAsync(_user, ct);
+        _trust = await Operator.TrustAsync(_user, ct);
+        _rehearsals = await Operator.RehearsalsAsync(_user, ct);
+        await using var scope = Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<GwsBusinessSuite.Application.Abstractions.IAppDbContext>();
+        _playbooks = await SentinelPlaybooks.VersionsAsync(db, _user.Username, ct);
+        _lessons = await db.SentinelLessons.CountAsync(lesson => lesson.OwnerUsername == _user.Username && !lesson.Folded, ct);
+        if (_isAdmin)
+        {
+            _scores = await SentinelReplaySet.LatestAsync(db, ct);
+            _incidents = await Operator.IncidentsAsync(ct);
+        }
+    }
+
+    private async Task RunAsync(string what, Func<Task<string?>> work)
+    {
+        if (_busy is not null) return;
+        _busy = what;
+        _message = null;
+        try
+        {
+            _message = await work();
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or HttpRequestException or OperationCanceledException)
+        {
+            _message = ex.Message;
+        }
+        finally
+        {
+            _busy = null;
+        }
+        await ReattachAsync();
+        await LoadAsync();
+    }
+
+    // The deck's cards change: the swipe listener is attached again after the next render.
+    private async Task ReattachAsync()
+    {
+        if (_deckModule is not null && _swipeHandle is { } handle)
+        {
+            try { await _deckModule.InvokeVoidAsync("detach", handle); }
+            catch (JSDisconnectedException) { }
+        }
+        _swipeHandle = null;
+    }
+
+    [JSInvokable]
+    public Task OnSwipe(string id, string side) => InvokeAsync(async () =>
+    {
+        if (!Guid.TryParse(id, out var cardId) || _deck?.FirstOrDefault(entry => entry.Card.Id == cardId)?.Card is not { Status: SentinelDecisionStatuses.Pending } card) return;
+        if (side == "approve") await ApproveAsync(card);
+        else await RejectAsync(card.Id);
+        StateHasChanged();
+    });
+
+    private void Edit(SentinelDecision card)
+    {
+        _editing = card.Id;
+        _draft = card.Draft ?? string.Empty;
+    }
+
+    private Task ApproveAsync(SentinelDecision card) => RunAsync("approve", async () =>
+    {
+        var edited = _editing == card.Id ? _draft : null;
+        var outcome = await Operator.ApproveAsync(_user!, card.Id, edited, CancellationToken.None);
+        _editing = null;
+        return outcome;
+    });
+
+    private Task RejectAsync(Guid id) => RunAsync("reject", async () =>
+    {
+        await Operator.RejectAsync(_user!, id, null, CancellationToken.None);
+        return "Rejected. SentinelGPT will learn from it.";
+    });
+
+    private Task UndoAsync(Guid id) => RunAsync("undo", () => Operator.UndoAsync(_user!, id, CancellationToken.None)!);
+
+    private Task ToggleNightAsync(ChangeEventArgs args) => RunAsync("toggle", async () =>
+    {
+        var on = args.Value is true || string.Equals(args.Value?.ToString(), "true", StringComparison.OrdinalIgnoreCase);
+        await Operator.SetNightShiftAsync(_user!, on, CancellationToken.None);
+        return on ? "The night shift is on." : "The night shift is off.";
+    });
+
+    private Task RunNightNowAsync() => RunAsync("night", async () =>
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(20));
+        return await Operator.RunNightAsync(timeout.Token, _user!.Username);
+    });
+
+    private Task AddMissionAsync() => RunAsync("mission", async () =>
+    {
+        var mission = await Operator.AddMissionAsync(_user!, _goal, _measure, _target, _atMost, CancellationToken.None);
+        _goal = string.Empty;
+        return $"Mission added: {mission.Goal}. It's measured tonight.";
+    });
+
+    private Task ReviewMissionAsync(Guid id) => RunAsync("review", async () =>
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(10));
+        var reviewed = await Operator.ReviewMissionsAsync(_user!, force: true, timeout.Token, id);
+        return reviewed == 0 ? "That measure couldn't be read." : "Reviewed: the report and any steps are ready.";
+    });
+
+    private Task StopMissionAsync(Guid id) => RunAsync("stop", async () =>
+    {
+        await Operator.StopMissionAsync(_user!, id, CancellationToken.None);
+        return "Mission stopped.";
+    });
+
+    private Task ResetTrustAsync(string kind) => RunAsync("trust", async () =>
+    {
+        await Operator.ResetTrustAsync(_user!, kind, CancellationToken.None);
+        return $"{kind} is back to propose.";
+    });
+
+    private Task RewriteNowAsync() => RunAsync("rewrite", async () =>
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(15));
+        return await Operator.RewritePlaybookAsync(_user!, timeout.Token, force: true) is { } outcome ? "Playbook: " + outcome + "." : "No lessons to fold in yet.";
+    });
+
+    private Task ClearPlaybookAsync() => RunAsync("clear", async () =>
+    {
+        await using var scope = Services.CreateAsyncScope();
+        await SentinelPlaybooks.ClearAsync(scope.ServiceProvider.GetRequiredService<GwsBusinessSuite.Application.Abstractions.IAppDbContext>(), _user!.Username, CancellationToken.None);
+        return "Playbook cleared: SentinelGPT follows none until the next rewrite.";
+    });
+
+    private Task RehearseAsync() => RunAsync("rehearse", async () =>
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(20));
+        var rehearsal = await Operator.RehearseAsync(_user!, _job, timeout.Token);
+        _job = string.Empty;
+        return rehearsal.Status == "ready" ? "Rehearsed. Check the changes below, then do it for real or discard it." : "The rehearsal failed: " + rehearsal.Problem;
+    });
+
+    private Task ApplyRehearsalAsync(Guid id) => RunAsync("apply", () => Operator.ApplyRehearsalAsync(_user!, id, CancellationToken.None)!);
+
+    private Task DiscardRehearsalAsync(Guid id) => RunAsync("discard", async () =>
+    {
+        await Operator.DiscardRehearsalAsync(_user!, id, CancellationToken.None);
+        return "Discarded.";
+    });
+
+    private Task ReplayNowAsync() => RunAsync("replay", async () =>
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(30));
+        var runs = await _replay!.RunAsync("on demand", timeout.Token);
+        return runs.Count == 0 ? "No model answered (or a replay is already running)." : _replay.LastRun;
+    });
+
+    private async Task CopyIncidentAsync(Guid id)
+    {
+        if (await Operator.IncidentBundleAsync(id, CancellationToken.None) is { } bundle)
+        {
+            await JS.InvokeVoidAsync("gwsAssistant.copy", bundle);
+            _message = "Copied for Claude.";
+        }
+    }
+
+    private static string Missed(string failedJson)
+    {
+        try
+        {
+            using var doc = System.Text.Json.JsonDocument.Parse(failedJson);
+            return string.Join("; ", doc.RootElement.EnumerateArray().Take(4)
+                .Select(item => $"{item.GetProperty("CaseId").GetString()}: {item.GetProperty("Why").GetString()}"));
+        }
+        catch (Exception ex) when (ex is System.Text.Json.JsonException or InvalidOperationException or KeyNotFoundException)
+        {
+            return string.Empty;
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        await ReattachAsync();
+        if (_deckModule is not null)
+        {
+            try { await _deckModule.DisposeAsync(); }
+            catch (JSDisconnectedException) { }
+        }
+        _self?.Dispose();
+    }
+}

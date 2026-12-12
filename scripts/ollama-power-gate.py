@@ -21,6 +21,7 @@ import http.client
 import http.server
 import json
 import os
+import shutil
 import subprocess
 import threading
 import time
@@ -146,6 +147,25 @@ def upstream_port() -> int:
     raise ConnectionError("Ollama didn't start")
 
 
+def gate_status() -> bytes:
+    """/gate/status (12-12-26, model upkeep): whether Ollama is already up, whether the Mac is on
+    charge and how much disk is free, so the server only re-pulls a changed model while the Mac is
+    charging and its Ollama is running anyway. Never starts Ollama."""
+    on_charge = False
+    try:
+        batt = subprocess.check_output(["pmset", "-g", "batt"], text=True, timeout=2)
+        on_charge = "AC Power" in batt.splitlines()[0] if batt else False
+    except Exception:
+        on_charge = False
+    try:
+        free = shutil.disk_usage(os.path.expanduser("~/.ollama")).free
+    except OSError:
+        free = 0
+    allow, reason = check_power_state()
+    return json.dumps({"running": running_port() is not None, "onCharge": on_charge,
+                       "freeBytes": free, "serving": allow, "reason": reason}).encode("utf-8")
+
+
 def _reap_idle():
     """Stops the server this gate started once nothing has used it for IDLE_SECONDS."""
     global _managed
@@ -206,6 +226,8 @@ class PowerGateHandler(http.server.BaseHTTPRequestHandler):
     def _handle_request(self):
         global _inflight, _last_activity, _cached_version
         path = self.path.split("?", 1)[0]
+        if self.command == "GET" and path == "/gate/status":
+            return self._reply(200, gate_status())
         passive = self.command in ("GET", "HEAD") and path in PASSIVE_PATHS
         if passive and running_port() is None:
             if path == "/api/tags":

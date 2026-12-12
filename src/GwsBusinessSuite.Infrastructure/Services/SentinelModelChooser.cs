@@ -47,14 +47,18 @@ public sealed class MacModelScores(IOptions<ServerAiOptions> options, TimeProvid
 // Auto on the server (30-11-26). A model set in Settings (OllamaModelOverride) wins; otherwise, while the
 // Mac is up and its scores are in, the best scored model for the prompt; otherwise SentinelGPT's default.
 public sealed class SentinelModelChooser(ISiteSettingsService siteSettings, MacModelScores macScores, IHttpClientFactory clients,
-    OllamaFailoverMonitor? monitor = null) : ISentinelModelChooser
+    OllamaFailoverMonitor? monitor = null, AiModelUpkeepService? upkeep = null) : ISentinelModelChooser
 {
     public async Task<SentinelModelChoice> ChooseAsync(string prompt, bool needsTools, CancellationToken cancellationToken)
     {
         var settings = await siteSettings.GetSettingsAsync(cancellationToken);
         if (!string.IsNullOrWhiteSpace(settings.OllamaModelOverride)) return new SentinelModelChoice(settings.OllamaModelOverride);
         var fallback = new SentinelModelChoice(SentinelGptDefaults.Model);
-        if (monitor is not { PrimaryUp: true } || macScores.Current is not { } mac) return fallback;
+        if (monitor is not { PrimaryUp: true }) return fallback;
+        // A curated model that beat the rest on the replay set answers app actions (operator plan 1.5b).
+        if (needsTools && upkeep is not null && await upkeep.AdoptedAsync(cancellationToken) is { } adopted)
+            return new SentinelModelChoice(adopted.Model, $"Adopted for {AiModelUpkeepService.AppActions}: {adopted.Reason}");
+        if (macScores.Current is not { } mac) return fallback;
 
         var kind = Kit.ModelAuto.Classify(new Kit.PromptSignals(prompt, IsCommand: prompt.TrimStart().StartsWith('/')));
         var choice = Kit.ModelAuto.Choose(kind, mac.Models, mac.Scores, await LoadedOnMacAsync(cancellationToken), mac.MemoryBudgetBytes,

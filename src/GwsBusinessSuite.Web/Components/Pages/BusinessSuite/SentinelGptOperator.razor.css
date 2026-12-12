@@ -1,0 +1,191 @@
+/* SentinelGPT operator (12-12-26): the decision deck, missions, trust, playbook, rehearsals. */
+.sgo {
+    display: grid;
+    gap: 1rem;
+    max-width: 64rem;
+}
+
+.sgo-alert {
+    max-width: 64rem;
+}
+
+.sgo-card {
+    padding: 1.25rem;
+    border-radius: var(--gws-radius-lg);
+    background: var(--gws-neu-surface);
+    box-shadow: var(--gws-neu-raised-shadow);
+}
+
+.sgo-card h2 {
+    margin: 0 0 .5rem;
+    font-size: var(--gws-type-lg);
+    font-weight: 700;
+}
+
+.sgo-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: .75rem;
+    margin-bottom: .5rem;
+}
+
+.sgo-actions,
+.sgo-row-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: .5rem;
+}
+
+.sgo-form {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .5rem;
+    margin-bottom: 1rem;
+}
+
+.sgo-form > .form-control,
+.sgo-form > .form-select {
+    flex: 1 1 12rem;
+    min-width: 0;
+}
+
+.sgo-list {
+    display: grid;
+    gap: .5rem;
+    margin: 0;
+}
+
+.sgo-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: .5rem;
+    padding: .75rem;
+    border-radius: var(--gws-radius-md);
+    background: var(--gws-neu-surface);
+    box-shadow: var(--gws-neu-inset-shadow);
+}
+
+.sgo-row.is-stopped {
+    opacity: .7;
+}
+
+.sgo-book {
+    padding: .75rem;
+    margin-bottom: .75rem;
+    border-radius: var(--gws-radius-md);
+    box-shadow: var(--gws-neu-inset-shadow);
+}
+
+.sgo-book.is-current {
+    outline: 2px solid var(--bs-primary);
+}
+
+.sgo-book pre,
+.deck-card-draft {
+    white-space: pre-wrap;
+    font-family: inherit;
+    font-size: var(--gws-type-sm);
+}
+
+.sgo-changes {
+    max-height: 20rem;
+    overflow: auto;
+    margin: .5rem 0 0;
+}
+
+.sgo-deck {
+    display: grid;
+    gap: .75rem;
+}
+
+.deck-card {
+    position: relative;
+    overflow: hidden;
+    border-radius: var(--gws-radius-md);
+    background: var(--gws-neu-surface);
+    box-shadow: var(--gws-neu-raised-shadow);
+    touch-action: pan-y;
+}
+
+.deck-card--stakes {
+    border-left: 4px solid var(--bs-warning);
+}
+
+.deck-card--disagree .deck-card-opinion {
+    color: var(--bs-danger);
+    font-weight: 600;
+}
+
+.deck-card-body {
+    position: relative;
+    padding: 1rem;
+    background: var(--gws-neu-surface);
+}
+
+.deck-card h3 {
+    margin: .25rem 0;
+    font-size: var(--gws-type-md);
+    font-weight: 700;
+}
+
+.deck-card-kind {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: .375rem;
+}
+
+.deck-card-evidence {
+    white-space: pre-wrap;
+    font-size: var(--gws-type-sm);
+    margin-bottom: .5rem;
+}
+
+.deck-card-buttons {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: .5rem;
+    margin-top: .5rem;
+}
+
+.deck-card-swipe {
+    position: absolute;
+    inset: 0;
+    display: none;
+    align-items: center;
+    padding: 0 1.25rem;
+    font-weight: 700;
+    color: var(--gws-accent-contrast);
+}
+
+.deck-card-swipe--approve {
+    justify-content: flex-start;
+    background: var(--bs-success);
+}
+
+.deck-card-swipe--reject {
+    justify-content: flex-end;
+    background: var(--bs-danger);
+}
+
+.deck-card[data-swipe="approve"] .deck-card-swipe--approve,
+.deck-card[data-swipe="reject"] .deck-card-swipe--reject {
+    display: flex;
+}
+
+@container gws-main (max-width: 40rem) {
+    .sgo-card {
+        padding: 1rem;
+    }
+
+    .deck-card-buttons .ms-auto {
+        margin-left: 0 !important;
+        width: 100%;
+    }
+}

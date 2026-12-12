@@ -31,6 +31,15 @@ public static class OverwatchGlyphs
     public const double BracketWidth = 1.75;
     public const double LeaderWidth = 1.5;
     public const string Core = "#081019";
+
+    // Close in (the camera under CloseMetres up), an aircraft or ship with a heading drops its frame:
+    // the bare silhouette, SilhouettePixels across, turned to its heading, with a near-black edge, and
+    // its tag (NativeShapes.Tag, "FL350 460KT") beside it in a monospaced face.
+    public const double CloseMetres = 300_000;
+    public const double SilhouettePixels = 30;
+    public const string SilhouetteEdge = "#05080a";
+    public const double SilhouetteEdgeWidth = 1.5;
+    public const double TagFontPixels = 10;
     public const string Bright = "#dbe6f5";
 
     // Corner brackets round a prominent or selected node, and the leader that points along the heading
@@ -164,6 +173,9 @@ public static class OverwatchGlyphs
         js.Append("    core: '").Append(Core).Append("', bright: '").Append(Bright).Append("',\n");
         js.Append("    brackets: '").Append(Brackets).Append("', leader: '").Append(Leader).Append("',\n");
         js.Append("    clusterHeight: ").Append(N(ClusterHeight)).Append(", clusterFontPixels: ").Append(N(ClusterFontPixels)).Append(",\n");
+        js.Append("    closeMetres: ").Append(N(CloseMetres)).Append(", silhouettePixels: ").Append(N(SilhouettePixels))
+          .Append(", silhouetteEdge: '").Append(SilhouetteEdge).Append("', silhouetteEdgeWidth: ").Append(N(SilhouetteEdgeWidth))
+          .Append(", tagFontPixels: ").Append(N(TagFontPixels)).Append(",\n");
         js.Append("    fallback: '").Append(Fallback).Append("',\n");
         js.Append("    frames: {\n");
         foreach (var (frame, path) in Frames) js.Append("        ").Append(Key(frame)).Append(": '").Append(path).Append("',\n");

@@ -144,3 +144,27 @@ public sealed class NativeCountryShadingTests
         NativeShapes.ShadingStyle("shade|news|x|#7fa3d9").Should().BeNull();
     }
 }
+
+// Close in (12-12-26): the tag beside a moving thing, and which nodes become bare silhouettes.
+public sealed class OverwatchCloseInTests
+{
+    [Theory]
+    [InlineData("setAircraft", 35_040.0, 459.6, "FL350 460KT")]
+    [InlineData("setAircraft", 9_950.0, 180.0, "10,000FT 180KT")]
+    [InlineData("setAircraft", null, 250.0, "250KT")]
+    [InlineData("setShips", null, 13.5, "14KN")]
+    [InlineData("setShips", null, null, null)]
+    [InlineData("setHazards", 1.0, 1.0, null)]
+    public void Tag_SaysHeightAndSpeed(string operation, double? feet, double? knots, string? expected) =>
+        NativeShapes.Tag(operation, new Dictionary<string, object?> { ["altitudeFeet"] = feet, ["speedKnots"] = knots }).Should().Be(expected);
+
+    [Fact]
+    public void OnlyUnflaggedMovingThings_BecomeSilhouettes()
+    {
+        NativeShapes.ShowsSilhouette(NativeShapes.Marker("setAircraft", new Dictionary<string, object?> { ["heading"] = 90.0 })).Should().BeTrue();
+        NativeShapes.ShowsSilhouette(NativeShapes.Marker("setAircraft", new Dictionary<string, object?> { ["heading"] = 90.0, ["emergency"] = "7700" })).Should().BeFalse();
+        NativeShapes.ShowsSilhouette(NativeShapes.Marker("setShips", new Dictionary<string, object?> { ["heading"] = 90.0, ["sanctioned"] = "OFAC" })).Should().BeFalse();
+        NativeShapes.ShowsSilhouette(NativeShapes.Marker("setShips", new Dictionary<string, object?>())).Should().BeFalse("no heading, no turn");
+        NativeShapes.ShowsSilhouette(NativeShapes.Marker("setCameraPins", new Dictionary<string, object?>())).Should().BeFalse();
+    }
+}

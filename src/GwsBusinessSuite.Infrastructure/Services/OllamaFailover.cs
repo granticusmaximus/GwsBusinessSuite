@@ -89,6 +89,12 @@ public sealed class OllamaFailoverMonitor : BackgroundService
         lock (_gate) return _secondaryDigests.Count == 0 ? null : Digest(_secondaryDigests, model) is not null;
     }
 
+    // Each machine's models and digests from its last list (empty until one is in).
+    public IReadOnlyDictionary<string, string> Digests(bool primary)
+    {
+        lock (_gate) return primary ? _primaryDigests : _secondaryDigests;
+    }
+
     public bool SameModelOnBoth(string model)
     {
         lock (_gate)

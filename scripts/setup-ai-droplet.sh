@@ -28,6 +28,12 @@
 #      7G limit with the ~3.6 GB chat runner and ~0.7 GB embedding runner loaded. Each new
 #      background prompt added ~60-280 MiB until the kernel killed Ollama, about once an hour
 #      (30 kills on 09/10-12-26). LLAMA_ARG_CACHE_RAM caps the cache at 1024 MiB.
+#   5. Overnight model updates (12-12-26, SentinelGPT operator plan 1.5). The droplet never gets a new
+#      model; its fixed set (llama3.2, and sentinelgpt rebuilt on it) updates itself at 03:30 UTC
+#      (gws-ollama-update.timer), one model a night, only when ollama.com's public registry has a
+#      newer build and the disk has room for a second copy plus 5 GB. Embedding models are pinned:
+#      they update on both machines together from AI health. The web app sees the new digest and
+#      lists the update on AI health and in admins' bells. Logged as gws-ollama-update.
 set -euo pipefail
 
 HOST_IP="${1:?usage: setup-ai-droplet.sh <ai-private-ip> [--prune]}"
@@ -146,7 +152,72 @@ EOF
 systemctl daemon-reload
 systemctl enable --now gws-ollama-watchdog.timer
 
+echo "== 4. Overnight model updates"
+cat > /usr/local/bin/gws-ollama-update <<EOF
+#!/usr/bin/env bash
+# Installed by setup-ai-droplet.sh. One model update a night, never a new model, never embeddings.
+set -u
+export OLLAMA_HOST="$HOST_IP:11434"
+EOF
+cat >> /usr/local/bin/gws-ollama-update <<'EOF'
+log() { logger -t gws-ollama-update "$*"; }
+ollama list >/dev/null 2>&1 || { log "Ollama isn't answering; no update tonight."; exit 0; }
+ollama list | tail -n +2 | awk '{print $1}' | while IFS= read -r model; do
+  case "$model" in sentinelgpt*|*embed*) continue ;; esac
+  repo="${model%%:*}"; tag="${model#*:}"; [ "$tag" = "$model" ] && tag=latest
+  case "$repo" in */*) path="$repo" ;; *) path="library/$repo" ;; esac
+  # A refusal (403/405/429) gives no digest: nothing more tonight, and no other route.
+  remote=$(curl -sf -m 20 -H "Accept: application/vnd.docker.distribution.manifest.v2+json" \
+    "https://registry.ollama.ai/v2/$path/manifests/$tag" | sha256sum | awk '{print $1}')
+  [ -n "$remote" ] && [ "$remote" != "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855" ] || continue
+  local_id=$(ollama list | awk -v m="$model" '$1 == m {print $2}')
+  case "$remote" in "$local_id"*) continue ;; esac
+  model_kb=$(curl -sf -m 10 "http://$OLLAMA_HOST/api/tags" | python3 -c "import json,sys; d=json.load(sys.stdin); print(next((m['size']//1024 for m in d['models'] if m['name']==sys.argv[1]),0))" "$model")
+  free_kb=$(df -Pk /usr/share/ollama 2>/dev/null | awk 'NR==2 {print $4}')
+  if [ "${free_kb:-0}" -lt $(( ${model_kb:-0} + 5 * 1024 * 1024 )) ]; then
+    log "$model has an update but the disk is short (${free_kb:-0} KB free); skipped."
+    exit 0
+  fi
+  base_from=$(ollama show "$model" --modelfile 2>/dev/null | awk '/^FROM / {print $2; exit}')
+  profile_from=$(ollama show sentinelgpt --modelfile 2>/dev/null | awk '/^FROM / {print $2; exit}')
+  log "Updating $model (the registry has a newer build)."
+  ollama pull "$model" || { log "Pulling $model failed."; exit 0; }
+  if [ -n "$base_from" ] && [ "$base_from" = "$profile_from" ]; then
+    ollama show sentinelgpt --modelfile | sed "s|^FROM .*|FROM $model|" > /tmp/gws-sentinelgpt.Modelfile
+    ollama create sentinelgpt -f /tmp/gws-sentinelgpt.Modelfile && log "Rebuilt sentinelgpt on the new $model."
+    rm -f /tmp/gws-sentinelgpt.Modelfile
+    curl -sf -m 300 "http://$OLLAMA_HOST/api/generate" -d '{"model":"sentinelgpt","keep_alive":-1}' >/dev/null || true
+  fi
+  # One model a night.
+  exit 0
+done
+EOF
+chmod 755 /usr/local/bin/gws-ollama-update
+cat > /etc/systemd/system/gws-ollama-update.service <<'EOF'
+[Unit]
+Description=One overnight model update (GWS)
+After=ollama.service
+
+[Service]
+Type=oneshot
+Nice=10
+ExecStart=/usr/local/bin/gws-ollama-update
+EOF
+cat > /etc/systemd/system/gws-ollama-update.timer <<'EOF'
+[Unit]
+Description=Check for one model update each night (GWS)
+
+[Timer]
+OnCalendar=*-*-* 03:30:00 UTC
+RandomizedDelaySec=15min
+
+[Install]
+WantedBy=timers.target
+EOF
+systemctl daemon-reload
+systemctl enable --now gws-ollama-update.timer
+
 echo "== Done"
 ollama list
 systemctl show ollama -p MemoryHigh -p MemoryMax -p MemorySwapMax --no-pager
-systemctl list-timers gws-ollama-watchdog.timer --no-pager | head -3
+systemctl list-timers gws-ollama-watchdog.timer gws-ollama-update.timer --no-pager | head -4

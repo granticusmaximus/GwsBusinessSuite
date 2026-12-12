@@ -1,0 +1,122 @@
+@using GwsBusinessSuite.Infrastructure.Services
+@using GwsBusinessSuite.Application.SentinelAgent
+@using GwsBusinessSuite.Application.Abstractions
+@inject IServiceProvider Services
+@inject ICurrentUserAccessor CurrentUser
+
+@* Model upkeep (12-12-26, SentinelGPT operator plan 1.5): every install, update and removal on the two
+   machines, the last nightly check, and the two buttons a person needs: check the Mac now, and update the
+   embedding model on both machines together. *@
+
+<RecordSection Title="Model upkeep">
+    <div id="model-changes"></div>
+    @if (_upkeep is null)
+    {
+        <p class="small mb-0">Model upkeep runs when the server has both machines (ServerAi:PrimaryOllamaUrl is set).</p>
+    }
+    else
+    {
+        <p class="small">
+            Each night between 01:00 and 06:00 the server asks ollama.com's public model registry whether the Mac's models have newer builds,
+            and re-pulls one at a time only while the Mac is on charge with its Ollama already running. The AI droplet keeps its fixed set and
+            updates it overnight itself, one model at a time when there's room on disk. Embedding models never update on their own.
+        </p>
+        <p class="small mb-2">
+            <strong>Last check:</strong>
+            @(_upkeep.LastRunAt is { } at ? $"{at.ToLocalGwsDateTime()}, {_upkeep.LastRun}" : "none since the server started.")
+        </p>
+        <div class="d-flex flex-wrap gap-2 mb-2">
+            <button type="button" class="btn btn-sm btn-outline-primary" @onclick="CheckNowAsync" disabled="@(_busy is not null)">
+                @if (_busy == "check") { <InlineProgress CssClass="me-1" /> }
+                Check the Mac now
+            </button>
+            <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="UpdateEmbeddingsAsync" disabled="@(_busy is not null)">
+                @if (_busy == "embed") { <InlineProgress CssClass="me-1" /> }
+                Update embeddings on both machines
+            </button>
+        </div>
+        @if (_message is not null) { <p class="small mb-2" role="status">@_message</p> }
+        @if (_changes is { Count: > 0 })
+        {
+            <div class="table-responsive">
+                <table class="table table-sm align-middle mb-0">
+                    <thead><tr><th scope="col">When</th><th scope="col">Machine</th><th scope="col">Model</th><th scope="col">What</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr></thead>
+                    <tbody>
+                        @foreach (var change in _changes)
+                        {
+                            <tr>
+                                <td>@DateTimeOffset.FromUnixTimeMilliseconds(change.AtUnixMs).ToLocalGwsDateTime()</td>
+                                <td>@AiMachines.Label(change.Machine)</td>
+                                <td><code>@change.Model</code></td>
+                                <td>@change.Change@if (change.Detail is { Length: > 0 } detail) { <div class="small text-muted">@detail</div> }</td>
+                                <td class="text-end">
+                                    @if (change.Removable && !change.Removed)
+                                    {
+                                        <button type="button" class="btn btn-sm btn-outline-danger" @onclick="() => RemoveAsync(change.Id)" disabled="@(_busy is not null)">Remove</button>
+                                    }
+                                    else if (change.Removed)
+                                    {
+                                        <span class="small text-muted">removed</span>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+        else
+        {
+            <p class="small text-muted mb-0">No model changes recorded yet.</p>
+        }
+    }
+</RecordSection>
+
+@code {
+    private AiModelUpkeepService? _upkeep;
+    private IReadOnlyList<GwsBusinessSuite.Domain.Entities.AiModelChange>? _changes;
+    private string? _busy;
+    private string? _message;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _upkeep = Services.GetService<AiModelUpkeepService>();
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        if (_upkeep is not null) _changes = await _upkeep.RecentAsync(30, CancellationToken.None);
+    }
+
+    private Task CheckNowAsync() => RunAsync("check", ct => _upkeep!.UpdateMacAsync("on demand", ct));
+
+    private Task UpdateEmbeddingsAsync() => RunAsync("embed", ct => _upkeep!.UpdateEmbeddingsAsync(ct));
+
+    private async Task RemoveAsync(Guid id)
+    {
+        var username = await CurrentUser.GetCurrentUsernameAsync();
+        await RunAsync("remove", ct => _upkeep!.RemoveAsync(id, username, ct));
+    }
+
+    private async Task RunAsync(string what, Func<CancellationToken, Task<string>> work)
+    {
+        if (_upkeep is null || _busy is not null) return;
+        _busy = what;
+        _message = what == "check" ? "Checking the registry…" : what == "embed" ? "Updating the embedding model on both machines…" : null;
+        try
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromHours(1));
+            _message = await work(timeout.Token);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or HttpRequestException or OperationCanceledException or System.Text.Json.JsonException)
+        {
+            _message = ex.Message;
+        }
+        finally
+        {
+            _busy = null;
+        }
+        await LoadAsync();
+    }
+}

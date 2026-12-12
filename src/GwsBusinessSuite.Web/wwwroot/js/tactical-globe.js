@@ -615,6 +615,67 @@ window.tacticalGlobe = (function () {
         macImages.set(key, image);
         return image;
     }
+    // Close in (12-12-26): NativeShapes.Tag and ShowsSilhouette, line for line.
+    function macTag(operation, item) {
+        const number = function (key) { const n = Number(item && item[key]); return item && item[key] !== null && item[key] !== '' && Number.isFinite(n) && n >= 0 ? n : null; };
+        const parts = [];
+        if (operation === 'setAircraft') {
+            const feet = number('altitudeFeet');
+            if (feet !== null) parts.push(feet >= 18000 ? 'FL' + String(Math.round(feet / 100)).padStart(3, '0') : (Math.round(feet / 100) * 100).toLocaleString('en-US') + 'FT');
+            const knots = number('speedKnots');
+            if (knots !== null) parts.push(Math.round(knots) + 'KT');
+        } else if (operation === 'setShips') {
+            const knots = number('speedKnots');
+            if (knots !== null) parts.push(Math.round(knots) + 'KN');
+        }
+        return parts.length ? parts.join(' ') : null;
+    }
+    function macShowsSilhouette(style) { return style.leader && !style.prominent; }
+    function macIsClose(entry) {
+        const camera = entry && entry.viewer && entry.viewer.camera;
+        const height = camera && camera.positionCartographic ? camera.positionCartographic.height : Infinity;
+        return height < GLYPHS.closeMetres;
+    }
+    // The bare glyph, edged in near-black so it reads on any map (MapDelegate.Silhouette).
+    function macSilhouette(symbol, tone) {
+        const key = 'silhouette|' + symbol + '|' + tone;
+        const cached = macImages.get(key);
+        if (cached) return cached;
+        const size = GLYPHS.silhouettePixels;
+        const drawing = macCanvas(size, size);
+        const ctx = drawing.ctx;
+        const unit = size / 24;
+        ctx.scale(unit, unit);
+        ctx.lineJoin = 'round';
+        ctx.lineCap = 'round';
+        macGlyph(symbol).parts.forEach(function (part) {
+            const path = macPath(part[0]);
+            ctx.strokeStyle = GLYPHS.silhouetteEdge;
+            ctx.lineWidth = (part[1] > 0 ? part[1] : 0) + GLYPHS.silhouetteEdgeWidth * 2 / unit;
+            ctx.stroke(path);
+        });
+        macGlyph(symbol).parts.forEach(function (part) {
+            const path = macPath(part[0]);
+            if (part[1] > 0) { ctx.lineWidth = part[1]; ctx.strokeStyle = macToneHex(tone); ctx.stroke(path); }
+            else { ctx.fillStyle = macToneHex(tone); ctx.fill(path, 'evenodd'); }
+        });
+        const image = drawing.canvas.toDataURL();
+        macImages.set(key, image);
+        return image;
+    }
+    // A moving thing's tag as a label beside it, in its tone.
+    function macTagLabel(text, tone, position) {
+        return {
+            position: position, text: text,
+            font: '600 ' + GLYPHS.tagFontPixels + 'px Menlo, "SF Mono", ui-monospace, monospace',
+            fillColor: Cesium.Color.fromCssColorString(macToneHex(tone)),
+            showBackground: true, backgroundColor: Cesium.Color.fromCssColorString(GLYPHS.core).withAlpha(0.85),
+            backgroundPadding: new Cesium.Cartesian2(4, 2),
+            horizontalOrigin: Cesium.HorizontalOrigin.LEFT, verticalOrigin: Cesium.VerticalOrigin.CENTER,
+            pixelOffset: new Cesium.Cartesian2(GLYPHS.silhouettePixels / 2 + 4, 0), disableDepthTestDistance: 0
+        };
+    }
+
     // A crowd as one box with "×N" in monospace (MapDelegate.CountBox, OverwatchGlyphs.Cluster*).
     function macCountFont() { return 'bold ' + GLYPHS.clusterFontPixels + 'px Menlo, "SF Mono", ui-monospace, monospace'; }
     function macCountText(count) { return '×' + count; }
@@ -2382,13 +2443,20 @@ window.tacticalGlobe = (function () {
         thermal.show = thermalOn();
         const thermalColour = Cesium.Color.WHITE.withAlpha(entry.thermalShown === false ? 0 : 1);
         const selectedId = entry.aircraftPath && entry.aircraftPath.id;
+        const close = macIsClose(entry);
         (aircraft || []).forEach(function (plane) {
             const position = Cesium.Cartesian3.fromDegrees(Number(plane.lon), Number(plane.lat));
             const selected = plane.id === selectedId;
             // A plane squawking 7500/7600/7700 is the Mac's red emergency disc (flight anomalies, 13-11-26).
             // The id is what scene.pick hands the click handler, so clicking a plane opens its panel.
             const pickId = { _tacticalGlobeAircraft: plane };
-            const pin = macPin('setAircraft', plane, { selected: selected, callout: null });
+            const style = macMarker('setAircraft', plane);
+            const bare = close && !selected && macShowsSilhouette(style);
+            const pin = bare
+                ? { image: macSilhouette(style.symbol, style.tone), width: GLYPHS.silhouettePixels, height: GLYPHS.silhouettePixels, color: Cesium.Color.WHITE }
+                : macPin('setAircraft', plane, { selected: selected, callout: null });
+            const tag = close && !plane.sanctioned ? macTag('setAircraft', plane) : null;
+            if (tag) labels.add(macTagLabel(tag, style.tone, position));
             billboards.add({
                 id: pickId, position: position, image: pin.image, width: pin.width, height: pin.height, color: pin.color,
                 rotation: -Cesium.Math.toRadians(Number(plane.heading) || 0), alignedAxis: Cesium.Cartesian3.ZERO,
@@ -2756,10 +2824,16 @@ window.tacticalGlobe = (function () {
         const labels = entry.shipPrimitives.labels;
         billboards.removeAll();
         labels.removeAll();
+        const close = macIsClose(entry);
         (ships || []).forEach(function (ship) {
             const position = Cesium.Cartesian3.fromDegrees(Number(ship.lon), Number(ship.lat));
             const hasHeading = Number.isFinite(ship.heading);
-            const pin = macPin('setShips', ship, { callout: null });
+            const style = macMarker('setShips', ship);
+            const pin = close && macShowsSilhouette(style)
+                ? { image: macSilhouette(style.symbol, style.tone), width: GLYPHS.silhouettePixels, height: GLYPHS.silhouettePixels, color: Cesium.Color.WHITE }
+                : macPin('setShips', ship, { callout: null });
+            const tag = close && !ship.sanctioned && !ship.dark ? macTag('setShips', ship) : null;
+            if (tag) labels.add(macTagLabel(tag, style.tone, position));
             billboards.add({
                 position: position, image: pin.image, width: pin.width, height: pin.height, color: pin.color,
                 rotation: hasHeading && !ship.sanctioned && !ship.dark ? -Cesium.Math.toRadians(Number(ship.heading)) : 0, alignedAxis: Cesium.Cartesian3.ZERO,
@@ -6607,6 +6681,8 @@ window.tacticalGlobe = (function () {
         markerGlyph: markerGlyph,
         macMarker: macMarker,
         macDisc: macDisc,
+        macTag: macTag,
+        macSilhouette: macSilhouette,
         macToneHex: macToneHex,
         nightOpsState: nightOpsState,
         lineOfSightMask: lineOfSightMask,

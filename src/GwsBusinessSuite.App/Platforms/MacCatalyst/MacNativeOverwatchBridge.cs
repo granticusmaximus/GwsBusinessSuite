@@ -31,6 +31,10 @@ internal sealed class MacNativeOverwatchBridge : WKScriptMessageHandler
     private bool _hasInitialRegion;
     private readonly HoloStreetOverlay _streets = new();
     private readonly Dictionary<string, object?[]> _ungrouped = new(StringComparer.Ordinal);
+    // Aircraft and ships as last sent, so they can be drawn again when the map crosses the close-in
+    // line (OverwatchGlyphs.CloseMetres): bare silhouettes and tags inside it, framed nodes outside.
+    private readonly Dictionary<string, object?[]> _moving = new(StringComparer.Ordinal);
+    internal bool Close { get; private set; }
     private IReadOnlySet<string>? _focus;
 
     // Any move that ends (the fly-to arriving, or a drag cutting it short) drops the target, so 3D
@@ -393,6 +397,7 @@ internal sealed class MacNativeOverwatchBridge : WKScriptMessageHandler
     private void Render(string operation, object?[] arguments)
     {
         // NativeShapes (shared, tested) reads every payload: points, lines, rings and rectangles.
+        if (operation is "setAircraft" or "setShips") _moving[operation] = arguments;
         var payload = NativeShapes.Payload(operation, arguments);
         if (payload is null) { Clear(operation); return; }
         var shapedItems = NativeShapes.Items(payload);
@@ -1226,6 +1231,11 @@ internal sealed class MacNativeOverwatchBridge : WKScriptMessageHandler
                 await MainThread.InvokeOnMainThreadAsync(() =>
                 {
                     if (!cancellationToken.IsCancellationRequested) RegroupVisiblePins();
+                    if (cancellationToken.IsCancellationRequested) return;
+                    var close = region.Span.LatitudeDelta * 111_320 < OverwatchGlyphs.CloseMetres;
+                    if (close == Close) return;
+                    Close = close;
+                    foreach (var (moving, sent) in _moving.ToList()) { Clear(moving); Render(moving, sent); }
                 });
                 if (cancellationToken.IsCancellationRequested) return;
                 await SendAsync($"window.gwsNativeOverwatch && window.gwsNativeOverwatch.regionChanged({north}, {south}, {east}, {west})");
@@ -1451,6 +1461,14 @@ internal sealed class MacNativeOverwatchBridge : WKScriptMessageHandler
                 view.CenterOffset = new CoreGraphics.CGPoint((image.Size.Width - discWidth) / 2, 0);
                 view.DisplayPriority = MKFeatureDisplayPriority.Required;
             }
+            else if (owner.Close && NativeShapes.ShowsSilhouette(style)
+                && native.Payload.TryGetValue("heading", out var bareHeading) && AsDouble(bareHeading, out var bareDegrees))
+            {
+                // Close in: the bare silhouette on its heading, its tag beside it (unturned).
+                var (image, glyphWidth) = SilhouetteImage(style, bareDegrees - mapView.Camera.Heading, NativeShapes.Tag(native.Operation, native.Payload));
+                view.Image = image;
+                view.CenterOffset = new CoreGraphics.CGPoint((image.Size.Width - glyphWidth) / 2, 0);
+            }
             else
             {
                 view.Image = Disc(style);
@@ -1525,6 +1543,68 @@ internal sealed class MacNativeOverwatchBridge : WKScriptMessageHandler
             });
             Discs[key] = image;
             return image;
+        }
+
+        // The bare glyph turned to a heading (to the nearest 5 degrees, kept), edged in near-black, with
+        // the tag in Menlo Bold to its right (macSilhouette and macTagLabel on the web).
+        private static (UIImage Image, double GlyphWidth) SilhouetteImage(NativeShapes.MarkerStyle style, double degrees, string? tag)
+        {
+            var bucket = (int)Math.Round(((degrees % 360) + 360) % 360 / 5) * 5 % 360;
+            var key = $"silhouette|{style.Symbol}|{style.Tone}|{bucket}";
+            var size = OverwatchGlyphs.SilhouettePixels;
+            if (!Discs.TryGetValue(key, out var glyphImage))
+            {
+                var colour = Tone(style.Tone);
+                var glyph = OverwatchGlyphs.Get(style.Symbol);
+                glyphImage = new UIGraphicsImageRenderer(new CoreGraphics.CGSize(size, size)).CreateImage(context =>
+                {
+                    var cg = context.CGContext;
+                    var unit = size / 24;
+                    cg.TranslateCTM((nfloat)(size / 2), (nfloat)(size / 2));
+                    cg.RotateCTM((nfloat)(bucket * Math.PI / 180));
+                    cg.TranslateCTM((nfloat)(-size / 2), (nfloat)(-size / 2));
+                    cg.ScaleCTM((nfloat)unit, (nfloat)unit);
+                    Hex(OverwatchGlyphs.SilhouetteEdge).SetStroke();
+                    foreach (var part in glyph.Parts)
+                    {
+                        var edge = GlyphPath(part.Path);
+                        edge.LineWidth = (nfloat)(part.Stroke + OverwatchGlyphs.SilhouetteEdgeWidth * 2 / unit);
+                        edge.LineJoinStyle = CoreGraphics.CGLineJoin.Round;
+                        edge.LineCapStyle = CoreGraphics.CGLineCap.Round;
+                        edge.Stroke();
+                    }
+                    colour.SetFill();
+                    colour.SetStroke();
+                    foreach (var part in glyph.Parts)
+                    {
+                        var path = GlyphPath(part.Path);
+                        if (part.Stroke > 0) { path.LineWidth = (nfloat)part.Stroke; path.LineCapStyle = CoreGraphics.CGLineCap.Round; path.Stroke(); }
+                        else { path.UsesEvenOddFillRule = true; path.Fill(); }
+                    }
+                });
+                Discs[key] = glyphImage;
+            }
+            if (string.IsNullOrEmpty(tag)) return (glyphImage, size);
+            var attributes = new UIStringAttributes
+            {
+                Font = UIFont.FromName("Menlo-Bold", (nfloat)OverwatchGlyphs.TagFontPixels) ?? UIFont.BoldSystemFontOfSize((nfloat)OverwatchGlyphs.TagFontPixels),
+                ForegroundColor = Tone(style.Tone),
+            };
+            var label = new NSString(tag);
+            var measured = label.GetSizeUsingAttributes(attributes);
+            var boxWidth = measured.Width + 8;
+            var boxHeight = measured.Height + 4;
+            var width = size + 4 + boxWidth;
+            var height = Math.Max(size, boxHeight);
+            var image = new UIGraphicsImageRenderer(new CoreGraphics.CGSize(width, height)).CreateImage(_ =>
+            {
+                glyphImage.Draw(new CoreGraphics.CGPoint(0, (height - size) / 2));
+                var box = new CoreGraphics.CGRect(size + 4, (height - boxHeight) / 2, boxWidth, boxHeight);
+                HoloMap.Hex(OverwatchGlyphs.Core, 0.85).SetFill();
+                UIBezierPath.FromRect(box).Fill();
+                label.DrawString(new CoreGraphics.CGRect(box.X + 4, box.Y + 2, measured.Width, measured.Height), attributes);
+            });
+            return (image, size);
         }
 
         // An OverwatchGlyphs path (absolute M, L, C and Z only) as a fresh UIBezierPath.

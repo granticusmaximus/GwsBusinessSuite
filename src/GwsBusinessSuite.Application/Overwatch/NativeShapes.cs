@@ -566,6 +566,33 @@ public static partial class NativeShapes
     [System.Text.RegularExpressions.GeneratedRegex("^#[0-9a-fA-F]{6}$")]
     private static partial System.Text.RegularExpressions.Regex HexColour();
 
+    // The short tag beside a moving thing seen close in (12-12-26): "FL350 460KT" for an aircraft
+    // (flight level from 18,000 ft, else feet), "14KN" for a ship. Null when it reports nothing.
+    // tactical-globe.js macTag is this line for line.
+    public static string? Tag(string operation, IReadOnlyDictionary<string, object?> item)
+    {
+        static double? Number(IReadOnlyDictionary<string, object?> item, string key) =>
+            item.TryGetValue(key, out var value) && AsDouble(value, out var n) && double.IsFinite(n) && n >= 0 ? n : null;
+        var parts = new List<string>();
+        if (operation == "setAircraft")
+        {
+            if (Number(item, "altitudeFeet") is { } feet)
+                parts.Add(feet >= 18_000
+                    ? "FL" + Math.Round(feet / 100, MidpointRounding.AwayFromZero).ToString("000", CultureInfo.InvariantCulture)
+                    : (Math.Round(feet / 100, MidpointRounding.AwayFromZero) * 100).ToString("#,0", CultureInfo.InvariantCulture) + "FT");
+            if (Number(item, "speedKnots") is { } knots) parts.Add(Math.Round(knots, MidpointRounding.AwayFromZero).ToString(CultureInfo.InvariantCulture) + "KT");
+        }
+        else if (operation == "setShips" && Number(item, "speedKnots") is { } knots)
+        {
+            parts.Add(Math.Round(knots, MidpointRounding.AwayFromZero).ToString(CultureInfo.InvariantCulture) + "KN");
+        }
+        return parts.Count == 0 ? null : string.Join(' ', parts);
+    }
+
+    // Which nodes become the bare silhouette close in: moving things on a heading, unless they're flagged
+    // (an emergency, a listing or a dark ship keeps its framed, bracketed node so it still stands out).
+    public static bool ShowsSilhouette(MarkerStyle style) => style.Leader && !style.Prominent;
+
     // An aircraft or ship that reports which way it's heading gets the leader line and is turned to it.
     public static bool HasHeading(IReadOnlyDictionary<string, object?> item) =>
         item.TryGetValue("heading", out var value) && value switch

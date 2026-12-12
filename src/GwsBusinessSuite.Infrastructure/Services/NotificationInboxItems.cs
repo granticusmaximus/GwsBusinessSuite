@@ -74,6 +74,9 @@ public static class NotificationInboxItems
     // Business-wide kinds: only admins see them, or can mark them read for everyone.
     public static readonly IReadOnlySet<string> AdminKinds = new HashSet<string>(StringComparer.Ordinal) { "docker", "social", "exposure" };
 
+    // Kinds with no read flag of their own (12-12-26): reading one marks it done.
+    public static readonly IReadOnlySet<string> DoneWhenRead = new HashSet<string>(StringComparer.Ordinal) { "case", "ai-models", "decisions", "missions", "incident" };
+
     public static string KindLabel(string kind) => kind switch
     {
         "access" => "Access requests",
@@ -88,6 +91,10 @@ public static class NotificationInboxItems
         "case" => "Case watch",
         "exposure" => "My exposure",
         "sentinelgpt" => "SentinelGPT",
+        "ai-models" => "AI models",
+        "decisions" => "Decisions",
+        "missions" => "Missions",
+        "incident" => "Incidents",
         _ => kind
     };
 }

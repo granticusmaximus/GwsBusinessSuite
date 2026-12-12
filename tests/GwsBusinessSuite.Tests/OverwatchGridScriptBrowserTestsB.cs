@@ -692,6 +692,29 @@ public sealed class OverwatchGridScriptBrowserTestsB(PlaywrightBrowserFixture fi
         severity.Should().BeNull("turning ALERTS off must clear every camera pin's highlight, not just the alert polygons");
     }
 
+    // 12-12-26: the web's close-in tag is the Mac's (NativeShapes.Tag), and a silhouette draws.
+    [Fact]
+    public async Task CloseInTags_MatchTheMac_AndSilhouettesDraw()
+    {
+        var (page, consoleErrors) = await OpenHarnessAsync(fixture.Browser);
+        await using var pageScope = page;
+        await InitAsync(page);
+        var samples = new (string Op, Dictionary<string, object?> Item)[]
+        {
+            ("setAircraft", new() { ["altitudeFeet"] = 35040.0, ["speedKnots"] = 459.6 }),
+            ("setAircraft", new() { ["altitudeFeet"] = 9950.0, ["speedKnots"] = null }),
+            ("setShips", new() { ["speedKnots"] = 13.5 }),
+            ("setShips", new() { ["speedKnots"] = "" }),
+        };
+        foreach (var (op, item) in samples)
+        {
+            var web = await page.EvaluateAsync<string?>("([op, item]) => window.tacticalGlobe.macTag(op, item)", new object[] { op, item });
+            web.Should().Be(NativeShapes.Tag(op, item), $"{op} {System.Text.Json.JsonSerializer.Serialize(item)}");
+        }
+        (await page.EvaluateAsync<string>("() => window.tacticalGlobe.macSilhouette('aircraft', 'Cyan')")).Should().StartWith("data:image/png");
+        consoleErrors.Should().BeEmpty();
+    }
+
     // 12-12-26: on the Mac app the Apple map shades the countries too (it drew only pins). The page sends
     // the shaded countries' outlines with their fill; a clear wins over a set still loading outlines.
     [Fact]

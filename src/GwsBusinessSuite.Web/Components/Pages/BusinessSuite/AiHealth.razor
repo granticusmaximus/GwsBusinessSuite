@@ -19,6 +19,8 @@
 
 <PageHeader Title="AI health" Icon="bi-cpu" Description="SentinelGPT's Mac and AI droplet: which is up, what each is doing, and how recent jobs went." />
 
+<AiModelUpkeepPanel />
+
 <RecordSection Title="Auto: which model answers">
     @* Auto on the server (30-11-26): picks a model per prompt from the Mac's own scorecard. *@
     @if (_override is { Length: > 0 })

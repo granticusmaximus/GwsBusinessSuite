@@ -6,6 +6,7 @@ window.gwsOverwatchGlyphs = Object.freeze({
     core: '#081019', bright: '#dbe6f5',
     brackets: 'M 3 10 L 3 3 L 10 3 M 38 3 L 45 3 L 45 10 M 45 38 L 45 45 L 38 45 M 10 45 L 3 45 L 3 38', leader: 'M 24 9 L 24 -3',
     clusterHeight: 24, clusterFontPixels: 11,
+    closeMetres: 300000, silhouettePixels: 30, silhouetteEdge: '#05080a', silhouetteEdgeWidth: 1.5, tagFontPixels: 10,
     fallback: 'pin',
     frames: {
         moving: 'M 24 9 C 32.28 9 39 15.72 39 24 C 39 32.28 32.28 39 24 39 C 15.72 39 9 32.28 9 24 C 9 15.72 15.72 9 24 9 Z',

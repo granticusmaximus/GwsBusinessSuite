@@ -53,6 +53,31 @@ public sealed class ServerModelOnlyTests
     }
 
     [Fact]
+    public void CentralizedServerAi_OperatorSingletons_ShouldResolveFromTheRootProvider()
+    {
+        // 12-12-26: these singletons once took the scoped IAppDbContextFactory, which stops the host
+        // starting (scope validation), and only in this failover mode for the model upkeep one.
+        var settings = new Dictionary<string, string?>
+        {
+            ["ServerAi:Mode"] = nameof(ServerAiMode.Full),
+            ["ServerAi:SingleSource"] = "true",
+            ["ServerAi:PrimaryOllamaUrl"] = "http://mac.test:11434",
+            ["ConnectionStrings:DefaultConnection"] = "Data Source=:memory:"
+        };
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(settings).Build();
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddSingleton<IConfiguration>(configuration);
+        services.AddSingleton(new GwsBusinessSuite.Infrastructure.Services.RunningRelease("test"));
+        services.AddInfrastructure(configuration);
+        using var provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
+
+        provider.GetRequiredService<GwsBusinessSuite.Infrastructure.Services.AiModelUpkeepService>().Should().NotBeNull();
+        provider.GetRequiredService<GwsBusinessSuite.Infrastructure.Services.SentinelReplayService>().Should().NotBeNull();
+        provider.GetRequiredService<GwsBusinessSuite.Infrastructure.Services.SentinelOperatorService>().Should().NotBeNull();
+    }
+
+    [Fact]
     public void CentralizedServerAi_ShouldRejectANonHttpMacPrimary()
     {
         var settings = new Dictionary<string, string?>

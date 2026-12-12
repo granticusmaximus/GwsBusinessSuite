@@ -276,6 +276,15 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
     public DbSet<SentinelEventRule> SentinelEventRules => Set<SentinelEventRule>();
     public DbSet<SentinelCommitment> SentinelCommitments => Set<SentinelCommitment>();
     public DbSet<SentinelCommitmentScan> SentinelCommitmentScans => Set<SentinelCommitmentScan>();
+    public DbSet<AiModelChange> AiModelChanges => Set<AiModelChange>();
+    public DbSet<SentinelReplayScore> SentinelReplayScores => Set<SentinelReplayScore>();
+    public DbSet<SentinelDecision> SentinelDecisions => Set<SentinelDecision>();
+    public DbSet<SentinelTrust> SentinelTrusts => Set<SentinelTrust>();
+    public DbSet<SentinelMission> SentinelMissions => Set<SentinelMission>();
+    public DbSet<SentinelMissionReading> SentinelMissionReadings => Set<SentinelMissionReading>();
+    public DbSet<SentinelLesson> SentinelLessons => Set<SentinelLesson>();
+    public DbSet<SentinelPlaybook> SentinelPlaybooks => Set<SentinelPlaybook>();
+    public DbSet<SentinelRehearsal> SentinelRehearsals => Set<SentinelRehearsal>();
     public DbSet<PodcastShow> PodcastShows => Set<PodcastShow>();
     public DbSet<PodcastEpisode> PodcastEpisodes => Set<PodcastEpisode>();
     public DbSet<CmsKnowledgeSource> CmsKnowledgeSources => Set<CmsKnowledgeSource>();
@@ -1184,6 +1193,82 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
             entity.Property(x => x.Key).HasMaxLength(800);
             entity.HasIndex(x => new { x.OwnerUsername, x.Status });
             entity.HasIndex(x => new { x.OwnerUsername, x.Key });
+        });
+        modelBuilder.Entity<AiModelChange>(entity =>
+        {
+            entity.Property(x => x.Machine).HasMaxLength(20);
+            entity.Property(x => x.Model).HasMaxLength(200);
+            entity.Property(x => x.Change).HasMaxLength(20);
+            entity.Property(x => x.Detail).HasMaxLength(500);
+            entity.HasIndex(x => x.AtUnixMs);
+        });
+        modelBuilder.Entity<SentinelReplayScore>(entity =>
+        {
+            entity.Property(x => x.Model).HasMaxLength(200);
+            entity.Property(x => x.Machine).HasMaxLength(20);
+            entity.Property(x => x.Trigger).HasMaxLength(300);
+            entity.HasIndex(x => new { x.Model, x.RunAtUnixMs });
+        });
+        modelBuilder.Entity<SentinelDecision>(entity =>
+        {
+            entity.Property(x => x.OwnerUsername).HasMaxLength(256);
+            entity.Property(x => x.Deck).HasMaxLength(10);
+            entity.Property(x => x.Kind).HasMaxLength(40);
+            entity.Property(x => x.Title).HasMaxLength(300);
+            entity.Property(x => x.Evidence).HasMaxLength(4000);
+            entity.Property(x => x.Draft).HasMaxLength(8000);
+            entity.Property(x => x.Tool).HasMaxLength(100);
+            entity.Property(x => x.ArgumentsJson).HasMaxLength(8000);
+            entity.Property(x => x.Link).HasMaxLength(500);
+            entity.Property(x => x.DedupeKey).HasMaxLength(300);
+            entity.Property(x => x.Status).HasMaxLength(20);
+            entity.Property(x => x.Outcome).HasMaxLength(500);
+            entity.Property(x => x.SecondOpinion).HasMaxLength(1000);
+            entity.HasIndex(x => new { x.OwnerUsername, x.Status });
+            entity.HasIndex(x => new { x.OwnerUsername, x.DedupeKey }).IsUnique();
+        });
+        modelBuilder.Entity<SentinelTrust>(entity =>
+        {
+            entity.Property(x => x.OwnerUsername).HasMaxLength(256);
+            entity.Property(x => x.ActionKind).HasMaxLength(100);
+            entity.Property(x => x.LastReason).HasMaxLength(300);
+            entity.HasIndex(x => new { x.OwnerUsername, x.ActionKind }).IsUnique();
+        });
+        modelBuilder.Entity<SentinelMission>(entity =>
+        {
+            entity.Property(x => x.OwnerUsername).HasMaxLength(256);
+            entity.Property(x => x.Goal).HasMaxLength(300);
+            entity.Property(x => x.Measure).HasMaxLength(60);
+            entity.Property(x => x.Plan).HasMaxLength(4000);
+            entity.HasIndex(x => x.OwnerUsername);
+        });
+        modelBuilder.Entity<SentinelMissionReading>(entity =>
+        {
+            entity.Property(x => x.Note).HasMaxLength(500);
+            entity.HasIndex(x => new { x.MissionId, x.AtUnixMs });
+        });
+        modelBuilder.Entity<SentinelLesson>(entity =>
+        {
+            entity.Property(x => x.OwnerUsername).HasMaxLength(256);
+            entity.Property(x => x.Source).HasMaxLength(40);
+            entity.Property(x => x.Lesson).HasMaxLength(500);
+            entity.Property(x => x.Example).HasMaxLength(1000);
+            entity.HasIndex(x => new { x.OwnerUsername, x.Folded });
+        });
+        modelBuilder.Entity<SentinelPlaybook>(entity =>
+        {
+            entity.Property(x => x.OwnerUsername).HasMaxLength(256);
+            entity.Property(x => x.Text).HasMaxLength(4000);
+            entity.Property(x => x.Note).HasMaxLength(500);
+            entity.HasIndex(x => new { x.OwnerUsername, x.IsCurrent });
+        });
+        modelBuilder.Entity<SentinelRehearsal>(entity =>
+        {
+            entity.Property(x => x.OwnerUsername).HasMaxLength(256);
+            entity.Property(x => x.Summary).HasMaxLength(500);
+            entity.Property(x => x.Status).HasMaxLength(20);
+            entity.Property(x => x.Problem).HasMaxLength(1000);
+            entity.HasIndex(x => x.OwnerUsername);
         });
         modelBuilder.Entity<SentinelCommitmentScan>(entity =>
         {

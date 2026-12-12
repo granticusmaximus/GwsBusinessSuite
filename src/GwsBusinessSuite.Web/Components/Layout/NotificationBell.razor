@@ -19,6 +19,7 @@
 @inject GwsBusinessSuite.Application.Boards.BoardNotificationNotifier BoardNotifier
 @inject GwsBusinessSuite.Application.Intelligence.IntelAlertNotifier IntelNotifier
 @inject GwsBusinessSuite.Application.ThreatIntel.ThreatAlertNotifier ThreatNotifier
+@inject GwsBusinessSuite.Application.SentinelAgent.OperatorInboxNotifier Operator
 @inject GwsBusinessSuite.Infrastructure.Services.NotificationInboxCollector Collector
 @inject GwsBusinessSuite.Infrastructure.Services.AlertDigestService AlertDigests
 @inject GwsBusinessSuite.Application.Abstractions.ICurrentUserAccessor CurrentUserAccessor
@@ -270,6 +271,14 @@
         AccessRequestNotifier.Requested += HandleAccessRequested;
         AgentTurns.JobFinishedUnwatched += HandleJobFinished;
         Routines.Ran += HandleRoutineRan;
+        Operator.Published += HandleOperatorItem;
+    }
+
+    // Model changes and incidents (admins), decision decks and mission reports (their owner), 12-12-26.
+    private void HandleOperatorItem(string? username, InboxItem item)
+    {
+        if (username is null ? !_isAdmin : !string.Equals(username, _currentUsername, StringComparison.OrdinalIgnoreCase)) return;
+        AddItem(item);
     }
 
     // A SentinelGPT routine ran (29-11-26): its page is ready, or it says why not.
@@ -581,7 +590,7 @@
         else if (item.Kind == "intel") await WithIntelAsync(service => service.MarkAlertReadAsync(_currentUsername, item.Id));
         else if (item.Kind == "exposure") await WithMonitorAsync(service => service.AcknowledgeFindingAsync(item.Id, _currentUsername));
         // A case watch hit has no read flag of its own: read is done.
-        else if (item.Kind == "case") { await InboxStates.MarkDoneAsync(_currentUsername, item.Kind, item.Id); await LoadStatesAsync(); }
+        else if (GwsBusinessSuite.Infrastructure.Services.NotificationInboxItems.DoneWhenRead.Contains(item.Kind)) { await InboxStates.MarkDoneAsync(_currentUsername, item.Kind, item.Id); await LoadStatesAsync(); }
         else if (item.Kind == "social") await SocialPublishingService.MarkAlertReadAsync(item.Id);
         ReplaceItem(item with { IsRead = true });
     }
@@ -716,6 +725,7 @@
         OverwatchAreaNotifier.OnAlert -= HandleOverwatchAlert;
         BoardNotifier.OnNotified -= HandleBoardNotified;
         AccessRequestNotifier.Requested -= HandleAccessRequested;
+        Operator.Published -= HandleOperatorItem;
         AgentTurns.JobFinishedUnwatched -= HandleJobFinished;
         Routines.Ran -= HandleRoutineRan;
         WorldNews.AlertCreated -= HandleWorldNewsAlert;

@@ -200,6 +200,15 @@ public interface IAppDbContext : IAsyncDisposable
     DbSet<SentinelEventRule> SentinelEventRules { get; }
     DbSet<SentinelCommitment> SentinelCommitments { get; }
     DbSet<SentinelCommitmentScan> SentinelCommitmentScans { get; }
+    DbSet<AiModelChange> AiModelChanges { get; }
+    DbSet<SentinelReplayScore> SentinelReplayScores { get; }
+    DbSet<SentinelDecision> SentinelDecisions { get; }
+    DbSet<SentinelTrust> SentinelTrusts { get; }
+    DbSet<SentinelMission> SentinelMissions { get; }
+    DbSet<SentinelMissionReading> SentinelMissionReadings { get; }
+    DbSet<SentinelLesson> SentinelLessons { get; }
+    DbSet<SentinelPlaybook> SentinelPlaybooks { get; }
+    DbSet<SentinelRehearsal> SentinelRehearsals { get; }
     DbSet<PodcastShow> PodcastShows { get; }
     DbSet<PodcastEpisode> PodcastEpisodes { get; }
     DbSet<CmsKnowledgeSource> CmsKnowledgeSources { get; }

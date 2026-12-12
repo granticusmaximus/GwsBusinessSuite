@@ -34,7 +34,9 @@ public sealed record SentinelAgentRequest(
     bool ReadOnly = false,
     // A person's own scheduled run (30-11-26: routines, standing questions): every read tool they have,
     // their own commands and prompt, and nothing that changes anything.
-    bool ReadsOnly = false);
+    bool ReadsOnly = false,
+    // A playbook on trial (12-12-26, operator plan 5): used instead of the person's current one.
+    string? Playbook = null);
 
 public sealed record SentinelAgentActionView(Guid Id, string Tool, string Summary, string Status, string? Link, bool CanUndo)
 {
@@ -419,6 +421,8 @@ public sealed partial class SentinelAgentRunner(IServiceScopeFactory scopes, Tim
         action.UpdatedAt = time.GetUtcNow();
         action.UpdatedBy = user.Username;
         await db.SaveChangesAsync(cancellationToken);
+        // Earned trust and playbook lessons (12-12-26, operator plan 3 and 5).
+        await LearnFromConfirmAsync(db, action, tool, approve, user, cancellationToken);
         return View(action, tool);
     }
 
@@ -543,9 +547,12 @@ public sealed partial class SentinelAgentRunner(IServiceScopeFactory scopes, Tim
         action.UpdatedBy = user.Username;
         await db.SaveChangesAsync(cancellationToken);
         // Undoing what SentinelGPT did is a miss for the turn that did it (unit 9).
-        if (await PreviousRunAsync(db, action.ConversationId, user.Username, action.CreatedAt.AddMinutes(10), cancellationToken) is { } run)
+        var run = await PreviousRunAsync(db, action.ConversationId, user.Username, action.CreatedAt.AddMinutes(10), cancellationToken);
+        if (run is not null)
             await SentinelMisses.RecordAsync(db, user.Username, action.ConversationId, run.Instruction, run.Output, run.Model,
                 SentinelMisses.Undone, time, cancellationToken);
+        // And trust drops, and it's a lesson (12-12-26, operator plan 3 and 5).
+        await LearnFromUndoAsync(db, action, run?.Instruction, user, cancellationToken);
         return tool;
     }
 
@@ -1015,6 +1022,10 @@ public sealed partial class SentinelAgentRunner(IServiceScopeFactory scopes, Tim
             prompt.AppendLine().AppendLine("What you've been asked to remember (newest first):");
             foreach (var memory in memories.Take(MemoriesInPrompt)) prompt.AppendLine($"- {memory.Fact} (memory id {memory.Id})");
         }
+
+        // The person's playbook (12-12-26, operator plan 5): rules learned from their corrections.
+        if ((request.Playbook ?? await SentinelPlaybooks.CurrentTextAsync(db, request.User.Username, cancellationToken)) is { Length: > 0 } playbook)
+            prompt.AppendLine().AppendLine("Your playbook for this person (learned from their corrections; follow it unless they say otherwise now):").AppendLine(playbook);
 
         // Remembering conversations (29-11-26): the turns before the latest ones, condensed, and what
         // earlier chats said about the same thing (not for a command, whose recipe isn't the person's words).

@@ -1,5 +1,6 @@
 using GwsBusinessSuite.Application.Intelligence;
 using GwsBusinessSuite.Application.Abstractions;
+using GwsBusinessSuite.Application.SentinelAgent;
 using GwsBusinessSuite.Application.AdminPortal;
 using GwsBusinessSuite.Application.AffiliateAnalytics;
 using GwsBusinessSuite.Application.BusinessIntelligence;
@@ -150,12 +151,20 @@ public static class DependencyInjection
             // AsSplitQuery() themselves.
             .UseSqlite(connectionString, sqlite => sqlite.UseQuerySplittingBehavior(QuerySplittingBehavior.SingleQuery))
             .AddInterceptors(
+                // First, so a rehearsal stops a write to the real database before anything else sees it.
+                GwsBusinessSuite.Infrastructure.Data.RehearsalDatabaseGuard.Instance,
                 serviceProvider.GetRequiredService<ActivityFeedSaveChangesInterceptor>(),
                 serviceProvider.GetRequiredService<PublicContentCacheInvalidationInterceptor>(),
                 serviceProvider.GetRequiredService<SemanticIndexSaveChangesInterceptor>(),
                 serviceProvider.GetRequiredService<WikiDatabaseChangeInterceptor>(),
                 serviceProvider.GetRequiredService<SlowQueryInterceptor>()));
-        services.AddScoped<IAppDbContext>(sp => sp.GetRequiredService<IDbContextFactory<ApplicationDbContext>>().CreateDbContext());
+        // During a rehearsal (12-12-26) the scope's context opens the rehearsal's copy of the database.
+        services.AddScoped<IAppDbContext>(sp =>
+        {
+            var context = sp.GetRequiredService<IDbContextFactory<ApplicationDbContext>>().CreateDbContext();
+            if (SentinelRehearsalRun.Current is { } rehearsal) context.Database.SetConnectionString(rehearsal.ConnectionString);
+            return context;
+        });
         services.AddScoped<IAppDbContextFactory, AppDbContextFactory>();
         services.AddScoped<IAdminPortalSummaryService, AdminPortalSummaryService>();
         services.AddScoped<IUserShortcutService, UserShortcutService>();
@@ -186,6 +195,7 @@ public static class DependencyInjection
         services.AddSingleton<ConditionalGetCache>();
         services.AddTransient<ConditionalGetHandler>();
         services.AddSingleton<OllamaPerformanceTracker>();
+        services.AddSingleton<OperatorInboxNotifier>();
         if (serverAiMode == ServerAiMode.None)
         {
             // Fails closed like DisabledOllamaService, except shared work, which runs on an Admin's Mac.
@@ -230,6 +240,27 @@ public static class DependencyInjection
                     monitor, sp.GetRequiredService<ILogger<FailoverOllamaService>>(), sp.GetRequiredService<OllamaJobLog>());
             });
             services.AddHostedService<OllamaModelWarmupBackgroundService>();
+            // Model upkeep (12-12-26): the machines by name, the registry, the nightly service.
+            services.AddTransient<IOllamaMachines>(sp =>
+            {
+                var clients = sp.GetRequiredService<IHttpClientFactory>();
+                var monitor = sp.GetRequiredService<OllamaFailoverMonitor>();
+                var tracker = sp.GetRequiredService<OllamaPerformanceTracker>();
+                var logger = sp.GetRequiredService<ILogger<OllamaService>>();
+                var options = sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<ContentStudioOptions>>();
+                return new OllamaMachineServices(
+                    new OllamaService(clients.CreateClient(OllamaFailoverMonitor.PrimaryClient), monitor.PrimaryLane, tracker, logger, options, "5m", respectPinnedContext: false),
+                    new OllamaService(clients.CreateClient(OllamaFailoverMonitor.SecondaryClient), monitor.SecondaryLane, tracker, logger, options, "24h", respectPinnedContext: true),
+                    monitor);
+            });
+            services.AddHttpClient(AiModelUpkeepService.RegistryClient, client =>
+            {
+                client.BaseAddress = new Uri(ModelUpkeep.RegistryHost);
+                client.Timeout = TimeSpan.FromSeconds(20);
+                client.DefaultRequestHeaders.UserAgent.ParseAdd("GwsBusinessSuite-ModelUpkeep/1.0");
+            });
+            services.AddSingleton(sp => ActivatorUtilities.CreateInstance<AiModelUpkeepService>(sp, new AppDbContextFactory(sp.GetRequiredService<IDbContextFactory<ApplicationDbContext>>())));
+            services.AddHostedService(sp => sp.GetRequiredService<AiModelUpkeepService>());
             // Lazy model loading on the connection that will answer (SentinelModelLoader).
             services.AddSingleton(sp => new SentinelModelLoader(sp.GetRequiredService<IHttpClientFactory>(), sp.GetRequiredService<IServiceScopeFactory>(),
                 sp.GetRequiredService<ILogger<SentinelModelLoader>>(), sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<ServerAiOptions>>(),
@@ -1619,7 +1650,14 @@ public static class DependencyInjection
         // 30-11-26: Auto on the server, from the Mac's scorecard (SentinelModelChooser).
         services.AddSingleton<MacModelScores>();
         services.AddScoped<ISentinelModelChooser>(sp => new SentinelModelChooser(sp.GetRequiredService<GwsBusinessSuite.Application.Settings.ISiteSettingsService>(),
-            sp.GetRequiredService<MacModelScores>(), sp.GetRequiredService<IHttpClientFactory>(), sp.GetService<OllamaFailoverMonitor>()));
+            sp.GetRequiredService<MacModelScores>(), sp.GetRequiredService<IHttpClientFactory>(), sp.GetService<OllamaFailoverMonitor>(),
+            sp.GetService<AiModelUpkeepService>()));
+        // The replay set (12-12-26, operator plan 1.4).
+        // Singletons can't take the scoped IAppDbContextFactory: each gets one over the singleton EF factory.
+        services.AddSingleton(sp => ActivatorUtilities.CreateInstance<SentinelReplayService>(sp, new AppDbContextFactory(sp.GetRequiredService<IDbContextFactory<ApplicationDbContext>>())));
+        // SentinelGPT as an operator (12-12-26, plan phases 2-6): night shift, deck, trust, missions, playbooks, incidents, rehearsals.
+        services.AddSingleton(sp => ActivatorUtilities.CreateInstance<SentinelOperatorService>(sp, new AppDbContextFactory(sp.GetRequiredService<IDbContextFactory<ApplicationDbContext>>())));
+        services.AddHostedService(sp => sp.GetRequiredService<SentinelOperatorService>());
         services.AddSingleton<SentinelRoutineRunner>();
         services.AddHostedService(sp => sp.GetRequiredService<SentinelRoutineRunner>());
         // 12-12-26: the app's events, and people's rules on them (SentinelGPT operator plan 1.1).

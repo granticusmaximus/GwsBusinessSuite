@@ -122,6 +122,8 @@ builder.Services.AddSingleton<GwsBusinessSuite.Application.SentinelAgent.ISentin
 builder.Services.AddScoped<ToastState>();
 builder.Services.AddScoped<RecordPreviewService>();
 builder.Services.AddSingleton(BuildStamp.For(typeof(Program).Assembly));
+// The incident lead ties new log issues to the running release (12-12-26).
+builder.Services.AddSingleton(sp => new GwsBusinessSuite.Infrastructure.Services.RunningRelease(sp.GetRequiredService<BuildStamp>().Commit ?? "dev"));
 // Logging plan, Phase 1 (12-11-26): warnings and errors grouped into issues, and traces read
 // back out of the JSON log, for /admin/logs.
 builder.Services.AddSingleton<GwsBusinessSuite.Application.Diagnostics.ILogTraceReader>(new GwsBusinessSuite.Infrastructure.Diagnostics.JsonLogTraceReader(
