@@ -775,19 +775,32 @@ public sealed class OverwatchGridScriptBrowserTestsB(PlaywrightBrowserFixture fi
         });
         (await InitAsync(page)).Should().BeNull();
 
-        var shaded = await page.EvaluateAsync<int>("""
+        var shading = await page.EvaluateAsync<System.Text.Json.JsonElement>("""
             async () => {
-                let shapes = 0;
+                let shapes = 0, edged = 0, stronger = true;
                 const add = Cesium.EntityCollection.prototype.add;
-                Cesium.EntityCollection.prototype.add = function (entity) { if (entity && entity.polygon) shapes++; return add.call(this, entity); };
+                Cesium.EntityCollection.prototype.add = function (entity) {
+                    if (entity && entity.polygon) {
+                        shapes++;
+                        if (entity.polyline) {
+                            edged++;
+                            stronger = stronger && entity.polyline.material.alpha > entity.polygon.material.alpha;
+                        }
+                    }
+                    return add.call(this, entity);
+                };
                 await window.tacticalGlobe.setPeopleCountries([
                     { id: 'sanctions:US', kind: 'people-country', title: 'United States: 42', detail: 'Sanctions exposure. Counts per country, never where anyone is.',
                       severity: 'major', url: 'admin/threat-intel?view=people&country=US', observedAt: '12-12-26 09:00', lat: 39.8, lon: -98.5 }
                 ], [{ code: 'US', step: 4 }], '#ef233c');
-                return shapes;
+                return { shapes: shapes, edged: edged, stronger: stronger };
             }
             """);
-        shaded.Should().BeGreaterThan(0, "the United States' outline is shaded");
+        shading.GetProperty("shapes").GetInt32().Should().BeGreaterThan(0, "the United States' outline is shaded");
+        // 12-12-26: over satellite imagery a pale fill alone didn't read as a country (the Mac tour), so
+        // every shaded shape carries its edge, stronger than the fill.
+        shading.GetProperty("edged").GetInt32().Should().Be(shading.GetProperty("shapes").GetInt32());
+        shading.GetProperty("stronger").GetBoolean().Should().BeTrue();
         await page.WaitForTimeoutAsync(800);
 
         await page.Mouse.ClickAsync(400, 300);

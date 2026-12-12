@@ -4654,6 +4654,26 @@ window.tacticalGlobe = (function () {
     function newsShadeStep(outlets, most) { return Math.min(4, Math.floor(5 * Math.log(1 + outlets) / Math.log(1 + Math.max(1, most)))); }
     function peopleShadeAlpha(step) { return PEOPLE_SHADE_ALPHAS[Math.max(1, Math.min(4, step)) - 1]; }
 
+    // A shaded country: its fill and its edge in the same colour (12-12-26). Over satellite imagery a
+    // pale fill alone reads as a warmer map, not a country picked out (the Mac tour over the US), so
+    // the edge is drawn too, stronger than the fill as the Apple map's stroke is (alpha x 1.6).
+    function shadeEdge(fill) { return fill.withAlpha(Math.min(0.9, fill.alpha * 1.6)); }
+    function addShadedCountry(entities, rings, fill) {
+        const toPositions = function (ring) { return Cesium.Cartesian3.fromDegreesArray(ring.flat()); };
+        return entities.add({
+            polygon: {
+                hierarchy: new Cesium.PolygonHierarchy(toPositions(rings[0]),
+                    rings.slice(1).map(function (hole) { return new Cesium.PolygonHierarchy(toPositions(hole)); })),
+                material: fill
+            },
+            polyline: { positions: toPositions(rings[0]), width: 1.5, material: shadeEdge(fill), clampToGround: true }
+        });
+    }
+    function recolourShade(shape, fill) {
+        shape.polygon.material = fill;
+        shape.polyline.material = shadeEdge(fill);
+    }
+
     function loadNewsOutlines() {
         if (!newsOutlines) {
             newsOutlines = fetch('/admin/api/world-news/countries.geojson', { credentials: 'same-origin' })
@@ -4703,21 +4723,12 @@ window.tacticalGlobe = (function () {
             const step = newsShadeStep(total.outlets, most);
             if (!shapes) {
                 const polygons = feature.geometry.type === 'MultiPolygon' ? feature.geometry.coordinates : [feature.geometry.coordinates];
-                const toPositions = function (ring) { return Cesium.Cartesian3.fromDegreesArray(ring.flat()); };
-                shapes = polygons.map(function (rings) {
-                    return entities.add({
-                        polygon: {
-                            hierarchy: new Cesium.PolygonHierarchy(toPositions(rings[0]),
-                                rings.slice(1).map(function (hole) { return new Cesium.PolygonHierarchy(toPositions(hole)); })),
-                            material: newsShades[step]
-                        }
-                    });
-                });
+                shapes = polygons.map(function (rings) { return addShadedCountry(entities, rings, newsShades[step]); });
                 entry.newsShapes.set(iso, shapes);
             }
             shapes.forEach(function (shape) {
                 if (shape._tgShade !== step) {
-                    shape.polygon.material = newsShades[step];
+                    recolourShade(shape, newsShades[step]);
                     shape._tgShade = step;
                 }
                 shape._tacticalGlobeNewsCountry = total;
@@ -4936,20 +4947,11 @@ window.tacticalGlobe = (function () {
             }
             if (!shapes) {
                 const polygons = feature.geometry.type === 'MultiPolygon' ? feature.geometry.coordinates : [feature.geometry.coordinates];
-                const toPositions = function (ring) { return Cesium.Cartesian3.fromDegreesArray(ring.flat()); };
-                shapes = polygons.map(function (rings) {
-                    return entities.add({
-                        polygon: {
-                            hierarchy: new Cesium.PolygonHierarchy(toPositions(rings[0]),
-                                rings.slice(1).map(function (hole) { return new Cesium.PolygonHierarchy(toPositions(hole)); })),
-                            material: travelShades[level]
-                        }
-                    });
-                });
+                shapes = polygons.map(function (rings) { return addShadedCountry(entities, rings, travelShades[level]); });
                 entry.travelShapes.set(iso, shapes);
             }
             shapes.forEach(function (shape) {
-                shape.polygon.material = travelShades[level];
+                recolourShade(shape, travelShades[level]);
                 shape.show = true;
             });
         });
@@ -5146,20 +5148,11 @@ window.tacticalGlobe = (function () {
             }
             if (!shapes) {
                 const polygons = feature.geometry.type === 'MultiPolygon' ? feature.geometry.coordinates : [feature.geometry.coordinates];
-                const toPositions = function (ring) { return Cesium.Cartesian3.fromDegreesArray(ring.flat()); };
-                shapes = polygons.map(function (rings) {
-                    return entities.add({
-                        polygon: {
-                            hierarchy: new Cesium.PolygonHierarchy(toPositions(rings[0]),
-                                rings.slice(1).map(function (hole) { return new Cesium.PolygonHierarchy(toPositions(hole)); })),
-                            material: palette[step - 1]
-                        }
-                    });
-                });
+                shapes = polygons.map(function (rings) { return addShadedCountry(entities, rings, palette[step - 1]); });
                 entry.peopleShapes.set(iso, shapes);
             }
             shapes.forEach(function (shape) {
-                shape.polygon.material = palette[Math.min(4, step) - 1];
+                recolourShade(shape, palette[Math.min(4, step) - 1]);
                 shape.show = true;
             });
         });
