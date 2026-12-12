@@ -9,7 +9,7 @@ namespace GwsBusinessSuite.Application.Overwatch;
 // (NativeShapesTests). Before this, layers sent as rings, multi-part paths, flat number lists, grids
 // or tiles drew nothing on the Mac: weather alerts, city traffic, aurora, live flow, the time machine;
 // and power outages, satellites and convergence drew pins without their areas and lines.
-public static class NativeShapes
+public static partial class NativeShapes
 {
     public sealed record Cell(double South, double West, double North, double East, bool Strong);
     // Symbol is an OverwatchGlyphs id; Leader marks a moving thing drawn with its heading line, turned to
@@ -516,6 +516,55 @@ public static class NativeShapes
         "ice" => new("ice", tone, prominent),
         _ => new("caution", tone, prominent),
     };
+
+    // Country shading on the Mac's map (12-12-26; before, People intelligence and countries in the news
+    // were only pins there). The page sends [layer, countries, tone]: each country
+    // { code, alpha, polygons: [[outer ring], [hole]...] } with rings as flat [lon, lat, ...]. Countries
+    // are grouped by fill strength, so MapKit draws one multi-polygon per step.
+    public sealed record ShadedPolygon((double Lat, double Lon)[] Outer, IReadOnlyList<(double Lat, double Lon)[]> Holes);
+    public sealed record ShadingStep(double Alpha, IReadOnlyList<ShadedPolygon> Polygons);
+    public sealed record CountryShadingLayer(string Layer, string Tone, IReadOnlyList<ShadingStep> Steps);
+
+    public const string CountryShadingOperation = "setCountryShading";
+    public const string ClearCountryShadingOperation = "clearCountryShading";
+
+    public static CountryShadingLayer? CountryShading(object?[] arguments)
+    {
+        if (arguments.ElementAtOrDefault(0) is not string { Length: > 0 } layer || layer.Length > 32
+            || !layer.All(c => char.IsAsciiLetterLower(c) || c == '-')) return null;
+        var tone = arguments.ElementAtOrDefault(2) is string hex && HexColour().IsMatch(hex.Trim()) ? hex.Trim().ToLowerInvariant() : OverwatchMapLook.Green;
+        var steps = new Dictionary<double, List<ShadedPolygon>>();
+        foreach (var country in Items(arguments.ElementAtOrDefault(1)))
+        {
+            if (!AsDouble(country.GetValueOrDefault("alpha"), out var alpha) || !double.IsFinite(alpha)) continue;
+            alpha = Math.Round(Math.Clamp(alpha, 0.05, 0.8), 2);
+            if (country.GetValueOrDefault("polygons") is not object?[] polygons) continue;
+            foreach (var rings in polygons.OfType<object?[]>())
+            {
+                var parsed = rings.OfType<object?[]>().Select(Flat).Where(ring => ring.Length >= 3).ToList();
+                if (parsed.Count == 0) continue;
+                if (!steps.TryGetValue(alpha, out var list)) steps[alpha] = list = [];
+                list.Add(new ShadedPolygon(parsed[0], parsed.Skip(1).ToList()));
+            }
+        }
+        return new CountryShadingLayer(layer, tone, steps.OrderBy(step => step.Key).Select(step => new ShadingStep(step.Key, step.Value)).ToList());
+    }
+
+    // The overlay title a shading step is drawn under, and back: "shade|people|0.24|#ef233c".
+    public static string ShadingTitle(string layer, double alpha, string tone) =>
+        $"shade|{layer}|{alpha.ToString("0.##", CultureInfo.InvariantCulture)}|{tone}";
+
+    public static (double Alpha, string Tone)? ShadingStyle(string? title)
+    {
+        var parts = title?.Split('|');
+        if (parts is not { Length: 4 } || parts[0] != "shade"
+            || !double.TryParse(parts[2], NumberStyles.Float, CultureInfo.InvariantCulture, out var alpha)
+            || !HexColour().IsMatch(parts[3])) return null;
+        return (alpha, parts[3]);
+    }
+
+    [System.Text.RegularExpressions.GeneratedRegex("^#[0-9a-fA-F]{6}$")]
+    private static partial System.Text.RegularExpressions.Regex HexColour();
 
     // An aircraft or ship that reports which way it's heading gets the leader line and is turned to it.
     public static bool HasHeading(IReadOnlyDictionary<string, object?> item) =>

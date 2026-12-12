@@ -32,7 +32,7 @@ internal sealed record OverwatchLayerSample(string Layer, string Op, JsonElement
     // strings and booleans.
     public object?[] MacArguments() => (object?[])Convert(Args)!;
 
-    private static object? Convert(JsonElement element) => element.ValueKind switch
+    internal static object? Convert(JsonElement element) => element.ValueKind switch
     {
         JsonValueKind.Object => element.EnumerateObject().ToDictionary(p => p.Name, p => Convert(p.Value), StringComparer.Ordinal),
         JsonValueKind.Array => element.EnumerateArray().Select(Convert).ToArray(),

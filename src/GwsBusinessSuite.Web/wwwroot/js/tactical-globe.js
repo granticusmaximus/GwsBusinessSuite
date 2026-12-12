@@ -4573,6 +4573,13 @@ window.tacticalGlobe = (function () {
 
     let newsOutlines = null;
 
+    // Fill strengths, shared by the web globe and the shapes sent to the Mac's map (12-12-26).
+    const NEWS_SHADE_ALPHAS = [0.12, 0.2, 0.3, 0.42, 0.56];
+    const PEOPLE_SHADE_ALPHAS = [0.14, 0.24, 0.36, 0.5];
+    // Log scale, so one huge story doesn't wash every other country out to the palest step.
+    function newsShadeStep(outlets, most) { return Math.min(4, Math.floor(5 * Math.log(1 + outlets) / Math.log(1 + Math.max(1, most)))); }
+    function peopleShadeAlpha(step) { return PEOPLE_SHADE_ALPHAS[Math.max(1, Math.min(4, step)) - 1]; }
+
     function loadNewsOutlines() {
         if (!newsOutlines) {
             newsOutlines = fetch('/admin/api/world-news/countries.geojson', { credentials: 'same-origin' })
@@ -4605,7 +4612,7 @@ window.tacticalGlobe = (function () {
         const most = Math.max(1, ...(totals || []).map(function (t) { return t.outlets; }));
         // Build the palette only when drawing the layer. The rest of the page can start without Cesium.
         const baseShade = Cesium.Color.fromCssColorString(owAccent());
-        const newsShades = [0.12, 0.2, 0.3, 0.42, 0.56].map(alpha => baseShade.withAlpha(alpha));
+        const newsShades = NEWS_SHADE_ALPHAS.map(alpha => baseShade.withAlpha(alpha));
         // Each country's shapes are built once (draping them on the terrain is the expensive part)
         // and then only recoloured, shown or hidden as the news changes.
         if (!entry.newsShapes) entry.newsShapes = new Map();
@@ -4619,8 +4626,7 @@ window.tacticalGlobe = (function () {
                 if (shapes) shapes.forEach(function (shape) { shape.show = false; });
                 return;
             }
-            // Log scale, so one huge story doesn't wash every other country out to the palest step.
-            const step = Math.min(4, Math.floor(5 * Math.log(1 + total.outlets) / Math.log(1 + most)));
+            const step = newsShadeStep(total.outlets, most);
             if (!shapes) {
                 const polygons = feature.geometry.type === 'MultiPolygon' ? feature.geometry.coordinates : [feature.geometry.coordinates];
                 const toPositions = function (ring) { return Cesium.Cartesian3.fromDegreesArray(ring.flat()); };
@@ -5052,7 +5058,7 @@ window.tacticalGlobe = (function () {
         }
         if (!entry.peopleShapes) entry.peopleShapes = new Map();
         const base = Cesium.Color.fromCssColorString(tone || owAccent());
-        const palette = [0.14, 0.24, 0.36, 0.5].map(function (alpha) { return base.withAlpha(alpha); });
+        const palette = PEOPLE_SHADE_ALPHAS.map(function (alpha) { return base.withAlpha(alpha); });
         const byCode = new Map((shades || []).map(function (s) { return [s.code, s.step]; }));
         const entities = entry.peopleShading.entities;
         entities.suspendEvents();
@@ -6942,6 +6948,55 @@ window.tacticalGlobe = (function () {
                 ? function () { postNative(name, arguments); return original.apply(this, arguments); }
                 : function () { postNative(name, arguments); };
         });
+        // Country shading on the Mac's map (12-12-26; it drew only pins before). The page holds the
+        // outlines (a signed-in fetch), so it sends the shaded countries' shapes with their fill, as
+        // setCountryShading [layer, countries, tone] (NativeShapes.CountryShading). A newer set or
+        // clear for the layer wins over one still waiting for the outlines.
+        const nativeShadingTurns = {};
+        const shadeNative = function (layer, fills, tone) {
+            const turn = (nativeShadingTurns[layer] || 0) + 1;
+            nativeShadingTurns[layer] = turn;
+            if (!fills.length) { postNative('clearCountryShading', [layer]); return; }
+            loadNewsOutlines().then(function (outlines) {
+                if (nativeShadingTurns[layer] !== turn) return;
+                const alphaByCode = new Map(fills.map(function (fill) { return [fill.code, fill.alpha]; }));
+                const countries = [];
+                outlines.features.forEach(function (feature) {
+                    const alpha = alphaByCode.get(feature.properties.iso);
+                    if (!alpha) return;
+                    const polygons = feature.geometry.type === 'MultiPolygon' ? feature.geometry.coordinates : [feature.geometry.coordinates];
+                    countries.push({
+                        code: feature.properties.iso, alpha: alpha,
+                        polygons: polygons.map(function (rings) { return rings.map(function (ring) { return ring.flat(); }); })
+                    });
+                });
+                postNative('setCountryShading', [layer, countries, tone]);
+            }).catch(function () { /* no outlines: the pins still show */ });
+        };
+        const clearShadeNative = function (layer) {
+            nativeShadingTurns[layer] = (nativeShadingTurns[layer] || 0) + 1;
+            postNative('clearCountryShading', [layer]);
+        };
+        api.setPeopleCountries = function (pins, shades, tone) {
+            postNative('setPeopleCountries', arguments);
+            shadeNative('people', (Array.isArray(shades) ? shades : []).filter(function (s) { return s && s.code && s.step > 0; })
+                .map(function (s) { return { code: s.code, alpha: peopleShadeAlpha(s.step) }; }), tone || owAccent());
+        };
+        api.clearPeopleCountries = function () {
+            postNative('clearPeopleCountries', arguments);
+            clearShadeNative('people');
+        };
+        api.setNewsShading = function (totals) {
+            postNative('setNewsShading', arguments);
+            const list = (Array.isArray(totals) ? totals : []).filter(function (t) { return t && t.code && t.outlets > 0; });
+            const most = Math.max(1, ...list.map(function (t) { return t.outlets; }));
+            shadeNative('news', list.map(function (t) { return { code: t.code, alpha: NEWS_SHADE_ALPHAS[newsShadeStep(t.outlets, most)] }; }), owAccent());
+        };
+        api.clearNewsShading = function () {
+            postNative('clearNewsShading', arguments);
+            clearShadeNative('news');
+        };
+
         // Alert highlights name cameras by id; the Mac map needs each one's place (20-11-26: they drew
         // nothing there). The camera pins sent last give it.
         const nativeCameraPlaces = new Map();

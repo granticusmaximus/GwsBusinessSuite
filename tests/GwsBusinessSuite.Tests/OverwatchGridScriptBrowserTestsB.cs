@@ -3,6 +3,8 @@ using FluentAssertions;
 using Microsoft.Playwright;
 using static GwsBusinessSuite.Tests.OverwatchGridScriptBrowserTests;
 
+using GwsBusinessSuite.Application.Overwatch;
+
 namespace GwsBusinessSuite.Tests;
 
 // The second half of OverwatchGridScriptBrowserTests (12-11-26): each half has its own collection and
@@ -688,6 +690,45 @@ public sealed class OverwatchGridScriptBrowserTestsB(PlaywrightBrowserFixture fi
         var severity = await page.EvaluateAsync<string?>(
             "() => window.tacticalGlobe.getCameraAlertSeverity('tg-viewport', 'cam-1')");
         severity.Should().BeNull("turning ALERTS off must clear every camera pin's highlight, not just the alert polygons");
+    }
+
+    // 12-12-26: on the Mac app the Apple map shades the countries too (it drew only pins). The page sends
+    // the shaded countries' outlines with their fill; a clear wins over a set still loading outlines.
+    [Fact]
+    public async Task MacApp_GetsCountryShapes_ForPeopleAndNewsShading()
+    {
+        var (page, consoleErrors) = await OpenHarnessAsync(fixture.Browser, macApp: true);
+        await using var pageScope = page;
+        var outlines = await File.ReadAllTextAsync(Path.GetFullPath(Path.Combine(AppContext.BaseDirectory,
+            "../../../../../src/GwsBusinessSuite.Infrastructure/WorldNewsPlaces/countries.geojson")));
+        await page.RouteAsync("http://localhost/admin/api/world-news/countries.geojson", route => route.FulfillAsync(new()
+        {
+            Status = 200, ContentType = "application/json", Body = outlines
+        }));
+        await InitAsync(page);
+
+        await page.EvaluateAsync("""
+            () => {
+              window.tacticalGlobe.setPeopleCountries([{ id: 'people:FR', lat: 46.6, lon: 2.4, title: 'France: 12', severity: 'minor', kind: 'people-country' }],
+                [{ code: 'FR', step: 2 }, { code: 'DE', step: 4 }], '#ef233c');
+              window.tacticalGlobe.setNewsShading([{ code: 'BR', outlets: 9, lat: -10, lon: -55 }]);
+            }
+            """);
+        await page.WaitForFunctionAsync("() => window.__nativeMessages.filter(m => m.operation === 'setCountryShading').length >= 2");
+        var people = await page.EvaluateAsync<System.Text.Json.JsonElement>(
+            "() => window.__nativeMessages.find(m => m.operation === 'setCountryShading' && m.arguments[0] === 'people').arguments");
+        var macArguments = (object?[])OverwatchLayerSample.Convert(people)!;
+        var shading = NativeShapes.CountryShading(macArguments)!;
+        shading.Tone.Should().Be("#ef233c");
+        shading.Steps.Select(step => step.Alpha).Should().Equal(0.24, 0.5);
+        shading.Steps.SelectMany(step => step.Polygons).Should().OnlyContain(polygon => polygon.Outer.Length >= 3);
+        (await page.EvaluateAsync<bool>("() => window.__nativeMessages.some(m => m.operation === 'setCountryShading' && m.arguments[0] === 'news')")).Should().BeTrue();
+
+        await page.EvaluateAsync("() => { window.tacticalGlobe.setPeopleCountries([], [{ code: 'IT', step: 1 }], '#ef233c'); window.tacticalGlobe.clearPeopleCountries(); }");
+        await page.WaitForTimeoutAsync(300);
+        var last = await page.EvaluateAsync<string>("() => { const m = window.__nativeMessages.filter(m => (m.operation === 'setCountryShading' || m.operation === 'clearCountryShading') && m.arguments[0] === 'people'); return m[m.length - 1].operation; }");
+        last.Should().Be("clearCountryShading", "clearing the layer outranks a shading still waiting for outlines");
+        consoleErrors.Should().BeEmpty();
     }
 
     // People intelligence (12-12-26, people search unit F): a country's pin and shading on the globe;

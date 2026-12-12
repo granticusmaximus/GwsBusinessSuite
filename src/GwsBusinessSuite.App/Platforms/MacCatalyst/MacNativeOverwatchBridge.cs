@@ -329,6 +329,10 @@ internal sealed class MacNativeOverwatchBridge : WKScriptMessageHandler
             case "setRadarTimeline": SetRadarTimeline(arguments); return;
             case "setTimeMachine": SetTimeMachine(arguments); return;
             case "setAurora": SetAurora(arguments); return;
+            case NativeShapes.CountryShadingOperation: SetCountryShading(arguments); return;
+            case NativeShapes.ClearCountryShadingOperation:
+                if (arguments.ElementAtOrDefault(0) is string shaded) Clear(NativeShapes.CountryShadingOperation + ":" + shaded);
+                return;
             case "setTrafficFlow": SetTrafficFlow(arguments); return;
             case "setRailways": SetRailways(arguments); return;
             case "clearTimeMachine": SetTimeMachine([]); return;
@@ -915,6 +919,28 @@ internal sealed class MacNativeOverwatchBridge : WKScriptMessageHandler
         if (overlays.Count == 0) return;
         _map.AddOverlays(overlays.ToArray(), MKOverlayLevel.AboveRoads);
         _overlays["setAurora"] = overlays;
+    }
+
+    // Countries shaded by a layer (People intelligence, countries in the news; 12-12-26), as the web
+    // globe shades them: one multi-polygon per fill strength, under the pins and labels.
+    private void SetCountryShading(object?[] arguments)
+    {
+        if (NativeShapes.CountryShading(arguments) is not { } shading) return;
+        var key = NativeShapes.CountryShadingOperation + ":" + shading.Layer;
+        Clear(key);
+        static CLLocationCoordinate2D[] Points((double Lat, double Lon)[] ring) =>
+            ring.Select(point => new CLLocationCoordinate2D(point.Lat, point.Lon)).ToArray();
+        var overlays = new List<IMKOverlay>();
+        foreach (var step in shading.Steps)
+        {
+            var polygons = step.Polygons.Select(polygon => MKPolygon.FromCoordinates(Points(polygon.Outer),
+                polygon.Holes.Select(hole => MKPolygon.FromCoordinates(Points(hole))).ToArray())).ToArray();
+            if (polygons.Length > 0)
+                overlays.Add(new MKMultiPolygon(polygons) { Title = NativeShapes.ShadingTitle(shading.Layer, step.Alpha, shading.Tone) });
+        }
+        if (overlays.Count == 0) return;
+        _map.AddOverlays(overlays.ToArray(), MKOverlayLevel.AboveRoads);
+        _overlays[key] = overlays;
     }
 
     // Live flow (13-11-26; before, the Mac drew nothing): TomTom's congestion tiles come through the
@@ -1608,6 +1634,14 @@ internal sealed class MacNativeOverwatchBridge : WKScriptMessageHandler
         // The same colours for a layer's grouped areas and lines.
         private static MKOverlayRenderer AreaStyle(MKOverlayPathRenderer renderer, string? layer)
         {
+            if (NativeShapes.ShadingStyle(layer) is { } shade)
+            {
+                var tone = Hex(shade.Tone);
+                renderer.FillColor = tone.ColorWithAlpha((nfloat)shade.Alpha);
+                renderer.StrokeColor = tone.ColorWithAlpha((nfloat)Math.Min(0.9, shade.Alpha * 1.6));
+                renderer.LineWidth = 0.75f;
+                return renderer;
+            }
             var (fill, stroke, width) = layer switch
             {
                 "setWeatherAlerts" => (Tone(NativeShapes.MarkerTone.Red).ColorWithAlpha(0.16f), Tone(NativeShapes.MarkerTone.Red), 1.5f),

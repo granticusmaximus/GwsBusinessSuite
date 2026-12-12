@@ -91,3 +91,56 @@ public sealed class OverwatchGlyphsTests
         OverwatchGlyphs.ClusterWidth(24).Should().Be(35);
     }
 }
+
+// Country shading on the Mac's map (12-12-26): what the page sends, as the bridge reads it.
+public sealed class NativeCountryShadingTests
+{
+    private static Dictionary<string, object?> Country(string code, double alpha, params object?[][] polygons) =>
+        new(StringComparer.Ordinal) { ["code"] = code, ["alpha"] = alpha, ["polygons"] = polygons };
+
+    private static object?[] Ring(params double[] lonLat) => lonLat.Cast<object?>().ToArray();
+
+    [Fact]
+    public void CountryShading_GroupsCountriesByFill_KeepsHoles_AndDropsBadShapes()
+    {
+        var square = Ring(0, 0, 10, 0, 10, 10, 0, 10, 0, 0);
+        var hole = Ring(2, 2, 4, 2, 4, 4, 2, 2);
+        var layer = NativeShapes.CountryShading(
+        [
+            "people",
+            new object?[]
+            {
+                Country("FR", 0.24, new object?[] { square, hole }),
+                Country("DE", 0.24, new object?[] { square }),
+                Country("IT", 0.5, new object?[] { square }),
+                Country("XX", 0.5, new object?[] { Ring(1, 1, 2, 2) }),
+                new Dictionary<string, object?> { ["code"] = "YY", ["polygons"] = new object?[] { new object?[] { square } } },
+            },
+            "#EF233C",
+        ])!;
+
+        layer.Layer.Should().Be("people");
+        layer.Tone.Should().Be("#ef233c");
+        layer.Steps.Select(s => s.Alpha).Should().Equal(0.24, 0.5);
+        layer.Steps[0].Polygons.Should().HaveCount(2);
+        layer.Steps[0].Polygons[0].Holes.Should().ContainSingle();
+        layer.Steps[0].Polygons[0].Outer[1].Should().Be((0.0, 10.0), "rings are [lon, lat]");
+        layer.Steps[1].Polygons.Should().ContainSingle("a ring of two points and a country without a fill draw nothing");
+    }
+
+    [Fact]
+    public void CountryShading_RefusesAnOddLayer_AndFallsBackToTheAccent()
+    {
+        NativeShapes.CountryShading(["Peo|ple", Array.Empty<object?>(), "#ffffff"]).Should().BeNull();
+        NativeShapes.CountryShading([null]).Should().BeNull();
+        NativeShapes.CountryShading(["news", Array.Empty<object?>(), "rgb(1,2,3)"])!.Tone.Should().Be(OverwatchMapLook.Green);
+    }
+
+    [Fact]
+    public void ShadingTitle_RoundTrips_AndOtherTitlesAreNotShading()
+    {
+        NativeShapes.ShadingStyle(NativeShapes.ShadingTitle("news", 0.3, "#7fa3d9")).Should().Be((0.3, "#7fa3d9"));
+        NativeShapes.ShadingStyle("setPowerOutages").Should().BeNull();
+        NativeShapes.ShadingStyle("shade|news|x|#7fa3d9").Should().BeNull();
+    }
+}
