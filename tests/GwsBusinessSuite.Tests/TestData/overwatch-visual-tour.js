@@ -49,6 +49,11 @@
         ['areas', [33.75, -84.39, 60000], 4000, false],
         ['route', [33.75, -84.39, 60000], 4000, false],
         ['select', [33.75, -84.39, 60000], 3000, false],
+        // Close in (12-12-26): under OverwatchGlyphs.CloseMetres aircraft and ships show tags and silhouettes.
+        ['aircraft', [33.64, -84.43, 20000], 10000, true],
+        ['ships', [60.1, 24.9, 20000], 10000, true],
+        // Country shading on the Mac map (12-12-26): People intelligence shades the case's countries.
+        ['case-countries', [25.0, 10.0, 16000000], 9000, false],
     ];
     const LOOKS = ['standard', 'night-ops', 'satellite'];
 

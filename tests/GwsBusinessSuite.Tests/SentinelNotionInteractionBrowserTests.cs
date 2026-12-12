@@ -217,9 +217,12 @@ public sealed class SentinelNotionInteractionBrowserTests(PlaywrightBrowserFixtu
             }
             """);
         var notes = (await Content(page, 1).BoundingBoxAsync())!;
-        var defaultPrevented = page.EvaluateAsync<bool>("() => new Promise(resolve => document.addEventListener('contextmenu', e => setTimeout(() => resolve(e.defaultPrevented)), { once: true }))");
+        // The listener goes in before the click: started unawaited, a click that won the race left a
+        // promise that never settled, and the whole CI run hung on it (12-12-26, twice).
+        await page.EvaluateAsync("() => { window.__gwsMenuPrevented = undefined; document.addEventListener('contextmenu', e => setTimeout(() => { window.__gwsMenuPrevented = e.defaultPrevented; }), { once: true }); }");
         await page.Mouse.ClickAsync(notes.X + 10, notes.Y + (notes.Height / 2), new() { Button = MouseButton.Right });
-        (await defaultPrevented).Should().BeFalse();
+        await page.WaitForFunctionAsync("() => window.__gwsMenuPrevented !== undefined", null, new() { Timeout = 10_000 });
+        (await page.EvaluateAsync<bool>("() => window.__gwsMenuPrevented")).Should().BeFalse();
         await Expect(menu).ToHaveCountAsync(0);
     }
 
