@@ -8,6 +8,7 @@
 @inject IServiceScopeFactory ScopeFactory
 @inject ICurrentUserAccessor CurrentUserAccessor
 @inject ILogger<SentinelGptCommands> Logger
+@inject AuthenticationStateProvider AuthState
 
 @* SentinelGPT's commands (29-11-26): the built-in ones, and your own. Type "/" in the SentinelGPT
    panel or the Mac app's SentinelGPT tab to run one. Yours are kept on the server, so they work on
@@ -283,6 +284,95 @@
         }
     </section>
 
+    <section class="sgc-card" aria-labelledby="sgc-when">
+        <h2 id="sgc-when">When this happens…</h2>
+        <p class="sgc-note small">
+            Have SentinelGPT act the moment something happens: draft the reply when a customer writes, check the client when an
+            invoice goes overdue. It runs as you and only reads, so anything to send or change comes back as a draft for you.
+            The answer goes to its own private page, the bell and your phone. Events that arrive together share one run.
+            You can also say "whenever … do …" in SentinelGPT.
+        </p>
+        <form class="sgc-form" @onsubmit="AddRuleAsync" @onsubmit:preventDefault>
+            <label>
+                When
+                <select class="form-select" @bind="_ruleKind" aria-label="What should happen">
+                    @foreach (var kind in SentinelTriggers.KindsFor(_isAdmin))
+                    {
+                        <option value="@kind.Key">@kind.Label</option>
+                    }
+                </select>
+            </label>
+            <label>
+                Only when it mentions <span class="sgc-detail">(optional)</span>
+                <input class="form-control" @bind="_ruleWords" @bind:event="oninput" maxlength="@SentinelTriggers.MaxWords" placeholder="Acme" />
+            </label>
+            <label>
+                Then SentinelGPT should
+                <textarea class="form-control" rows="2" @bind="_ruleInstruction" @bind:event="oninput" maxlength="@SentinelTriggers.MaxInstruction"
+                          placeholder="draft my reply from what we've told this customer before"></textarea>
+            </label>
+            <label class="sgc-cooldown">
+                At most every
+                <select class="form-select" @bind="_ruleCooldown" aria-label="At most every">
+                    <option value="5">5 minutes</option>
+                    <option value="15">15 minutes</option>
+                    <option value="60">hour</option>
+                    <option value="1440">day</option>
+                </select>
+            </label>
+            @if (_ruleProblem is not null)
+            {
+                <p class="text-danger small mb-0" role="alert">@_ruleProblem</p>
+            }
+            <div class="sgc-actions">
+                <button type="submit" class="btn btn-primary" disabled="@(_saving || string.IsNullOrWhiteSpace(_ruleInstruction))">Add rule</button>
+            </div>
+        </form>
+        @if (_rules is { Count: > 0 })
+        {
+            <ul class="sgc-list">
+                @foreach (var rule in _rules)
+                {
+                    <li @key="rule.Id">
+                        <div>
+                            <span class="sgc-usage">When @(SentinelTriggers.Kind(rule.EventKind)?.Label.ToLowerInvariant() ?? rule.EventKind)@(rule.Words is { } words ? $" mentioning {words}" : string.Empty)</span>
+                            <span class="sgc-about">@rule.Instruction</span>
+                            <small class="sgc-detail">@RuleState(rule)</small>
+                        </div>
+                        <div class="sgc-row-actions">
+                            @if (rule.PageId is { } page)
+                            {
+                                <a class="btn btn-sm btn-outline-secondary" href="@GwsBusinessSuite.Infrastructure.Services.SentinelRoutineRunner.PageLink(page)">Last answer</a>
+                            }
+                            <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => SetRuleActiveAsync(rule.Id, !rule.IsActive)">
+                                @(rule.IsActive ? "Pause" : "Resume")
+                            </button>
+                            <button type="button" class="btn btn-sm btn-outline-danger" @onclick="() => DeleteRuleAsync(rule.Id)"
+                                    aria-label="@($"Delete the rule: {rule.Instruction}")">Delete</button>
+                        </div>
+                    </li>
+                }
+            </ul>
+        }
+        @if (_events is { Count: > 0 })
+        {
+            <details class="sgc-events">
+                <summary>Recent events (@_events.Count)</summary>
+                <ul class="sgc-list">
+                    @foreach (var item in _events)
+                    {
+                        <li @key="item.Id">
+                            <div>
+                                <span class="sgc-usage">@item.Title</span>
+                                <span class="sgc-about">@(SentinelTriggers.Kind(item.Kind)?.Label ?? item.Kind) · @SentinelTriggers.FormatTime(item.AtUnixMs, TimeZoneInfo.Local)</span>
+                            </div>
+                        </li>
+                    }
+                </ul>
+            </details>
+        }
+    </section>
+
     <section class="sgc-card" aria-labelledby="sgc-built-in">
         <h2 id="sgc-built-in">Built in</h2>
         <ul class="sgc-list">
@@ -418,6 +508,69 @@
             : !question.IsActive ? "Paused"
             : question.LastCheckedAt is { } at ? $"Watching{(question.Repeat ? " (every time)" : "")}, last checked {at.ToLocalTime():dd-MM-yy HH:mm}"
             : $"Watching{(question.Repeat ? " (every time)" : "")}, not checked yet";
+    // Rules on events (12-12-26, SentinelGPT operator plan 1.1).
+    private bool _isAdmin;
+    private IReadOnlyList<GwsBusinessSuite.Domain.Entities.SentinelEventRule>? _rules;
+    private IReadOnlyList<GwsBusinessSuite.Domain.Entities.SentinelEvent>? _events;
+    private string _ruleKind = SentinelTriggers.CustomerReplied;
+    private string _ruleWords = string.Empty;
+    private string _ruleInstruction = string.Empty;
+    private int _ruleCooldown = SentinelTriggers.DefaultCooldownMinutes;
+    private string? _ruleProblem;
+
+    private async Task ReloadRulesAsync()
+    {
+        await using var scope = ScopeFactory.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<IAppDbContext>();
+        _rules = await SentinelTriggers.ListAsync(db, _username, CancellationToken.None);
+        _events = await SentinelTriggers.RecentAsync(db, _username, _isAdmin, 15, CancellationToken.None);
+    }
+
+    private async Task AddRuleAsync()
+    {
+        _saving = true;
+        _ruleProblem = null;
+        try
+        {
+            await using (var scope = ScopeFactory.CreateAsyncScope())
+            {
+                await SentinelTriggers.AddAsync(scope.ServiceProvider.GetRequiredService<IAppDbContext>(), _username, _isAdmin, _ruleKind, _ruleWords,
+                    _ruleInstruction, _ruleCooldown, DateTimeOffset.UtcNow, CancellationToken.None);
+            }
+            _ruleWords = string.Empty;
+            _ruleInstruction = string.Empty;
+            await ReloadRulesAsync();
+        }
+        catch (ArgumentException ex)
+        {
+            _ruleProblem = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private async Task SetRuleActiveAsync(Guid id, bool active)
+    {
+        await using (var scope = ScopeFactory.CreateAsyncScope())
+            await SentinelTriggers.SetActiveAsync(scope.ServiceProvider.GetRequiredService<IAppDbContext>(), _username, id, active, DateTimeOffset.UtcNow, CancellationToken.None);
+        await ReloadRulesAsync();
+    }
+
+    private async Task DeleteRuleAsync(Guid id)
+    {
+        await using (var scope = ScopeFactory.CreateAsyncScope())
+            await SentinelTriggers.DeleteAsync(scope.ServiceProvider.GetRequiredService<IAppDbContext>(), _username, id, CancellationToken.None);
+        await ReloadRulesAsync();
+    }
+
+    private static string RuleState(GwsBusinessSuite.Domain.Entities.SentinelEventRule rule) =>
+        (rule.IsActive ? $"Waiting · at most every {Every(rule.CooldownMinutes)}" : "Paused")
+        + (rule.LastRunAt is { } at ? $" · last ran {at.ToLocalTime():dd-MM-yy HH:mm}" + (rule.LastFailed ? $": {rule.LastOutcome}" : string.Empty) : " · not run yet");
+
+    private static string Every(int minutes) => minutes switch { 60 => "hour", 1440 => "day", _ => $"{minutes} minutes" };
+
     private string? _problem;
     private bool _saving;
     private string _username = string.Empty;
@@ -438,6 +591,9 @@
         _mine = await Library.DefinitionsAsync(_username);
         _routines = await RoutineLibrary.ListAsync(_username);
         await ReloadQuestionsAsync();
+        _isAdmin = (await AuthState.GetAuthenticationStateAsync()).User.IsInRole(GwsBusinessSuite.Domain.Entities.AppRoles.Admin);
+        if (!_isAdmin) _ruleKind = SentinelTriggers.KindsFor(false)[0].Key;
+        await ReloadRulesAsync();
     }
 
     private void NewRoutine()

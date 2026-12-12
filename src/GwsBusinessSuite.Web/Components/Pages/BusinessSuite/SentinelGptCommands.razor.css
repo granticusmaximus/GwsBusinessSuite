@@ -138,3 +138,8 @@
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
     gap: .9rem;
 }
+
+/* When this happens… (12-12-26): the cooldown sits narrow beside the form's full-width fields. */
+.sgc-cooldown { max-width: 16rem; }
+.sgc-events { margin-top: var(--gws-step-2); }
+.sgc-events summary { cursor: pointer; color: var(--gws-text-soft); font-size: var(--gws-type-sm); }

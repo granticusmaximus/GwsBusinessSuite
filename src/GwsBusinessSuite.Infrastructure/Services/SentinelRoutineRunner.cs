@@ -15,7 +15,7 @@ namespace GwsBusinessSuite.Infrastructure.Services;
 // read-only, on the server's model (the Mac first, the AI droplet as backup). The answer replaces the
 // routine's own private Sentinel page, made and owned by that person, so nobody else sees it. The
 // bell and Web Push say it's there (Ran).
-public sealed class SentinelRoutineRunner(IServiceScopeFactory scopes, TimeProvider time, ILogger<SentinelRoutineRunner> logger) : BackgroundService
+public sealed partial class SentinelRoutineRunner(IServiceScopeFactory scopes, TimeProvider time, ILogger<SentinelRoutineRunner> logger) : BackgroundService
 {
     public static readonly TimeSpan CheckEvery = TimeSpan.FromMinutes(1);
     // How long one run may take: enough for a slow backup, not enough to hold up the next routine all day.
@@ -45,6 +45,7 @@ public sealed class SentinelRoutineRunner(IServiceScopeFactory scopes, TimeProvi
             {
                 await RunDueAsync(time.GetLocalNow(), null, stoppingToken);
                 await CheckQuestionsAsync(null, stoppingToken);
+                await CheckTriggersAsync(null, stoppingToken);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -290,8 +291,11 @@ public sealed class SentinelRoutineRunner(IServiceScopeFactory scopes, TimeProvi
         var since = time.GetUtcNow() - ShowFor;
         var fired = await scope.ServiceProvider.GetRequiredService<IAppDbContext>().SentinelStandingQuestions.AsNoTracking()
             .Where(question => question.OwnerUsername == owner && question.FiredId != null).OrderBy(question => question.Id).ToListAsync(ct);
+        var triggered = await scope.ServiceProvider.GetRequiredService<IAppDbContext>().SentinelEventRules.AsNoTracking()
+            .Where(rule => rule.OwnerUsername == owner && rule.LastRunId != null).OrderBy(rule => rule.Id).ToListAsync(ct);
         return rows.Where(r => r.LastRunAt >= since).Select(r => (At: r.LastRunAt!.Value, Item: Notice(r)))
             .Concat(fired.Where(q => q.FiredAt >= since).Select(q => (At: q.FiredAt!.Value, Item: QuestionNotice(q))))
+            .Concat(triggered.Where(rule => rule.LastRunAt >= since).Select(rule => (At: rule.LastRunAt!.Value, Item: TriggerNotice(rule))))
             .OrderByDescending(entry => entry.At.UtcTicks).Select(entry => entry.Item).ToList();
     }
 

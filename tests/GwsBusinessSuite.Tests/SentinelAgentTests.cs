@@ -34,7 +34,7 @@ namespace GwsBusinessSuite.Tests;
 
 // SentinelGPT as an agent in the app (30-10-26): the loop, what the chat remembers, roles,
 // Confirm, Undo, and each area's tools against a real SQLite database. The model is scripted.
-public sealed class SentinelAgentTests
+public sealed partial class SentinelAgentTests
 {
     [Fact]
     public async Task ConversationPolicy_ShouldBeNaturalAdaptiveAndKeepActionReceiptsOutOfTheProse()
@@ -2039,6 +2039,7 @@ public sealed class SentinelAgentTests
                 .AddScoped<ISentinelAgentToolset>(provider => new ResearchAgentTools(provider.GetRequiredService<ISuiteSearchService>()))
                 .AddScoped<ISentinelAgentToolset, MemoryAgentTools>()
                 .AddScoped<ISentinelAgentToolset, StandingQuestionAgentTools>()
+                .AddScoped<ISentinelAgentToolset, TriggerAgentTools>()
                 .AddScoped<ActingUser>()
                 .AddScoped<ICurrentUserAccessor, ActingUserAccessor>()
                 .AddScoped<ICrmService>(provider => new CrmService(provider.GetRequiredService<IAppDbContext>(), provider.GetRequiredService<ICurrentUserAccessor>()))

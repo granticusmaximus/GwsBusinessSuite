@@ -272,6 +272,8 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
     public DbSet<SentinelRoutingScore> SentinelRoutingScores => Set<SentinelRoutingScore>();
     public DbSet<SentinelMiss> SentinelMisses => Set<SentinelMiss>();
     public DbSet<SentinelStandingQuestion> SentinelStandingQuestions => Set<SentinelStandingQuestion>();
+    public DbSet<SentinelEvent> SentinelEvents => Set<SentinelEvent>();
+    public DbSet<SentinelEventRule> SentinelEventRules => Set<SentinelEventRule>();
     public DbSet<PodcastShow> PodcastShows => Set<PodcastShow>();
     public DbSet<PodcastEpisode> PodcastEpisodes => Set<PodcastEpisode>();
     public DbSet<CmsKnowledgeSource> CmsKnowledgeSources => Set<CmsKnowledgeSource>();
@@ -1143,6 +1145,26 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
             entity.Property(x => x.OwnerUsername).HasMaxLength(256);
             entity.Property(x => x.Question).HasMaxLength(300);
             entity.Property(x => x.LastWhy).HasMaxLength(300);
+            entity.HasIndex(x => x.OwnerUsername);
+        });
+        modelBuilder.Entity<SentinelEvent>(entity =>
+        {
+            entity.Property(x => x.Kind).HasMaxLength(60);
+            entity.Property(x => x.DedupeKey).HasMaxLength(200);
+            entity.Property(x => x.Audience).HasMaxLength(256);
+            entity.Property(x => x.Title).HasMaxLength(300);
+            entity.Property(x => x.Detail).HasMaxLength(1000);
+            entity.Property(x => x.Link).HasMaxLength(500);
+            entity.HasIndex(x => x.DedupeKey).IsUnique();
+            entity.HasIndex(x => x.AtUnixMs);
+        });
+        modelBuilder.Entity<SentinelEventRule>(entity =>
+        {
+            entity.Property(x => x.OwnerUsername).HasMaxLength(256);
+            entity.Property(x => x.EventKind).HasMaxLength(60);
+            entity.Property(x => x.Words).HasMaxLength(200);
+            entity.Property(x => x.Instruction).HasMaxLength(1000);
+            entity.Property(x => x.LastOutcome).HasMaxLength(300);
             entity.HasIndex(x => x.OwnerUsername);
         });
         modelBuilder.Entity<LocalEvent>(entity =>

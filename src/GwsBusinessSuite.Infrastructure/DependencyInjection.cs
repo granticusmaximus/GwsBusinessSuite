@@ -1616,6 +1616,10 @@ public static class DependencyInjection
             sp.GetRequiredService<MacModelScores>(), sp.GetRequiredService<IHttpClientFactory>(), sp.GetService<OllamaFailoverMonitor>()));
         services.AddSingleton<SentinelRoutineRunner>();
         services.AddHostedService(sp => sp.GetRequiredService<SentinelRoutineRunner>());
+        // 12-12-26: the app's events, and people's rules on them (SentinelGPT operator plan 1.1).
+        services.AddSingleton<GwsBusinessSuite.Application.SentinelAgent.ISentinelEventBus, SentinelEventBus>();
+        services.AddHostedService<SentinelEventBridge>();
+        services.AddScoped<GwsBusinessSuite.Application.SentinelAgent.ISentinelAgentToolset, Services.SentinelAgent.TriggerAgentTools>();
         // 29-11-26: tools chosen by meaning as well as by words (keeps the areas' vectors).
         services.AddSingleton<GwsBusinessSuite.Application.SentinelAgent.SentinelAreaRouter>();
         // 30-11-26: earlier chats recalled by meaning as well as words (keeps the exchanges' vectors).

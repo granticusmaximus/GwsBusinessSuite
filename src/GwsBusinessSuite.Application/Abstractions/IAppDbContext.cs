@@ -196,6 +196,8 @@ public interface IAppDbContext : IAsyncDisposable
     DbSet<SentinelRoutingScore> SentinelRoutingScores { get; }
     DbSet<SentinelMiss> SentinelMisses { get; }
     DbSet<SentinelStandingQuestion> SentinelStandingQuestions { get; }
+    DbSet<SentinelEvent> SentinelEvents { get; }
+    DbSet<SentinelEventRule> SentinelEventRules { get; }
     DbSet<PodcastShow> PodcastShows { get; }
     DbSet<PodcastEpisode> PodcastEpisodes { get; }
     DbSet<CmsKnowledgeSource> CmsKnowledgeSources { get; }
