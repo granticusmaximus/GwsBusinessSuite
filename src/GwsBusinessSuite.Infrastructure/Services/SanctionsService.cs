@@ -167,14 +167,30 @@ public sealed partial class SanctionsService(
         return builder.ToString().Split(' ', StringSplitOptions.RemoveEmptyEntries).Where(t => !NoiseWords.Contains(t)).Distinct().ToArray();
     }
 
-    private async Task<Index> LoadAsync(CancellationToken cancellationToken)
+    private const string IndexKey = "sanctions-index";
+
+    // Each list gets this long; one that doesn't answer in time (Canada's site never answers the droplet,
+    // 12-12-26) is left out of the index for SkipSlowListFor, so it can't hold every search, the
+    // aircraft check and Overwatch's sanctions layer up for minutes again.
+    internal static readonly TimeSpan PerListTimeout = TimeSpan.FromSeconds(90);
+    internal static readonly TimeSpan SkipSlowListFor = TimeSpan.FromHours(12);
+
+    // Loads the lists again and swaps the index in (SanctionsWarmup, every 12 hours), so nobody waits for
+    // the download. A failed reload keeps the index there was.
+    public async Task<int> RefreshAsync(CancellationToken cancellationToken = default)
     {
-        const string key = "sanctions-index";
-        if (cache.TryGetValue(key, out Index? cached) && cached is not null) return cached;
+        var index = await LoadAsync(cancellationToken, fresh: true);
+        return index.Entries.Count;
+    }
+
+    private async Task<Index> LoadAsync(CancellationToken cancellationToken, bool fresh = false)
+    {
+        const string key = IndexKey;
+        if (!fresh && cache.TryGetValue(key, out Index? cached) && cached is not null) return cached;
         await LoadGate.WaitAsync(cancellationToken);
         try
         {
-            if (cache.TryGetValue(key, out cached) && cached is not null) return cached;
+            if (!fresh && cache.TryGetValue(key, out cached) && cached is not null) return cached;
             var index = new Index([], new Dictionary<string, List<Entry>>(StringComparer.OrdinalIgnoreCase));
             var ofac = LoadListAsync("OFAC", r => ReadOfac(r), OfacBase + "sdn.csv", cancellationToken);
             var ofacAlt = LoadListAsync("OFAC aliases", r => ReadOfacAliases(r), OfacBase + "alt.csv", cancellationToken);
@@ -208,7 +224,9 @@ public sealed partial class SanctionsService(
             index.Entries.AddRange((await canada).Entries);
             index.Entries.AddRange((await swiss).Entries);
             if (index.Entries.Count > 0)
-                cache.Set(key, index, new MemoryCacheEntryOptions { AbsoluteExpirationRelativeToNow = TimeSpan.FromHours(24), SlidingExpiration = TimeSpan.FromHours(3) });
+                cache.Set(key, index, new MemoryCacheEntryOptions { AbsoluteExpirationRelativeToNow = TimeSpan.FromHours(26) });
+            else if (fresh && cache.TryGetValue(key, out Index? kept) && kept is not null)
+                return kept;
             return index;
         }
         finally
@@ -225,19 +243,34 @@ public sealed partial class SanctionsService(
 
     private async Task<ListData> LoadListAsync(string name, Func<TextReader, ListData> read, string url, CancellationToken cancellationToken)
     {
+        if (Skipped(name)) return new ListData([], []);
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        limit.CancelAfter(PerListTimeout);
         try
         {
-            using var response = await httpClient.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+            using var response = await httpClient.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, limit.Token);
             response.EnsureSuccessStatusCode();
-            await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
+            await using var stream = await response.Content.ReadAsStreamAsync(limit.Token);
             using var reader = new StreamReader(stream, Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
             return read(reader);
         }
-        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or IOException or System.Xml.XmlException)
+        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or IOException or System.Xml.XmlException
+            && !cancellationToken.IsCancellationRequested)
         {
-            logger.LogWarning(ex, "The {List} sanctions list didn't load", name);
+            NoteFailure(name, ex);
             return new ListData([], []);
         }
+    }
+
+    // A list that timed out (or whose server can't be reached) waits SkipSlowListFor before it's tried again.
+    // Kept in the shared cache (the service itself is made per request), so it lasts across requests.
+    private bool Skipped(string name) => cache.TryGetValue("sanctions-slow:" + name, out _);
+
+    private void NoteFailure(string name, Exception ex)
+    {
+        var slow = ex is OperationCanceledException || (ex is HttpRequestException { InnerException: System.Net.Sockets.SocketException });
+        if (slow) cache.Set("sanctions-slow:" + name, true, SkipSlowListFor);
+        logger.LogWarning(ex, slow ? "The {List} sanctions list didn't answer in time; it's left out for 12 hours" : "The {List} sanctions list didn't load", name);
     }
 
     internal static ListData ReadOfac(TextReader reader)

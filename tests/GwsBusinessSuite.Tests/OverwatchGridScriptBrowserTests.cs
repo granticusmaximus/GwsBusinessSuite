@@ -66,6 +66,10 @@ public sealed class OverwatchGridScriptBrowserTests(PlaywrightBrowserFixture fix
         "base-uri 'self'; " +
         "form-action 'self';";
 
+    internal static string GlyphsPath => Path.GetFullPath(Path.Combine(
+        AppContext.BaseDirectory,
+        "../../../../../src/GwsBusinessSuite.Web/wwwroot/js/overwatch-glyphs.js"));
+
     internal static string ScriptPath => Path.GetFullPath(Path.Combine(
         AppContext.BaseDirectory,
         "../../../../../src/GwsBusinessSuite.Web/wwwroot/js/tactical-globe.js"));
@@ -85,6 +89,7 @@ public sealed class OverwatchGridScriptBrowserTests(PlaywrightBrowserFixture fix
         <head>
           <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/cesium@1.144.0/Build/Cesium/Widgets/widgets.css" />
           <script src="https://cdn.jsdelivr.net/npm/cesium@1.144.0/Build/Cesium/Cesium.js"></script>
+          <script src="/js/overwatch-glyphs.js"></script>
           <script src="/js/tactical-globe.js"></script>
           <style>
             /* A real, found-the-hard-way gap: without this, the browser's default 8px <body>
@@ -191,6 +196,13 @@ public sealed class OverwatchGridScriptBrowserTests(PlaywrightBrowserFixture fix
             ContentType = "text/html",
             Headers = new Dictionary<string, string> { ["Content-Security-Policy"] = OverwatchGridCsp },
             Body = HarnessHtml
+        }));
+        // The map glyphs (OverwatchGlyphs, 12-12-26), the real generated file.
+        await page.RouteAsync("http://localhost/js/overwatch-glyphs.js", route => route.FulfillAsync(new()
+        {
+            Status = 200,
+            ContentType = "application/javascript; charset=utf-8",
+            Body = File.ReadAllText(GlyphsPath)
         }));
         await page.RouteAsync("http://localhost/js/tactical-globe.js", route => route.FulfillAsync(new()
         {

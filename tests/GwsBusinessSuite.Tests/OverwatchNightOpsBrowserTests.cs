@@ -69,8 +69,8 @@ public sealed class OverwatchNightOpsBrowserTests(PlaywrightBrowserFixture fixtu
             checkedLayers++;
             foreach (var style in styles)
             {
-                var drawn = await page.EvaluateAsync<bool>("([symbol, tone, prominent]) => window.__images.includes(window.tacticalGlobe.macDisc(symbol, tone, prominent, false))",
-                    new object[] { style.Symbol, style.Tone.ToString(), style.Prominent });
+                var drawn = await page.EvaluateAsync<bool>("([symbol, tone, prominent, leader]) => window.__images.includes(window.tacticalGlobe.macDisc(symbol, tone, prominent, false, leader))",
+                    new object[] { style.Symbol, style.Tone.ToString(), style.Prominent, style.Leader });
                 if (!drawn) wrong.Add($"{sample.Layer} (expected the Mac's {style.Symbol} {style.Tone}{(style.Prominent ? " prominent" : "")} disc)");
             }
         }

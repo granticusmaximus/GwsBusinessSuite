@@ -28,7 +28,7 @@ public sealed class SanctionedVesselTests
     {
         var item = new Dictionary<string, object?> { ["name"] = "ADRIAN DARYA 1", ["type"] = "tanker", ["sanctioned"] = "OFAC SANCTIONS" };
         var marker = NativeShapes.Marker("setShips", item);
-        marker.Symbol.Should().Be("exclamationmark.octagon.fill");
+        marker.Symbol.Should().Be("sanctioned");
         marker.Tone.Should().Be(NativeShapes.MarkerTone.Red);
     }
 
@@ -50,9 +50,9 @@ public sealed class SanctionedVesselTests
     public void MacMarker_ForASanctionedAircraft_IsRedUnlessItsAnEmergency()
     {
         var listed = new Dictionary<string, object?> { ["id"] = "73063d", ["sanctioned"] = "OFAC SANCTIONS · MODE S 73063D" };
-        NativeShapes.Marker("setAircraft", listed).Symbol.Should().Be("exclamationmark.octagon.fill");
+        NativeShapes.Marker("setAircraft", listed).Symbol.Should().Be("sanctioned");
         NativeShapes.Marker("setAircraft", new Dictionary<string, object?>(listed) { ["emergency"] = "General emergency (7700)" }).Symbol
-            .Should().Be("airplane.circle.fill", "an emergency squawk outranks the listing");
-        NativeShapes.Marker("setAircraft", new Dictionary<string, object?> { ["id"] = "abc123" }).Symbol.Should().Be("airplane");
+            .Should().Be("aircraft", "an emergency squawk outranks the listing");
+        NativeShapes.Marker("setAircraft", new Dictionary<string, object?> { ["id"] = "abc123" }).Symbol.Should().Be("aircraft");
     }
 }

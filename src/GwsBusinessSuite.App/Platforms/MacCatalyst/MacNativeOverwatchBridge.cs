@@ -1347,7 +1347,7 @@ internal sealed class MacNativeOverwatchBridge : WKScriptMessageHandler
 
     private sealed class MapDelegate(MacNativeOverwatchBridge owner) : MKMapViewDelegate
     {
-        private static readonly Dictionary<string, UIImage> Symbols = new(StringComparer.Ordinal);
+        private static readonly Dictionary<string, UIBezierPath> Paths = new(StringComparer.Ordinal);
 
         // The group's label says what it holds ("7 conflict reports") and names the first few items,
         // instead of MapKit's first title and "+6 more" (19-11-26). MapKit makes the group; only its
@@ -1380,9 +1380,10 @@ internal sealed class MacNativeOverwatchBridge : WKScriptMessageHandler
             }
         }
 
-        // Flat discs like the web globe's pins (19-11-26), in place of MapKit's balloons: a disc in
-        // the layer's colour with its symbol, centred on the point (a balloon sat above it, which is
-        // why HitTest measures drawn frames). Groups are a green disc with the count.
+        // Tactical glyph nodes like the web globe's (12-12-26; flat discs since 19-11-26, in place of
+        // MapKit's balloons): the thing's own glyph from OverwatchGlyphs in a frame for its kind, centred
+        // on the point (a balloon sat above it, which is why HitTest measures drawn frames). Aircraft and
+        // ships that report a heading are turned to it. Groups are a box with the count.
         public override MKAnnotationView GetViewForAnnotation(MKMapView mapView, IMKAnnotation annotation)
         {
             if (IsCluster(annotation))
@@ -1392,10 +1393,10 @@ internal sealed class MacNativeOverwatchBridge : WKScriptMessageHandler
                 clusterView.Annotation = annotation;
                 clusterView.CanShowCallout = false;
                 clusterView.Image = CountDisc((int)ClusterCount(annotation));
-                clusterView.CollisionMode = MKAnnotationViewCollisionMode.Circle;
+                clusterView.CollisionMode = MKAnnotationViewCollisionMode.Rectangle;
                 return clusterView;
             }
-            if (annotation is not NativeAnnotation native) return new MKAnnotationView(annotation, null) { Image = Disc(new NativeShapes.MarkerStyle("mappin", NativeShapes.MarkerTone.Gray)) };
+            if (annotation is not NativeAnnotation native) return new MKAnnotationView(annotation, null) { Image = Disc(new NativeShapes.MarkerStyle(OverwatchGlyphs.Fallback, NativeShapes.MarkerTone.Gray)) };
             var view = mapView.DequeueReusableAnnotation("gws-disc") ?? new MKAnnotationView(annotation, "gws-disc");
             // No MapKit grouping (19-11-26): MapKit's clustering crashed the app twice while zooming
             // (EXC_BAD_ACCESS at 0x20 in MKQuadTrie insert, from requestAddingClusterForAnnotationViews),
@@ -1407,6 +1408,7 @@ internal sealed class MacNativeOverwatchBridge : WKScriptMessageHandler
             view.CollisionMode = MKAnnotationViewCollisionMode.Circle;
             view.CenterOffset = CoreGraphics.CGPoint.Empty;
             view.Alpha = owner.FocusAlpha(native.Operation);
+            view.Transform = CoreGraphics.CGAffineTransform.MakeIdentity();
             if (ReadString(native.Payload, "id") is { } groupId && groupId.StartsWith("group:", StringComparison.Ordinal)
                 && native.Payload.TryGetValue("count", out var count) && AsDouble(count, out var n))
             {
@@ -1426,36 +1428,99 @@ internal sealed class MacNativeOverwatchBridge : WKScriptMessageHandler
             else
             {
                 view.Image = Disc(style);
+                // Turned to its heading on screen (the map's own rotation taken off), leader first.
+                if (style.Leader && native.Payload.TryGetValue("heading", out var heading) && AsDouble(heading, out var degrees))
+                    view.Transform = CoreGraphics.CGAffineTransform.MakeRotation((nfloat)((degrees - mapView.Camera.Heading) * Math.PI / 180));
             }
             return view;
         }
 
         private static readonly Dictionary<string, UIImage> Discs = new(StringComparer.Ordinal);
 
-        // The disc for a style, drawn once and kept: the colour fill, a near-black rim like the
-        // web's pin outline, and the symbol in the glyph colour.
+        // The node for a style, drawn once and kept (drawMacDisc on the web, line for line): the dark
+        // core, the frame for its kind in a hairline of the tone, corner brackets when prominent, the
+        // leader for a heading, and the glyph in the tone. All on OverwatchGlyphs' 48-unit box.
         private static UIImage Disc(NativeShapes.MarkerStyle style)
         {
-            var key = $"{style.Symbol}|{style.Tone}|{style.Prominent}";
+            var key = $"{style.Symbol}|{style.Tone}|{style.Prominent}|{style.Leader}";
             if (Discs.TryGetValue(key, out var cached)) return cached;
-            var size = style.Prominent ? 30.0 : 24.0;
-            var glyph = NativeShapes.DarkGlyph(style.Tone) ? Hex(NativeShapes.GlyphHex) : UIColor.White;
-            var image = new UIGraphicsImageRenderer(new CoreGraphics.CGSize(size, size)).CreateImage(_ =>
+            var pixels = style.Prominent ? OverwatchGlyphs.ProminentPixels : OverwatchGlyphs.Pixels;
+            var size = style.Leader ? pixels * OverwatchGlyphs.MovingBox / OverwatchGlyphs.Box : pixels;
+            var unit = size / (style.Leader ? OverwatchGlyphs.MovingBox : OverwatchGlyphs.Box);
+            var colour = Tone(style.Tone);
+            var glyph = OverwatchGlyphs.Get(style.Symbol);
+            var image = new UIGraphicsImageRenderer(new CoreGraphics.CGSize(size, size)).CreateImage(context =>
             {
-                var ring = UIBezierPath.FromOval(new CoreGraphics.CGRect(1, 1, size - 2, size - 2));
-                Tone(style.Tone).SetFill();
-                ring.Fill();
-                ring.LineWidth = 1.5f;
-                Hex(NativeShapes.GlyphHex).SetStroke();
-                ring.Stroke();
-                var configured = Symbol(style.Symbol).ApplyConfiguration(UIImageSymbolConfiguration.Create((nfloat)(size * 0.42), UIImageSymbolWeight.Semibold));
-                var symbol = (configured ?? Symbol(style.Symbol)).ApplyTintColor(glyph, UIImageRenderingMode.AlwaysOriginal);
-                var w = symbol.Size.Width;
-                var h = symbol.Size.Height;
-                symbol.Draw(new CoreGraphics.CGRect((size - w) / 2, (size - h) / 2, w, h));
+                var cg = context.CGContext;
+                cg.ScaleCTM((nfloat)unit, (nfloat)unit);
+                if (style.Leader)
+                {
+                    var inset = (nfloat)((OverwatchGlyphs.MovingBox - OverwatchGlyphs.Box) / 2);
+                    cg.TranslateCTM(inset, inset);
+                }
+                var frame = GlyphPath(OverwatchGlyphs.Frames[glyph.Frame]);
+                Hex(OverwatchGlyphs.Core).SetFill();
+                frame.Fill();
+                colour.SetStroke();
+                frame.LineWidth = (nfloat)OverwatchGlyphs.RingWidth;
+                frame.Stroke();
+                if (style.Prominent)
+                {
+                    var brackets = GlyphPath(OverwatchGlyphs.Brackets);
+                    brackets.LineWidth = (nfloat)OverwatchGlyphs.BracketWidth;
+                    brackets.Stroke();
+                }
+                if (style.Leader)
+                {
+                    var leader = GlyphPath(OverwatchGlyphs.Leader);
+                    leader.LineWidth = (nfloat)OverwatchGlyphs.LeaderWidth;
+                    leader.Stroke();
+                }
+                var (x, y, scale) = OverwatchGlyphs.Placement[glyph.Frame];
+                cg.TranslateCTM((nfloat)x, (nfloat)y);
+                cg.ScaleCTM((nfloat)scale, (nfloat)scale);
+                colour.SetFill();
+                foreach (var part in glyph.Parts)
+                {
+                    var path = GlyphPath(part.Path);
+                    if (part.Stroke > 0)
+                    {
+                        path.LineWidth = (nfloat)part.Stroke;
+                        path.LineCapStyle = CoreGraphics.CGLineCap.Round;
+                        path.LineJoinStyle = CoreGraphics.CGLineJoin.Round;
+                        path.Stroke();
+                    }
+                    else
+                    {
+                        path.UsesEvenOddFillRule = true;
+                        path.Fill();
+                    }
+                }
             });
             Discs[key] = image;
             return image;
+        }
+
+        // An OverwatchGlyphs path (absolute M, L, C and Z only) as a fresh UIBezierPath.
+        private static UIBezierPath GlyphPath(string d)
+        {
+            if (!Paths.TryGetValue(d, out var shape))
+            {
+                shape = new UIBezierPath();
+                foreach (var command in OverwatchGlyphs.Commands(d))
+                {
+                    var p = command.Points;
+                    switch (command.Op)
+                    {
+                        case 'M': shape.MoveTo(new CoreGraphics.CGPoint(p[0], p[1])); break;
+                        case 'L': shape.AddLineTo(new CoreGraphics.CGPoint(p[0], p[1])); break;
+                        case 'C': shape.AddCurveToPoint(new CoreGraphics.CGPoint(p[4], p[5]), new CoreGraphics.CGPoint(p[0], p[1]), new CoreGraphics.CGPoint(p[2], p[3])); break;
+                        case 'Z': shape.ClosePath(); break;
+                    }
+                }
+                Paths[d] = shape;
+            }
+            return (UIBezierPath)shape.Copy();
         }
 
         // A pin with its callout box to the right: place/kind text in a dark box with a green (or
@@ -1488,40 +1553,33 @@ internal sealed class MacNativeOverwatchBridge : WKScriptMessageHandler
             return (image, disc.Size.Width);
         }
 
-        // A group: a green disc, wider for a bigger count, with the number in the glyph colour.
+        // A group: a box with "×N" in Menlo Bold, wider for more digits (macCountDisc on the web).
         private static UIImage CountDisc(int count)
         {
-            var text = count.ToString(CultureInfo.InvariantCulture);
+            var text = OverwatchGlyphs.ClusterText(count);
             var key = "count|" + text;
             if (Discs.TryGetValue(key, out var cached)) return cached;
-            var size = text.Length switch { <= 1 => 28.0, 2 => 32.0, 3 => 36.0, _ => 42.0 };
+            var width = OverwatchGlyphs.ClusterWidth(count);
+            var height = OverwatchGlyphs.ClusterHeight;
+            var colour = Tone(NativeShapes.MarkerTone.Green);
             var attributes = new UIStringAttributes
             {
-                Font = UIFont.BoldSystemFontOfSize((nfloat)(size * 0.4)),
-                ForegroundColor = Hex(NativeShapes.GlyphHex),
+                Font = UIFont.FromName("Menlo-Bold", (nfloat)OverwatchGlyphs.ClusterFontPixels) ?? UIFont.BoldSystemFontOfSize((nfloat)OverwatchGlyphs.ClusterFontPixels),
+                ForegroundColor = colour,
             };
             var label = new NSString(text);
-            var image = new UIGraphicsImageRenderer(new CoreGraphics.CGSize(size, size)).CreateImage(_ =>
+            var image = new UIGraphicsImageRenderer(new CoreGraphics.CGSize(width, height)).CreateImage(_ =>
             {
-                var ring = UIBezierPath.FromOval(new CoreGraphics.CGRect(1, 1, size - 2, size - 2));
-                Tone(NativeShapes.MarkerTone.Green).SetFill();
-                ring.Fill();
-                ring.LineWidth = 2f;
-                Hex(NativeShapes.GlyphHex).SetStroke();
-                ring.Stroke();
+                var box = UIBezierPath.FromRect(new CoreGraphics.CGRect(1, 1, width - 2, height - 2));
+                Hex(OverwatchGlyphs.Core).SetFill();
+                box.Fill();
+                box.LineWidth = (nfloat)OverwatchGlyphs.RingWidth;
+                colour.SetStroke();
+                box.Stroke();
                 var measured = label.GetSizeUsingAttributes(attributes);
-                label.DrawString(new CoreGraphics.CGRect((size - measured.Width) / 2, (size - measured.Height) / 2, measured.Width, measured.Height), attributes);
+                label.DrawString(new CoreGraphics.CGRect((width - measured.Width) / 2, (height - measured.Height) / 2, measured.Width, measured.Height), attributes);
             });
             Discs[key] = image;
-            return image;
-        }
-
-        private static UIImage Symbol(string name)
-        {
-            if (Symbols.TryGetValue(name, out var cached)) return cached;
-            var image = UIImage.GetSystemImage(name) ?? UIImage.GetSystemImage("mappin")
-                ?? throw new InvalidOperationException("The system map-pin symbol is unavailable.");
-            Symbols[name] = image;
             return image;
         }
 

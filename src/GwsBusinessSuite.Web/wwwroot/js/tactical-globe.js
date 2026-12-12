@@ -365,35 +365,6 @@ window.tacticalGlobe = (function () {
         return macDisc(style.symbol, style.tone, style.prominent, selected);
     }
 
-    // The Bootstrap Icons font draws the symbol inside every Mac-look disc (macDisc). Until it has
-    // loaded a disc is drawn plain; init waits for it, and setWorldNews redraws once it arrives.
-    let iconFontReady = false;
-    let iconFontWaiting = null;
-
-    function iconGlyph(name) {
-        const probe = document.createElement('i');
-        probe.className = 'bi bi-' + name;
-        probe.setAttribute('aria-hidden', 'true');
-        probe.style.position = 'absolute';
-        probe.style.visibility = 'hidden';
-        document.body.appendChild(probe);
-        const content = getComputedStyle(probe, '::before').content;
-        probe.remove();
-        if (!content || content === 'none' || content === 'normal') return '';
-        return content.replace(/^["']|["']$/g, '');
-    }
-
-    function whenIconFontReady(redraw) {
-        if (iconFontReady) return true;
-        if (!iconFontWaiting && document.fonts && document.fonts.load) {
-            iconFontWaiting = document.fonts.load('16px "bootstrap-icons"').then(function (faces) {
-                iconFontReady = faces && faces.length > 0;
-            }).catch(function () { iconFontReady = false; });
-        }
-        if (iconFontWaiting) iconFontWaiting.then(function () { if (iconFontReady) redraw(); });
-        return false;
-    }
-
     // What's left of the Night Ops kit (20-11-26) after the Mac-look discs (26-11-26): the thermal
     // glows, and the dots and wedges of the tools (route stops, route conditions, measure points).
     // Each is drawn to a canvas once and cached; billboard.color tints the white shape. A faint
@@ -443,40 +414,31 @@ window.tacticalGlobe = (function () {
         return image;
     }
 
-    // The Mac look on the web (26-11-26, Grant: the Mac app's Overwatch is the reference). Every pin
-    // is the Mac map's disc (MacNativeOverwatchBridge.MapDelegate.Disc): the tone's colour, a 1.5 px
-    // near-black rim and the symbol in near-black (white on red), 24 px, or 30 px when prominent.
+    // Tactical glyph nodes (approved by Grant 12-12-26), the same on the Mac's map and here: each thing
+    // has its own glyph from one catalogue (OverwatchGlyphs.cs, generated into overwatch-glyphs.js), inside
+    // a frame for its kind (circle moves, square is fixed, diamond is a threat, hexagon is your own work),
+    // with corner brackets when prominent or selected and a leader line along a reported heading.
     // macMarker is NativeShapes.Marker line for line (same operation names, same item fields), and
-    // MAC_TONES is NativeShapes.ToneHex; OverwatchMacLookBrowserTests checks both against the C#.
-    // Apple's SF Symbols can't ship on the web, so each maps to its Bootstrap Icons twin (the font
-    // App.razor already loads).
-    const MAC_TONES = { Red: '#ff3b3b', Orange: '#ffb000', Yellow: '#ffb000', Gray: '#3f8f62' };
+    // MAC_TONES is NativeShapes.ToneHex; OverwatchNightOpsMarkerTests and the browser tests check both.
+    // Read when a node is drawn, not when this script loads: the script must load (and report a missing
+    // Cesium) even if overwatch-glyphs.js didn't arrive.
+    const GLYPHS = new Proxy({}, { get: function (_, key) { return (window.gwsOverwatchGlyphs || {})[key]; } });
+    const MAC_TONES = { Red: '#ff3b3b', Orange: '#ffb000', Yellow: '#ffb000', Gray: '#5f8f74' };
     const MAC_GREEN = '#7fa3d9';
     const MAC_BRIGHT = '#dbe6f5';
     function macToneHex(tone) { return MAC_TONES[tone] || MAC_GREEN; }
-    const SF_TO_BI = {
-        'airplane': 'airplane-fill', 'airplane.circle.fill': 'airplane-fill', 'airplane.departure': 'airplane-engines-fill',
-        'antenna.radiowaves.left.and.right.circle.fill': 'broadcast', 'aqi.medium': 'cloud-haze2-fill',
-        'arrow.left.arrow.right': 'arrow-left-right', 'binoculars.fill': 'binoculars-fill', 'bolt.fill': 'lightning-fill',
-        'bolt.trianglebadge.exclamationmark.fill': 'lightning-charge-fill', 'camera.badge.ellipsis': 'camera-reels-fill',
-        'camera.fill': 'camera-fill', 'car.side.fill': 'car-front-fill', 'clock.arrow.circlepath': 'clock-history',
-        'cloud.bolt.rain.fill': 'cloud-lightning-rain-fill', 'cross.case.fill': 'bandaid-fill', 'cross.fill': 'plus-lg',
-        'exclamationmark.octagon.fill': 'exclamation-octagon-fill', 'exclamationmark.triangle.fill': 'exclamation-triangle-fill',
-        'ferry.fill': 'water', 'figure.fall': 'arrow-down-right-circle-fill', 'figure.wave': 'cone-striped', 'flame.fill': 'fire',
-        'folder.fill': 'folder-fill', 'person.2.fill': 'people-fill', 'globe.americas.fill': 'globe-americas', 'hurricane': 'hurricane', 'lifepreserver.fill': 'life-preserver',
-        'location.fill': 'geo-alt-fill', 'mappin': 'geo-alt-fill', 'mappin.and.ellipse': 'pin-map-fill', 'mountain.2.fill': 'triangle-fill',
-        'newspaper.fill': 'newspaper', 'person.3.fill': 'people-fill', 'sailboat.fill': 'wind', 'scope': 'crosshair',
-        'shield.lefthalf.filled': 'shield-shaded', 'shippingbox.fill': 'box-seam-fill', 'signpost.right.fill': 'signpost-fill',
-        'smoke.fill': 'cloud-haze-fill', 'snowflake': 'snow', 'sparkles': 'stars', 'sun.dust.fill': 'sun-fill', 'target': 'bullseye',
-        'thermometer.medium': 'thermometer-half', 'video.fill': 'camera-video-fill', 'server.rack': 'hdd-rack-fill', 'water.waves': 'water',
-        'waveform.path.ecg': 'activity', 'wifi.slash': 'wifi-off'
-    };
 
     function macText(item, key) {
         const value = item ? item[key] : null;
         return value === null || value === undefined ? null : String(value).trim().toLowerCase();
     }
-    function macStyle(symbol, tone, prominent) { return { symbol: symbol, tone: tone, prominent: !!prominent }; }
+    function macHasHeading(item) {
+        const value = item ? item.heading : null;
+        if (typeof value === 'number') return Number.isFinite(value);
+        if (typeof value === 'string') return value.trim() !== '' && Number.isFinite(Number(value));
+        return false;
+    }
+    function macStyle(symbol, tone, prominent, leader) { return { symbol: symbol, tone: tone, prominent: !!prominent, leader: !!leader }; }
 
     function macMarker(operation, item) {
         const kind = macText(item, 'kind');
@@ -485,87 +447,99 @@ window.tacticalGlobe = (function () {
         const major = macText(item, 'severity') === 'major';
         const moderate = macText(item, 'severity') === 'moderate';
         const severityTone = major ? 'Red' : moderate ? 'Orange' : 'Yellow';
+        const filled = function (key) { const v = macText(item, key); return v !== null && v !== ''; };
         if (operation === 'setTimeMachine') {
             switch (category) {
-                case 'aircraft': return macStyle('airplane', 'Cyan');
-                case 'ship': return macStyle('ferry.fill', 'Orange');
-                case 'outage': return macStyle('bolt.fill', 'Pink');
-                case 'earthquake': return macStyle('waveform.path.ecg', 'Red');
-                case 'crash': return macStyle('car.side.fill', 'Red');
-                case 'closure': return macStyle('exclamationmark.octagon.fill', 'Red');
-                default: return macStyle('clock.arrow.circlepath', 'Gray');
+                case 'aircraft': return macStyle('aircraft', 'Cyan');
+                case 'ship': return macStyle('ship', 'Orange');
+                case 'outage': return macStyle('power', 'Pink');
+                case 'earthquake': return macStyle('quake', 'Red');
+                case 'crash': return macStyle('crash', 'Red');
+                case 'closure': return macStyle('closure', 'Red');
+                default: return macStyle('history', 'Gray');
             }
         }
         switch (operation) {
             case 'setCameraPins':
-                if (macText(item, 'state') === 'unavailable') return macStyle('exclamationmark.triangle.fill', 'Gray');
-                if (macText(item, 'mode') === 'livevideo') return macStyle('video.fill', 'Teal');
-                return macStyle('camera.fill', 'Green');
-            case 'setCameraAlertHighlights': return macStyle('camera.badge.ellipsis', 'Red', true);
+                if (macText(item, 'state') === 'unavailable') return macStyle('cam-off', 'Gray');
+                if (macText(item, 'mode') === 'livevideo') return macStyle('live', 'Teal');
+                return macStyle('camera', 'Green');
+            case 'setCameraAlertHighlights': return macStyle('cam-alert', 'Red', true);
             case 'setAircraft':
-                if (item && item.sanctioned && !(item.emergency && String(item.emergency).trim())) return macStyle('exclamationmark.octagon.fill', 'Red', true);
-                return item && item.emergency && String(item.emergency).trim() ? macStyle('airplane.circle.fill', 'Red', true) : macStyle('airplane', 'Cyan');
-            case 'setShips':
-                if (item && item.sanctioned) return macStyle('exclamationmark.octagon.fill', 'Red', true);
-                if (item && item.dark) return macStyle('wifi.slash', 'Gray', true);
-                switch (type) {
-                    case 'sailing': case 'pleasure craft': return macStyle('sailboat.fill', 'Orange');
-                    case 'cargo': case 'tanker': return macStyle('shippingbox.fill', 'Orange');
-                    case 'search and rescue': return macStyle('lifepreserver.fill', 'Red', true);
-                    case 'medical': return macStyle('cross.case.fill', 'Red', true);
-                    case 'military': case 'law enforcement': return macStyle('shield.lefthalf.filled', 'Gray', true);
-                    default: return macStyle('ferry.fill', 'Orange');
-                }
-            case 'setWorldNews': return macStyle('newspaper.fill', 'Purple');
+                if (filled('emergency')) return macStyle('aircraft', 'Red', true, macHasHeading(item));
+                if (filled('sanctioned')) return macStyle('sanctioned', 'Red', true);
+                return macStyle('aircraft', 'Cyan', false, macHasHeading(item));
+            case 'setShips': {
+                if (filled('sanctioned')) return macStyle('sanctioned', 'Red', true);
+                if (filled('dark')) return macStyle('dark', 'Gray', true);
+                const ship = function () {
+                    switch (type) {
+                        case 'sailing': case 'pleasure craft': return macStyle('sailboat', 'Orange');
+                        case 'cargo': return macStyle('cargo', 'Orange');
+                        case 'tanker': return macStyle('tanker', 'Orange');
+                        case 'search and rescue': return macStyle('rescue', 'Red', true);
+                        case 'medical': return macStyle('medical', 'Red', true);
+                        case 'military': case 'law enforcement': return macStyle('patrol', 'Gray', true);
+                        default: return macStyle('ship', 'Orange');
+                    }
+                }();
+                ship.leader = macHasHeading(item);
+                return ship;
+            }
+            case 'setWorldNews': return macStyle('news', 'Purple');
             case 'setTrafficIncidents':
                 switch (category) {
-                    case 'crash': return macStyle('car.side.fill', severityTone, major);
-                    case 'closure': return macStyle('exclamationmark.octagon.fill', 'Red', true);
-                    case 'roadwork': return macStyle('figure.wave', severityTone, major);
-                    case 'event': return macStyle('person.3.fill', severityTone, major);
-                    default: return macStyle('exclamationmark.triangle.fill', severityTone, major);
+                    case 'crash': return macStyle('crash', severityTone, major);
+                    case 'closure': return macStyle('closure', 'Red', true);
+                    case 'roadwork': return macStyle('roadwork', severityTone, major);
+                    case 'event': return macStyle('crowd', severityTone, major);
+                    default: return macStyle('caution', severityTone, major);
                 }
-            case 'setRoadWeather': return macStyle('thermometer.medium', 'Blue');
-            case 'setMessageSigns': return macStyle('signpost.right.fill', 'Orange');
-            case 'setAirQuality': return macStyle('aqi.medium', 'Green');
-            case 'setPowerOutages': return macStyle('bolt.trianglebadge.exclamationmark.fill', 'Pink', major);
-            case 'setInternetOutages': return macStyle('wifi.slash', 'Red', major);
-            case 'setAirportStatus': return macStyle('airplane.departure', severityTone, major);
-            case 'setChokepoints': return macStyle('arrow.left.arrow.right', severityTone, major);
-            case 'setWeatherWarnings': return macStyle('cloud.bolt.rain.fill', severityTone, major);
-            case 'setTravelAdvice': return macStyle('globe.americas.fill', severityTone, major);
-            case 'setCaseCountries': return macStyle('folder.fill', 'Purple');
-            case 'setPeopleCountries': return macStyle('person.2.fill', severityTone, major);
-            case 'setFireHotspots': return macStyle('flame.fill', 'Red', major);
-            case 'setConflict': return macStyle(kind === 'conflict-confirmed' ? 'target' : 'scope', 'Red', major);
-            case 'setHumanitarian': return macStyle('cross.fill', 'Red', major);
-            case 'setSatellites': return macStyle('antenna.radiowaves.left.and.right.circle.fill', 'Cyan');
-            case 'setConvergence': return macStyle('sparkles', 'Orange', true);
-            case 'setCoverageMarkers': return macStyle('binoculars.fill', 'Teal');
-            case 'setMapNotes': return macStyle('mappin.and.ellipse', 'Yellow');
-            case 'setStreetViewMarker': return macStyle('location.fill', 'Blue', true);
-            case 'setPhoto': return macStyle('camera.fill', 'Green', true);
-            case 'setWeatherAlerts': return macStyle('cloud.bolt.rain.fill', 'Red', major);
+            case 'setRoadWeather': return macStyle('road-wx', 'Blue');
+            case 'setMessageSigns': return macStyle('sign', 'Orange');
+            case 'setAirQuality': return macStyle('aqi', 'Green');
+            case 'setPowerOutages': return macStyle('power', 'Pink', major);
+            case 'setInternetOutages': return macStyle('internet', 'Red', major);
+            case 'setAirportStatus': return macStyle('airport', severityTone, major);
+            case 'setChokepoints': return macStyle('strait', severityTone, major);
+            case 'setWeatherWarnings': return macStyle('storm', severityTone, major);
+            case 'setTravelAdvice': return macStyle('travel', severityTone, major);
+            case 'setFireHotspots': return macStyle('fire', 'Red', major);
+            case 'setSurveillance': return macStyle('eye', severityTone, major);
+            case 'setC2Servers': return macStyle('server', severityTone, major);
+            case 'setInfrastructure': return macStyle('power', 'Blue', major);
+            case 'setCaseCountries': return macStyle('cases', 'Purple');
+            case 'setPeopleCountries': return macStyle('people', severityTone, major);
+            case 'setConflict': return kind === 'conflict-confirmed' ? macStyle('target', 'Red', major) : macStyle('scope', 'Red', major);
+            case 'setHumanitarian': return macStyle('aid', 'Red', major);
+            case 'setSatellites': return macStyle('satellite', 'Cyan');
+            case 'setConvergence': return macStyle('converge', 'Orange', true);
+            case 'setCoverageMarkers': return macStyle('coverage', 'Teal');
+            case 'setMapNotes': return macStyle('note', 'Yellow');
+            case 'setStreetViewMarker': return macStyle('streetview', 'Blue', true);
+            case 'setPhoto': return macStyle('photo', 'Green', true);
+            case 'setWeatherAlerts': return macStyle('storm', 'Red', major);
             case 'setHazards':
                 switch (kind) {
-                    case 'earthquake': return macStyle('waveform.path.ecg', severityTone, major);
-                    case 'wildfire': case 'hotspot': return macStyle('flame.fill', severityTone, major);
-                    case 'river': case 'flood': return macStyle('water.waves', severityTone, major);
-                    case 'cyclone': return macStyle('hurricane', severityTone, major);
-                    case 'volcano': return macStyle('mountain.2.fill', severityTone, major);
-                    case 'drought': return macStyle('sun.dust.fill', severityTone, major);
-                    case 'landslide': return macStyle('figure.fall', severityTone, major);
-                    case 'dust': return macStyle('smoke.fill', severityTone, major);
-                    case 'ice': return macStyle('snowflake', severityTone, major);
-                    default: return macStyle('exclamationmark.triangle.fill', severityTone, major);
+                    case 'earthquake': return macStyle('quake', severityTone, major);
+                    case 'wildfire': case 'hotspot': return macStyle('wildfire', severityTone, major);
+                    case 'river': case 'flood': return macStyle('flood', severityTone, major);
+                    case 'cyclone': return macStyle('cyclone', severityTone, major);
+                    case 'volcano': return macStyle('volcano', severityTone, major);
+                    case 'drought': return macStyle('drought', severityTone, major);
+                    case 'landslide': return macStyle('landslide', severityTone, major);
+                    case 'dust': return macStyle('dust', severityTone, major);
+                    case 'ice': return macStyle('ice', severityTone, major);
+                    default: return macStyle('caution', severityTone, major);
                 }
-            default: return macStyle('mappin', 'Yellow');
+            default: return macStyle('pin', 'Yellow');
         }
     }
 
-    // Drawn at twice the size so the disc stays sharp on Retina screens; Cesium shows it at width x height.
+    // Drawn at twice the size so nodes stay sharp on Retina screens; Cesium shows them at width x height.
     const MAC_SCALE = 2;
     const macImages = new Map();
+    const macPaths = new Map();
     function macCanvas(width, height) {
         const canvas = document.createElement('canvas');
         canvas.width = Math.ceil(width * MAC_SCALE);
@@ -574,61 +548,96 @@ window.tacticalGlobe = (function () {
         ctx.scale(MAC_SCALE, MAC_SCALE);
         return { canvas: canvas, ctx: ctx };
     }
-    function macDiscSize(prominent) { return prominent ? 30 : 24; }
-    function drawMacDisc(ctx, x, y, symbol, tone, prominent, rim) {
-        const size = macDiscSize(prominent);
-        ctx.beginPath();
-        ctx.arc(x + size / 2, y + size / 2, size / 2 - 1, 0, Math.PI * 2);
-        ctx.fillStyle = macToneHex(tone);
-        ctx.fill();
-        ctx.lineWidth = rim ? 3 : 1.5;
-        ctx.strokeStyle = rim || GLYPH_EDGE;
-        ctx.stroke();
-        const glyph = iconFontReady ? iconGlyph(SF_TO_BI[symbol] || SF_TO_BI.mappin) : '';
-        if (!glyph) return;
-        ctx.fillStyle = tone === 'Red' ? '#ffffff' : GLYPH_EDGE;
-        ctx.font = Math.round(size * 0.5) + 'px "bootstrap-icons"';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(glyph, x + size / 2, y + size / 2 + 1);
+    function macPath(d) {
+        let path = macPaths.get(d);
+        if (!path) { path = new Path2D(d); macPaths.set(d, path); }
+        return path;
     }
-    // The disc for a style (selected adds the bright selection rim, a web extra Grant kept).
-    function macDisc(symbol, tone, prominent, selected) {
-        const key = 'disc|' + symbol + '|' + tone + '|' + !!prominent + '|' + !!selected + '|' + iconFontReady;
+    function macGlyph(symbol) { return GLYPHS.glyphs[symbol] || GLYPHS.glyphs[GLYPHS.fallback]; }
+    // The node's drawn size in pixels; one with a leader sits on the bigger box so the line fits turned.
+    function macDiscSize(prominent, leader) {
+        const pixels = prominent ? GLYPHS.prominentPixels : GLYPHS.pixels;
+        return leader ? pixels * GLYPHS.movingBox / GLYPHS.box : pixels;
+    }
+    // MapDelegate.Node on the Mac: dark core, hairline frame in the tone, brackets, leader, glyph.
+    function drawMacDisc(ctx, x, y, symbol, tone, prominent, selected, leader) {
+        const size = macDiscSize(prominent, leader);
+        const unit = size / (leader ? GLYPHS.movingBox : GLYPHS.box);
+        const colour = macToneHex(tone);
+        const glyph = macGlyph(symbol);
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.scale(unit, unit);
+        if (leader) ctx.translate((GLYPHS.movingBox - GLYPHS.box) / 2, (GLYPHS.movingBox - GLYPHS.box) / 2);
+        const frame = macPath(GLYPHS.frames[glyph.frame]);
+        ctx.fillStyle = GLYPHS.core;
+        ctx.fill(frame);
+        ctx.lineJoin = 'miter';
+        ctx.lineCap = 'butt';
+        ctx.lineWidth = selected ? GLYPHS.selectedRingWidth : GLYPHS.ringWidth;
+        ctx.strokeStyle = selected ? GLYPHS.bright : colour;
+        ctx.stroke(frame);
+        if (prominent || selected) {
+            ctx.lineWidth = GLYPHS.bracketWidth;
+            ctx.stroke(macPath(GLYPHS.brackets));
+        }
+        if (leader) {
+            ctx.lineWidth = GLYPHS.leaderWidth;
+            ctx.strokeStyle = colour;
+            ctx.stroke(macPath(GLYPHS.leader));
+        }
+        const place = GLYPHS.placement[glyph.frame];
+        ctx.translate(place[0], place[1]);
+        ctx.scale(place[2], place[2]);
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        glyph.parts.forEach(function (part) {
+            if (part[1] > 0) {
+                ctx.lineWidth = part[1];
+                ctx.strokeStyle = colour;
+                ctx.stroke(macPath(part[0]));
+            } else {
+                ctx.fillStyle = colour;
+                ctx.fill(macPath(part[0]), 'evenodd');
+            }
+        });
+        ctx.restore();
+    }
+    // The node for a style (selected adds the bright frame and brackets).
+    function macDisc(symbol, tone, prominent, selected, leader) {
+        const key = 'disc|' + symbol + '|' + tone + '|' + !!prominent + '|' + !!selected + '|' + !!leader;
         const cached = macImages.get(key);
         if (cached) return cached;
-        const size = macDiscSize(prominent);
+        const size = macDiscSize(prominent, leader);
         const drawing = macCanvas(size, size);
-        drawMacDisc(drawing.ctx, 0, 0, symbol, tone, prominent, selected ? MAC_BRIGHT : null);
+        drawMacDisc(drawing.ctx, 0, 0, symbol, tone, prominent, selected, leader);
         const image = drawing.canvas.toDataURL();
         macImages.set(key, image);
         return image;
     }
-    // A crowd as one green disc with its count (MapDelegate.CountDisc).
-    function macCountSize(count) {
-        const digits = String(count).length;
-        return digits <= 1 ? 28 : digits === 2 ? 32 : digits === 3 ? 36 : 42;
-    }
+    // A crowd as one box with "×N" in monospace (MapDelegate.CountBox, OverwatchGlyphs.Cluster*).
+    function macCountFont() { return 'bold ' + GLYPHS.clusterFontPixels + 'px Menlo, "SF Mono", ui-monospace, monospace'; }
+    function macCountText(count) { return '×' + count; }
+    function macCountWidth(count) { return 14 + 7 * macCountText(count).length; }
     function macCountDisc(count) {
-        const text = String(count);
+        const text = macCountText(count);
         const key = 'count|' + text;
         const cached = macImages.get(key);
         if (cached) return cached;
-        const size = macCountSize(count);
-        const drawing = macCanvas(size, size);
+        const width = macCountWidth(count);
+        const height = GLYPHS.clusterHeight;
+        const drawing = macCanvas(width, height);
         const ctx = drawing.ctx;
-        ctx.beginPath();
-        ctx.arc(size / 2, size / 2, size / 2 - 1, 0, Math.PI * 2);
+        ctx.fillStyle = GLYPHS.core;
+        ctx.fillRect(1, 1, width - 2, height - 2);
+        ctx.lineWidth = GLYPHS.ringWidth;
+        ctx.strokeStyle = MAC_GREEN;
+        ctx.strokeRect(1, 1, width - 2, height - 2);
         ctx.fillStyle = MAC_GREEN;
-        ctx.fill();
-        ctx.lineWidth = 2;
-        ctx.strokeStyle = GLYPH_EDGE;
-        ctx.stroke();
-        ctx.fillStyle = GLYPH_EDGE;
-        ctx.font = 'bold ' + Math.round(size * 0.4) + 'px -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif';
+        ctx.font = macCountFont();
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText(text, size / 2, size / 2 + 1);
+        ctx.fillText(text, width / 2, height / 2 + 0.5);
         const image = drawing.canvas.toDataURL();
         macImages.set(key, image);
         return image;
@@ -638,10 +647,10 @@ window.tacticalGlobe = (function () {
     // and the disc's width, so the billboard can be offset to keep the disc on the place.
     const MAC_CALLOUT_FONT = 'bold 10px Menlo, "SF Mono", ui-monospace, monospace';
     function macCallout(symbol, tone, prominent, text) {
-        const key = 'callout|' + symbol + '|' + tone + '|' + !!prominent + '|' + text + '|' + iconFontReady;
+        const key = 'callout|' + symbol + '|' + tone + '|' + !!prominent + '|' + text;
         const cached = macImages.get(key);
         if (cached) return cached;
-        const disc = macDiscSize(prominent);
+        const disc = macDiscSize(prominent, false);
         const measure = document.createElement('canvas').getContext('2d');
         measure.font = MAC_CALLOUT_FONT;
         const boxWidth = Math.ceil(measure.measureText(text).width) + 14;
@@ -651,7 +660,7 @@ window.tacticalGlobe = (function () {
         const height = Math.max(disc, boxHeight);
         const drawing = macCanvas(width, height);
         const ctx = drawing.ctx;
-        drawMacDisc(ctx, 0, (height - disc) / 2, symbol, tone, prominent, null);
+        drawMacDisc(ctx, 0, (height - disc) / 2, symbol, tone, prominent, false, false);
         const colour = tone === 'Red' || tone === 'Orange' || tone === 'Yellow' ? macToneHex(tone) : MAC_BRIGHT;
         const boxX = disc + gap, boxY = (height - boxHeight) / 2;
         ctx.globalAlpha = 0.88;
@@ -683,32 +692,21 @@ window.tacticalGlobe = (function () {
                 pixelOffset: new Cesium.Cartesian2((drawn.width - drawn.disc) / 2, 0)
             };
         }
-        const size = macDiscSize(style.prominent);
-        return { image: macDisc(style.symbol, style.tone, style.prominent, options && options.selected), width: size, height: size, color: Cesium.Color.WHITE };
+        const size = macDiscSize(style.prominent, style.leader);
+        return { image: macDisc(style.symbol, style.tone, style.prominent, options && options.selected, style.leader), width: size, height: size, color: Cesium.Color.WHITE };
     }
     // The cluster billboard as the Mac's count disc.
     function styleMacCluster(clusteredEntities, cluster) {
         const count = clusteredEntities.length;
-        const size = macCountSize(count);
         cluster.billboard.show = true;
         cluster.billboard.image = macCountDisc(count);
-        cluster.billboard.width = size;
-        cluster.billboard.height = size;
+        cluster.billboard.width = macCountWidth(count);
+        cluster.billboard.height = GLYPHS.clusterHeight;
         cluster.billboard.color = Cesium.Color.WHITE;
         cluster.billboard.disableDepthTestDistance = 0;
         cluster.point.show = false;
         cluster.label.show = false;
     }
-    // The icon font, before the first pin is drawn, so discs carry their symbol from the start.
-    function loadMacIconFont() {
-        if (iconFontReady || !document.fonts || !document.fonts.load) return Promise.resolve(iconFontReady);
-        const loading = document.fonts.load('16px "bootstrap-icons"').then(function (faces) {
-            iconFontReady = !!(faces && faces.length > 0);
-            return iconFontReady;
-        }).catch(function () { return false; });
-        return Promise.race([loading, new Promise(function (resolve) { setTimeout(function () { resolve(false); }, 2500); })]);
-    }
-
     function drawGlyph(ctx, name) {
         switch (name) {
             case 'engines': // the thermal tint behind an aircraft chevron: two warm engine spots
@@ -1174,8 +1172,6 @@ window.tacticalGlobe = (function () {
         if (!container || viewers.has(containerId)) return;
         if (!window.Cesium) throw new Error('Cesium could not be loaded.');
         guardEntityAdds();
-        // The Mac-look pins carry an icon from the font; wait for it (at most 2.5 s) before drawing any.
-        await loadMacIconFont();
 
         // Real incident history for this one basemap: it first hit tile.openstreetmap.org
         // directly, which looked fine in every automated check (200 OK, valid PNG, CORS-open)
@@ -2226,8 +2222,8 @@ window.tacticalGlobe = (function () {
                     // cosmetic change - 14px was hard to land precisely, especially in areas with
                     // hundreds of nearby cameras (e.g. Austin, Georgia).
                     image: cameraPinImage(pin, entry.selectedCameras.has(pin.id)),
-                    width: 24,
-                    height: 24,
+                    width: macDiscSize(false, false),
+                    height: macDiscSize(false, false),
                     color: Cesium.Color.WHITE,
                     disableDepthTestDistance: 0
                 }
@@ -4347,9 +4343,6 @@ window.tacticalGlobe = (function () {
         const entry = viewers.get(containerId);
         if (!entry) return;
         entry.worldNewsSignals = signals || [];
-        whenIconFontReady(function () {
-            if (viewers.get(containerId) === entry && entry.worldNewsSignals) setWorldNews(containerId, entry.worldNewsSignals);
-        });
         entry.worldNewsDataSource.entities.suspendEvents();
         entry.worldNewsDataSource.entities.removeAll();
         const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -6609,7 +6602,6 @@ window.tacticalGlobe = (function () {
         macMarker: macMarker,
         macDisc: macDisc,
         macToneHex: macToneHex,
-        macSymbolIcon: function (symbol) { return SF_TO_BI[symbol] || null; },
         nightOpsState: nightOpsState,
         lineOfSightMask: lineOfSightMask,
         flyToStreetLevel: flyToStreetLevel,

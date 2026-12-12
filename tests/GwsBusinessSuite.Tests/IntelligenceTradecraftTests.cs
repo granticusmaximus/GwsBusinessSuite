@@ -176,7 +176,7 @@ public sealed class IntelligenceTradecraftTests
     public void MacMarker_ForADarkShip_IsAProminentGreySignalSlash()
     {
         var marker = NativeShapes.Marker("setShips", new Dictionary<string, object?> { ["name"] = "SHIP", ["dark"] = "AIS SILENT 3 H" });
-        marker.Symbol.Should().Be("wifi.slash");
+        marker.Symbol.Should().Be("dark");
         marker.Tone.Should().Be(NativeShapes.MarkerTone.Gray);
         marker.Prominent.Should().BeTrue();
     }

@@ -48,6 +48,22 @@ public static partial class PeopleCountryLayers
 
     public static PeopleCountryLayer? Find(string? key) => All.FirstOrDefault(l => l.Key == key);
 
+    // Why a layer drew nothing, so an empty map says what would fill it (12-12-26: Grant took the
+    // empty layers for broken ones; his searches had found no one in public records yet).
+    public static string EmptyReason(string key) => key switch
+    {
+        Sanctions => "THE SANCTIONS LISTS HAVEN'T LOADED YET. TRY AGAIN IN A MINUTE",
+        News => "NO WORLD NEWS STORY PLACED IN A COUNTRY MENTIONS WRONGDOING IN THE LAST 7 DAYS",
+        Footprint => "NONE OF YOUR PEOPLE SEARCHES HAS FOUND ANYONE IN PUBLIC RECORDS YET",
+        Offshore => "NONE OF YOUR PEOPLE SEARCHES HAS FOUND AN OFFSHORE LEAKS RECORD YET",
+        _ => "NOTHING TO SHOW YET",
+    };
+
+    // Shown while the layer loads. Only sanctions can take a while (the lists download on a cold start).
+    public static string LoadingText(PeopleCountryLayer layer) => layer.Key == Sanctions
+        ? $"{layer.Label.ToUpperInvariant()}: READING THE SANCTIONS LISTS…"
+        : $"{layer.Label.ToUpperInvariant()}: LOADING…";
+
     // Log steps 1..Steps, so one very large country doesn't wash the rest out to the palest step.
     public static IReadOnlyList<PeopleCountryShade> Shade(IReadOnlyDictionary<string, int> counts, Func<string, string?> name)
     {

@@ -13,21 +13,17 @@ public sealed class OverwatchNightOpsMarkerTests
 
     private static string Script => File.ReadAllText(Path.Combine(RepoRoot, "src/GwsBusinessSuite.Web/wwwroot/js/tactical-globe.js"));
 
-    // The Mac look (26-11-26, Grant: the Mac app is the reference): web pins are the Mac's discs. Every
-    // SF Symbol the Mac can draw (NativeShapes.Marker) has its Bootstrap Icons twin on the web, and the
-    // web's tones are NativeShapes.ToneHex. The drawn-pin check is in OverwatchNightOpsBrowserTests.
+    // The Mac look (26-11-26, Grant: the Mac app is the reference): web pins are the Mac's nodes. Since
+    // 12-12-26 both draw the same glyph paths (OverwatchGlyphs; OverwatchGlyphsTests checks the catalogue
+    // and that both maps ask for the same glyphs), and the web's tones are NativeShapes.ToneHex. The
+    // drawn-pin check is in OverwatchNightOpsBrowserTests.
     [Fact]
-    public void WebPins_ShouldBeTheMacDiscs_WithAnIconForEverySymbolTheMacUses()
+    public void WebPins_ShouldBeTheMacNodes_DrawnFromTheSharedGlyphs()
     {
         var js = Script;
-        var shapes = File.ReadAllText(Path.Combine(RepoRoot, "src/GwsBusinessSuite.Application/Overwatch/NativeShapes.cs"));
-        var marker = shapes[shapes.IndexOf("public static MarkerStyle Marker(", StringComparison.Ordinal)..shapes.IndexOf("private static string? Text(", StringComparison.Ordinal)];
-        var macSymbols = Regex.Matches(marker, "new\\(\"(?<s>[a-z0-9.]+)\"").Select(m => m.Groups["s"].Value).ToHashSet();
-        macSymbols.Should().Contain(["airplane", "camera.fill", "newspaper.fill", "mappin"]);
-        var table = Regex.Match(js, @"const SF_TO_BI = \{(?<t>[\s\S]*?)\};").Groups["t"].Value;
-        var webSymbols = Regex.Matches(table, "'(?<s>[a-z0-9.]+)': '").Select(m => m.Groups["s"].Value).ToHashSet();
-        macSymbols.Except(webSymbols).Should().BeEmpty("every symbol the Mac map draws has an icon on the web");
-
+        js.Should().Contain("return (window.gwsOverwatchGlyphs || {})[key];")
+            .And.Contain("ctx.fill(macPath(part[0]), 'evenodd');")
+            .And.NotContain("SF_TO_BI", "no more Apple-name-to-icon-font table");
         foreach (var tone in Enum.GetValues<NativeShapes.MarkerTone>())
         {
             var hex = NativeShapes.ToneHex(tone);

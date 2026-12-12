@@ -12,7 +12,9 @@ namespace GwsBusinessSuite.Application.Overwatch;
 public static class NativeShapes
 {
     public sealed record Cell(double South, double West, double North, double East, bool Strong);
-    public sealed record MarkerStyle(string Symbol, MarkerTone Tone, bool Prominent = false);
+    // Symbol is an OverwatchGlyphs id; Leader marks a moving thing drawn with its heading line, turned to
+    // its heading (12-12-26).
+    public sealed record MarkerStyle(string Symbol, MarkerTone Tone, bool Prominent = false, bool Leader = false);
     public enum MarkerTone { Red, Orange, Yellow, Green, Teal, Cyan, Blue, Purple, Pink, Gray }
 
     // Holo Wireframe's palette (19-11-26), the same on the web globe: green carries information,
@@ -23,14 +25,10 @@ public static class NativeShapes
         MarkerTone.Red => "#ff3b3b",
         MarkerTone.Orange => "#ffb000",
         MarkerTone.Yellow => "#ffb000",
-        MarkerTone.Gray => "#3f8f62",
+        MarkerTone.Gray => "#5f8f74",
         _ => OverwatchMapLook.Green, // the accent (slate blue since 04-12-26)
     };
 
-    // The glyph is near-black on every tone except red, where white reads better.
-    public static bool DarkGlyph(MarkerTone tone) => tone is not MarkerTone.Red;
-
-    public const string GlyphHex = "#05080a";
 
     // Ops with their own handler in the bridge (tiles, settings, grids), not points and paths.
     public static readonly IReadOnlySet<string> Handled = new HashSet<string>(StringComparer.Ordinal)
@@ -428,95 +426,106 @@ public static class NativeShapes
         if (operation == "setTimeMachine")
             return category switch
             {
-                "aircraft" => new("airplane", MarkerTone.Cyan),
-                "ship" => new("ferry.fill", MarkerTone.Orange),
-                "outage" => new("bolt.fill", MarkerTone.Pink),
-                "earthquake" => new("waveform.path.ecg", MarkerTone.Red),
-                "crash" => new("car.side.fill", MarkerTone.Red),
-                "closure" => new("exclamationmark.octagon.fill", MarkerTone.Red),
-                _ => new("clock.arrow.circlepath", MarkerTone.Gray),
+                "aircraft" => new("aircraft", MarkerTone.Cyan),
+                "ship" => new("ship", MarkerTone.Orange),
+                "outage" => new("power", MarkerTone.Pink),
+                "earthquake" => new("quake", MarkerTone.Red),
+                "crash" => new("crash", MarkerTone.Red),
+                "closure" => new("closure", MarkerTone.Red),
+                _ => new("history", MarkerTone.Gray),
             };
 
         return operation switch
         {
             // What the camera offers, by symbol as on the web map (19-11-26): still image, live
             // video, or found not working (CameraAvailability's mode and state on the pin).
-            "setCameraPins" when Text(item, "state") == "unavailable" => new("exclamationmark.triangle.fill", MarkerTone.Gray),
-            "setCameraPins" when Text(item, "mode") == "livevideo" => new("video.fill", MarkerTone.Teal),
-            "setCameraPins" => new("camera.fill", MarkerTone.Green),
-            "setCameraAlertHighlights" => new("camera.badge.ellipsis", MarkerTone.Red, true),
-            "setAircraft" when !string.IsNullOrWhiteSpace(Text(item, "emergency")) => new("airplane.circle.fill", MarkerTone.Red, true),
+            "setCameraPins" when Text(item, "state") == "unavailable" => new("cam-off", MarkerTone.Gray),
+            "setCameraPins" when Text(item, "mode") == "livevideo" => new("live", MarkerTone.Teal),
+            "setCameraPins" => new("camera", MarkerTone.Green),
+            "setCameraAlertHighlights" => new("cam-alert", MarkerTone.Red, true),
+            "setAircraft" when !string.IsNullOrWhiteSpace(Text(item, "emergency")) => new("aircraft", MarkerTone.Red, true, HasHeading(item)),
             // An airframe whose Mode S code a sanctions list records (11-12-26).
-            "setAircraft" when !string.IsNullOrWhiteSpace(Text(item, "sanctioned")) => new("exclamationmark.octagon.fill", MarkerTone.Red, true),
+            "setAircraft" when !string.IsNullOrWhiteSpace(Text(item, "sanctioned")) => new("sanctioned", MarkerTone.Red, true),
             // A ship whose name matches a sanctioned vessel (04-12-26).
-            "setShips" when !string.IsNullOrWhiteSpace(Text(item, "sanctioned")) => new("exclamationmark.octagon.fill", MarkerTone.Red, true),
+            "setShips" when !string.IsNullOrWhiteSpace(Text(item, "sanctioned")) => new("sanctioned", MarkerTone.Red, true),
             // A ship that went silent under way (11-12-26).
-            "setShips" when !string.IsNullOrWhiteSpace(Text(item, "dark")) => new("wifi.slash", MarkerTone.Gray, true),
-            "setAircraft" => new("airplane", MarkerTone.Cyan),
-            "setShips" => ShipMarker(type),
-            "setWorldNews" => new("newspaper.fill", MarkerTone.Purple),
+            "setShips" when !string.IsNullOrWhiteSpace(Text(item, "dark")) => new("dark", MarkerTone.Gray, true),
+            "setAircraft" => new("aircraft", MarkerTone.Cyan, false, HasHeading(item)),
+            "setShips" => ShipMarker(type) with { Leader = HasHeading(item) },
+            "setWorldNews" => new("news", MarkerTone.Purple),
             "setTrafficIncidents" => IncidentMarker(category, severityTone, major),
-            "setRoadWeather" => new("thermometer.medium", MarkerTone.Blue),
-            "setMessageSigns" => new("signpost.right.fill", MarkerTone.Orange),
-            "setAirQuality" => new("aqi.medium", MarkerTone.Green),
-            "setPowerOutages" => new("bolt.trianglebadge.exclamationmark.fill", MarkerTone.Pink, major),
-            "setInternetOutages" => new("wifi.slash", MarkerTone.Red, major),
-            "setAirportStatus" => new("airplane.departure", severityTone, major),
-            "setChokepoints" => new("arrow.left.arrow.right", severityTone, major),
-            "setWeatherWarnings" => new("cloud.bolt.rain.fill", severityTone, major),
-            "setTravelAdvice" => new("globe.americas.fill", severityTone, major),
-            "setFireHotspots" => new("flame.fill", MarkerTone.Red, major),
-            "setSurveillance" => new("video.fill", severityTone, major),
-            "setC2Servers" => new("server.rack", severityTone, major),
-            "setInfrastructure" => new("bolt.fill", MarkerTone.Blue, major),
-            "setCaseCountries" => new("folder.fill", MarkerTone.Purple),
-            "setPeopleCountries" => new("person.2.fill", severityTone, major),
-            "setConflict" => new(kind == "conflict-confirmed" ? "target" : "scope", MarkerTone.Red, major),
-            "setHumanitarian" => new("cross.fill", MarkerTone.Red, major),
-            "setSatellites" => new("antenna.radiowaves.left.and.right.circle.fill", MarkerTone.Cyan),
-            "setConvergence" => new("sparkles", MarkerTone.Orange, true),
-            "setCoverageMarkers" => new("binoculars.fill", MarkerTone.Teal),
-            "setMapNotes" => new("mappin.and.ellipse", MarkerTone.Yellow),
-            "setStreetViewMarker" => new("location.fill", MarkerTone.Blue, true),
-            "setPhoto" => new("camera.fill", MarkerTone.Green, true),
-            "setWeatherAlerts" => new("cloud.bolt.rain.fill", MarkerTone.Red, major),
+            "setRoadWeather" => new("road-wx", MarkerTone.Blue),
+            "setMessageSigns" => new("sign", MarkerTone.Orange),
+            "setAirQuality" => new("aqi", MarkerTone.Green),
+            "setPowerOutages" => new("power", MarkerTone.Pink, major),
+            "setInternetOutages" => new("internet", MarkerTone.Red, major),
+            "setAirportStatus" => new("airport", severityTone, major),
+            "setChokepoints" => new("strait", severityTone, major),
+            "setWeatherWarnings" => new("storm", severityTone, major),
+            "setTravelAdvice" => new("travel", severityTone, major),
+            "setFireHotspots" => new("fire", MarkerTone.Red, major),
+            "setSurveillance" => new("eye", severityTone, major),
+            "setC2Servers" => new("server", severityTone, major),
+            "setInfrastructure" => new("power", MarkerTone.Blue, major),
+            "setCaseCountries" => new("cases", MarkerTone.Purple),
+            "setPeopleCountries" => new("people", severityTone, major),
+            "setConflict" => kind == "conflict-confirmed" ? new("target", MarkerTone.Red, major) : new("scope", MarkerTone.Red, major),
+            "setHumanitarian" => new("aid", MarkerTone.Red, major),
+            "setSatellites" => new("satellite", MarkerTone.Cyan),
+            "setConvergence" => new("converge", MarkerTone.Orange, true),
+            "setCoverageMarkers" => new("coverage", MarkerTone.Teal),
+            "setMapNotes" => new("note", MarkerTone.Yellow),
+            "setStreetViewMarker" => new("streetview", MarkerTone.Blue, true),
+            "setPhoto" => new("photo", MarkerTone.Green, true),
+            "setWeatherAlerts" => new("storm", MarkerTone.Red, major),
             "setHazards" => HazardMarker(kind, severityTone, major),
-            _ => new("mappin", MarkerTone.Yellow),
+            _ => new("pin", MarkerTone.Yellow),
         };
     }
 
     private static MarkerStyle ShipMarker(string? type) => type?.ToLowerInvariant() switch
     {
-        "sailing" or "pleasure craft" => new("sailboat.fill", MarkerTone.Orange),
-        "cargo" or "tanker" => new("shippingbox.fill", MarkerTone.Orange),
-        "search and rescue" => new("lifepreserver.fill", MarkerTone.Red, true),
-        "medical" => new("cross.case.fill", MarkerTone.Red, true),
-        "military" or "law enforcement" => new("shield.lefthalf.filled", MarkerTone.Gray, true),
-        _ => new("ferry.fill", MarkerTone.Orange),
+        "sailing" or "pleasure craft" => new("sailboat", MarkerTone.Orange),
+        "cargo" => new("cargo", MarkerTone.Orange),
+        "tanker" => new("tanker", MarkerTone.Orange),
+        "search and rescue" => new("rescue", MarkerTone.Red, true),
+        "medical" => new("medical", MarkerTone.Red, true),
+        "military" or "law enforcement" => new("patrol", MarkerTone.Gray, true),
+        _ => new("ship", MarkerTone.Orange),
     };
 
     private static MarkerStyle IncidentMarker(string? category, MarkerTone tone, bool prominent) => category switch
     {
-        "crash" => new("car.side.fill", tone, prominent),
-        "closure" => new("exclamationmark.octagon.fill", MarkerTone.Red, true),
-        "roadwork" => new("figure.wave", tone, prominent),
-        "event" => new("person.3.fill", tone, prominent),
-        _ => new("exclamationmark.triangle.fill", tone, prominent),
+        "crash" => new("crash", tone, prominent),
+        "closure" => new("closure", MarkerTone.Red, true),
+        "roadwork" => new("roadwork", tone, prominent),
+        "event" => new("crowd", tone, prominent),
+        _ => new("caution", tone, prominent),
     };
 
     private static MarkerStyle HazardMarker(string? kind, MarkerTone tone, bool prominent) => kind switch
     {
-        "earthquake" => new("waveform.path.ecg", tone, prominent),
-        "wildfire" or "hotspot" => new("flame.fill", tone, prominent),
-        "river" or "flood" => new("water.waves", tone, prominent),
-        "cyclone" => new("hurricane", tone, prominent),
-        "volcano" => new("mountain.2.fill", tone, prominent),
-        "drought" => new("sun.dust.fill", tone, prominent),
-        "landslide" => new("figure.fall", tone, prominent),
-        "dust" => new("smoke.fill", tone, prominent),
-        "ice" => new("snowflake", tone, prominent),
-        _ => new("exclamationmark.triangle.fill", tone, prominent),
+        "earthquake" => new("quake", tone, prominent),
+        "wildfire" or "hotspot" => new("wildfire", tone, prominent),
+        "river" or "flood" => new("flood", tone, prominent),
+        "cyclone" => new("cyclone", tone, prominent),
+        "volcano" => new("volcano", tone, prominent),
+        "drought" => new("drought", tone, prominent),
+        "landslide" => new("landslide", tone, prominent),
+        "dust" => new("dust", tone, prominent),
+        "ice" => new("ice", tone, prominent),
+        _ => new("caution", tone, prominent),
     };
+
+    // An aircraft or ship that reports which way it's heading gets the leader line and is turned to it.
+    public static bool HasHeading(IReadOnlyDictionary<string, object?> item) =>
+        item.TryGetValue("heading", out var value) && value switch
+        {
+            double d => double.IsFinite(d),
+            int or long or float or decimal => true,
+            string text => double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed) && double.IsFinite(parsed),
+            _ => false,
+        };
 
     private static string? Text(IReadOnlyDictionary<string, object?> item, string key) =>
         item.TryGetValue(key, out var value) ? value?.ToString()?.Trim().ToLowerInvariant() : null;

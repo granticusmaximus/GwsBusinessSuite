@@ -88,6 +88,7 @@
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/cesium@1.144.0/Build/Cesium/Widgets/widgets.css" />
 <link rel="stylesheet" href="/tactical-globe.css" />
 <script src="https://cdn.jsdelivr.net/npm/cesium@1.144.0/Build/Cesium/Cesium.js"></script>
+<script src="@Assets["js/overwatch-glyphs.js"]"></script>
 <script src="@Assets["js/tactical-globe.js"]"></script>
 <script src="@Assets["js/street-view.js"]"></script>
 
@@ -1971,6 +1972,7 @@
         var notesLoading = MapNotes.ListAsync(_username);
         try
         {
+            await WaitForGlobeScriptAsync();
             if (!_hasAnyProviderConfigured)
             {
                 _bannerDismissed = await JS.InvokeAsync<bool>("tacticalGlobe.isCoverageBannerDismissed");
@@ -5557,6 +5559,25 @@
     }
 
     // ---- People intelligence (12-12-26, people search unit F): country shading, one layer at a time. ----
+    // The globe script loads with the page, and on a slow start (the Mac app waking, a cold cache) the
+    // first call can land before it has run: "tacticalGlobe was undefined" in the logs, 11/12-12-26,
+    // and the globe never started. Wait for it a few times before giving up.
+    private async Task WaitForGlobeScriptAsync()
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                await JS.InvokeAsync<bool>("tacticalGlobe.isCoverageBannerDismissed");
+                return;
+            }
+            catch (JSException ex) when (attempt < 4 && ex.Message.Contains("tacticalGlobe", StringComparison.Ordinal))
+            {
+                await Task.Delay(TimeSpan.FromMilliseconds(750 * attempt));
+            }
+        }
+    }
+
     private string? _peopleLayer;
     private string? _peoplePending;
     private bool _peopleLoading;
@@ -5577,6 +5598,8 @@
         if (layer is null) return;
         _peopleLoading = true;
         _peoplePending = key;
+        _peopleSummary = GwsBusinessSuite.Application.Intelligence.PeopleCountryLayers.LoadingText(layer);
+        StateHasChanged();
         try
         {
             await using var scope = ScopeFactory.CreateAsyncScope();
@@ -5594,13 +5617,14 @@
             _peopleLayer = key;
             _peopleCount = shades.Count;
             _peopleSummary = shades.Count == 0
-                ? $"{layer.Label.ToUpperInvariant()}: NOTHING TO SHOW YET"
+                ? $"{layer.Label.ToUpperInvariant()}: {GwsBusinessSuite.Application.Intelligence.PeopleCountryLayers.EmptyReason(key)}"
                 : $"{layer.Label.ToUpperInvariant()}: {shades.Count} COUNTRIES, FAINT TO STRONG = FEWER TO MORE · "
                   + $"{layer.Legend.ToUpperInvariant()} · {GwsBusinessSuite.Application.Intelligence.PeopleCountryLayers.Caveat.ToUpperInvariant()} · CLICK A PIN TO SEARCH PEOPLE THERE";
         }
         catch (Exception ex)
         {
             Logger.LogWarning(ex, "Overwatch people intelligence layer {Layer} failed", key);
+            _peopleSummary = null;
             NoteLayerProblem("people intelligence", ex);
         }
         finally

@@ -8,7 +8,7 @@ public sealed class OverwatchPinRenderingTests
 
     // 18-11-26: the World News panel names the subtype. A stale editor buffer saved over the file
     // removed it on 19-11-26 with every test still green. Since 26-11-26 (the Mac look) a news pin is
-    // the Mac's news disc, whose symbol comes from the icon font.
+    // the Mac's news node, whose glyph is drawn from the shared catalogue (12-12-26).
     [Fact]
     public void WorldNewsPins_ShouldBeTheMacNewsDisc_AndThePanelTheSubtype()
     {
@@ -16,9 +16,7 @@ public sealed class OverwatchPinRenderingTests
             RepoRoot, "src/GwsBusinessSuite.Web/wwwroot/js/tactical-globe.js"));
 
         source.Should().Contain("const billboard = Object.assign(macPin('setWorldNews', signal), { disableDepthTestDistance: 0 });")
-            .And.Contain("whenIconFontReady(",
-                "pins drawn before the icon font loads must be redrawn with their symbols")
-            .And.Contain("await loadMacIconFont();", "the globe waits for the icon font before drawing pins");
+            .And.NotContain("loadMacIconFont", "glyphs are paths from the shared catalogue, not an icon font to wait for");
         source.Should().Contain("signal.subtype && signal.tagLabel",
             "the World News panel shows the story's subtype");
     }

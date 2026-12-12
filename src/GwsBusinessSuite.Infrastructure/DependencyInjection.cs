@@ -1370,6 +1370,7 @@ public static class DependencyInjection
         }).ConfigurePrimaryHttpMessageHandler(WebsiteReportService.CreateHandler);
         services.AddHttpClient<ISanctionsService, SanctionsService>(client => ThreatIntelClient(client, TimeSpan.FromMinutes(3)))
             .AddHttpMessageHandler<RefusedHostPauseHandler>();
+        services.AddHostedService<SanctionsWarmupBackgroundService>();
         services.AddHttpClient<ICryptoAddressService, CryptoAddressService>(client => ThreatIntelClient(client, TimeSpan.FromSeconds(20)))
             .AddHttpMessageHandler<RefusedHostPauseHandler>();
         services.AddHttpClient<IOrganisationIntelService, OrganisationIntelService>(client => ThreatIntelClient(client, TimeSpan.FromSeconds(20)))

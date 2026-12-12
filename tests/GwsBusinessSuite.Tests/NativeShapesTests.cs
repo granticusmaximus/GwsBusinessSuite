@@ -129,19 +129,19 @@ public sealed class NativeShapesTests
     }
 
     [Theory]
-    [InlineData("setCameraPins", null, null, null, "camera.fill")]
-    [InlineData("setAircraft", null, null, null, "airplane")]
-    [InlineData("setShips", null, null, "Sailing", "sailboat.fill")]
-    [InlineData("setShips", null, null, "Cargo", "shippingbox.fill")]
-    [InlineData("setTrafficIncidents", null, "crash", null, "car.side.fill")]
-    [InlineData("setTrafficIncidents", null, "closure", null, "exclamationmark.octagon.fill")]
-    [InlineData("setHazards", "earthquake", null, null, "waveform.path.ecg")]
-    [InlineData("setHazards", "wildfire", null, null, "flame.fill")]
-    [InlineData("setHazards", "cyclone", null, null, "hurricane")]
-    [InlineData("setHazards", "flood", null, null, "water.waves")]
+    [InlineData("setCameraPins", null, null, null, "camera")]
+    [InlineData("setAircraft", null, null, null, "aircraft")]
+    [InlineData("setShips", null, null, "Sailing", "sailboat")]
+    [InlineData("setShips", null, null, "Cargo", "cargo")]
+    [InlineData("setTrafficIncidents", null, "crash", null, "crash")]
+    [InlineData("setTrafficIncidents", null, "closure", null, "closure")]
+    [InlineData("setHazards", "earthquake", null, null, "quake")]
+    [InlineData("setHazards", "wildfire", null, null, "wildfire")]
+    [InlineData("setHazards", "cyclone", null, null, "cyclone")]
+    [InlineData("setHazards", "flood", null, null, "flood")]
     [InlineData("setConflict", "conflict-confirmed", null, null, "target")]
-    [InlineData("setSatellites", null, null, null, "antenna.radiowaves.left.and.right.circle.fill")]
-    [InlineData("setWorldNews", null, null, null, "newspaper.fill")]
+    [InlineData("setSatellites", null, null, null, "satellite")]
+    [InlineData("setWorldNews", null, null, null, "news")]
     public void Markers_ShouldUseTheObjectType_NotLetters(string operation, string? kind, string? category, string? type, string symbol)
     {
         var item = O(("kind", kind), ("category", category), ("type", type));
@@ -155,7 +155,7 @@ public sealed class NativeShapesTests
         var aircraft = NativeShapes.Marker("setAircraft", O(("emergency", "General emergency (7700)")));
         var airport = NativeShapes.Marker("setAirportStatus", O(("severity", "major")));
 
-        Assert.Equal("airplane.circle.fill", aircraft.Symbol);
+        Assert.Equal("aircraft", aircraft.Symbol);
         Assert.Equal(NativeShapes.MarkerTone.Red, aircraft.Tone);
         Assert.True(aircraft.Prominent);
         Assert.Equal(NativeShapes.MarkerTone.Red, airport.Tone);
@@ -197,7 +197,7 @@ public sealed class NativeShapesTests
     [Fact]
     public void PeopleCountries_ShouldBePersonPinsWhoseToneFollowsTheCount()
     {
-        Assert.Equal(new NativeShapes.MarkerStyle("person.2.fill", NativeShapes.MarkerTone.Red, true),
+        Assert.Equal(new NativeShapes.MarkerStyle("people", NativeShapes.MarkerTone.Red, true),
             NativeShapes.Marker("setPeopleCountries", O(("severity", "major"))));
         Assert.Equal(NativeShapes.MarkerTone.Orange, NativeShapes.Marker("setPeopleCountries", O(("severity", "moderate"))).Tone);
         Assert.Equal(NativeShapes.MarkerTone.Yellow, NativeShapes.Marker("setPeopleCountries", O(("severity", "minor"))).Tone);
@@ -223,13 +223,13 @@ public sealed class NativeShapesTests
     [Fact]
     public void CameraPins_ShouldShowStillImage_LiveVideo_AndNotWorking_BySymbol()
     {
-        Assert.Equal("camera.fill", NativeShapes.Marker("setCameraPins", O(("mode", "StillImage"), ("state", "AvailableNow"))).Symbol);
-        Assert.Equal("video.fill", NativeShapes.Marker("setCameraPins", O(("mode", "LiveVideo"), ("state", "Unconfirmed"))).Symbol);
-        Assert.Equal("exclamationmark.triangle.fill", NativeShapes.Marker("setCameraPins", O(("mode", "StillImage"), ("state", "Unavailable"))).Symbol);
-        Assert.Equal("camera.fill", NativeShapes.Marker("setCameraPins", O(("name", "Old payload"))).Symbol);
+        Assert.Equal("camera", NativeShapes.Marker("setCameraPins", O(("mode", "StillImage"), ("state", "AvailableNow"))).Symbol);
+        Assert.Equal("live", NativeShapes.Marker("setCameraPins", O(("mode", "LiveVideo"), ("state", "Unconfirmed"))).Symbol);
+        Assert.Equal("cam-off", NativeShapes.Marker("setCameraPins", O(("mode", "StillImage"), ("state", "Unavailable"))).Symbol);
+        Assert.Equal("camera", NativeShapes.Marker("setCameraPins", O(("name", "Old payload"))).Symbol);
     }
 
-    // 19-11-26: the Mac map uses the web globe's colours, with a dark glyph on the bright ones.
+    // 19-11-26: the Mac map uses the web globe's colours (since 12-12-26 the glyph is drawn in the tone).
     [Fact]
     public void MacMapPalette_ShouldMatchTheWebGlobe()
     {
@@ -237,8 +237,7 @@ public sealed class NativeShapesTests
         Assert.Equal(OverwatchMapLook.Green, NativeShapes.ToneHex(NativeShapes.MarkerTone.Purple));
         Assert.Equal("#ffb000", NativeShapes.ToneHex(NativeShapes.MarkerTone.Orange));
         Assert.Equal("#ff3b3b", NativeShapes.ToneHex(NativeShapes.MarkerTone.Red));
-        Assert.True(NativeShapes.DarkGlyph(NativeShapes.MarkerTone.Green));
-        Assert.False(NativeShapes.DarkGlyph(NativeShapes.MarkerTone.Red));
+        Assert.Equal("#5f8f74", NativeShapes.ToneHex(NativeShapes.MarkerTone.Gray));
 
         var js = File.ReadAllText(Path.Combine(Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../..")),
             "src/GwsBusinessSuite.Web/wwwroot/js/tactical-globe.js"));

@@ -20,7 +20,9 @@ public sealed partial class SanctionsService
     private const string CanadaPage = "https://www.international.gc.ca/world-monde/international_relations-relations_internationales/sanctions/consolidated-consolide.aspx?lang=eng";
     private const string SwissPage = "https://www.sesam.search.admin.ch/sesam-search-web/pages/search.xhtml?lang=en";
 
-    private static readonly XmlReaderSettings SafeXml = new() { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null, IgnoreWhitespace = true };
+    // A DOCTYPE is skipped, never read (12-12-26: Switzerland's file sometimes starts with one, and
+    // Prohibit threw the whole list away). No resolver, so nothing outside the file is ever fetched.
+    private static readonly XmlReaderSettings SafeXml = new() { DtdProcessing = DtdProcessing.Ignore, XmlResolver = null, IgnoreWhitespace = true };
 
     // INDIVIDUAL and ENTITY records: the name from its parts, each alias, the UN list it's on.
     internal static ListData ReadUn(TextReader text)
@@ -138,17 +140,20 @@ public sealed partial class SanctionsService
     // An Excel workbook has to be read from a seekable stream, so it is buffered first.
     private async Task<ListData> LoadWorkbookAsync(string name, Func<Stream, ListData> read, string url, CancellationToken cancellationToken)
     {
+        if (Skipped(name)) return new ListData([], []);
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        limit.CancelAfter(PerListTimeout);
         try
         {
-            using var response = await httpClient.GetAsync(url, cancellationToken);
+            using var response = await httpClient.GetAsync(url, limit.Token);
             response.EnsureSuccessStatusCode();
-            var buffer = new MemoryStream(await response.Content.ReadAsByteArrayAsync(cancellationToken));
+            var buffer = new MemoryStream(await response.Content.ReadAsByteArrayAsync(limit.Token));
             return read(buffer);
         }
-        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or IOException or InvalidDataException
-            or DocumentFormat.OpenXml.Packaging.OpenXmlPackageException)
+        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or IOException or InvalidDataException
+            or DocumentFormat.OpenXml.Packaging.OpenXmlPackageException && !cancellationToken.IsCancellationRequested)
         {
-            logger.LogWarning(ex, "The {List} sanctions list didn't load", name);
+            NoteFailure(name, ex);
             return new ListData([], []);
         }
     }
