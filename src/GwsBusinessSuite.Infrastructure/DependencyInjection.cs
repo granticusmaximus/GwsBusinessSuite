@@ -1290,6 +1290,10 @@ public static class DependencyInjection
         services.AddSingleton<CameraSourceReviewService>();
         // Loose ends (19-11-26): follow-ups, invoices, tickets and deals that slipped.
         services.AddScoped<LooseEndsService>();
+        // 12-12-26: the business picture (SentinelGPT operator plan 1.3), cached across admins.
+        services.AddSingleton(sp => new BusinessPictureService(
+            new AppDbContextFactory(sp.GetRequiredService<IDbContextFactory<ApplicationDbContext>>()),
+            sp.GetRequiredService<TimeProvider>(), sp.GetService<GwsBusinessSuite.Application.SentinelAgent.ISentinelEventBus>()));
         services.AddScoped<CashFlowService>();
         services.AddScoped<ArticleRefreshService>();
         services.AddScoped<ClientRadarService>();
@@ -1599,6 +1603,7 @@ public static class DependencyInjection
         services.AddScoped<GwsBusinessSuite.Application.SentinelAgent.ISentinelAgentToolset, Services.SentinelAgent.InsightsAgentTools>();
         // 29-11-26: the /brief, /story, /news, /watch, /clip and /events commands' tools.
         services.AddScoped<GwsBusinessSuite.Application.SentinelAgent.ISentinelAgentToolset, Services.SentinelAgent.BriefingAgentTools>();
+        services.AddScoped<GwsBusinessSuite.Application.SentinelAgent.ISentinelAgentToolset, Services.SentinelAgent.BusinessPictureAgentTools>();
         services.AddScoped<GwsBusinessSuite.Application.SentinelAgent.ISentinelAgentToolset, Services.SentinelAgent.WorldNewsAgentTools>();
         services.AddScoped<GwsBusinessSuite.Application.SentinelAgent.ISentinelAgentToolset, Services.SentinelAgent.WorkflowReasoningAgentTools>();
         services.AddScoped<GwsBusinessSuite.Application.SentinelAgent.ISentinelAgentToolset, Services.SentinelAgent.MediaWatchAgentTools>();

@@ -1,0 +1,115 @@
+@using GwsBusinessSuite.Application.Operations
+@using GwsBusinessSuite.Infrastructure.Services
+@inject BusinessPictureService Pictures
+@inject ICurrentUserAccessor CurrentUserAccessor
+@inject ILogger<BusinessPicturePanel> Logger
+
+@* The business picture (12-12-26, SentinelGPT operator plan 1.3): the numbers, and what only shows when
+   the parts of the business are read together. Admin pages only. SentinelGPT's business_picture tool
+   reads the same snapshot. *@
+
+<section class="bp" aria-labelledby="bp-title">
+    <h2 id="bp-title" class="bp-title">Business picture</h2>
+    @if (_picture is null && _problem is null)
+    {
+        <LoadingIndicator Message="Reading the whole business…" />
+    }
+    else if (_problem is not null)
+    {
+        <p class="text-danger small mb-0" role="alert">@_problem</p>
+    }
+    else if (_picture is { } picture)
+    {
+        <div class="bp-tiles">
+            <KpiCard Label="Owed" Value="@GwsMoney.Usd(picture.Money.OwedUsd)" Icon="bi-cash-stack" Href="admin/billing"
+                     Detail="@($"{picture.Money.OpenInvoices} open invoice(s); {GwsMoney.Usd(picture.Money.PaidLast30Usd)} paid in 30 days")" />
+            <KpiCard Label="Overdue" Value="@GwsMoney.Usd(picture.Money.OverdueUsd)" Icon="bi-exclamation-octagon" Href="admin/billing"
+                     Tone="@(picture.Money.OverdueInvoices > 0 ? "danger" : "success")" Detail="@($"{picture.Money.OverdueInvoices} invoice(s)")" />
+            <KpiCard Label="Open deals" Value="@GwsMoney.Usd(picture.Deals.OpenValueUsd)" Icon="bi-graph-up-arrow" Href="admin/crm"
+                     Tone="@(picture.Deals.Quiet > 0 ? "warning" : "neutral")"
+                     Detail="@($"{picture.Deals.Open} open, {picture.Deals.Quiet} quiet; {picture.Deals.WonLast30} won in 30 days")" />
+            <KpiCard Label="Tickets" Value="@picture.Tickets.Open.ToString(System.Globalization.CultureInfo.InvariantCulture)" Icon="bi-life-preserver" Href="admin/support"
+                     Tone="@(picture.Tickets.Breaching > 0 ? "danger" : picture.Tickets.Unanswered > 0 ? "warning" : "success")"
+                     Detail="@($"{picture.Tickets.Unanswered} unanswered, {picture.Tickets.Breaching} past first-response time")" />
+            <KpiCard Label="Threats" Value="@picture.Threats.Open.ToString(System.Globalization.CultureInfo.InvariantCulture)" Icon="bi-shield-exclamation" Href="admin/threat-intel"
+                     Tone="@(picture.Threats.Open > 0 ? "danger" : "success")" Detail="Open high or critical findings" />
+            @if (picture.Commitments is { } mine)
+            {
+                <KpiCard Label="Your commitments" Value="@mine.MineOpen.ToString(System.Globalization.CultureInfo.InvariantCulture)" Icon="bi-check2-square"
+                         Href="admin/sentinelgpt/commitments" Tone="@(mine.MineOverdue > 0 ? "danger" : "neutral")"
+                         Detail="@($"{mine.MineOverdue} overdue; {mine.TheirsOverdue} owed to you overdue")" />
+            }
+        </div>
+
+        <div class="bp-columns">
+            <div class="bp-block">
+                <h3>Needs attention</h3>
+                @if (picture.Flags.Count == 0)
+                {
+                    <p class="bp-soft mb-0">Nothing across the business needs you right now.</p>
+                }
+                else
+                {
+                    <ul class="bp-list">
+                        @foreach (var flag in picture.Flags)
+                        {
+                            <li>
+                                <a href="@flag.Link"><strong>@flag.Client</strong></a>
+                                <span class="bp-kind">@flag.Kind</span>
+                                <span class="bp-soft">@flag.Detail</span>
+                            </li>
+                        }
+                    </ul>
+                }
+            </div>
+            <div class="bp-block">
+                <h3>Today and tomorrow</h3>
+                @if (picture.Today.Count == 0 && picture.Tomorrow.Count == 0)
+                {
+                    <p class="bp-soft mb-0">No bookings today or tomorrow.</p>
+                }
+                else
+                {
+                    <ul class="bp-list">
+                        @foreach (var (day, items) in new[] { ("Today", picture.Today), ("Tomorrow", picture.Tomorrow) })
+                        {
+                            @foreach (var item in items)
+                            {
+                                <li><a href="@item.Link">@day @item.StartsAt.ToLocalTime().ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture)</a> <span class="bp-soft">@item.Title</span></li>
+                            }
+                        }
+                    </ul>
+                }
+                @if (picture.Commitments is { Next.Count: > 0 } commitments)
+                {
+                    <h3 class="mt-3">Your next promises</h3>
+                    <ul class="bp-list">
+                        @foreach (var next in commitments.Next)
+                        {
+                            <li><span class="bp-soft">@next</span></li>
+                        }
+                    </ul>
+                }
+            </div>
+        </div>
+        <p class="bp-soft small mb-0">As of @picture.At.ToLocalGwsDateTime(). Ask SentinelGPT "how's the business?" for the same picture in words.</p>
+    }
+</section>
+
+@code {
+    private BusinessPictureSnapshot? _picture;
+    private string? _problem;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            _picture = await Pictures.GetAsync(await CurrentUserAccessor.GetCurrentUsernameAsync());
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "The business picture didn't load");
+            _problem = "The business picture didn't load. Refresh to try again.";
+        }
+    }
+}
