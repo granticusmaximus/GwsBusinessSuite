@@ -521,7 +521,7 @@ public sealed class ImapMailboxBackend(ISecretProtector secretProtector) : IMail
         using var smtp = new MailKit.Net.Smtp.SmtpClient { Timeout = 15_000 };
         try
         {
-            await smtp.ConnectAsync(account.SmtpHost, account.SmtpPort, MailTransport.ParseSecurity(account.SmtpSecurity), cancellationToken);
+            await SmtpRelay.ConnectAsync(smtp, account.SmtpHost, account.SmtpPort, MailTransport.ParseSecurity(account.SmtpSecurity), cancellationToken);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -624,7 +624,7 @@ public sealed class ImapMailboxBackend(ISecretProtector secretProtector) : IMail
         {
             try
             {
-                await smtp.ConnectAsync(account.SmtpHost, account.SmtpPort, MailTransport.ParseSecurity(account.SmtpSecurity), cancellationToken);
+                await SmtpRelay.ConnectAsync(smtp, account.SmtpHost, account.SmtpPort, MailTransport.ParseSecurity(account.SmtpSecurity), cancellationToken);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {

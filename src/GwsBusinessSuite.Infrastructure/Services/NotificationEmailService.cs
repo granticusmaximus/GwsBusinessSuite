@@ -112,7 +112,17 @@ public sealed class NotificationEmailService(
             var email = new AccountEmail(subject,
                 AlertDigest.Text(items, mailer.AdminBaseUrl, Label, TimeZoneInfo.Local).Replace("this digest", "these emails", StringComparison.Ordinal),
                 AlertDigest.Html(items, mailer.AdminBaseUrl, Label, TimeZoneInfo.Local).Replace("this digest", "these emails", StringComparison.Ordinal));
-            if (await mailer.SendAsync(address, email, "notification", cancellationToken)) sent++;
+            if (await mailer.SendAsync(address, email, "notification", cancellationToken))
+            {
+                sent++;
+                continue;
+            }
+            // Not sent though the person has an address (the Mac relay asleep, a mail server down):
+            // kept for the next round, for up to a day, instead of being lost.
+            if (string.IsNullOrWhiteSpace(address)) continue;
+            var keepAfter = timeProvider.GetUtcNow().AddDays(-1);
+            var retry = _pending.GetOrAdd(username, _ => new ConcurrentQueue<InboxItem>());
+            foreach (var item in items.Where(item => item.ActivityAt > keepAfter)) retry.Enqueue(item);
         }
         var cutoff = timeProvider.GetUtcNow().AddDays(-1).ToUnixTimeSeconds();
         if (_queued.Count > 5000)

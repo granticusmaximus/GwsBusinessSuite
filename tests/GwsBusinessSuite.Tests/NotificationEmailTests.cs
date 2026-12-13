@@ -168,6 +168,21 @@ public sealed class NotificationEmailTests : IAsyncLifetime
         _transport.Sent.Should().HaveCount(expected);
     }
 
+    [Fact]
+    public async Task AnEmailThatCouldNotGo_ShouldWaitForTheNextRound_InsteadOfBeingLost()
+    {
+        await SetAsync("ana", NotificationEmailSettings.Default with { Now = new HashSet<string>(["chat"]) });
+        await _emails.OfferAsync(["ana"], Item("chat", "Ops", "Deploy done"));
+
+        _transport.Failing = true;
+        (await _emails.FlushAsync()).Should().Be(0);
+        _transport.Failing = false;
+
+        (await _emails.FlushAsync()).Should().Be(1, "the Mac relay was asleep the first time, not the email wrong");
+        _transport.Sent.Single().Subject.Should().Contain("Ops");
+        (await _emails.FlushAsync()).Should().Be(0, "once sent, it isn't sent again");
+    }
+
     private async Task SetAsync(string username, NotificationEmailSettings settings)
     {
         await using var scope = _provider.CreateAsyncScope();
@@ -181,9 +196,11 @@ public sealed class NotificationEmailTests : IAsyncLifetime
     private sealed class RecordingTransport : IMailTransport
     {
         public List<MimeMessage> Sent { get; } = [];
+        public bool Failing { get; set; }
         public MailRoute Describe(ISmtpTransportOptions options) => new(MailRouteKind.Smtp, "test");
         public Task SendAsync(MimeMessage message, ISmtpTransportOptions options, string filePrefix, CancellationToken cancellationToken = default)
         {
+            if (Failing) throw new IOException("The mail relay isn't answering.");
             lock (Sent) Sent.Add(message);
             return Task.CompletedTask;
         }

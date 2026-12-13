@@ -22,7 +22,8 @@ public enum MailRouteKind
     GmailApi
 }
 
-public sealed record MailRoute(MailRouteKind Kind, string Description)
+// OwnAddress: the route sends from its own account's address, whatever From the sender set.
+public sealed record MailRoute(MailRouteKind Kind, string Description, bool OwnAddress = false)
 {
     public bool CanSend => Kind != MailRouteKind.None;
 }
@@ -38,6 +39,12 @@ public interface IMailTransport
     Task SendAsync(MimeMessage message, ISmtpTransportOptions options, string filePrefix, CancellationToken cancellationToken = default);
     // Refreshes what Describe reads: whether a Google account is connected, and the app's mail account.
     Task RefreshGmailStatusAsync(CancellationToken cancellationToken = default);
+
+    // Account and notice emails only (password links, security, privacy and notification emails):
+    // the usual route, else the account owner's own connected mailbox (OwnerMailbox).
+    MailRoute DescribeNotices(ISmtpTransportOptions options) => Describe(options);
+    Task SendNoticeAsync(MimeMessage message, ISmtpTransportOptions options, string filePrefix, CancellationToken cancellationToken = default) =>
+        SendAsync(message, options, filePrefix, cancellationToken);
 }
 
 public sealed class MailTransport(
@@ -45,7 +52,8 @@ public sealed class MailTransport(
     IHttpClientFactory httpClientFactory,
     ILogger<MailTransport> logger,
     AppMailAccount? appAccount = null,
-    GoogleMailConnection? googleMail = null) : IMailTransport
+    GoogleMailConnection? googleMail = null,
+    OwnerMailbox? ownerMailbox = null) : IMailTransport
 {
     public const string GoogleCredentialName = "Google";
     private const string GmailSendEndpoint = "https://gmail.googleapis.com/gmail/v1/users/me/messages/send";
@@ -63,7 +71,7 @@ public sealed class MailTransport(
         var smtp = DescribeSmtp(options);
         if (smtp.CanSend) return smtp;
         return _gmailConnected
-            ? new MailRoute(MailRouteKind.GmailApi, "the connected Google account (Gmail API)")
+            ? new MailRoute(MailRouteKind.GmailApi, "the connected Google account (Gmail API)", OwnAddress: true)
             : smtp;
     }
 
@@ -84,9 +92,28 @@ public sealed class MailTransport(
         await SendViaGmailAsync(message, cancellationToken);
     }
 
+    public MailRoute DescribeNotices(ISmtpTransportOptions options)
+    {
+        var route = Describe(options);
+        if (route.CanSend || ownerMailbox?.Current is not { } mailbox) return route;
+        return new MailRoute(MailRouteKind.Smtp, $"the account owner's mailbox ({mailbox.FromAddress} on {mailbox.Host.Trim()}:{mailbox.Port})", OwnAddress: true);
+    }
+
+    public async Task SendNoticeAsync(MimeMessage message, ISmtpTransportOptions options, string filePrefix, CancellationToken cancellationToken = default)
+    {
+        if (Describe(options).CanSend || ownerMailbox?.Current is not { } mailbox)
+        {
+            await SendAsync(message, options, filePrefix, cancellationToken);
+            return;
+        }
+        UseAccountFrom(message, mailbox);
+        await SendViaSmtpAsync(message, mailbox, filePrefix, cancellationToken);
+    }
+
     public async Task RefreshGmailStatusAsync(CancellationToken cancellationToken = default)
     {
         if (appAccount is not null) await appAccount.ReloadAsync(cancellationToken);
+        if (ownerMailbox is not null) await ownerMailbox.ReloadAsync(cancellationToken);
         try
         {
             using var scope = scopeFactory.CreateScope();
@@ -102,7 +129,7 @@ public sealed class MailTransport(
     }
 
     internal static MailRoute DescribeAppAccount(AppMailAccountOptions account) =>
-        new(MailRouteKind.Smtp, $"the app's mail account ({account.Username} on {account.Host.Trim()}:{account.Port})");
+        new(MailRouteKind.Smtp, $"the app's mail account ({account.Username} on {account.Host.Trim()}:{account.Port})", OwnAddress: true);
 
     // The account's own address as From (servers refuse or rewrite any other); the feature's
     // display name stays, so "GWS Bookings" still reads as GWS Bookings.
@@ -136,7 +163,7 @@ public sealed class MailTransport(
             throw new InvalidOperationException("No SMTP server is configured.");
 
         using var client = new SmtpClient();
-        await client.ConnectAsync(options.Host.Trim(), options.Port, ParseSecurity(options.Security), cancellationToken);
+        await SmtpRelay.ConnectAsync(client, options.Host.Trim(), options.Port, ParseSecurity(options.Security), cancellationToken);
         if (!string.IsNullOrWhiteSpace(options.Username))
             await client.AuthenticateAsync(options.Username, options.Password, cancellationToken);
         await client.SendAsync(message, cancellationToken);

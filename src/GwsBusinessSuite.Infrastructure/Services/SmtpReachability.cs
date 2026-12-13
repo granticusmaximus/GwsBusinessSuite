@@ -26,7 +26,7 @@ public static class SmtpReachability
             return new(false, connectError.Message);
         if (!await CanOpenAsync(host, port, cancellationToken))
             return new(true, $"This server can't reach {host}:{port} at all: its host is blocking outgoing mail ports "
-                + "(DigitalOcean blocks 25, 465 and 587 on droplets until its support lifts the block).");
+                + "(DigitalOcean blocks 25, 465 and 587 on droplets until its support lifts the block)." + SmtpRelay.WaitingNote());
         return connectError is TimeoutException
             ? new(false, $"{host}:{port} answered but never started a secure connection - check the security setting matches the port (587 is STARTTLS, 465 is SSL).")
             : new(false, connectError.Message);

@@ -105,16 +105,19 @@ public sealed class AccountNotificationService(
         {
             if (string.IsNullOrWhiteSpace(toAddress) || !MailboxAddress.TryParse(toAddress, out var to)) return false;
             var smtp = smtpOptions.Value;
-            if (!mailTransport.Describe(smtp).CanSend || !MailboxAddress.TryParse(smtp.FromAddress, out var from))
+            var route = mailTransport.DescribeNotices(smtp);
+            // The owner's mailbox and the app's mail account put their own address on (UseAccountFrom).
+            var from = MailboxAddress.TryParse(smtp.FromAddress, out var configured) ? configured : null;
+            if (!route.CanSend || (from is null && !route.OwnAddress))
             {
                 logger.LogWarning("Account email \"{Subject}\" not sent: email delivery isn't set up (Settings > Email).", email.Subject);
                 return false;
             }
             var message = new MimeMessage { Subject = email.Subject };
-            message.From.Add(from);
+            message.From.Add(from ?? new MailboxAddress("GWS Business Suite", "noreply@invalid"));
             message.To.Add(to);
             message.Body = new BodyBuilder { TextBody = email.Text, HtmlBody = email.Html }.ToMessageBody();
-            await mailTransport.SendAsync(message, smtp, filePrefix, cancellationToken);
+            await mailTransport.SendNoticeAsync(message, smtp, filePrefix, cancellationToken);
             return true;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)

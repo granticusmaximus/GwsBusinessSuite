@@ -63,3 +63,7 @@ reports/
 !/README.md
 !/src/GwsBusinessSuite.Web/wwwroot/lib/chartjs/LICENSE.md
 !/src/GwsBusinessSuite.Web/wwwroot/img/page-templates/CREDITS.md
+
+# Python bytecode (scripts/*.py)
+__pycache__/
+*.pyc

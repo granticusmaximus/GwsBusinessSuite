@@ -390,6 +390,9 @@ public static class DependencyInjection
         services.AddHttpClient(nameof(MailTransport), client => client.Timeout = TimeSpan.FromSeconds(30));
         services.AddSingleton<AppMailAccount>();
         services.AddSingleton<GoogleMailConnection>();
+        services.AddSingleton<OwnerMailbox>();
+        // SMTP leaves through the Mac while DigitalOcean blocks mail ports (SmtpRelay).
+        SmtpRelay.Current = SmtpRelay.From(configuration);
         // Mail (/admin/mail): each person's own mailbox.
         services.AddHttpClient(GmailMailboxBackend.HttpClientName, client => client.Timeout = TimeSpan.FromSeconds(30));
         services.AddScoped<IMailboxBackend, GmailMailboxBackend>();

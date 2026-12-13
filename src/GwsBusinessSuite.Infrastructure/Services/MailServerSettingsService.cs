@@ -130,7 +130,7 @@ public sealed class MailServerSettingsService(
             using var client = new SmtpClient { Timeout = 15_000 };
             try
             {
-                await client.ConnectAsync(host, update.Port, MailTransport.ParseSecurity(update.Security), cancellationToken);
+                await SmtpRelay.ConnectAsync(client, host, update.Port, MailTransport.ParseSecurity(update.Security), cancellationToken);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
