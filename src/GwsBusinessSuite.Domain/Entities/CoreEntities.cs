@@ -37,6 +37,28 @@ public sealed class AppUser : AuditableEntity
     public string MfaRecoveryCodeHashesJson { get; set; } = "[]";
     public long? MfaLastAcceptedStep { get; set; }
     public DateTimeOffset? MfaEnrolledAt { get; set; }
+
+    // Accounts set up by the app's owner (12-12-26, Grant): the address account emails go to (the
+    // set-your-password link, security notices, notifications), set when the owner creates it.
+    public string Email { get; set; } = string.Empty;
+    // Changes whenever a password is set or the owner turns the account off or on: every session
+    // signed in with the old value ends (PortalSessionCookie, the circuit's revalidation).
+    public string SecurityStamp { get; set; } = string.Empty;
+    // A one-time set-your-password link: only its SHA-256 is kept; it lasts 48 hours, works once.
+    public string? PasswordSetupTokenHash { get; set; }
+    public DateTimeOffset? PasswordSetupExpiresAt { get; set; }
+    public DateTimeOffset? PasswordSetAt { get; set; }
+}
+
+// A browser or app someone has signed in from (12-12-26): a sign-in from one not seen before
+// emails them. Only a hash of the device cookie is stored.
+public sealed class AppUserDevice : AuditableEntity
+{
+    public Guid AppUserId { get; set; }
+    public required string DeviceHash { get; set; }
+    public string Label { get; set; } = string.Empty;
+    public DateTimeOffset FirstSeenAt { get; set; }
+    public DateTimeOffset LastSeenAt { get; set; }
 }
 
 // Machine credential for the outbound developer API. Only a SHA-256 hash of the complete

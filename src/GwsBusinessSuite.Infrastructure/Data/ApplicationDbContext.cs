@@ -300,6 +300,7 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
     public DbSet<AutomationConnection> AutomationConnections => Set<AutomationConnection>();
     public DbSet<AutomationWorkflowVersion> AutomationWorkflowVersions => Set<AutomationWorkflowVersion>();
     public DbSet<AutomationCredential> AutomationCredentials => Set<AutomationCredential>();
+    public DbSet<AppUserDevice> AppUserDevices => Set<AppUserDevice>();
     public DbSet<AutomationExecution> AutomationExecutions => Set<AutomationExecution>();
     public DbSet<AutomationNodeExecution> AutomationNodeExecutions => Set<AutomationNodeExecution>();
     public DbSet<AutomationFailureAcknowledgement> AutomationFailureAcknowledgements => Set<AutomationFailureAcknowledgement>();
@@ -1092,6 +1093,11 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
 
         modelBuilder.Entity<AppUser>().HasIndex(x => x.Username).IsUnique();
         modelBuilder.Entity<AppUser>().HasIndex(x => x.Role);
+        modelBuilder.Entity<AppUser>().HasIndex(x => x.PasswordSetupTokenHash);
+        modelBuilder.Entity<AppUser>().Property(x => x.Email).HasMaxLength(320);
+        modelBuilder.Entity<AppUserDevice>().HasIndex(x => new { x.AppUserId, x.DeviceHash }).IsUnique();
+        modelBuilder.Entity<AppUserDevice>().Property(x => x.DeviceHash).HasMaxLength(64);
+        modelBuilder.Entity<AppUserDevice>().Property(x => x.Label).HasMaxLength(120);
         modelBuilder.Entity<DeveloperApiKey>().HasIndex(x => x.KeyPrefix).IsUnique();
         modelBuilder.Entity<DeveloperApiKey>().HasIndex(x => x.RevokedAt);
         modelBuilder.Entity<DeveloperApiKey>().Property(x => x.Name).HasMaxLength(100);

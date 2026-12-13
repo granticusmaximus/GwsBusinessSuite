@@ -72,15 +72,35 @@
             @if (_showSettings)
             {
                 <div class="notif-bell-settings" role="group" aria-label="Notification settings">
-                    <div class="small text-secondary mb-1">Show and push:</div>
+                    <div class="notif-bell-kinds-head small text-secondary mb-1"><span>Show and push</span><span>Email right away</span></div>
                     @foreach (var kind in GwsBusinessSuite.Infrastructure.Services.NotificationInboxItems.AllKinds.Where(k => _isAdmin || !GwsBusinessSuite.Infrastructure.Services.NotificationInboxItems.AdminKinds.Contains(k)))
                     {
-                        <div class="form-check">
-                            <input class="form-check-input" type="checkbox" id="@($"notif-kind-{kind}")" checked="@(!_muted.Contains(kind))"
-                                   @onchange="e => SetMutedAsync(kind, !(bool)e.Value!)" />
-                            <label class="form-check-label small" for="@($"notif-kind-{kind}")">@KindLabel(kind)</label>
+                        <div class="notif-bell-kind">
+                            <div class="form-check">
+                                <input class="form-check-input" type="checkbox" id="@($"notif-kind-{kind}")" checked="@(!_muted.Contains(kind))"
+                                       @onchange="e => SetMutedAsync(kind, !(bool)e.Value!)" />
+                                <label class="form-check-label small" for="@($"notif-kind-{kind}")">@KindLabel(kind)</label>
+                            </div>
+                            @* Email notifications (12-12-26): this kind, by email as it happens. *@
+                            <input class="form-check-input" type="checkbox" aria-label="@($"Email {KindLabel(kind)} right away")"
+                                   checked="@_emails.Now.Contains(kind)" disabled="@(_muted.Contains(kind) || _accountAddress is null)"
+                                   @onchange="e => SetEmailNowAsync(kind, (bool)e.Value!)" />
                         </div>
                     }
+                    <div class="notif-bell-digest">
+                        <div class="small text-secondary">Your data:</div>
+                        <div class="form-check">
+                            <input class="form-check-input" type="checkbox" id="notif-privacy" checked="@_emails.Privacy" disabled="@(_accountAddress is null)"
+                                   @onchange="e => SetPrivacyAsync((bool)e.Value!)" />
+                            <label class="form-check-label small" for="notif-privacy">Email me when someone asks to see my data, or invites me to theirs</label>
+                        </div>
+                        <label class="small text-secondary" for="notif-looks">When someone opens something of mine:</label>
+                        <select id="notif-looks" class="form-select form-select-sm" value="@_emails.Looks" disabled="@(_accountAddress is null)" @onchange="SetLooksAsync">
+                            <option value="off">Don't email (it's on the access log)</option>
+                            <option value="now">Email me right away</option>
+                            <option value="daily">A summary at 07:00</option>
+                        </select>
+                    </div>
                     @* One alert engine (11-12-26): the same, by email. *@
                     <div class="notif-bell-digest">
                         <label class="small text-secondary" for="notif-digest-every">Email digest at 07:00:</label>
@@ -89,15 +109,28 @@
                             <option value="daily">Every day</option>
                             <option value="weekly">Mondays</option>
                         </select>
-                        <input class="form-control form-control-sm" type="email" placeholder="you@example.com" aria-label="Digest email address"
-                               @bind="_digestTo" @bind:event="oninput" />
+                        @if (_accountAddress is null)
+                        {
+                            <input class="form-control form-control-sm" type="email" placeholder="you@example.com" aria-label="Digest email address"
+                                   @bind="_digestTo" @bind:event="oninput" />
+                        }
                         <div class="notif-bell-digest-actions">
                             <button type="button" class="btn btn-sm btn-outline-secondary" disabled="@_digestBusy" @onclick="SaveDigestAsync">Save</button>
-                            <button type="button" class="btn btn-sm btn-outline-secondary" disabled="@(_digestBusy || string.IsNullOrWhiteSpace(_digestTo))" @onclick="SendDigestNowAsync">Send now</button>
+                            <button type="button" class="btn btn-sm btn-outline-secondary" disabled="@(_digestBusy || (_accountAddress is null && string.IsNullOrWhiteSpace(_digestTo)))" @onclick="SendDigestNowAsync">Send now</button>
                         </div>
                         @if (_digestMessage is not null)
                         {
                             <div class="small text-secondary" role="status">@_digestMessage</div>
+                        }
+                    </div>
+                    <div class="small text-secondary notif-bell-address">
+                        @if (_accountAddress is { } address)
+                        {
+                            <span>Emails go to @address, the address on your account.</span>
+                        }
+                        else
+                        {
+                            <span>Your account has no email address yet: ask the person who runs your account to add one.</span>
                         }
                     </div>
                 </div>
@@ -363,10 +396,24 @@
     private bool _digestBusy;
     private string? _digestMessage;
 
+    // Email notifications (12-12-26): NotificationEmails, sent to the account's address.
+    private GwsBusinessSuite.Application.AdminPortal.NotificationEmailSettings _emails = GwsBusinessSuite.Application.AdminPortal.NotificationEmailSettings.Default;
+    private string? _accountAddress;
+
     private async Task ToggleSettingsAsync()
     {
         _showSettings = !_showSettings;
         if (!_showSettings || string.IsNullOrWhiteSpace(_currentUsername)) return;
+        try
+        {
+            _emails = GwsBusinessSuite.Application.AdminPortal.NotificationEmails.Parse(
+                await NotificationPreferences.GetAsync(_currentUsername, GwsBusinessSuite.Application.AdminPortal.UserPreferenceRules.NotificationEmail));
+            // A layout island: its own scope, not the page's DbContext.
+            await using var scope = ScopeFactory.CreateAsyncScope();
+            _accountAddress = await GwsBusinessSuite.Infrastructure.Services.AccountNotificationService.AccountAddressAsync(
+                scope.ServiceProvider.GetRequiredService<GwsBusinessSuite.Application.Abstractions.IAppDbContext>(), _currentUsername, default);
+        }
+        catch (Exception ex) { Logger.LogWarning(ex, "Couldn't load the email notification settings."); }
         try
         {
             var digest = GwsBusinessSuite.Application.AdminPortal.AlertDigest.Parse(
@@ -378,8 +425,32 @@
 
     private GwsBusinessSuite.Application.AdminPortal.AlertDigestSettings DigestSettings() => new(_digestEvery, _digestTo?.Trim(), _digestSentAt);
 
+    private async Task SaveEmailsAsync(GwsBusinessSuite.Application.AdminPortal.NotificationEmailSettings settings)
+    {
+        _emails = settings;
+        try
+        {
+            await NotificationPreferences.SetAsync(_currentUsername, GwsBusinessSuite.Application.AdminPortal.UserPreferenceRules.NotificationEmail,
+                GwsBusinessSuite.Application.AdminPortal.NotificationEmails.Serialize(settings));
+        }
+        catch (ArgumentException ex) { Logger.LogWarning(ex, "Saving email notification settings failed."); }
+    }
+
+    private Task SetEmailNowAsync(string kind, bool on)
+    {
+        var now = _emails.Now.ToHashSet(StringComparer.Ordinal);
+        if (on) now.Add(kind); else now.Remove(kind);
+        return SaveEmailsAsync(_emails with { Now = now });
+    }
+
+    private Task SetPrivacyAsync(bool on) => SaveEmailsAsync(_emails with { Privacy = on });
+
+    private Task SetLooksAsync(ChangeEventArgs e) =>
+        SaveEmailsAsync(_emails with { Looks = e.Value?.ToString() is { } looks && GwsBusinessSuite.Application.AdminPortal.NotificationLookEmails.All.Contains(looks) ? looks : GwsBusinessSuite.Application.AdminPortal.NotificationLookEmails.Off });
+
     private async Task SaveDigestAsync()
     {
+        if (_accountAddress is not null) _digestTo = _accountAddress;
         var settings = DigestSettings();
         if (settings.Every != GwsBusinessSuite.Application.AdminPortal.AlertDigestFrequencies.Off && !System.Net.Mail.MailAddress.TryCreate(settings.To, out _))
         {
@@ -403,6 +474,7 @@
 
     private async Task SendDigestNowAsync()
     {
+        if (_accountAddress is not null) _digestTo = _accountAddress;
         _digestBusy = true;
         try
         {

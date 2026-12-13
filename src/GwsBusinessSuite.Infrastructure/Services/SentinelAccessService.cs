@@ -7,7 +7,8 @@ using Microsoft.EntityFrameworkCore;
 
 namespace GwsBusinessSuite.Infrastructure.Services;
 
-public sealed class SentinelAccessService(IAppDbContext dbContext, string? systemOwnerUsername = null) : ISentinelAccessService
+public sealed class SentinelAccessService(IAppDbContext dbContext, string? systemOwnerUsername = null,
+    GwsBusinessSuite.Application.AdminPortal.SentinelInviteNotifier? inviteNotifier = null) : ISentinelAccessService
 {
     private static readonly IReadOnlyDictionary<string, int> AccessRanks = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase)
     {
@@ -88,6 +89,7 @@ public sealed class SentinelAccessService(IAppDbContext dbContext, string? syste
         await RequireWorkspaceMemberAsync(targetId, isDatabase, username, accessLevel, performedBy, cancellationToken);
         var permission = await dbContext.SentinelResourcePermissions
             .FirstOrDefaultAsync(item => item.TargetId == targetId && item.IsDatabase == isDatabase && item.Username == username, cancellationToken);
+        var isNewInvite = permission is null || !string.Equals(permission.AccessLevel, accessLevel, StringComparison.OrdinalIgnoreCase);
         if (permission is null)
         {
             permission = new SentinelResourcePermission
@@ -101,6 +103,10 @@ public sealed class SentinelAccessService(IAppDbContext dbContext, string? syste
         permission.UpdatedAt = DateTimeOffset.UtcNow;
         permission.UpdatedBy = performedBy;
         await dbContext.SaveChangesAsync(cancellationToken);
+        // The invitee hears about it (email notifications, 12-12-26).
+        if (isNewInvite && inviteNotifier is not null && await GetOwnerAsync(targetId, isDatabase, cancellationToken) is { } owner
+            && !string.Equals(owner, username, StringComparison.OrdinalIgnoreCase))
+            inviteNotifier.Notify(new(owner, username, targetId, isDatabase, accessLevel));
     }
 
     // Everyone in the department now, each with their own invitation from the owner. People who

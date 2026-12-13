@@ -136,6 +136,8 @@ builder.Services.AddOptions<LiveShowIceOptions>()
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<ILiveShowIceServerProvider, LiveShowIceServerProvider>();
 builder.Services.AddCascadingAuthenticationState();
+// Open pages check the account every minute (12-12-26): a turned-off account is signed out there too.
+builder.Services.AddScoped<Microsoft.AspNetCore.Components.Authorization.AuthenticationStateProvider, GwsBusinessSuite.Web.Services.PortalAuthenticationRevalidator>();
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<ActingUser>();
 builder.Services.AddScoped<ICurrentUserAccessor, CurrentUserAccessor>();
@@ -2239,6 +2241,8 @@ app.MapPost("/auth/login", async (
             SecurityAuditSeverities.Warning, "AppUser", username,
             new Dictionary<string, string?> { ["reason"] = "InvalidCredentials" },
             httpContext.Connection.RemoteIpAddress?.ToString(), username));
+        if (httpContext.RequestServices.GetService<IAccountNotifications>() is { } accountNotices)
+            await accountNotices.SignInFailedAsync(username, httpContext.Connection.RemoteIpAddress?.ToString());
         return Results.LocalRedirect($"/admin/login?error=invalid&returnUrl={Uri.EscapeDataString(safeReturn)}");
     }
 
@@ -2252,6 +2256,28 @@ app.MapPost("/auth/login", async (
     var postLoginReturn = PortalNavigation.ResolvePostLoginPath(
         returnUrl, StandaloneWorkspaceRequest.GetWorkspace(httpContext), user.Role);
     return Results.LocalRedirect(postLoginReturn);
+}).AllowAnonymous().RequireRateLimiting("login");
+
+// The emailed set-your-password link (12-12-26): the owner never chooses or sees a password. Like
+// sign-in, a static page posts here. Setting it signs out every other session (new SecurityStamp).
+app.MapPost("/auth/set-password", async (
+    HttpContext httpContext,
+    IAntiforgery antiforgery,
+    IUserManagementService userManagementService) =>
+{
+    var form = await httpContext.Request.ReadFormAsync();
+    var token = form["token"].ToString().Trim();
+    string Back(string error) => $"/admin/set-password?token={Uri.EscapeDataString(token)}&error={Uri.EscapeDataString(error)}";
+    try { await antiforgery.ValidateRequestAsync(httpContext); }
+    catch (AntiforgeryValidationException) { return Results.LocalRedirect(Back("invalid")); }
+
+    var password = form["password"].ToString();
+    if (!string.Equals(password, form["confirm"].ToString(), StringComparison.Ordinal)) return Results.LocalRedirect(Back("mismatch"));
+    var result = await userManagementService.SetPasswordWithLinkAsync(token, password);
+    if (!result.Succeeded) return Results.LocalRedirect(Back(result.FailureReason ?? "That password can't be used."));
+    GwsBusinessSuite.Web.Services.PortalSessionCookie.Forget();
+    await httpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
+    return Results.LocalRedirect("/admin/login?setup=done");
 }).AllowAnonymous().RequireRateLimiting("login");
 
 // A provisioned Mac presents its device credential alongside the same username and password.
@@ -2297,6 +2323,8 @@ app.MapPost("/auth/device-login", async (
             SecurityAuditSeverities.High, "AppUser", username,
             new Dictionary<string, string?> { ["reason"] = "InvalidCredentials" },
             httpContext.Connection.RemoteIpAddress?.ToString(), username));
+        if (httpContext.RequestServices.GetService<IAccountNotifications>() is { } accountNotices)
+            await accountNotices.SignInFailedAsync(username, httpContext.Connection.RemoteIpAddress?.ToString());
         return Results.Json(new { error = "invalid_credentials" }, statusCode: StatusCodes.Status401Unauthorized);
     }
 
@@ -5391,6 +5419,8 @@ static async Task<IResult?> ValidateAntiforgeryAsync(HttpContext httpContext, IA
 
 static async Task SignInPortalAsync(HttpContext httpContext, UserView user, string amr)
 {
+    var users = httpContext.RequestServices.GetRequiredService<IUserManagementService>();
+    var stamp = await users.GetSecurityStampAsync(user.Id);
     var sessionId = Guid.NewGuid().ToString("N");
     var claims = new List<Claim>
     {
@@ -5400,12 +5430,15 @@ static async Task SignInPortalAsync(HttpContext httpContext, UserView user, stri
         new("amr", amr),
         // One id per sign-in: Sentinel page unlocks belong to it (SentinelPageLock), so an unlock
         // in this browser or Mac app session doesn't open locked pages anywhere else.
-        new(GwsBusinessSuite.Application.Wiki.SentinelPageLock.SessionClaim, sessionId)
+        new(GwsBusinessSuite.Application.Wiki.SentinelPageLock.SessionClaim, sessionId),
+        // Ends with the stamp: the owner turning the account off, or a new password (12-12-26).
+        new(GwsBusinessSuite.Web.Services.PortalSessionCookie.StampClaim, stamp)
     };
     var identity = new ClaimsIdentity(claims, CookieAuthenticationDefaults.AuthenticationScheme);
     await httpContext.SignInAsync(
         CookieAuthenticationDefaults.AuthenticationScheme,
         new ClaimsPrincipal(identity));
+    await GwsBusinessSuite.Web.Services.PortalSignInDevices.NoteAsync(httpContext, user, users);
 }
 
 static string Csv(string? value)

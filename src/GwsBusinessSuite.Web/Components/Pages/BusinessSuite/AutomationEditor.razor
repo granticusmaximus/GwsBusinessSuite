@@ -226,7 +226,7 @@ else
                     </select>
                     @if (NodeCredentialIsSomeoneElses)
                     {
-                        <p class="small text-danger mt-n2 mb-3"><i class="bi bi-shield-lock me-1" aria-hidden="true"></i>This step won't run: a credential works only in its own owner's workflows. Pick one of yours, or ask the workflow's owner to.</p>
+                        <p class="small text-danger mb-3"><i class="bi bi-shield-lock me-1" aria-hidden="true"></i>This step won't run: a credential works only in its own owner's workflows. Pick one of yours, or ask the workflow's owner to.</p>
                     }
                     <div class="form-check mb-2"><input id="nodeDisabled" class="form-check-input" type="checkbox" @bind="_nodeDisabled" /><label for="nodeDisabled" class="form-check-label small">Disabled</label></div>
                     <div class="form-check mb-2"><input id="nodeContinue" class="form-check-input" type="checkbox" @bind="_nodeContinueOnFail" /><label for="nodeContinue" class="form-check-label small">Continue on failure</label></div>

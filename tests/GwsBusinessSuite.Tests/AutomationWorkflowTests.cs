@@ -718,6 +718,9 @@ public sealed class AutomationWorkflowTests
         // actually consumes (execution.OutputJson here) - a legitimate workflow could need an
         // unredacted value from the response, e.g. a refreshed token a later node re-uses.
         await using var db = await CreateDbAsync();
+        // The workflow and the credential are both app-made here, so both belong to this Admin.
+        db.AppUsers.Add(new AppUser { Username = "grant", Role = AppRoles.Admin, IsActive = true });
+        await db.SaveChangesAsync();
         var httpClient = new EchoingHttpClient();
         var registry = new AutomationNodeRegistry(httpClient);
         var workflowService = new AutomationWorkflowService(db, registry, TimeProvider.System);
@@ -745,6 +748,46 @@ public sealed class AutomationWorkflowTests
         storedEvidence.Should().Contain("[redacted]");
         execution.OutputJson.Should().Contain("super-secret-token",
             "downstream nodes must still see the real response value - only stored evidence is redacted");
+    }
+
+    // Grant (12-12-26): a credential is its owner's alone, so a step in someone else's workflow
+    // that names it doesn't run, and nobody else lists it.
+    [Fact]
+    public async Task ACredential_ShouldOnlyRunInItsOwnersWorkflows_AndBeListedOnlyForThem()
+    {
+        await using var db = await CreateDbAsync();
+        db.AppUsers.AddRange(
+            new AppUser { Username = "grant", Role = AppRoles.Admin, IsActive = true },
+            new AppUser { Username = "sam", Role = AppRoles.Admin, IsActive = true });
+        await db.SaveChangesAsync();
+        var registry = new AutomationNodeRegistry(new EchoingHttpClient());
+        var workflowService = new AutomationWorkflowService(db, registry, TimeProvider.System);
+        var credentials = new AutomationCredentialService(db, new FakeSecretProtector(), TimeProvider.System);
+        var executionService = new AutomationExecutionService(db, workflowService, registry, credentials, TimeProvider.System);
+        var samsSecret = await credentials.SaveAsync(null, "Sam's API", "generic", "{\"headers\":{\"Authorization\":\"Bearer sams-token\"}}", owner: "sam");
+
+        (await credentials.ListOwnedAsync("sam")).Select(item => item.Id).Should().Equal(samsSecret);
+        (await credentials.ListOwnedAsync("grant")).Should().BeEmpty("an Admin doesn't see another person's credentials");
+        await credentials.Invoking(c => c.SaveAsync(samsSecret, "Taken", "generic", "{}", owner: "grant")).Should().ThrowAsync<UnauthorizedAccessException>();
+
+        var workflow = await workflowService.CreateAsync("Grant's flow");
+        db.AutomationWorkflows.Single(item => item.Id == workflow.Id).CreatedBy = "grant";
+        await db.SaveChangesAsync();
+        var trigger = workflow.Nodes.Single();
+        var httpNode = await workflowService.SaveNodeAsync(workflow.Id, new AutomationNodeEditor
+        {
+            Name = "Call", TypeKey = "core.httpRequest", PositionX = 350, PositionY = 180,
+            ParametersJson = "{\"method\":\"GET\",\"url\":\"https://example.com/echo\"}",
+            CredentialId = samsSecret
+        });
+        await workflowService.AddConnectionAsync(workflow.Id, trigger.Id, "main", httpNode.Id);
+        await workflowService.PublishAsync(workflow.Id, "v1");
+
+        var execution = await executionService.ExecuteAsync(workflow.Id, "{}");
+
+        execution.Status.Should().Be(AutomationExecutionStatuses.Failed);
+        execution.OutputJson.Should().NotContain("sams-token");
+        execution.Nodes.Single(node => node.NodeTypeKey == "core.httpRequest").ErrorMessage.Should().Contain("belongs to someone else");
     }
 
     [Fact]

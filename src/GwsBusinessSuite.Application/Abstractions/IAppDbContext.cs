@@ -224,6 +224,7 @@ public interface IAppDbContext : IAsyncDisposable
     DbSet<AutomationConnection> AutomationConnections { get; }
     DbSet<AutomationWorkflowVersion> AutomationWorkflowVersions { get; }
     DbSet<AutomationCredential> AutomationCredentials { get; }
+    DbSet<AppUserDevice> AppUserDevices { get; }
     DbSet<AutomationExecution> AutomationExecutions { get; }
     DbSet<AutomationNodeExecution> AutomationNodeExecutions { get; }
     DbSet<AutomationFailureAcknowledgement> AutomationFailureAcknowledgements { get; }

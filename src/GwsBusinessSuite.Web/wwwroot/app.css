@@ -8117,3 +8117,7 @@ html[style*="--sentinel-sidebar-width"] .sentinel-layout.has-context-sidebar.is-
 .notif-bell-digest { display: grid; gap: .35rem; margin-top: .5rem; padding-top: .5rem; border-top: 1px solid var(--gws-panel-border); }
 .notif-bell-digest-actions { display: flex; gap: .4rem; flex-wrap: wrap; }
 .notif-bell-digest-actions .btn { white-space: nowrap; }
+/* Email notifications (12-12-26): each kind's "email right away" box sits at the row's end. */
+.notif-bell-kinds-head, .notif-bell-kind { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
+.notif-bell-kind > .form-check-input { flex: none; margin: 0 .35rem 0 0; }
+.notif-bell-address { margin-top: .5rem; padding-top: .5rem; border-top: 1px solid var(--gws-panel-border); }

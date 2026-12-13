@@ -457,6 +457,10 @@ public static class DependencyInjection
         services.AddScoped<GwsBusinessSuite.Application.Mobile.IMobilePushRegistrationService, MobilePushRegistrationService>();
         services.AddScoped<GwsBusinessSuite.Application.Mobile.IMobileApprovalService, MobileApprovalService>();
         services.AddScoped<GwsBusinessSuite.Application.Mobile.IPushNotificationSender, NoOpPushNotificationSender>();
+        // Accounts are the app owner's to run (12-12-26): Sentinel:SystemOwner, else the longest-standing Admin.
+        services.AddSingleton(new AppOwnerSetting(configuration["Sentinel:SystemOwner"]));
+        services.AddSingleton<AccountNotificationService>();
+        services.AddSingleton<IAccountNotifications>(sp => sp.GetRequiredService<AccountNotificationService>());
         services.AddScoped<IUserManagementService, UserManagementService>();
         services.AddScoped<ISecurityAuditService, SecurityAuditService>();
         services.AddScoped<IPrivacyOperationsService, PrivacyOperationsService>();
@@ -1699,12 +1703,17 @@ public static class DependencyInjection
             services.AddHostedService<SemanticIndexBackgroundService>();
         services.AddScoped<ISentinelCollaborationService, SentinelCollaborationService>();
         // Sentinel:SystemOwner owns what the app or a sync made (private Sentinel, 12-11-26).
-        services.AddScoped<ISentinelAccessService>(sp => new SentinelAccessService(sp.GetRequiredService<IAppDbContext>(), configuration["Sentinel:SystemOwner"]));
+        services.AddScoped<ISentinelAccessService>(sp => new SentinelAccessService(sp.GetRequiredService<IAppDbContext>(), configuration["Sentinel:SystemOwner"],
+            sp.GetService<GwsBusinessSuite.Application.AdminPortal.SentinelInviteNotifier>()));
         services.AddSingleton<SentinelAccessRequestNotifier>();
+        // Email notifications (12-12-26): invites and looks, heard by NotificationEmailService.
+        services.AddSingleton<GwsBusinessSuite.Application.AdminPortal.SentinelInviteNotifier>();
+        services.AddSingleton<GwsBusinessSuite.Application.AdminPortal.SentinelLookNotifier>();
         // The "who looked" log (12-12-26): one singleton, a context per call.
         services.AddSingleton<ISentinelAccessLog>(sp => new SentinelAccessLogService(
             sp.GetRequiredService<IDbContextFactory<ApplicationDbContext>>(), sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<SentinelAccessLogService>>(),
-            configuration["Sentinel:SystemOwner"], sp.GetService<TimeProvider>()));
+            configuration["Sentinel:SystemOwner"], sp.GetService<TimeProvider>(),
+            sp.GetService<GwsBusinessSuite.Application.AdminPortal.SentinelLookNotifier>()));
         services.AddScoped<ISentinelAccessRequestService>(sp => new SentinelAccessRequestService(
             sp.GetRequiredService<IDbContextFactory<ApplicationDbContext>>(), sp.GetService<SentinelAccessRequestNotifier>(), configuration["Sentinel:SystemOwner"], sp.GetService<TimeProvider>()));
         services.AddScoped<ISentinelWorkspaceManager>(sp => new SentinelWorkspaceManager(sp.GetRequiredService<IAppDbContext>(), configuration["Sentinel:SystemOwner"], sp.GetService<TimeProvider>()));
@@ -1852,6 +1861,9 @@ public static class DependencyInjection
         });
         services.AddSingleton<WebPushService>();
         services.AddSingleton<IWebPushSender>(sp => sp.GetRequiredService<WebPushService>());
+        // Email notifications (12-12-26): "email right away" kinds, privacy emails, others' looks.
+        services.AddSingleton<NotificationEmailService>();
+        services.AddHostedService(sp => sp.GetRequiredService<NotificationEmailService>());
         services.AddHostedService<WebPushDispatcher>();
     }
 

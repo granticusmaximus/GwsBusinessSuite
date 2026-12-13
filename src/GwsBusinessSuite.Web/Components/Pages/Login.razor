@@ -36,6 +36,10 @@
         {
             <div class="alert alert-danger" role="alert">@ErrorMessage</div>
         }
+        else if (string.Equals(Setup, "done", StringComparison.Ordinal))
+        {
+            <div class="alert alert-success" role="status">Your password is set. Sign in with it.</div>
+        }
 
         <form method="post" action="auth/login">
             <AntiforgeryToken />
@@ -68,6 +72,9 @@
 @code {
     [SupplyParameterFromQuery(Name = "error")]
     public string? Error { get; set; }
+
+    [SupplyParameterFromQuery(Name = "setup")]
+    public string? Setup { get; set; }
 
     [SupplyParameterFromQuery(Name = "minutes")]
     public int? LockoutMinutes { get; set; }
@@ -115,7 +122,7 @@
         else if (string.Equals(Error, "locked", StringComparison.OrdinalIgnoreCase))
         {
             var minutesText = LockoutMinutes is > 0 ? $"{LockoutMinutes} minute(s)" : "a few minutes";
-            ErrorMessage = $"Too many failed attempts on this account. Try again in {minutesText}, or contact an administrator to unlock it.";
+            ErrorMessage = $"Too many failed attempts on this account. Try again in {minutesText}, or ask the person who runs your account to unlock it.";
         }
         else if (string.Equals(Error, "device", StringComparison.OrdinalIgnoreCase))
         {

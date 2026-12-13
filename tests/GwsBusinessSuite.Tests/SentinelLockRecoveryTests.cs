@@ -116,6 +116,14 @@ public sealed class SentinelLockRecoveryTests
         public Task<MfaEnrollment?> PrepareMfaEnrollmentAsync(Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<MfaEnrollmentResult> CompleteMfaEnrollmentAsync(Guid userId, string code, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<UserManagementResult> UnlockUserAsync(Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<bool> CanManageAccountsAsync(string username, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<string?> GetAccountOwnerAsync(CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<UserManagementResult> SetEmailAsync(Guid userId, string email, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<AccountLinkResult> SendPasswordLinkAsync(Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<PasswordLinkResult> SetPasswordWithLinkAsync(string token, string newPassword, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<bool> IsSessionValidAsync(Guid userId, string? stamp, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<string> GetSecurityStampAsync(Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<bool> RecordSignInDeviceAsync(Guid userId, string deviceHash, string label, CancellationToken cancellationToken = default) => throw new NotSupportedException();
     }
 
     private sealed class ManualTime(DateTimeOffset start) : TimeProvider

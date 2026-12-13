@@ -6,6 +6,17 @@ public interface IUserManagementService
 
     Task<UserManagementResult> CreateUserAsync(CreateUserInput input, CancellationToken cancellationToken = default);
 
+    // Accounts are the app owner's to run (12-12-26): AppOwner. Everything that changes an account
+    // refuses anyone else.
+    Task<bool> CanManageAccountsAsync(string username, CancellationToken cancellationToken = default);
+    Task<string?> GetAccountOwnerAsync(CancellationToken cancellationToken = default);
+    Task<UserManagementResult> SetEmailAsync(Guid userId, string email, CancellationToken cancellationToken = default);
+    Task<AccountLinkResult> SendPasswordLinkAsync(Guid userId, CancellationToken cancellationToken = default);
+    Task<PasswordLinkResult> SetPasswordWithLinkAsync(string token, string newPassword, CancellationToken cancellationToken = default);
+    Task<bool> IsSessionValidAsync(Guid userId, string? stamp, CancellationToken cancellationToken = default);
+    Task<string> GetSecurityStampAsync(Guid userId, CancellationToken cancellationToken = default);
+    Task<bool> RecordSignInDeviceAsync(Guid userId, string deviceHash, string label, CancellationToken cancellationToken = default);
+
     Task<UserManagementResult> ChangeRoleAsync(Guid userId, string newRole, CancellationToken cancellationToken = default);
 
     Task<UserManagementResult> ResetPasswordAsync(Guid userId, string newPassword, CancellationToken cancellationToken = default);

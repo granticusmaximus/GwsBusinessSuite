@@ -22,7 +22,9 @@ public sealed class UserManagementService(
     ICurrentUserAccessor? currentUserAccessor = null,
     ISecretProtector? secretProtector = null,
     TimeProvider? timeProvider = null,
-    ISecurityAuditService? securityAuditService = null) : IUserManagementService
+    ISecurityAuditService? securityAuditService = null,
+    IAccountNotifications? accountNotifications = null,
+    AppOwnerSetting? ownerSetting = null) : IUserManagementService
 {
     private readonly ICurrentUserAccessor _currentUserAccessor = currentUserAccessor ?? FixedCurrentUserAccessor.Unknown;
     private readonly TimeProvider _timeProvider = timeProvider ?? TimeProvider.System;
@@ -55,7 +57,17 @@ public sealed class UserManagementService(
             return UserManagementResult.Failure("Invalid role selected.");
         }
 
-        if (PasswordPolicy.IsWeak(input.Password, input.Username, out var weakReason))
+        var email = (input.Email ?? string.Empty).Trim();
+        if (email.Length == 0 && input.Password.Length == 0)
+        {
+            return UserManagementResult.Failure("Email is required: the link to set a password goes there.");
+        }
+        if (email.Length > 0 && (email.Length > 320 || !new EmailAddressAttribute().IsValid(email)))
+        {
+            return UserManagementResult.Failure("Enter a valid email address.");
+        }
+
+        if (input.Password.Length > 0 && PasswordPolicy.IsWeak(input.Password, input.Username, out var weakReason))
         {
             return UserManagementResult.Failure($"Password {weakReason}.");
         }
@@ -64,6 +76,7 @@ public sealed class UserManagementService(
         {
             await using var db = await dbContextFactory.CreateDbContextAsync(cancellationToken);
             var performedBy = await _currentUserAccessor.GetCurrentUsernameAsync(cancellationToken);
+            if (await AccountOwnerRefusalAsync(db, performedBy, cancellationToken) is { } refusal) return UserManagementResult.Failure(refusal);
 
             var username = input.Username.Trim();
             if (await db.AppUsers.AnyAsync(u => u.Username == username, cancellationToken))
@@ -75,9 +88,14 @@ public sealed class UserManagementService(
             {
                 Username = username,
                 Role = input.Role,
+                Email = email,
+                SecurityStamp = PasswordLinks.NewSecurityStamp(),
                 CreatedBy = performedBy
             };
-            user.PasswordHash = passwordHasher.HashPassword(user, input.Password);
+            // No password given (the users page): an unguessable one nobody knows, until the
+            // person sets theirs with the emailed link.
+            if (input.Password.Length > 0) user.PasswordSetAt = _timeProvider.GetUtcNow();
+            user.PasswordHash = passwordHasher.HashPassword(user, input.Password.Length > 0 ? input.Password : PasswordLinks.NewToken() + "Aa!");
             db.AppUsers.Add(user);
             await db.SaveChangesAsync(cancellationToken);
 
@@ -86,7 +104,7 @@ public sealed class UserManagementService(
                 SecurityAuditSeverities.High, "AppUser", user.Id.ToString(),
                 new Dictionary<string, string?> { ["role"] = user.Role, ["username"] = user.Username }), cancellationToken);
 
-            return UserManagementResult.Success();
+            return UserManagementResult.Success(user.Id);
         }
         catch (Exception ex)
         {
@@ -106,6 +124,7 @@ public sealed class UserManagementService(
         {
             await using var db = await dbContextFactory.CreateDbContextAsync(cancellationToken);
             var performedBy = await _currentUserAccessor.GetCurrentUsernameAsync(cancellationToken);
+            if (await AccountOwnerRefusalAsync(db, performedBy, cancellationToken) is { } refusal) return UserManagementResult.Failure(refusal);
             var user = await db.AppUsers.FindAsync([userId], cancellationToken);
             if (user is null)
             {
@@ -144,6 +163,7 @@ public sealed class UserManagementService(
         {
             await using var db = await dbContextFactory.CreateDbContextAsync(cancellationToken);
             var performedBy = await _currentUserAccessor.GetCurrentUsernameAsync(cancellationToken);
+            if (await AccountOwnerRefusalAsync(db, performedBy, cancellationToken) is { } refusal) return UserManagementResult.Failure(refusal);
             var user = await db.AppUsers.FindAsync([userId], cancellationToken);
             if (user is null)
             {
@@ -156,6 +176,8 @@ public sealed class UserManagementService(
             }
 
             user.PasswordHash = passwordHasher.HashPassword(user, newPassword);
+            user.PasswordSetAt = _timeProvider.GetUtcNow();
+            user.SecurityStamp = PasswordLinks.NewSecurityStamp();
             // An admin actively resetting the password is a deliberate account-recovery
             // action - waiting out a stale lockout timer on top of that would just be
             // confusing, so clear it here rather than requiring a separate Unlock click.
@@ -212,6 +234,8 @@ public sealed class UserManagementService(
             }
 
             await db.SaveChangesAsync(cancellationToken);
+            if (justLockedOut && accountNotifications is not null && user.LockoutEndAt is { } until)
+                await accountNotifications.LockedOutAsync(user.Username, until, cancellationToken);
             return new LoginAttemptResult(false, null, justLockedOut, justLockedOut ? LoginLockoutPolicy.LockoutDuration : null);
         }
 
@@ -339,6 +363,7 @@ public sealed class UserManagementService(
         {
             await using var db = await dbContextFactory.CreateDbContextAsync(cancellationToken);
             var performedBy = await _currentUserAccessor.GetCurrentUsernameAsync(cancellationToken);
+            if (await AccountOwnerRefusalAsync(db, performedBy, cancellationToken) is { } refusal) return UserManagementResult.Failure(refusal);
             var user = await db.AppUsers.FindAsync([userId], cancellationToken);
             if (user is null)
             {
@@ -371,10 +396,15 @@ public sealed class UserManagementService(
         {
             await using var db = await dbContextFactory.CreateDbContextAsync(cancellationToken);
             var performedBy = await _currentUserAccessor.GetCurrentUsernameAsync(cancellationToken);
+            if (await AccountOwnerRefusalAsync(db, performedBy, cancellationToken) is { } refusal) return UserManagementResult.Failure(refusal);
             var user = await db.AppUsers.FindAsync([userId], cancellationToken);
             if (user is null)
             {
                 return UserManagementResult.Failure("User not found.");
+            }
+            if (string.Equals(user.Username, performedBy, StringComparison.OrdinalIgnoreCase) && user.IsActive)
+            {
+                return UserManagementResult.Failure("You can't turn off your own account.");
             }
 
             if (user.IsActive && user.Role == AppRoles.Admin && await IsLastActiveAdminAsync(db, cancellationToken))
@@ -383,6 +413,9 @@ public sealed class UserManagementService(
             }
 
             user.IsActive = !user.IsActive;
+            // Every session signed in before this ends, on or off (PortalSessionCookie).
+            user.SecurityStamp = PasswordLinks.NewSecurityStamp();
+            if (!user.IsActive) { user.PasswordSetupTokenHash = null; user.PasswordSetupExpiresAt = null; }
             user.UpdatedAt = DateTimeOffset.UtcNow;
             user.UpdatedBy = performedBy;
             await db.SaveChangesAsync(cancellationToken);
@@ -393,6 +426,7 @@ public sealed class UserManagementService(
                 SecurityAuditOutcomes.Succeeded, SecurityAuditSeverities.High,
                 "AppUser", user.Id.ToString(),
                 new Dictionary<string, string?> { ["username"] = user.Username }), cancellationToken);
+            if (accountNotifications is not null) await accountNotifications.AccessChangedAsync(ToView(user), user.IsActive, cancellationToken);
 
             return UserManagementResult.Success();
         }
@@ -401,6 +435,149 @@ public sealed class UserManagementService(
             logger.LogError(ex, "Failed to toggle active state for user {Id}.", userId);
             return UserManagementResult.Failure($"Unable to update user. {ex.Message}");
         }
+    }
+
+    // Grant (12-12-26): only the app's owner creates accounts, changes roles, sends password links
+    // and turns access off or on. Null when allowed, else why not.
+    private async Task<string?> AccountOwnerRefusalAsync(ApplicationDbContext db, string? performedBy, CancellationToken cancellationToken)
+    {
+        if (await AppOwner.MayManageAccountsAsync(db, ownerSetting?.ConfiguredUsername, performedBy, cancellationToken)) return null;
+        var owner = await AppOwner.ResolveAsync(db, ownerSetting?.ConfiguredUsername, cancellationToken);
+        return $"Only {owner} can manage accounts.";
+    }
+
+    public async Task<bool> CanManageAccountsAsync(string username, CancellationToken cancellationToken = default)
+    {
+        await using var db = await dbContextFactory.CreateDbContextAsync(cancellationToken);
+        return await AppOwner.MayManageAccountsAsync(db, ownerSetting?.ConfiguredUsername, username, cancellationToken);
+    }
+
+    public async Task<string?> GetAccountOwnerAsync(CancellationToken cancellationToken = default)
+    {
+        await using var db = await dbContextFactory.CreateDbContextAsync(cancellationToken);
+        return await AppOwner.ResolveAsync(db, ownerSetting?.ConfiguredUsername, cancellationToken);
+    }
+
+    public async Task<UserManagementResult> SetEmailAsync(Guid userId, string email, CancellationToken cancellationToken = default)
+    {
+        var trimmed = (email ?? string.Empty).Trim();
+        if (!new EmailAddressAttribute().IsValid(trimmed) || trimmed.Length == 0 || trimmed.Length > 320)
+            return UserManagementResult.Failure("Enter a valid email address.");
+        await using var db = await dbContextFactory.CreateDbContextAsync(cancellationToken);
+        var performedBy = await _currentUserAccessor.GetCurrentUsernameAsync(cancellationToken);
+        if (await AccountOwnerRefusalAsync(db, performedBy, cancellationToken) is { } refusal) return UserManagementResult.Failure(refusal);
+        var user = await db.AppUsers.FindAsync([userId], cancellationToken);
+        if (user is null) return UserManagementResult.Failure("User not found.");
+        user.Email = trimmed;
+        user.UpdatedAt = _timeProvider.GetUtcNow();
+        user.UpdatedBy = performedBy;
+        await db.SaveChangesAsync(cancellationToken);
+        await RecordAuditBestEffortAsync(new SecurityAuditInput(
+            SecurityAuditCategories.AccountAdministration, "UserEmailChanged", SecurityAuditOutcomes.Succeeded,
+            SecurityAuditSeverities.Warning, "AppUser", user.Id.ToString(),
+            new Dictionary<string, string?> { ["username"] = user.Username }), cancellationToken);
+        return UserManagementResult.Success(user.Id);
+    }
+
+    // A fresh one-time link (any older one stops working), emailed to the account's address. The
+    // link comes back only when it couldn't be emailed, for the owner to pass on.
+    public async Task<AccountLinkResult> SendPasswordLinkAsync(Guid userId, CancellationToken cancellationToken = default)
+    {
+        await using var db = await dbContextFactory.CreateDbContextAsync(cancellationToken);
+        var performedBy = await _currentUserAccessor.GetCurrentUsernameAsync(cancellationToken);
+        if (await AccountOwnerRefusalAsync(db, performedBy, cancellationToken) is { } refusal) return new AccountLinkResult(false, refusal);
+        var user = await db.AppUsers.FindAsync([userId], cancellationToken);
+        if (user is null) return new AccountLinkResult(false, "User not found.");
+        if (!user.IsActive) return new AccountLinkResult(false, "Turn the account back on first.");
+
+        var token = PasswordLinks.NewToken();
+        var now = _timeProvider.GetUtcNow();
+        user.PasswordSetupTokenHash = PasswordLinks.Hash(token);
+        user.PasswordSetupExpiresAt = now.Add(PasswordLinks.Lifetime);
+        user.UpdatedAt = now;
+        user.UpdatedBy = performedBy;
+        await db.SaveChangesAsync(cancellationToken);
+
+        var link = PasswordLinks.Url(accountNotifications?.AdminBaseUrl ?? string.Empty, token);
+        var emailed = accountNotifications is not null && user.Email.Length > 0
+            && await accountNotifications.SendPasswordLinkAsync(ToView(user), link, isNewAccount: user.PasswordSetAt is null, cancellationToken);
+        await RecordAuditBestEffortAsync(new SecurityAuditInput(
+            SecurityAuditCategories.AccountAdministration, "PasswordLinkSent", SecurityAuditOutcomes.Succeeded,
+            SecurityAuditSeverities.High, "AppUser", user.Id.ToString(),
+            new Dictionary<string, string?> { ["username"] = user.Username, ["emailed"] = emailed ? "yes" : "no" }), cancellationToken);
+        return new AccountLinkResult(true, null, emailed, emailed ? null : link);
+    }
+
+    public async Task<PasswordLinkResult> SetPasswordWithLinkAsync(string token, string newPassword, CancellationToken cancellationToken = default)
+    {
+        const string expired = "This link has expired or was already used. Ask the person who set up your account for a new one.";
+        if (string.IsNullOrWhiteSpace(token)) return new PasswordLinkResult(false, expired);
+        await using var db = await dbContextFactory.CreateDbContextAsync(cancellationToken);
+        var hash = PasswordLinks.Hash(token);
+        var user = await db.AppUsers.FirstOrDefaultAsync(u => u.PasswordSetupTokenHash == hash, cancellationToken);
+        var now = _timeProvider.GetUtcNow();
+        if (user is null || !user.IsActive || user.PasswordSetupExpiresAt is not { } expiresAt || expiresAt < now)
+            return new PasswordLinkResult(false, expired);
+        if (PasswordPolicy.IsWeak(newPassword, user.Username, out var weakReason))
+            return new PasswordLinkResult(false, $"Password {weakReason}.");
+
+        var firstTime = user.PasswordSetAt is null;
+        user.PasswordHash = passwordHasher.HashPassword(user, newPassword);
+        user.PasswordSetupTokenHash = null;
+        user.PasswordSetupExpiresAt = null;
+        user.PasswordSetAt = now;
+        user.SecurityStamp = PasswordLinks.NewSecurityStamp();
+        user.FailedLoginAttempts = 0;
+        user.LockoutEndAt = null;
+        user.UpdatedAt = now;
+        user.UpdatedBy = user.Username;
+        await db.SaveChangesAsync(cancellationToken);
+
+        await RecordAuditBestEffortAsync(new SecurityAuditInput(
+            SecurityAuditCategories.AccountAdministration, "PasswordSetWithLink", SecurityAuditOutcomes.Succeeded,
+            SecurityAuditSeverities.High, "AppUser", user.Id.ToString(),
+            new Dictionary<string, string?> { ["username"] = user.Username }, ActorUsername: user.Username), cancellationToken);
+        var view = ToView(user);
+        if (accountNotifications is not null) await accountNotifications.PasswordSetAsync(view, firstTime, cancellationToken);
+        return new PasswordLinkResult(true, null, view, firstTime);
+    }
+
+    // A session is good while its account is active and was signed in with the current stamp.
+    // Sessions from before stamps existed carry none: they stay good until the stamp first changes.
+    public async Task<bool> IsSessionValidAsync(Guid userId, string? stamp, CancellationToken cancellationToken = default)
+    {
+        await using var db = await dbContextFactory.CreateDbContextAsync(cancellationToken);
+        var user = await db.AppUsers.AsNoTracking().Where(u => u.Id == userId).Select(u => new { u.IsActive, u.SecurityStamp }).FirstOrDefaultAsync(cancellationToken);
+        if (user is null || !user.IsActive) return false;
+        return string.IsNullOrEmpty(stamp) ? user.SecurityStamp.Length == 0 : string.Equals(stamp, user.SecurityStamp, StringComparison.Ordinal);
+    }
+
+    public async Task<string> GetSecurityStampAsync(Guid userId, CancellationToken cancellationToken = default)
+    {
+        await using var db = await dbContextFactory.CreateDbContextAsync(cancellationToken);
+        return await db.AppUsers.AsNoTracking().Where(u => u.Id == userId).Select(u => u.SecurityStamp).FirstOrDefaultAsync(cancellationToken) ?? string.Empty;
+    }
+
+    // A sign-in from a browser or app this person hasn't used before (by its device cookie's hash).
+    // True when it's new and they had signed in from somewhere else before, so it's worth an email.
+    public async Task<bool> RecordSignInDeviceAsync(Guid userId, string deviceHash, string label, CancellationToken cancellationToken = default)
+    {
+        await using var db = await dbContextFactory.CreateDbContextAsync(cancellationToken);
+        var now = _timeProvider.GetUtcNow();
+        var devices = await db.AppUserDevices.Where(d => d.AppUserId == userId).ToListAsync(cancellationToken);
+        if (devices.FirstOrDefault(d => d.DeviceHash == deviceHash) is { } known)
+        {
+            known.LastSeenAt = now;
+            await db.SaveChangesAsync(cancellationToken);
+            return false;
+        }
+        db.AppUserDevices.Add(new AppUserDevice
+        {
+            AppUserId = userId, DeviceHash = deviceHash, Label = label.Length > 120 ? label[..120] : label,
+            FirstSeenAt = now, LastSeenAt = now, CreatedAt = now, CreatedBy = "sign-in"
+        });
+        await db.SaveChangesAsync(cancellationToken);
+        return devices.Count > 0;
     }
 
     // A DB write that already committed must never be reported to the caller as "failed" just
@@ -452,7 +629,10 @@ public sealed class UserManagementService(
         IsActive = user.IsActive,
         CreatedAt = user.CreatedAt,
         LockoutEndAt = user.LockoutEndAt,
-        MfaEnabled = user.MfaEnabled
+        MfaEnabled = user.MfaEnabled,
+        Email = user.Email,
+        PasswordSetAt = user.PasswordSetAt,
+        PasswordLinkExpiresAt = user.PasswordSetupExpiresAt
     };
 
     private static long? FindAcceptedTotpStep(string base32Secret, string? submittedCode, DateTimeOffset now)

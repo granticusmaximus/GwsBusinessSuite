@@ -15,7 +15,8 @@ namespace GwsBusinessSuite.Infrastructure.Services;
 // - Recording never stops someone seeing what they're allowed to see: a failure is logged instead.
 public sealed class SentinelAccessLogService(
     IDbContextFactory<ApplicationDbContext> dbFactory, ILogger<SentinelAccessLogService> logger,
-    string? systemOwnerUsername = null, TimeProvider? timeProvider = null) : ISentinelAccessLog
+    string? systemOwnerUsername = null, TimeProvider? timeProvider = null,
+    GwsBusinessSuite.Application.AdminPortal.SentinelLookNotifier? lookNotifier = null) : ISentinelAccessLog
 {
     public static readonly TimeSpan Repeat = TimeSpan.FromMinutes(10);
     public static readonly TimeSpan Kept = TimeSpan.FromDays(365);
@@ -41,6 +42,7 @@ public sealed class SentinelAccessLogService(
             var access = new SentinelAccessService(db, systemOwnerUsername);
             var titles = await TitlesAsync(db, fresh, cancellationToken);
             var added = 0;
+            var looks = new List<GwsBusinessSuite.Application.AdminPortal.SentinelLook>();
             foreach (var target in fresh)
             {
                 _recent[(person.ToLowerInvariant(), target.TargetId, action)] = now;
@@ -53,9 +55,12 @@ public sealed class SentinelAccessLogService(
                     Title = title.Length > SentinelAccessLogEntry.MaxTitleLength ? title[..SentinelAccessLogEntry.MaxTitleLength] : title,
                     Action = action, CreatedAt = now, CreatedBy = person
                 });
+                looks.Add(new(owner, person, target.TargetId, target.IsDatabase, title, action, now));
                 added++;
             }
             if (added > 0) await db.SaveChangesAsync(cancellationToken);
+            // The owner may want an email as it happens (NotificationEmails.Looks).
+            foreach (var look in looks) lookNotifier?.Notify(look);
             await PruneAsync(db, now, cancellationToken);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)

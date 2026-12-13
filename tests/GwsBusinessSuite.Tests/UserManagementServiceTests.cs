@@ -218,13 +218,14 @@ public sealed class UserManagementServiceTests
     {
         using var connection = await OpenConnectionAsync();
         var service = CreateService(connection);
-        await service.CreateUserAsync(new CreateUserInput { Username = "admin1", Password = "correct-horse", Role = AppRoles.Admin });
+        // The signed-in owner (grantwatson) is the only Admin: turning themself off is refused.
+        await service.CreateUserAsync(new CreateUserInput { Username = "grantwatson", Password = "correct-horse", Role = AppRoles.Admin });
         var adminId = (await service.ListUsersAsync()).Single().Id;
 
         var result = await service.ToggleActiveAsync(adminId);
 
         result.Succeeded.Should().BeFalse();
-        result.FailureReason.Should().Contain("last Admin");
+        result.FailureReason.Should().Contain("your own account");
         (await service.ListUsersAsync()).Single().IsActive.Should().BeTrue();
     }
 
@@ -233,7 +234,7 @@ public sealed class UserManagementServiceTests
     {
         using var connection = await OpenConnectionAsync();
         var service = CreateService(connection);
-        await service.CreateUserAsync(new CreateUserInput { Username = "admin1", Password = "correct-horse", Role = AppRoles.Admin });
+        await service.CreateUserAsync(new CreateUserInput { Username = "grantwatson", Password = "correct-horse", Role = AppRoles.Admin });
         var adminId = (await service.ListUsersAsync()).Single().Id;
 
         var result = await service.ChangeRoleAsync(adminId, AppRoles.Author);
@@ -248,9 +249,9 @@ public sealed class UserManagementServiceTests
     {
         using var connection = await OpenConnectionAsync();
         var service = CreateService(connection);
-        await service.CreateUserAsync(new CreateUserInput { Username = "admin1", Password = "correct-horse", Role = AppRoles.Admin });
+        await service.CreateUserAsync(new CreateUserInput { Username = "grantwatson", Password = "correct-horse", Role = AppRoles.Admin });
         await service.CreateUserAsync(new CreateUserInput { Username = "admin2", Password = "correct-horse", Role = AppRoles.Admin });
-        var firstAdminId = (await service.ListUsersAsync()).First(u => u.Username == "admin1").Id;
+        var firstAdminId = (await service.ListUsersAsync()).First(u => u.Username == "admin2").Id;
 
         var result = await service.ToggleActiveAsync(firstAdminId);
 

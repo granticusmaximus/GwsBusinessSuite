@@ -29,7 +29,8 @@ public sealed class WebPushDispatcher(
     GwsBusinessSuite.Application.Intelligence.IntelAlertNotifier intel,
     GwsBusinessSuite.Application.ThreatIntel.ThreatAlertNotifier threats,
     TimeProvider timeProvider,
-    ILogger<WebPushDispatcher> logger) : IHostedService
+    ILogger<WebPushDispatcher> logger,
+    NotificationEmailService? emails = null) : IHostedService
 {
     // What's been pushed (kind:id -> when), so an event that brings older items again (boards,
     // SentinelGPT jobs) doesn't push them twice.
@@ -76,9 +77,9 @@ public sealed class WebPushDispatcher(
     public static PushNotice Notice(InboxItem item) =>
         new($"{NotificationInboxItems.KindLabel(item.Kind)}: {item.Title}", item.Message, item.NavigateTo, $"{item.Kind}:{item.Id}");
 
-    private void OnDocker(DockerHealthAlertView alert) => Send(async ct => await sender.AdminsWithDevicesAsync(ct), NotificationInboxItems.From(alert));
+    private void OnDocker(DockerHealthAlertView alert) => SendToAdmins(NotificationInboxItems.From(alert));
 
-    private void OnSocial(SocialPostAlertView alert) => Send(async ct => await sender.AdminsWithDevicesAsync(ct), NotificationInboxItems.From(alert));
+    private void OnSocial(SocialPostAlertView alert) => SendToAdmins(NotificationInboxItems.From(alert));
 
     private void OnChat(ChatMessageNotice notice) => Send(
         _ => Task.FromResult<IReadOnlyCollection<string>>(notice.RecipientUsernames
@@ -97,7 +98,7 @@ public sealed class WebPushDispatcher(
 
     // My exposure is business-wide, like container alerts: every admin with a device.
     private void OnThreatFinding(GwsBusinessSuite.Application.ThreatIntel.ThreatFindingView finding) =>
-        Send(async ct => await sender.AdminsWithDevicesAsync(ct), NotificationInboxItems.From(finding));
+        SendToAdmins(NotificationInboxItems.From(finding));
 
     private void OnCaseHit(string owner, GwsBusinessSuite.Application.ThreatIntel.CaseIndicatorHit hit) => Send(owner, NotificationInboxItems.From(hit));
 
@@ -126,6 +127,29 @@ public sealed class WebPushDispatcher(
     }
 
     private void OnRoutineRan(string username, InboxItem item) => Send(username, item);
+
+    // Business-wide alerts: pushed to Admins with a device; emailed to any active Admin who asked
+    // for that kind by email (12-12-26), device or not. Same once-only rule for both.
+    private void SendToAdmins(InboxItem item)
+    {
+        Send(async ct => await sender.AdminsWithDevicesAsync(ct), item);
+        if (emails is null) return;
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await using var scope = scopes.CreateAsyncScope();
+                var db = scope.ServiceProvider.GetRequiredService<GwsBusinessSuite.Application.Abstractions.IAppDbContext>();
+                var admins = await Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions.ToListAsync(
+                    db.AppUsers.Where(user => user.IsActive && user.Role == GwsBusinessSuite.Domain.Entities.AppRoles.Admin).OrderBy(user => user.Username).Select(user => user.Username));
+                await emails.OfferAsync(admins, item);
+            }
+            catch (Exception ex)
+            {
+                logger.LogDebug(ex, "Email: {Kind} notification {Id} wasn't offered to Admins.", item.Kind, item.Id);
+            }
+        });
+    }
 
     private void Send(string username, InboxItem item) =>
         Send(_ => Task.FromResult<IReadOnlyCollection<string>>([username]), item);
@@ -177,6 +201,8 @@ public sealed class WebPushDispatcher(
             }
         }
         if (recipients.Count == 0) return;
+        // Whoever chose "email right away" for this kind gets it by email too (12-12-26).
+        if (emails is not null) await emails.OfferAsync(recipients, item, cancellationToken);
         await sender.SendAsync(recipients, Notice(item), cancellationToken);
     }
 }

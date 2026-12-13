@@ -56,7 +56,7 @@ public sealed class ResponsiveAuditTests(PlaywrightBrowserFixture fixture)
     // These pages must be opened without the application-auth cookie. In particular, requesting
     // /admin/login after the shared sign-in below redirects to /admin and would audit the dashboard
     // twice while silently leaving the login page unchecked.
-    public static readonly string[] AnonymousAdminRoutes = ["/admin/login"];
+    public static readonly string[] AnonymousAdminRoutes = ["/admin/login", "/admin/set-password"];
 
     public static readonly string[] AdminRoutes =
     [

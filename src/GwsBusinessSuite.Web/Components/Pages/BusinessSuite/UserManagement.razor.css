@@ -1,0 +1,5 @@
+.user-mgmt-link {
+    display: block;
+    word-break: break-all;
+    user-select: all;
+}

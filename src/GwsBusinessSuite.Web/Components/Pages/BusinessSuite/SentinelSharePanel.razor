@@ -75,7 +75,7 @@
                     </select>
                     <button type="button" class="btn btn-warning" @onclick="SaveDepartmentPermissionAsync" disabled="@(!Guid.TryParse(_departmentId, out _))">Invite</button>
                 </div>
-                <div class="small text-secondary mb-3 mt-n2">Each person in it now gets their own invitation. Anyone who joins the department later doesn't.</div>
+                <div class="small text-secondary mb-3">Each person in it now gets their own invitation. Anyone who joins the department later doesn't.</div>
             }
             @if (!string.IsNullOrEmpty(_notice))
             {
