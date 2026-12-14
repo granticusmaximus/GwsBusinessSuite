@@ -22,6 +22,8 @@ public sealed record AgentTurnSnapshot(string Status, IReadOnlyList<string> Step
     string? Answer, string? Model, string? Error, string GoMessage)
 {
     public IReadOnlyList<AgentToolUse>? Tools { get; init; }
+    // The answer so far while it's being written (the server's SentinelAgentDraft).
+    public string? Draft { get; init; }
     public AgentRecall? Recalled { get; init; }
     public IReadOnlyList<GwsBusinessSuite.SentinelAgentKit.AnswerOrigin.Use>? RanOn { get; init; }
     public bool IsRunning => Status == "running";

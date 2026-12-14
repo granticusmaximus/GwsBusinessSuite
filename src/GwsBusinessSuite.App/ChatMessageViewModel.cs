@@ -13,6 +13,88 @@ public sealed class ChatMessageViewModel(bool isUser) : INotifyPropertyChanged
     private string? _retryPrompt;
     private string _steps = string.Empty;
     private bool _detailsExpanded;
+    private IReadOnlyList<AgentActivityLine> _activityLines = [];
+    private string _activityStatus = "thinking\u2026";
+    private string _elapsedText = "0s";
+    private string? _workedFor;
+    private int _activitySteps;
+
+    // Live activity (13-12-26): while the answer is being worked on, the bubble shows what
+    // SentinelGPT is doing, its newest steps (finished ones ticked) and a seconds count; afterwards
+    // it folds into "Worked for 14s" on the details button. AgentActivity holds the wording.
+    public DateTime? StartedAt { get; set; }
+
+    public IReadOnlyList<AgentActivityLine> ActivityLines
+    {
+        get => _activityLines;
+        private set
+        {
+            _activityLines = value;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(HasActivityLines));
+        }
+    }
+
+    public bool HasActivityLines => _activityLines.Count > 0 && !IsComplete;
+
+    // Present tense, like a messaging app's "typing...": "searching...", "writing...".
+    public string ActivityStatus
+    {
+        get => _activityStatus;
+        private set
+        {
+            if (_activityStatus == value) return;
+            _activityStatus = value;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(ActivityHeadline));
+        }
+    }
+
+    public string ActivityHeadline => char.ToUpperInvariant(_activityStatus[0]) + _activityStatus[1..];
+
+    public string ElapsedText
+    {
+        get => _elapsedText;
+        private set
+        {
+            if (_elapsedText == value) return;
+            _elapsedText = value;
+            OnPropertyChanged();
+        }
+    }
+
+    public bool ShowActivity => IsAssistant && !IsComplete && !IsSystemNotice;
+
+    // The server agent's steps so far (and whether the answer is being written yet).
+    public void ShowSteps(IReadOnlyList<string> steps, bool writing)
+    {
+        _activitySteps = steps.Count;
+        ActivityLines = AgentActivity.Lines(steps);
+        ActivityStatus = AgentActivity.Status(steps.Count > 0 ? steps[^1] : null, writing);
+    }
+
+    // This Mac's own agent: one tool at a time, or thinking, or writing.
+    private readonly List<string> _localSteps = [];
+
+    public void AddLocalStep(string step)
+    {
+        if (_localSteps.Count > 0 && _localSteps[^1] == step) return;
+        _localSteps.Add(step);
+        ShowSteps(_localSteps, writing: false);
+    }
+
+    public void ShowThinking() => ActivityStatus = AgentActivity.Status(null, thinking: true);
+
+    public void ShowWriting() => ActivityStatus = AgentActivity.Status(null, writing: true);
+
+    public void ShowStatus(string status) => ActivityStatus = status;
+
+    public void Tick(DateTime now)
+    {
+        if (StartedAt is { } started) ElapsedText = AgentActivity.Elapsed(now - started);
+    }
+
+    public string DetailsLabel => _workedFor is { } worked ? $"{worked} \u00B7 What this answer used" : "What this answer used";
 
     public bool DetailsExpanded
     {
@@ -58,7 +140,7 @@ public sealed class ChatMessageViewModel(bool isUser) : INotifyPropertyChanged
             _text = value;
             OnPropertyChanged();
             OnPropertyChanged(nameof(HasText));
-            OnPropertyChanged(nameof(ShowTypingIndicator));
+            OnPropertyChanged(nameof(ShowStreamingCaret));
             OnPropertyChanged(nameof(FormattedText));
         }
     }
@@ -117,12 +199,6 @@ public sealed class ChatMessageViewModel(bool isUser) : INotifyPropertyChanged
         return span;
     }
 
-    // The dots show only in the genuinely empty window - request sent, nothing streamed back
-    // yet. Once the first token lands the text itself is the progress signal, and leaving the
-    // dots up alongside it would be two indicators saying the same thing. Transient status the
-    // page writes into Text (tool activity, "Thinking...") also counts as text and dismisses
-    // them, which is correct: something more specific is now being said.
-    public bool ShowTypingIndicator => IsAssistant && !IsComplete && !HasText;
 
     // A caret while tokens are still arriving, so a paused stream is visibly distinguishable
     // from a finished answer - without it, a model that stalls mid-sentence looks like a model
@@ -202,8 +278,14 @@ public sealed class ChatMessageViewModel(bool isUser) : INotifyPropertyChanged
         set
         {
             _isComplete = value;
+            if (value && StartedAt is { } started && _workedFor is null)
+            {
+                _workedFor = AgentActivity.WorkedFor(DateTime.UtcNow - started, _activitySteps);
+                OnPropertyChanged(nameof(DetailsLabel));
+            }
             OnPropertyChanged();
-            OnPropertyChanged(nameof(ShowTypingIndicator));
+            OnPropertyChanged(nameof(ShowActivity));
+            OnPropertyChanged(nameof(HasActivityLines));
             OnPropertyChanged(nameof(ShowStreamingCaret));
         }
     }

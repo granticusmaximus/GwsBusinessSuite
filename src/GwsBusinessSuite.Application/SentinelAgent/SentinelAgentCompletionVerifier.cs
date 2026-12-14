@@ -26,17 +26,65 @@ public static class SentinelAgentCompletionVerifier
         return RequestsMutation(request) && ClaimsCompletion(modelAnswer) ? UnverifiedMessage : modelAnswer;
     }
 
+    // An instruction to SentinelGPT: a sentence that starts with a change verb, after any
+    // "please" or "can you". A verb further in ("updates to make you smarter") is someone
+    // talking, not asking (13-12-26: a question about recent updates got UnverifiedMessage).
     public static bool RequestsMutation(string request)
     {
-        var words = request.Split([' ', '\t', '\r', '\n', ',', '.', ':', ';', '!', '?'], StringSplitOptions.RemoveEmptyEntries);
-        if (words.Length == 0 || request.TrimStart().StartsWith("how ", StringComparison.OrdinalIgnoreCase)) return false;
-        return words.Any(word => MutationWords.Contains(word, StringComparer.OrdinalIgnoreCase));
+        if (request.TrimStart().StartsWith("how ", StringComparison.OrdinalIgnoreCase)) return false;
+        foreach (var sentence in Sentences(request))
+        {
+            var words = Words(sentence);
+            var index = 0;
+            while (index < words.Length && Lead.Contains(words[index], StringComparer.OrdinalIgnoreCase)) index++;
+            if (index < words.Length && MutationWords.Contains(words[index], StringComparer.OrdinalIgnoreCase)) return true;
+        }
+        return false;
     }
 
+    // Politeness and framing before the verb: "please", "can you", "I want you to", "go ahead and".
+    private static readonly string[] Lead =
+    [
+        "please", "pls", "can", "could", "would", "will", "you", "kindly", "now", "then", "also", "and",
+        "just", "go", "ahead", "i", "want", "need", "to", "let's", "lets", "ok", "okay", "sentinelgpt", "hey"
+    ];
+
+    private static readonly string[] Claims =
+        ["added", "completed", "created", "deleted", "done", "drafted", "made", "moved", "published", "renamed", "sent", "updated"];
+
+    // SentinelGPT saying it did it: a sentence that opens with the claim ("Done.", "Added it to
+    // To do."), "I('ve|have|just) <claim>", or "<thing> has/have been <claim>". Describing what
+    // someone else did ("Claude added...") isn't a claim about this turn.
     private static bool ClaimsCompletion(string answer)
     {
-        string[] claims = ["added", "completed", "created", "deleted", "done", "drafted", "made", "moved", "published", "renamed", "sent", "updated"];
-        var words = answer.Split([' ', '\t', '\r', '\n', ',', '.', ':', ';', '!', '?'], StringSplitOptions.RemoveEmptyEntries);
-        return words.Any(word => claims.Contains(word, StringComparer.OrdinalIgnoreCase));
+        foreach (var sentence in Sentences(answer))
+        {
+            var words = Words(sentence);
+            if (words.Length == 0) continue;
+            if (IsClaim(words[0])) return true;
+            for (var index = 0; index < words.Length - 1; index++)
+            {
+                var word = words[index];
+                if (word.Equals("I", StringComparison.OrdinalIgnoreCase) || word.Equals("I've", StringComparison.OrdinalIgnoreCase))
+                {
+                    var next = index + 1;
+                    while (next < words.Length && (words[next].Equals("have", StringComparison.OrdinalIgnoreCase) || words[next].Equals("just", StringComparison.OrdinalIgnoreCase)
+                        || words[next].Equals("now", StringComparison.OrdinalIgnoreCase) || words[next].Equals("also", StringComparison.OrdinalIgnoreCase))) next++;
+                    if (next < words.Length && IsClaim(words[next])) return true;
+                }
+                if (word.Equals("been", StringComparison.OrdinalIgnoreCase) && index > 0
+                    && (words[index - 1].Equals("has", StringComparison.OrdinalIgnoreCase) || words[index - 1].Equals("have", StringComparison.OrdinalIgnoreCase))
+                    && IsClaim(words[index + 1])) return true;
+            }
+        }
+        return false;
     }
+
+    private static bool IsClaim(string word) => Claims.Contains(word, StringComparer.OrdinalIgnoreCase);
+
+    private static IEnumerable<string> Sentences(string text) =>
+        text.Split(['.', '!', '?', '\n', ';'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+    private static string[] Words(string sentence) =>
+        sentence.Replace('\u2019', '\'').Split([' ', '\t', '\r', ',', ':', '"', '(', ')', '*'], StringSplitOptions.RemoveEmptyEntries);
 }

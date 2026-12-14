@@ -9,9 +9,9 @@
          staggered phase offset between dots is exact, and so the loop can be stopped
          deterministically when the answer arrives instead of being left running forever. -->
     <HorizontalStackLayout Spacing="5" VerticalOptions="Center" Padding="2,4">
-        <Ellipse x:Name="Dot1" WidthRequest="7" HeightRequest="7" Fill="#A8A29E" Opacity="0.35" />
-        <Ellipse x:Name="Dot2" WidthRequest="7" HeightRequest="7" Fill="#A8A29E" Opacity="0.35" />
-        <Ellipse x:Name="Dot3" WidthRequest="7" HeightRequest="7" Fill="#A8A29E" Opacity="0.35" />
+        <Ellipse x:Name="Dot1" WidthRequest="8" HeightRequest="8" Fill="#7FA3D9" Opacity="0.35" />
+        <Ellipse x:Name="Dot2" WidthRequest="8" HeightRequest="8" Fill="#7FA3D9" Opacity="0.35" />
+        <Ellipse x:Name="Dot3" WidthRequest="8" HeightRequest="8" Fill="#7FA3D9" Opacity="0.35" />
     </HorizontalStackLayout>
 
 </ContentView>

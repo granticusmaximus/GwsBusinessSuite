@@ -221,11 +221,32 @@
                                             <MenuFlyoutItem Text="Copy" Clicked="OnCopyMessageClicked" CommandParameter="{Binding}" />
                                         </MenuFlyout>
                                     </FlyoutBase.ContextFlyout>
-                                    <Grid>
-                                        <!-- The empty-answer window only. TypingIndicatorView
-                                             starts and stops itself with IsVisible, so it never
-                                             animates behind a finished message. -->
-                                        <local:TypingIndicatorView IsVisible="{Binding ShowTypingIndicator}" />
+                                    <VerticalStackLayout Spacing="8">
+                                        <!-- Live activity (13-12-26): what SentinelGPT is doing, its newest
+                                             steps (done ones ticked) and a seconds count, until the answer is
+                                             complete. The dots animate only while this shows. -->
+                                        <VerticalStackLayout IsVisible="{Binding ShowActivity}" Spacing="5">
+                                            <HorizontalStackLayout Spacing="9">
+                                                <local:TypingIndicatorView IsVisible="{Binding ShowActivity}" VerticalOptions="Center" />
+                                                <Label Text="{Binding ActivityHeadline}" TextColor="#E7E5E4" FontSize="13"
+                                                       FontAttributes="Bold" VerticalOptions="Center" />
+                                                <Label Text="{Binding ElapsedText}" TextColor="#78716C" FontSize="12" VerticalOptions="Center" />
+                                            </HorizontalStackLayout>
+                                            <VerticalStackLayout IsVisible="{Binding HasActivityLines}" Spacing="3" Margin="3,0,0,0"
+                                                                 BindableLayout.ItemsSource="{Binding ActivityLines}">
+                                                <BindableLayout.ItemTemplate>
+                                                    <DataTemplate x:DataType="kit:AgentActivityLine">
+                                                        <Grid ColumnDefinitions="16,*">
+                                                            <Label Text="&#x2713;" IsVisible="{Binding Done}" TextColor="#86A97A" FontSize="12" />
+                                                            <Label Text="&#x203A;" IsVisible="{Binding Pending}" TextColor="#7FA3D9" FontSize="13"
+                                                                   FontAttributes="Bold" />
+                                                            <Label Grid.Column="1" Text="{Binding Text}" FontSize="12" MaxLines="1"
+                                                                   LineBreakMode="TailTruncation" TextColor="#A8A29E" />
+                                                        </Grid>
+                                                    </DataTemplate>
+                                                </BindableLayout.ItemTemplate>
+                                            </VerticalStackLayout>
+                                        </VerticalStackLayout>
                                         <!-- Grid, not HorizontalStackLayout: a StackLayout hands its
                                              children unconstrained width along the stacking axis, so
                                              the Label never had a boundary to wrap against and instead
@@ -237,11 +258,11 @@
                                             <local:StreamingCaretView Grid.Column="1" IsVisible="{Binding ShowStreamingCaret}"
                                                                       VerticalOptions="End" />
                                         </Grid>
-                                    </Grid>
+                                    </VerticalStackLayout>
                                 </Border>
                                 <!-- SentinelGPT's agent: its steps, then a card per change with Open/Undo, or
                                      Confirm/Decline (Go/Cancel for a plan) while one waits for you. -->
-                                <Button Text="What this answer used" IsVisible="{Binding HasSteps}" Clicked="OnAnswerDetailsClicked"
+                                <Button Text="{Binding DetailsLabel}" IsVisible="{Binding HasSteps}" Clicked="OnAnswerDetailsClicked"
                                         ImageSource="{Binding DetailsIconSource}" ContentLayout="Left,6"
                                         HorizontalOptions="Start" BackgroundColor="Transparent" TextColor="#D6D3D1" FontSize="12" />
                                 <Label Text="{Binding Steps}" IsVisible="{Binding DetailsExpanded}" TextColor="#A8A29E" FontSize="11"

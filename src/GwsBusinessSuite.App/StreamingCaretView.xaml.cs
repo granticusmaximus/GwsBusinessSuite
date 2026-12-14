@@ -12,6 +12,13 @@ public partial class StreamingCaretView : ContentView
     public StreamingCaretView()
     {
         InitializeComponent();
+        // A view bound visible from the start never sees IsVisible change (true is the default),
+        // so it also starts when it lands on screen (13-12-26: the dots sat still at 35%).
+        Loaded += (_, _) =>
+        {
+            if (IsVisible) Start();
+        };
+        Unloaded += (_, _) => Stop();
         PropertyChanged += (_, args) =>
         {
             if (args.PropertyName == nameof(IsVisible))

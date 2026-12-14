@@ -17,6 +17,13 @@ public partial class TypingIndicatorView : ContentView
         InitializeComponent();
         // Starts and stops with visibility, so callers only bind IsVisible and never have to
         // remember to stop it - a forgotten stop is exactly how these leak.
+        // A view bound visible from the start never sees IsVisible change (true is the default),
+        // so it also starts when it lands on screen (13-12-26: the dots sat still at 35%).
+        Loaded += (_, _) =>
+        {
+            if (IsVisible) Start();
+        };
+        Unloaded += (_, _) => Stop();
         PropertyChanged += (_, args) =>
         {
             if (args.PropertyName == nameof(IsVisible))
@@ -79,7 +86,7 @@ public partial class TypingIndicatorView : ContentView
             {
                 await Task.WhenAll(
                     dot.FadeToAsync(1, RiseMilliseconds, Easing.CubicOut),
-                    dot.TranslateToAsync(0, -3, RiseMilliseconds, Easing.CubicOut));
+                    dot.TranslateToAsync(0, -4, RiseMilliseconds, Easing.CubicOut));
                 if (cancellationToken.IsCancellationRequested) break;
                 await Task.WhenAll(
                     dot.FadeToAsync(0.35, RiseMilliseconds, Easing.CubicIn),

@@ -896,6 +896,7 @@ public partial class SentinelGptPage : ContentPage
         };
         _messages.Add(answer);
         ScrollToLatestMessage();
+        StartActivity(answer);
 
         try
         {
@@ -946,9 +947,46 @@ public partial class SentinelGptPage : ContentPage
         }
         finally
         {
+            StopActivity(answer);
             _sending = false;
             SendButton.IsEnabled = true;
         }
+    }
+
+    // Live activity (13-12-26, Grant: the dots showed "but nothing visually happens"). Each second
+    // the answer's counter moves on and the header line under "SentinelGPT" says what it's doing,
+    // the way WhatsApp and Telegram show "typing..." where the name is.
+    private IDispatcherTimer? _activityTimer;
+    private string? _headerBeforeActivity;
+    private string? _headerShown;
+
+    private void StartActivity(ChatMessageViewModel answer)
+    {
+        answer.StartedAt = DateTime.UtcNow;
+        _headerBeforeActivity = StatusLabel.Text;
+        _activityTimer?.Stop();
+        _activityTimer = Dispatcher.CreateTimer();
+        _activityTimer.Interval = TimeSpan.FromSeconds(1);
+        _activityTimer.Tick += (_, _) => ShowActivityHeader(answer);
+        _activityTimer.Start();
+        ShowActivityHeader(answer);
+    }
+
+    private void ShowActivityHeader(ChatMessageViewModel answer)
+    {
+        answer.Tick(DateTime.UtcNow);
+        _headerShown = $"SentinelGPT is {answer.ActivityStatus} {answer.ElapsedText}";
+        StatusLabel.Text = _headerShown;
+    }
+
+    private void StopActivity(ChatMessageViewModel answer)
+    {
+        _activityTimer?.Stop();
+        _activityTimer = null;
+        if (!answer.IsComplete) answer.IsComplete = true;
+        // Put the model line back, unless the turn already wrote a newer one there.
+        if (StatusLabel.Text == _headerShown && _headerBeforeActivity is not null) StatusLabel.Text = _headerBeforeActivity;
+        _headerShown = null;
     }
 
     // SentinelGPT's agent (30-10-26): the turn runs on the server, where its tools can make changes
@@ -1025,6 +1063,11 @@ public partial class SentinelGptPage : ContentPage
     {
         var steps = string.Join("\n", snapshot.Steps.Select(step => "• " + step));
         if (steps != answer.Steps) answer.Steps = steps;
+        // The answer as it's being written shows straight away, with the caret after it.
+        var writing = !string.IsNullOrEmpty(snapshot.Draft);
+        answer.ShowSteps(snapshot.Steps, writing);
+        var visibleDraft = AgentActivity.VisibleDraft(answer.Text, snapshot.Draft, snapshot.IsRunning);
+        if (visibleDraft != answer.Text) answer.Text = visibleDraft;
         foreach (var action in snapshot.Actions)
         {
             var index = answer.Actions.ToList().FindIndex(item => item.Id == action.Id);
@@ -1075,7 +1118,7 @@ public partial class SentinelGptPage : ContentPage
     {
         using var adviceCts = CancellationTokenSource.CreateLinkedTokenSource(turnToken);
         adviceCts.CancelAfter(LocalTurnTimeout);
-        answer.Text = "Consulting specialist advisers...";
+        answer.AddLocalStep("Consulting specialist advisers");
         try
         {
             var advisory = await _deepAnalysis.BuildAdvisoryContextAsync(prompt, adviceCts.Token);
@@ -1087,7 +1130,7 @@ public partial class SentinelGptPage : ContentPage
         }
         finally
         {
-            answer.Text = string.Empty;
+            answer.ShowThinking();
         }
     }
 
@@ -1107,18 +1150,12 @@ public partial class SentinelGptPage : ContentPage
             if (!string.IsNullOrWhiteSpace(approvedContext))
                 effectivePrompt = $"{effectivePrompt}\n\n{approvedContext}";
 
-            // showingActivity is only ever read/written here, synchronously on the loop's own
-            // thread - each MainThread-marshaled closure below only carries an already-computed
-            // string, never reads or writes the flag itself, so there's no race between the
-            // enumerator advancing and a previous UI update still being queued.
-            var showingActivity = false;
+            // Tool use and thinking show in the live activity panel (13-12-26), never in the text.
             await foreach (var turnEvent in _agent.RunTurnStreamingAsync(effectivePrompt, localCts.Token))
             {
                 if (turnEvent.ToolActivity is { } activity)
                 {
-                    showingActivity = true;
-                    var activityText = $"\U0001F527 {activity}...";
-                    MainThread.BeginInvokeOnMainThread(() => answer.Text = activityText);
+                    MainThread.BeginInvokeOnMainThread(() => answer.AddLocalStep(activity));
                 }
                 else if (turnEvent.ThinkingDelta is { Length: > 0 })
                 {
@@ -1127,15 +1164,15 @@ public partial class SentinelGptPage : ContentPage
                     // the same way it replaces a tool-activity indicator. Only reachable when a
                     // thinking model ignores the think:false CreateAgent sends (deepseek-r1
                     // does exactly that) - without this the turn would look frozen.
-                    showingActivity = true;
-                    MainThread.BeginInvokeOnMainThread(() => answer.Text = "\U0001F4AD Thinking...");
+                    MainThread.BeginInvokeOnMainThread(answer.ShowThinking);
                 }
                 else if (turnEvent.ContentDelta is { Length: > 0 } delta)
                 {
-                    var replacePrevious = showingActivity;
-                    showingActivity = false;
                     MainThread.BeginInvokeOnMainThread(() =>
-                        answer.Text = replacePrevious ? delta : answer.Text + delta);
+                    {
+                        answer.ShowWriting();
+                        answer.Text += delta;
+                    });
                 }
             }
 
