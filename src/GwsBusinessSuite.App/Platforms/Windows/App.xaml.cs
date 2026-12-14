@@ -16,6 +16,9 @@ public partial class App : MauiWinUIApplication
 	/// </summary>
 	public App()
 	{
+		// Sentinel and Kanban shortcuts start this program with --workspace; each groups on the
+		// taskbar as its own app (WindowsWorkspace).
+		global::GwsBusinessSuite.App.WindowsWorkspace.SetTaskbarIdentity();
 		this.InitializeComponent();
 	}
 

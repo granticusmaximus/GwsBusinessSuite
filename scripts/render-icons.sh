@@ -1,6 +1,7 @@
 #!/bin/bash
 # Renders every app icon from the SVG sources in branding/icons (04-12-26, slate blue design kit):
 #   - the five standalone Mac workspace apps (scripts/workspace-icons/*.icns)
+#   - the Windows app's Sentinel and Kanban icons (Platforms/Windows/WorkspaceIcons/*.ico)
 #   - the Sentinel menu bar app (SentinelMenuBar AppIcon.appiconset)
 #   - the Sentinel web clipper extension (extensions/sentinel-web-clipper/icons)
 #   - the installed web app / home screen icons and favicon.png (wwwroot)
@@ -38,6 +39,13 @@ icns() {
 
 for app in kanban overwatch sentinel world-news threat-intel; do
   icns "$SRC/$app.svg" "scripts/workspace-icons/$app.icns"
+done
+
+# The Windows app's Sentinel and Kanban shortcuts and windows (14-12-26), as .ico (Pillow).
+for app in kanban sentinel; do
+  render "$SRC/$app.svg" 256 "$WORK/$app-256.png"
+  python3 -c 'import sys; from PIL import Image; Image.open(sys.argv[1]).save(sys.argv[2], sizes=[(s, s) for s in (16, 24, 32, 48, 64, 128, 256)])' \
+    "$WORK/$app-256.png" "src/GwsBusinessSuite.App/Platforms/Windows/WorkspaceIcons/$app.ico"
 done
 
 MENU=src/GwsBusinessSuite.SentinelMenuBar/Assets.xcassets/AppIcon.appiconset

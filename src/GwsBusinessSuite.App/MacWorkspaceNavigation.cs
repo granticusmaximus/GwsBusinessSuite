@@ -63,6 +63,27 @@ internal static class MacWorkspaceNavigation
             ? FromKey(bundleId[BundlePrefix.Length..])
             : null;
 
+    // Windows (14-12-26): one install and one program. The Sentinel and Kanban shortcuts start it
+    // with --workspace <key>; a gws-workspace-<key>:// link (another workspace's page) adds
+    // --launch <link>, and only that workspace's own pages are taken from it.
+    public static (MacWorkspaceKind? Kind, string? LaunchPath) FromCommandLine(IReadOnlyList<string> args)
+    {
+        MacWorkspaceKind? kind = null;
+        string? link = null;
+        for (var i = 0; i < args.Count - 1; i++)
+        {
+            if (args[i] == "--workspace") kind = FromKey(args[i + 1]);
+            else if (args[i] == "--launch") link = args[i + 1];
+        }
+        if (kind is not { } workspace) return (null, null);
+        return (workspace, Uri.TryCreate(link, UriKind.Absolute, out var uri) ? LaunchPath(workspace, uri) : null);
+    }
+
+    // The taskbar identity: each workspace pins and groups as its own app, like the Dock on the
+    // Mac. The installer gives each shortcut the same id (scripts/windows/gws-business-suite.iss).
+    public static string WindowsAppId(MacWorkspaceKind? kind) =>
+        kind is { } workspace ? "GWS.BusinessSuite." + Key(workspace) : "GWS.BusinessSuite";
+
     public static MacWorkspaceKind? SceneKind(IReadOnlyDictionary<string, string?>? state, bool mainWindowOpen)
     {
         if (state is not null && state.TryGetValue(SentinelWindowNavigation.KindKey, out var saved)
