@@ -1,0 +1,211 @@
+@page "/admin/rewire/program"
+@rendermode AdminRenderMode.Interactive
+@attribute [Authorize(Policy = "PortalAccess")]
+@using System.Globalization
+@using GwsBusinessSuite.Application.Rewire
+@using GwsBusinessSuite.Domain.Entities
+@inherits RewirePageBase
+@inject RewireProgramService Programs
+@inject RewireCoachService Coach
+@inject IJSRuntime JS
+
+<PageTitle>Program · Project Rewire</PageTitle>
+
+<PageHeader Title="Training program" Icon="bi-calendar-check" Description="One small exercise a day. Missed days don't reset anything; pause whenever life needs it." />
+
+@if (Error is not null) { <div class="alert alert-danger" role="alert">@Error</div> }
+@if (Status is not null) { <div class="alert alert-success" role="status">@Status</div> }
+
+@if (!Loaded)
+{
+    <LoadingIndicator />
+}
+else if (_state is null)
+{
+    <div class="row g-4">
+        @foreach (var program in RewireSeed.Programs)
+        {
+            <div class="col-lg-6">
+                <section class="card border-0 shadow-sm h-100" aria-label="@program.Name">
+                    <div class="card-body">
+                        <h2 class="h5">@program.Name</h2>
+                        <p>@program.Description</p>
+                        <ul class="small">
+                            @foreach (var phase in program.Phases) { <li>@phase.Name (days @phase.FirstDay–@phase.LastDay)</li> }
+                        </ul>
+                        <label class="form-label small" for="rw-start-@program.Key">Start date</label>
+                        <div class="d-flex gap-2">
+                            <input id="rw-start-@program.Key" type="date" class="form-control rewire-date" value="@_start.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)" @onchange="OnStartChanged" />
+                            <button type="button" class="btn btn-primary" disabled="@Busy" @onclick="() => EnrollAsync(program.Key)">Enroll</button>
+                        </div>
+                    </div>
+                </section>
+            </div>
+        }
+    </div>
+    @if (_history.Count > 0)
+    {
+        <History Items="_history" />
+    }
+}
+else
+{
+    var state = _state;
+    <section class="card border-0 shadow-sm mb-4" aria-labelledby="rw-prog">
+        <div class="card-body d-flex flex-wrap justify-content-between align-items-center gap-3">
+            <div>
+                <h2 id="rw-prog" class="h5 mb-1">@state.Enrollment.ProgramName</h2>
+                <p class="mb-0 text-muted">
+                    Started @state.Enrollment.StartDate.ToGwsDate() ·
+                    @if (state.Enrollment.Status == RewireStatuses.Paused) { <span class="gws-pill gws-pill-warning">Paused since @state.Enrollment.PausedOn?.ToGwsDate()</span> }
+                    else { <span>Day @state.ProgramDay of @state.TotalDays</span> }
+                    · @state.Completed completed
+                </p>
+            </div>
+            <div class="d-flex flex-wrap gap-2">
+                @if (state.Enrollment.Status == RewireStatuses.Paused)
+                {
+                    <button type="button" class="btn btn-primary" disabled="@Busy" @onclick="ResumeAsync">Resume</button>
+                }
+                else
+                {
+                    <button type="button" class="btn btn-outline-secondary" disabled="@Busy" @onclick="PauseAsync">Pause</button>
+                }
+                <button type="button" class="btn btn-outline-secondary" disabled="@Busy" @onclick="RestartAsync">Restart</button>
+                <button type="button" class="btn btn-outline-danger" disabled="@Busy" @onclick="EndAsync">End program</button>
+            </div>
+        </div>
+    </section>
+
+    @if (state.Today is { } today)
+    {
+        <AssignmentCard Assignment="today" Highlight="true" Busy="Busy" OnComplete="CompleteAsync" OnSkip="SkipAsync" OnReschedule="RescheduleAsync" OnAdapt="AdaptAsync" OnReopen="ReopenAsync" Today="Today" />
+    }
+    @if (_draft is { } draft)
+    {
+        <section class="card border-0 shadow-sm mb-4" aria-labelledby="rw-adapt" aria-live="polite">
+            <div class="card-header bg-white"><strong id="rw-adapt">Suggested adjustment</strong> <span class="small text-muted">(@(_draftFromModel ? "from the model" : "built-in rule"))</span></div>
+            <div class="card-body">
+                <h3 class="h6">@draft.Title</h3>
+                <p>@draft.Instructions</p>
+                <p class="small text-muted">@draft.Minutes min · @draft.Category · @draft.Reason</p>
+                <p class="small">Accepting keeps the original in your history as "replaced"; nothing is changed until you accept.</p>
+                <button type="button" class="btn btn-primary" disabled="@Busy" @onclick="AcceptDraftAsync">Accept</button>
+                <button type="button" class="btn btn-outline-secondary" @onclick="() => _draft = null">Decline</button>
+            </div>
+        </section>
+    }
+
+    @if (state.Overdue.Count > 0)
+    {
+        <h2 class="h6 mt-4">Still open from earlier days</h2>
+        <p class="small text-muted">These aren't failures. Do one late, skip it, or move it to another day.</p>
+        @foreach (var a in state.Overdue)
+        {
+            <AssignmentCard Assignment="a" Busy="Busy" OnComplete="CompleteAsync" OnSkip="SkipAsync" OnReschedule="RescheduleAsync" OnAdapt="AdaptAsync" OnReopen="ReopenAsync" Today="Today" />
+        }
+    }
+
+    <section class="card border-0 shadow-sm mt-4" aria-labelledby="rw-all">
+        <div class="card-header bg-white"><strong id="rw-all">All days</strong></div>
+        <div class="table-responsive">
+            <table class="table table-sm mb-0 align-middle">
+                <thead><tr><th scope="col">Day</th><th scope="col">Exercise</th><th scope="col">Phase</th><th scope="col">Date</th><th scope="col">Status</th></tr></thead>
+                <tbody>
+                    @foreach (var a in state.Assignments)
+                    {
+                        <tr class="@(a.Status == RewireAssignmentStatuses.Replaced ? "text-muted" : "")">
+                            <td>@a.DayNumber</td>
+                            <td>@a.Title @if (a.ReplacesId is not null) { <span class="small text-muted">(adapted)</span> }</td>
+                            <td class="small">@a.PhaseName</td>
+                            <td class="text-nowrap">@a.ScheduledDate.ToGwsDate() @if (a.ScheduledDate != a.OriginalDate) { <span class="small text-muted">(moved)</span> }</td>
+                            <td><span class="gws-pill @PillFor(a.Status)">@a.Status</span></td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </section>
+    @if (_history.Count > 1)
+    {
+        <History Items="_history" />
+    }
+}
+
+@code {
+    private RewireProgramState? _state;
+    private IReadOnlyList<RewireEnrollment> _history = [];
+    private DateOnly _start;
+    private ExerciseDraft? _draft;
+    private bool _draftFromModel;
+    private Guid _draftFor;
+
+    protected override async Task LoadAsync()
+    {
+        _start = Today;
+        _state = await Programs.GetCurrentAsync(Username);
+        _history = await Programs.HistoryAsync(Username);
+    }
+
+    private void OnStartChanged(ChangeEventArgs e)
+    {
+        if (DateOnly.TryParseExact(e.Value?.ToString(), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var d)) _start = d;
+    }
+
+    private Task EnrollAsync(string key) => Act(() => Programs.EnrollAsync(Username, key, _start), "Enrolled. Day 1 is ready.");
+
+    private async Task Act(Func<Task> action, string message)
+    {
+        await RunAsync(async () =>
+        {
+            await action();
+            await LoadAsync();
+        }, message);
+    }
+
+    private Task CompleteAsync((RewireAssignment Assignment, string? Reflection, int? Effectiveness) done) =>
+        Act(() => Programs.CompleteAsync(Username, done.Assignment.Id, done.Reflection, done.Effectiveness), "Completed. Nicely done.");
+
+    private Task PauseAsync() => Act(() => Programs.PauseAsync(Username), "Paused. Nothing is due while paused.");
+
+    private Task ResumeAsync() => Act(() => Programs.ResumeAsync(Username), "Resumed. Pending exercises moved past the pause.");
+
+    private Task SkipAsync(RewireAssignment a) => Act(() => Programs.SkipAsync(Username, a.Id, null), "Skipped. That's allowed.");
+
+    private Task ReopenAsync(RewireAssignment a) => Act(() => Programs.ReopenAsync(Username, a.Id), "Reopened.");
+
+    private Task RescheduleAsync((RewireAssignment Assignment, DateOnly Date) move) =>
+        Act(() => Programs.RescheduleAsync(Username, move.Assignment.Id, move.Date), $"Moved to {move.Date.ToGwsDate()}.");
+
+    private Task AdaptAsync((RewireAssignment Assignment, string? Circumstances) request) => RunAsync(async () =>
+    {
+        (_draft, _draftFromModel) = await Coach.SuggestAdaptationAsync(Username, request.Assignment, request.Circumstances);
+        _draftFor = request.Assignment.Id;
+    });
+
+    private Task AcceptDraftAsync()
+    {
+        var draft = _draft!;
+        _draft = null;
+        return Act(() => Programs.ReplaceAsync(Username, _draftFor, draft), "Adjusted. The original stays in your history.");
+    }
+
+    private async Task RestartAsync()
+    {
+        if (!await JS.InvokeAsync<bool>("gwsPrompt.confirm", "Restart the program from day 1 today? Your current progress stays in your history.")) return;
+        await Act(() => Programs.RestartAsync(Username), "Restarted from day 1.");
+    }
+
+    private async Task EndAsync()
+    {
+        if (!await JS.InvokeAsync<bool>("gwsPrompt.confirm", "End this program? Its history is kept.")) return;
+        await Act(() => Programs.EndAsync(Username), "Program ended.");
+    }
+
+    private static string PillFor(string status) => status switch
+    {
+        RewireAssignmentStatuses.Completed => "gws-pill-success",
+        RewireAssignmentStatuses.Pending => "gws-pill-info",
+        _ => ""
+    };
+}

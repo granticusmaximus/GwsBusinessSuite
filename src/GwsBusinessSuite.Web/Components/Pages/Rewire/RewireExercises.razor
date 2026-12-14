@@ -1,0 +1,107 @@
+@page "/admin/rewire/exercises"
+@rendermode AdminRenderMode.Interactive
+@attribute [Authorize(Policy = "PortalAccess")]
+@using GwsBusinessSuite.Application.Rewire
+@using GwsBusinessSuite.Domain.Entities
+@inherits RewirePageBase
+
+<PageTitle>Exercises · Project Rewire</PageTitle>
+
+<PageHeader Title="Exercise library" Icon="bi-list-check" Description="Practice prompts drawn from common behaviour-change techniques. Useful to try; not clinically validated treatments.">
+    <Actions>
+        <button type="button" class="btn btn-primary" @onclick="() => Edit(null)"><i class="bi bi-plus-lg me-1" aria-hidden="true"></i>New exercise</button>
+    </Actions>
+</PageHeader>
+
+@if (Error is not null) { <div class="alert alert-danger" role="alert">@Error</div> }
+@if (Status is not null) { <div class="alert alert-success" role="status">@Status</div> }
+
+@if (!Loaded)
+{
+    <LoadingIndicator />
+}
+else
+{
+    @if (_editing is { } ex)
+    {
+        <form class="card border-0 shadow-sm mb-4" @onsubmit="SaveAsync" @onsubmit:preventDefault aria-labelledby="rw-ex-form">
+            <div class="card-header bg-white"><strong id="rw-ex-form">@(ex.Id == Guid.Empty ? "New exercise" : "Edit exercise")</strong></div>
+            <div class="card-body">
+                <RewireField Id="rw-e-title" Label="Title" @bind-Value="ex.Title" MaxLength="200" />
+                <RewireField Id="rw-e-desc" Label="Description" @bind-Value="ex.Description" Rows="2" />
+                <RewireField Id="rw-e-instr" Label="Instructions" @bind-Value="ex.Instructions" Rows="3" />
+                <div class="row g-2 mb-3">
+                    <div class="col-sm-5">
+                        <label class="form-label small" for="rw-e-cat">Category</label>
+                        <select id="rw-e-cat" class="form-select" @bind="ex.Category">
+                            @foreach (var c in RewireSeed.Categories) { <option value="@c">@c</option> }
+                        </select>
+                    </div>
+                    <div class="col-sm-3">
+                        <label class="form-label small" for="rw-e-min">Minutes</label>
+                        <input id="rw-e-min" type="number" min="1" max="240" class="form-control" @bind="ex.EstimatedMinutes" />
+                    </div>
+                    <div class="col-sm-4"><RewireRating Id="rw-e-diff" Label="Difficulty" Min="1" Max="3" LowHint="easy" HighHint="stretching" Value="ex.Difficulty" ValueChanged="v => ex.Difficulty = v ?? 1" /></div>
+                </div>
+                <RewireField Id="rw-e-obj" Label="Behavioural objective" @bind-Value="ex.Objective" />
+                <RewireField Id="rw-e-crit" Label="Completion criteria" @bind-Value="ex.CompletionCriteria" />
+                <RewireField Id="rw-e-q" Label="Reflection questions" @bind-Value="ex.ReflectionQuestions" Rows="2" />
+                <div class="form-check mb-3"><input class="form-check-input" type="checkbox" id="rw-e-arch" @bind="ex.Archived" /><label class="form-check-label" for="rw-e-arch">Archived</label></div>
+                <button type="submit" class="btn btn-primary" disabled="@Busy">Save</button>
+                <button type="button" class="btn btn-outline-secondary" @onclick="() => _editing = null">Cancel</button>
+            </div>
+        </form>
+    }
+
+    <div class="d-flex flex-wrap gap-3 align-items-end mb-3">
+        <div>
+            <label class="form-label small" for="rw-e-filter">Category</label>
+            <select id="rw-e-filter" class="form-select" @bind="_category">
+                <option value="">All</option>
+                @foreach (var c in RewireSeed.Categories) { <option value="@c">@c</option> }
+            </select>
+        </div>
+        <div class="form-check"><input class="form-check-input" type="checkbox" id="rw-e-show-arch" @bind="_showArchived" @bind:after="ReloadAsync" /><label class="form-check-label" for="rw-e-show-arch">Show archived</label></div>
+    </div>
+
+    <div class="rewire-exercise-grid">
+        @foreach (var e in _exercises.Where(e => _category.Length == 0 || e.Category == _category))
+        {
+            <section class="card border-0 shadow-sm" aria-label="@e.Title">
+                <div class="card-body">
+                    <p class="small text-muted mb-1">@e.Category · @e.EstimatedMinutes min · difficulty @e.Difficulty of 3 @if (e.Archived) { <span class="gws-pill ms-1">Archived</span> }</p>
+                    <h3 class="h6">@e.Title</h3>
+                    <p class="small mb-2">@e.Instructions</p>
+                    <button type="button" class="btn btn-sm btn-link px-0" @onclick="() => Edit(e)">Edit</button>
+                </div>
+            </section>
+        }
+    </div>
+}
+
+@code {
+    private IReadOnlyList<RewireExercise> _exercises = [];
+    private RewireExercise? _editing;
+    private string _category = string.Empty;
+    private bool _showArchived;
+
+    protected override async Task LoadAsync() => _exercises = await Rewire.ListExercisesAsync(Username, _showArchived);
+
+    private Task ReloadAsync() => RunAsync(LoadAsync);
+
+    private void Edit(RewireExercise? e) => _editing = e is null
+        ? new RewireExercise { Username = Username, Category = RewireSeed.Categories[0] }
+        : new RewireExercise
+        {
+            Id = e.Id, Username = e.Username, Title = e.Title, Description = e.Description, Category = e.Category, Instructions = e.Instructions,
+            EstimatedMinutes = e.EstimatedMinutes, Difficulty = e.Difficulty, Objective = e.Objective, LoopTags = e.LoopTags,
+            CompletionCriteria = e.CompletionCriteria, ReflectionQuestions = e.ReflectionQuestions, Archived = e.Archived
+        };
+
+    private Task SaveAsync() => RunAsync(async () =>
+    {
+        await Rewire.SaveExerciseAsync(Username, _editing!);
+        _editing = null;
+        await LoadAsync();
+    }, "Saved.");
+}

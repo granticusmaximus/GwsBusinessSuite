@@ -83,7 +83,9 @@ public sealed class ResponsiveAuditTests(PlaywrightBrowserFixture fixture)
         "/admin/world-news/briefing", "/admin/world-news/check", "/admin/world-news/methodology", "/admin/world-news/search", "/admin/world-news/shared-pdfs", "/admin/world-news/source-book",
         "/admin/world-news/sources", "/admin/access-denied", "/admin/account/page-lock",
         "/admin/account/touch-id", "/admin/ai-health",
-        "/admin/article-refresh", "/admin/not-found"
+        "/admin/article-refresh", "/admin/not-found",
+        "/admin/rewire", "/admin/rewire/check-in", "/admin/rewire/journal", "/admin/rewire/coach", "/admin/rewire/program",
+        "/admin/rewire/exercises", "/admin/rewire/loops", "/admin/rewire/goals", "/admin/rewire/analytics", "/admin/rewire/reviews", "/admin/rewire/settings"
     ];
 
     // Parameterized pages require a real ID or secret token. The full audit supplies reachable

@@ -1,0 +1,141 @@
+@page "/admin/rewire/reviews"
+@rendermode AdminRenderMode.Interactive
+@attribute [Authorize(Policy = "PortalAccess")]
+@using System.Globalization
+@using GwsBusinessSuite.Application.Rewire
+@using GwsBusinessSuite.Domain.Entities
+@inherits RewirePageBase
+@inject RewireInsightsService Insights
+@inject RewireCoachService Coach
+@inject IJSRuntime JS
+
+<PageTitle>Weekly reviews · Project Rewire</PageTitle>
+
+<PageHeader Title="Weekly reviews" Icon="bi-calendar-week" Description="Look back at a week, Monday to Sunday: the numbers first, then what you make of them." />
+
+@if (Error is not null) { <div class="alert alert-danger" role="alert">@Error</div> }
+@if (Status is not null) { <div class="alert alert-success" role="status">@Status</div> }
+
+@if (!Loaded)
+{
+    <LoadingIndicator />
+}
+else
+{
+    <div class="d-flex flex-wrap gap-2 align-items-end mb-4">
+        <div>
+            <label class="form-label small" for="rw-r-week">Week containing</label>
+            <input id="rw-r-week" type="date" class="form-control" value="@_week.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)" @onchange="OnWeekChanged" />
+        </div>
+        <button type="button" class="btn btn-primary" disabled="@Busy" @onclick="DraftAsync">Build review</button>
+    </div>
+
+    @if (_draft is { } r)
+    {
+        <form class="card border-0 shadow-sm mb-4" @onsubmit="SaveAsync" @onsubmit:preventDefault aria-labelledby="rw-r-title">
+            <div class="card-header bg-white"><strong id="rw-r-title">Week of @r.WeekStart.ToGwsDate()</strong></div>
+            <div class="card-body">
+                <h2 class="h6">Calculated from your records</h2>
+                <p class="gws-preserve-lines small">@r.MetricsSummary</p>
+                <h2 class="h6 mt-3">Interpretation <span class="small text-muted fw-normal">(@(r.InterpretationSource == "model" ? "written by the model; check it against the numbers above" : "built-in rules"))</span></h2>
+                <RewireField Id="rw-r-interp" Label="What the records might suggest" @bind-Value="r.Interpretation" Rows="3" />
+                @if (Coach.ModelConfigured)
+                {
+                    <button type="button" class="btn btn-sm btn-outline-secondary mb-3" disabled="@Busy" @onclick="AskModelAsync">Ask the model for a reading</button>
+                    <p class="small text-muted">Sends only the calculated summary above to the suite's own model.</p>
+                }
+                <RewireField Id="rw-r-succ" Label="Successes you reported" @bind-Value="r.Successes" Rows="3" />
+                <RewireField Id="rw-r-obst" Label="Obstacles you reported" @bind-Value="r.Obstacles" Rows="3" />
+                <RewireField Id="rw-r-adj" Label="Adjustments to try" @bind-Value="r.Adjustments" Rows="2" />
+                <RewireField Id="rw-r-focus" Label="One focus for next week" @bind-Value="r.NextFocus" />
+                <RewireField Id="rw-r-notes" Label="Your notes" @bind-Value="r.Notes" Rows="3" />
+                <button type="submit" class="btn btn-primary" disabled="@Busy">Save review</button>
+                <button type="button" class="btn btn-outline-secondary" @onclick="() => _draft = null">Close</button>
+            </div>
+        </form>
+    }
+
+    <section class="card border-0 shadow-sm" aria-labelledby="rw-r-list">
+        <div class="card-header bg-white"><strong id="rw-r-list">Saved reviews</strong></div>
+        @if (_reviews.Count == 0)
+        {
+            <EmptyState Icon="bi-calendar-week" Message="No reviews saved yet." />
+        }
+        else
+        {
+            <ul class="list-group list-group-flush">
+                @foreach (var review in _reviews)
+                {
+                    <li class="list-group-item">
+                        <div class="d-flex justify-content-between gap-2">
+                            <strong>Week of @review.WeekStart.ToGwsDate()</strong>
+                            <span class="text-nowrap">
+                                <button type="button" class="btn btn-sm btn-link" @onclick="() => Open(review)">Open</button>
+                                <button type="button" class="btn btn-sm btn-link text-danger" @onclick="() => DeleteAsync(review)">Delete</button>
+                            </span>
+                        </div>
+                        @if (review.NextFocus is { Length: > 0 } focus) { <div class="small">Focus: @focus</div> }
+                    </li>
+                }
+            </ul>
+        }
+    </section>
+}
+
+@code {
+    private DateOnly _week;
+    private RewireWeeklyReview? _draft;
+    private IReadOnlyList<RewireWeeklyReview> _reviews = [];
+
+    protected override async Task LoadAsync()
+    {
+        if (_week == default) _week = Today;
+        _reviews = await Insights.ListReviewsAsync(Username);
+    }
+
+    private void OnWeekChanged(ChangeEventArgs e)
+    {
+        if (DateOnly.TryParseExact(e.Value?.ToString(), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var d)) _week = d;
+    }
+
+    // An existing saved review keeps the person's edits; otherwise a fresh draft from the records.
+    private Task DraftAsync() => RunAsync(async () =>
+    {
+        var start = RewireTime.WeekStart(_week);
+        _draft = _reviews.FirstOrDefault(r => r.WeekStart == start) is { } saved ? Copy(saved) : await Insights.DraftReviewAsync(Username, _week);
+    });
+
+    private void Open(RewireWeeklyReview review) => _draft = Copy(review);
+
+    private Task AskModelAsync() => RunAsync(async () =>
+    {
+        var reading = await Coach.InterpretWeekAsync(Username, _draft!.MetricsSummary);
+        if (reading is null) { Error = "The model isn't available right now (or AI is off in your settings). The built-in reading still works."; return; }
+        _draft.Interpretation = reading;
+        _draft.InterpretationSource = "model";
+    });
+
+    private Task SaveAsync() => RunAsync(async () =>
+    {
+        await Insights.SaveReviewAsync(Username, _draft!);
+        _reviews = await Insights.ListReviewsAsync(Username);
+    }, "Review saved.");
+
+    private async Task DeleteAsync(RewireWeeklyReview review)
+    {
+        if (!await JS.InvokeAsync<bool>("gwsPrompt.confirm", "Delete this weekly review?")) return;
+        await RunAsync(async () =>
+        {
+            await Insights.DeleteReviewAsync(Username, review.Id);
+            _reviews = await Insights.ListReviewsAsync(Username);
+            if (_draft?.Id == review.Id) _draft = null;
+        }, "Deleted.");
+    }
+
+    private static RewireWeeklyReview Copy(RewireWeeklyReview r) => new()
+    {
+        Id = r.Id, Username = r.Username, WeekStart = r.WeekStart, MetricsSummary = r.MetricsSummary, Interpretation = r.Interpretation,
+        InterpretationSource = r.InterpretationSource, Successes = r.Successes, Obstacles = r.Obstacles, Adjustments = r.Adjustments,
+        NextFocus = r.NextFocus, Notes = r.Notes
+    };
+}

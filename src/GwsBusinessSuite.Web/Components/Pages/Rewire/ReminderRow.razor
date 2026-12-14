@@ -1,0 +1,22 @@
+@using GwsBusinessSuite.Application.Rewire
+@* One reminder: on or off, and its time of day (24-hour). *@
+<div class="d-flex flex-wrap gap-2 align-items-center mb-2">
+    <div class="form-check rewire-reminder-label">
+        <input class="form-check-input" type="checkbox" id="@Id" checked="@Enabled" @onchange="e => EnabledChanged.InvokeAsync(e.Value is true)" />
+        <label class="form-check-label" for="@Id">@Label</label>
+    </div>
+    <label class="visually-hidden" for="@($"{Id}-time")">@Label time</label>
+    <input id="@($"{Id}-time")" type="time" class="form-control form-control-sm w-auto" value="@RewireTime.Minutes(Minute)" disabled="@(!Enabled)" @onchange="OnTimeAsync" />
+</div>
+
+@code {
+    [Parameter, EditorRequired] public string Id { get; set; } = string.Empty;
+    [Parameter, EditorRequired] public string Label { get; set; } = string.Empty;
+    [Parameter] public bool Enabled { get; set; }
+    [Parameter] public EventCallback<bool> EnabledChanged { get; set; }
+    [Parameter] public int Minute { get; set; }
+    [Parameter] public EventCallback<int> MinuteChanged { get; set; }
+
+    private Task OnTimeAsync(ChangeEventArgs e) =>
+        RewireTime.TryParseMinutes(e.Value?.ToString(), out var m) ? MinuteChanged.InvokeAsync(m) : Task.CompletedTask;
+}

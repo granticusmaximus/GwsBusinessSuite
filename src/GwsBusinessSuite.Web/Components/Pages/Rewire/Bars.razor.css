@@ -1,0 +1,31 @@
+.rewire-bar-row {
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr) auto;
+    align-items: center;
+    gap: var(--gws-step-2);
+    margin-block-end: var(--gws-step-2);
+    font-size: var(--gws-type-sm);
+}
+
+.rewire-bar-label {
+    overflow-wrap: anywhere;
+}
+
+.rewire-bar-track {
+    display: block;
+    height: .6rem;
+    border-radius: var(--gws-radius-pill);
+    background: var(--gws-neu-well);
+    box-shadow: var(--gws-neu-inset-shadow);
+}
+
+.rewire-bar-fill {
+    display: block;
+    height: 100%;
+    border-radius: var(--gws-radius-pill);
+    background: var(--gws-sidebar-accent);
+}
+
+.rewire-bar-count {
+    font-variant-numeric: tabular-nums;
+}

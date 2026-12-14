@@ -65,7 +65,7 @@ usage() {
 #
 # Default (since 12-11-26, also what --server-only means): restore, audit and build the test
 # project, which references every server and shared project, then run the full suite - exactly
-# deploy.yml's gate. The native MAUI app isn't part of the server deploy (clients.yml builds and
+# CI's gate (ci.yml, on dev and the dev -> main pull request). The native MAUI app isn't part of the server deploy (clients.yml builds and
 # package-audits it), and building every platform of it, one project at a time, took 35-50
 # minutes from a cold start locally and collided with `open gws` building the same folders.
 #

@@ -75,6 +75,10 @@ public sealed class NotificationInboxCollector(
         await Add("access", async () => (await services.GetRequiredService<ISentinelAccessRequestService>().ListForManagerAsync(username, ct)).Select(NotificationInboxItems.From));
         await Add("sentinelgpt", () => Task.FromResult(agentTurns.FinishedUnwatched(username).Select(NotificationInboxItems.From)));
         await Add("routines", async () => await routines.RecentRunsAsync(username, ct));
+        // Project Rewire reminders (14-12-26): derived per person from their own settings, with a fixed id
+        // per kind and local date, so they're never duplicated; none until the person has opened Rewire.
+        await Add("rewire", async () => (await services.GetRequiredService<GwsBusinessSuite.Application.Rewire.RewireService>().DueRemindersAsync(username, ct))
+            .Select(r => new InboxItem("rewire", r.Id, r.Title, r.Message, false, r.DueAt, r.Link)));
         // The morning decision deck (12-12-26): one entry while cards wait.
         await Add("decisions", async () =>
         {

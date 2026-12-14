@@ -15,7 +15,7 @@ public static class NavMenuGroups
     // admin/sentinelgpt and admin/ai-health are SentinelGPT's activity app; Home is matched first,
     // so "admin/sentinelgpt" doesn't fall to Work's "admin/sentinel".
     public static readonly IReadOnlyList<string> HomePrefixes =
-        ["admin/community", "admin/mail", "admin/shared-boards", "admin/my-day", "admin/loose-ends", "admin/sentinelgpt", "admin/ai-health"];
+        ["admin/community", "admin/mail", "admin/shared-boards", "admin/my-day", "admin/loose-ends", "admin/sentinelgpt", "admin/ai-health", "admin/rewire"];
 
     public static readonly IReadOnlyList<string> KnowledgePrefixes =
         ["admin/sentinel", "admin/wiki", "admin/boards", "admin/mind-maps"];

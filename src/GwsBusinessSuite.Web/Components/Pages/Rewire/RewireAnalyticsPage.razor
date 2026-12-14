@@ -1,0 +1,185 @@
+@page "/admin/rewire/analytics"
+@rendermode AdminRenderMode.Interactive
+@attribute [Authorize(Policy = "PortalAccess")]
+@using System.Globalization
+@using GwsBusinessSuite.Application.Rewire
+@using GwsBusinessSuite.Domain.Entities
+@inherits RewirePageBase
+@inject RewireInsightsService Insights
+
+<PageTitle>Analytics · Project Rewire</PageTitle>
+
+<PageHeader Title="Analytics" Icon="bi-graph-up" Description="Calculated only from what you recorded. They describe your records, not your brain, and patterns here aren't proof of causes." />
+
+@if (Error is not null) { <div class="alert alert-danger" role="alert">@Error</div> }
+
+<form class="d-flex flex-wrap gap-3 align-items-end mb-4" @onsubmit="ApplyAsync" @onsubmit:preventDefault aria-label="Period">
+    <div class="btn-group" role="group" aria-label="Quick periods">
+        @foreach (var days in new[] { 7, 30, 90 })
+        {
+            <button type="button" class="btn btn-outline-secondary" @onclick="() => QuickAsync(days)">@days days</button>
+        }
+    </div>
+    <div>
+        <label class="form-label small" for="rw-a-from">From</label>
+        <input id="rw-a-from" type="date" class="form-control" value="@Iso(_from)" @onchange="e => _from = Parse(e, _from)" />
+    </div>
+    <div>
+        <label class="form-label small" for="rw-a-to">To</label>
+        <input id="rw-a-to" type="date" class="form-control" value="@Iso(_to)" @onchange="e => _to = Parse(e, _to)" />
+    </div>
+    <div>
+        <label class="form-label small" for="rw-a-loop">Loop</label>
+        <select id="rw-a-loop" class="form-select" value="@(_loop?.ToString() ?? "")" @onchange="e => _loop = Guid.TryParse(e.Value?.ToString(), out var id) ? id : null">
+            <option value="">Every loop</option>
+            @foreach (var l in _loops) { <option value="@l.Id">@l.Name</option> }
+        </select>
+    </div>
+    <button type="submit" class="btn btn-primary" disabled="@Busy">Apply</button>
+</form>
+
+@if (!Loaded || _m is null)
+{
+    <LoadingIndicator />
+}
+else
+{
+    var m = _m;
+    <p class="small text-muted">@m.From.ToGwsDate() – @m.To.ToGwsDate() · compared with the @((m.To.DayNumber - m.From.DayNumber + 1)) days before.</p>
+    <section class="rewire-kpi-grid mb-4" aria-label="Summary">
+        <KpiCard Label="Recognized loops" Value="@m.RecognizedEvents.ToString(CultureInfo.InvariantCulture)" Detail="@Before(_prev?.RecognizedEvents)" Icon="bi-eye" />
+        <KpiCard Label="Interruption rate" Value="@Pct(m.InterruptionRate)" Detail="@($"{m.InterruptionAttempts} of {m.RecognizedEvents} recognized · before: {Pct(_prev?.InterruptionRate)}")" Icon="bi-sign-stop" />
+        <KpiCard Label="Redirection rate" Value="@Pct(m.RedirectionRate)" Detail="@($"{m.Redirections} of {m.InterruptionAttempts} attempts · before: {Pct(_prev?.RedirectionRate)}")" Icon="bi-arrow-return-right" />
+        <KpiCard Label="Practice consistency" Value="@Pct(m.PracticeConsistency)" Detail="@($"{m.ExercisesCompleted} of {m.ExercisesEligible} scheduled · before: {Pct(_prev?.PracticeConsistency)}")" Icon="bi-calendar-check" />
+        <KpiCard Label="Median recovery" Value="@(m.MedianRecoveryMinutes is { } r ? $"{r:0.#} min" : RewireAnalytics.InsufficientData)" Detail="@($"From {m.RecoverySampleSize} entries with a recovery time")" Icon="bi-hourglass-split" />
+        <KpiCard Label="Check-ins" Value="@m.CheckInsCompleted.ToString(CultureInfo.InvariantCulture)" Detail="@Before(_prev?.CheckInsCompleted)" Icon="bi-sunrise" />
+    </section>
+
+    <div class="row g-4">
+        <div class="col-lg-6">
+            <Bars Title="Loops recorded" Items="m.LoopFrequency" Empty="No journal entries in this period." />
+        </div>
+        <div class="col-lg-6">
+            <Bars Title="Most frequent triggers" Items="m.TriggerFrequency" Empty="No triggers recorded in this period." />
+        </div>
+        <div class="col-lg-6">
+            <section class="card border-0 shadow-sm h-100" aria-labelledby="rw-a-prog">
+                <div class="card-header bg-white"><strong id="rw-a-prog">Program progress in this period</strong></div>
+                <div class="card-body">
+                    <dl class="row mb-0 small">
+                        <dt class="col-7">Completed</dt><dd class="col-5">@m.ExercisesCompleted</dd>
+                        <dt class="col-7">Skipped (counted as scheduled, not completed)</dt><dd class="col-5">@m.ExercisesSkipped</dd>
+                        <dt class="col-7">Past and not done</dt><dd class="col-5">@m.ExercisesMissed</dd>
+                        <dt class="col-7">Still pending</dt><dd class="col-5">@m.ProgramPending</dd>
+                        <dt class="col-7">Moved to another day</dt><dd class="col-5">@m.ProgramRescheduled</dd>
+                    </dl>
+                    <p class="small text-muted mt-2 mb-0">Paused days hold no exercises, so they never lower consistency. Today's exercise counts once you complete or skip it.</p>
+                </div>
+            </section>
+        </div>
+        <div class="col-lg-6">
+            <section class="card border-0 shadow-sm h-100" aria-labelledby="rw-a-eff">
+                <div class="card-header bg-white"><strong id="rw-a-eff">Exercise usefulness (your ratings, 1–5)</strong></div>
+                @if (m.ExerciseEffectiveness.Count == 0)
+                {
+                    <EmptyState Icon="bi-star" Message="@RewireAnalytics.InsufficientData" />
+                }
+                else
+                {
+                    <table class="table table-sm mb-0">
+                        <thead><tr><th scope="col">Category</th><th scope="col">Average</th><th scope="col">Ratings</th></tr></thead>
+                        <tbody>
+                            @foreach (var e in m.ExerciseEffectiveness)
+                            {
+                                <tr><td>@e.Label</td><td>@e.Average.ToString("0.0", CultureInfo.InvariantCulture)</td><td>@e.SampleSize@(e.SampleSize < 3 ? " (too few to compare)" : "")</td></tr>
+                            }
+                        </tbody>
+                    </table>
+                }
+            </section>
+        </div>
+        <div class="col-12">
+            <section class="card border-0 shadow-sm" aria-labelledby="rw-a-trend">
+                <div class="card-header bg-white"><strong id="rw-a-trend">Check-in trends (self-reported, 1–10)</strong></div>
+                @if (m.CheckInTrend.Count == 0)
+                {
+                    <EmptyState Icon="bi-activity" Message="No ratings in this period." />
+                }
+                else
+                {
+                    <div class="card-body rewire-kpi-grid">
+                        <KpiCard Label="Energy" Value="@AvgText(m.CheckInTrend.Select(t => t.Energy))" Trend="Series(m.CheckInTrend.Select(t => t.Energy))" TrendLabel="By day, in this period" Detail="Average" />
+                        <KpiCard Label="Clarity" Value="@AvgText(m.CheckInTrend.Select(t => t.Clarity))" Trend="Series(m.CheckInTrend.Select(t => t.Clarity))" TrendLabel="By day, in this period" Detail="Average" />
+                        <KpiCard Label="Stress" Value="@AvgText(m.CheckInTrend.Select(t => t.Stress))" Trend="Series(m.CheckInTrend.Select(t => t.Stress))" TrendLabel="By day, in this period" Detail="Average" />
+                    </div>
+                    <div class="table-responsive">
+                        <table class="table table-sm mb-0">
+                            <caption class="visually-hidden">Daily averages</caption>
+                            <thead><tr><th scope="col">Date</th><th scope="col">Energy</th><th scope="col">Clarity</th><th scope="col">Stress</th></tr></thead>
+                            <tbody>
+                                @foreach (var t in m.CheckInTrend)
+                                {
+                                    <tr><td>@t.Date.ToGwsDate()</td><td>@Num(t.Energy)</td><td>@Num(t.Clarity)</td><td>@Num(t.Stress)</td></tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                }
+            </section>
+        </div>
+    </div>
+    <p class="small text-muted mt-3">No entries for a loop doesn't mean it stopped happening, only that none were recorded. Entries you marked as necessary analysis (@m.NecessaryAnalysisEvents here) aren't counted as loops.</p>
+}
+
+@code {
+    private DateOnly _from;
+    private DateOnly _to;
+    private Guid? _loop;
+    private RewireMetrics? _m;
+    private RewireMetrics? _prev;
+    private IReadOnlyList<RewireLoop> _loops = [];
+
+    protected override async Task LoadAsync()
+    {
+        if (_to == default) { _to = Today; _from = Today.AddDays(-29); }
+        _loops = await Rewire.ListLoopsAsync(Username);
+        await CalculateAsync();
+    }
+
+    private async Task CalculateAsync()
+    {
+        _m = await Insights.MetricsAsync(Username, _from, _to, _loop);
+        var length = _m.To.DayNumber - _m.From.DayNumber + 1;
+        _prev = await Insights.MetricsAsync(Username, _m.From.AddDays(-length), _m.From.AddDays(-1), _loop);
+    }
+
+    private Task ApplyAsync() => RunAsync(CalculateAsync);
+
+    private Task QuickAsync(int days)
+    {
+        _to = Today;
+        _from = Today.AddDays(1 - days);
+        return RunAsync(CalculateAsync);
+    }
+
+    private static string Iso(DateOnly d) => d.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+
+    private static DateOnly Parse(ChangeEventArgs e, DateOnly fallback) =>
+        DateOnly.TryParseExact(e.Value?.ToString(), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var d) ? d : fallback;
+
+    private static string Before(int? before) => before is null ? string.Empty : $"Before: {before}";
+
+    private static string Num(double? v) => v is null ? "–" : v.Value.ToString("0.#", CultureInfo.InvariantCulture);
+
+    private static IReadOnlyList<double>? Series(IEnumerable<double?> values)
+    {
+        var list = values.Where(v => v is not null).Select(v => v!.Value).ToList();
+        return list.Count >= 2 ? list : null;
+    }
+
+    private static string AvgText(IEnumerable<double?> values)
+    {
+        var list = values.Where(v => v is not null).Select(v => v!.Value).ToList();
+        return list.Count == 0 ? RewireAnalytics.InsufficientData : list.Average().ToString("0.0", CultureInfo.InvariantCulture);
+    }
+}

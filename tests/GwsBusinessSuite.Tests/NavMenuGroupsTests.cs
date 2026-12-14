@@ -72,6 +72,8 @@ public class NavMenuGroupsTests
         ["admin/loose-ends", "home"],
         ["admin/sentinelgpt/activity", "home"],
         ["admin/ai-health", "home"],
+        ["admin/rewire", "home"],
+        ["admin/rewire/journal", "home"],
 
         // Work (key "knowledge") - admin/wiki has no sidebar link of its own (Wiki.razor also routes at admin/sentinel).
         ["admin/sentinel", "knowledge"],

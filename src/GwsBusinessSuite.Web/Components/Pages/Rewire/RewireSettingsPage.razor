@@ -1,0 +1,127 @@
+@page "/admin/rewire/settings"
+@rendermode AdminRenderMode.Interactive
+@attribute [Authorize(Policy = "PortalAccess")]
+@using GwsBusinessSuite.Application.Rewire
+@using GwsBusinessSuite.Domain.Entities
+@inherits RewirePageBase
+@inject IJSRuntime JS
+@inject NavigationManager Navigation
+
+<PageTitle>Settings · Project Rewire</PageTitle>
+
+<PageHeader Title="Rewire settings" Icon="bi-gear" Description="Your time zone, reminders, AI use and your data. Everything here is yours alone; nobody else, admins included, can see your Rewire records." />
+
+@if (Error is not null) { <div class="alert alert-danger" role="alert">@Error</div> }
+@if (Status is not null) { <div class="alert alert-success" role="status">@Status</div> }
+
+@if (!Loaded || _s is null)
+{
+    <LoadingIndicator />
+}
+else
+{
+    <form class="card border-0 shadow-sm mb-4" @onsubmit="SaveAsync" @onsubmit:preventDefault aria-labelledby="rw-s-title">
+        <div class="card-header bg-white"><strong id="rw-s-title">Preferences</strong></div>
+        <div class="card-body">
+            <div class="mb-3 rewire-narrow">
+                <label class="form-label small" for="rw-s-tz">Time zone</label>
+                <div class="d-flex gap-2">
+                    <input id="rw-s-tz" class="form-control" list="rw-s-zones" @bind="_s.TimeZoneId" />
+                    @if (_browserZone is { Length: > 0 } zone && zone != _s.TimeZoneId)
+                    {
+                        <button type="button" class="btn btn-outline-secondary text-nowrap" @onclick="() => _s.TimeZoneId = zone">Use @zone</button>
+                    }
+                </div>
+                <datalist id="rw-s-zones">
+                    @foreach (var z in _zones) { <option value="@z"></option> }
+                </datalist>
+                <div class="form-text">Decides which day a check-in belongs to and when reminders are due. Daylight saving is handled.</div>
+            </div>
+
+            <h2 class="h6 mt-4">Reminders</h2>
+            <p class="small text-muted">They appear in the notification bell (and on the Overview) when due, once per day each, and disappear when you do the check-in. They don't send email or phone notifications.</p>
+            <ReminderRow Id="rw-s-morning" Label="Morning check-in" @bind-Enabled="_s.MorningReminder" @bind-Minute="_s.MorningMinute" />
+            <ReminderRow Id="rw-s-midday" Label="Midday recalibration" @bind-Enabled="_s.MiddayReminder" @bind-Minute="_s.MiddayMinute" />
+            <ReminderRow Id="rw-s-evening" Label="Evening reflection" @bind-Enabled="_s.EveningReminder" @bind-Minute="_s.EveningMinute" />
+            <div class="form-check mb-2"><input class="form-check-input" type="checkbox" id="rw-s-ex" @bind="_s.ExerciseReminder" /><label class="form-check-label" for="rw-s-ex">Daily exercise (from the midday time, while it's pending)</label></div>
+            <div class="d-flex flex-wrap gap-2 align-items-center mb-2">
+                <div class="form-check"><input class="form-check-input" type="checkbox" id="rw-s-week" @bind="_s.WeeklyReviewReminder" /><label class="form-check-label" for="rw-s-week">Weekly review on</label></div>
+                <label class="visually-hidden" for="rw-s-weekday">Weekly review day</label>
+                <select id="rw-s-weekday" class="form-select form-select-sm w-auto" @bind="_s.WeeklyReviewDay">
+                    @foreach (var d in Enum.GetValues<DayOfWeek>()) { <option value="@((int)d)">@d</option> }
+                </select>
+            </div>
+            <div class="form-check mb-3"><input class="form-check-input" type="checkbox" id="rw-s-weekend" @bind="_s.RemindOnWeekends" /><label class="form-check-label" for="rw-s-weekend">Check-in and exercise reminders on weekends</label></div>
+
+            <h2 class="h6 mt-4">AI coaching</h2>
+            <div class="form-check mb-2"><input class="form-check-input" type="checkbox" id="rw-s-ai" @bind="_s.AiEnabled" /><label class="form-check-label" for="rw-s-ai">Use the suite's model for coaching and suggestions</label></div>
+            <div class="form-check mb-2"><input class="form-check-input" type="checkbox" id="rw-s-hist" @bind="_s.AiIncludeHistory" disabled="@(!_s.AiEnabled)" /><label class="form-check-label" for="rw-s-hist">Allow me to include my recent journal entries in a coaching message (you still choose per message)</label></div>
+            <p class="small text-muted">The model is the suite's own (your Mac, or the GWS AI server), not a third-party AI service. With AI off, every feature still works with built-in rules.</p>
+
+            <button type="submit" class="btn btn-primary" disabled="@Busy">Save settings</button>
+        </div>
+    </form>
+
+    <section class="card border-0 shadow-sm" aria-labelledby="rw-s-data">
+        <div class="card-header bg-white"><strong id="rw-s-data">Your data</strong></div>
+        <div class="card-body">
+            <p class="small">Download everything Project Rewire holds for you as JSON, or delete it all. Deleting can't be undone and resets Rewire to its starting loops and exercises next time you open it.</p>
+            <p class="small text-muted">Records are stored in the app's database like the rest of GWS; Rewire doesn't add separate encryption.</p>
+            <button type="button" class="btn btn-outline-secondary" disabled="@Busy" @onclick="ExportAsync"><i class="bi bi-download me-1" aria-hidden="true"></i>Export my data</button>
+            <button type="button" class="btn btn-outline-danger" disabled="@Busy" @onclick="DeleteAllAsync"><i class="bi bi-trash me-1" aria-hidden="true"></i>Delete all my Rewire data</button>
+        </div>
+    </section>
+}
+
+@code {
+    private RewireSettings? _s;
+    private string? _browserZone;
+    private IReadOnlyList<string> _zones = [];
+
+    protected override async Task LoadAsync()
+    {
+        var saved = await Rewire.GetSettingsAsync(Username);
+        _s = new RewireSettings
+        {
+            Username = saved.Username, TimeZoneId = saved.TimeZoneId, MorningReminder = saved.MorningReminder, MorningMinute = saved.MorningMinute,
+            MiddayReminder = saved.MiddayReminder, MiddayMinute = saved.MiddayMinute, EveningReminder = saved.EveningReminder, EveningMinute = saved.EveningMinute,
+            ExerciseReminder = saved.ExerciseReminder, WeeklyReviewReminder = saved.WeeklyReviewReminder, WeeklyReviewDay = saved.WeeklyReviewDay,
+            RemindOnWeekends = saved.RemindOnWeekends, AiEnabled = saved.AiEnabled, AiIncludeHistory = saved.AiIncludeHistory
+        };
+        _zones = TimeZoneInfo.GetSystemTimeZones().Select(z => z.Id).Where(id => id.Contains('/')).Order().ToList();
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        try
+        {
+            await using var module = await JS.InvokeAsync<IJSObjectReference>("import", "./js/booking-timezone.js");
+            _browserZone = await module.InvokeAsync<string>("browserTimeZone");
+            StateHasChanged();
+        }
+        catch (JSException)
+        {
+            // The browser wouldn't say; the field still works by hand.
+        }
+    }
+
+    private Task SaveAsync() => RunAsync(async () =>
+    {
+        if (!_s!.AiEnabled) _s.AiIncludeHistory = false;
+        await Rewire.SaveSettingsAsync(Username, _s);
+    }, "Settings saved.");
+
+    private Task ExportAsync() => RunAsync(async () =>
+    {
+        var json = await Rewire.ExportJsonAsync(Username);
+        await JS.InvokeVoidAsync("gwsDownload.text", $"project-rewire-{Today:yyyy-MM-dd}.json", json, "application/json");
+    });
+
+    private async Task DeleteAllAsync()
+    {
+        if (!await JS.InvokeAsync<bool>("gwsPrompt.confirm", "Delete ALL your Project Rewire data: check-ins, journal, program, goals, coaching and reviews? This can't be undone.")) return;
+        await RunAsync(async () => await Rewire.DeleteAllAsync(Username));
+        if (Error is null) Navigation.NavigateTo("admin/rewire", forceLoad: true);
+    }
+}

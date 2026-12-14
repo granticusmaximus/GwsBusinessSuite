@@ -1,0 +1,8 @@
+.rewire-step-card {
+    max-width: 44rem;
+}
+
+.rewire-done-icon {
+    font-size: var(--gws-type-5xl);
+    color: var(--gws-status-success-text);
+}

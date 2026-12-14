@@ -1,0 +1,18 @@
+@using GwsBusinessSuite.Domain.Entities
+@* The optional journal fields: emotion, intensity, recovery time and notes. *@
+<div class="row g-2 mb-3">
+    <div class="col-sm-4">
+        <label class="form-label small" for="rw-emotion">Emotion (optional)</label>
+        <input id="rw-emotion" class="form-control" maxlength="200" value="@Entry.Emotion" @onchange="e => Entry.Emotion = e.Value?.ToString()" />
+    </div>
+    <div class="col-sm-4"><RewireRating Id="rw-intensity" Label="Intensity" @bind-Value="Entry.Intensity" /></div>
+    <div class="col-sm-4">
+        <label class="form-label small" for="rw-recovery">Minutes to get back on track</label>
+        <input id="rw-recovery" type="number" min="0" max="10080" class="form-control" value="@Entry.RecoveryMinutes" @onchange="e => Entry.RecoveryMinutes = int.TryParse(e.Value?.ToString(), out var m) ? m : null" />
+    </div>
+</div>
+<RewireField Id="rw-notes" Label="Notes" @bind-Value="Entry.Notes" Rows="2" />
+
+@code {
+    [Parameter, EditorRequired] public RewireEvent Entry { get; set; } = default!;
+}

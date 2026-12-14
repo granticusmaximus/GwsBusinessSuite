@@ -1,0 +1,101 @@
+@page "/admin/rewire/loops"
+@rendermode AdminRenderMode.Interactive
+@attribute [Authorize(Policy = "PortalAccess")]
+@using GwsBusinessSuite.Domain.Entities
+@inherits RewirePageBase
+
+<PageTitle>Loops · Project Rewire</PageTitle>
+
+<PageHeader Title="Behavioral loops" Icon="bi-arrow-repeat" Description="The patterns you're testing. Hypotheses, not diagnoses: change, disable or archive them as you learn.">
+    <Actions>
+        <button type="button" class="btn btn-primary" @onclick="() => Edit(null)"><i class="bi bi-plus-lg me-1" aria-hidden="true"></i>New loop</button>
+    </Actions>
+</PageHeader>
+
+@if (Error is not null) { <div class="alert alert-danger" role="alert">@Error</div> }
+@if (Status is not null) { <div class="alert alert-success" role="status">@Status</div> }
+
+@if (!Loaded)
+{
+    <LoadingIndicator />
+}
+else
+{
+    @if (_editing is { } form)
+    {
+        <form class="card border-0 shadow-sm mb-4" @onsubmit="SaveAsync" @onsubmit:preventDefault aria-labelledby="rw-loop-form">
+            <div class="card-header bg-white"><strong id="rw-loop-form">@(form.Id == Guid.Empty ? "New loop" : "Edit loop")</strong></div>
+            <div class="card-body">
+                <RewireField Id="rw-l-name" Label="Name" @bind-Value="form.Name" MaxLength="120" />
+                <RewireField Id="rw-l-desc" Label="Description" @bind-Value="form.Description" Rows="2" />
+                <RewireField Id="rw-l-triggers" Label="Typical triggers (one per line)" @bind-Value="form.Triggers" Rows="4" />
+                <RewireField Id="rw-l-routine" Label="Routine" @bind-Value="form.Routine" Rows="2" />
+                <RewireField Id="rw-l-reward" Label="Perceived reward" @bind-Value="form.PerceivedReward" Rows="2" />
+                <RewireField Id="rw-l-replacement" Label="Replacement behaviour" @bind-Value="form.ReplacementBehavior" Rows="2" />
+                <RewireField Id="rw-l-exercise" Label="Default exercise" @bind-Value="form.DefaultExercise" Rows="2" />
+                <RewireField Id="rw-l-reinforce" Label="Reinforcement statement" @bind-Value="form.Reinforcement" />
+                <div class="mb-3 col-sm-4">
+                    <label class="form-label small" for="rw-l-status">Status</label>
+                    <select id="rw-l-status" class="form-select" @bind="form.Status">
+                        <option value="@RewireStatuses.Active">Active</option>
+                        <option value="@RewireStatuses.Disabled">Disabled</option>
+                        <option value="@RewireStatuses.Archived">Archived</option>
+                    </select>
+                </div>
+                <button type="submit" class="btn btn-primary" disabled="@Busy">Save</button>
+                <button type="button" class="btn btn-outline-secondary" @onclick="() => _editing = null">Cancel</button>
+            </div>
+        </form>
+    }
+
+    @foreach (var group in _loops.GroupBy(l => l.Status).OrderBy(g => g.Key == RewireStatuses.Active ? 0 : g.Key == RewireStatuses.Disabled ? 1 : 2))
+    {
+        <h2 class="h6 mt-3">@group.Key</h2>
+        <div class="row g-3">
+            @foreach (var loop in group)
+            {
+                <div class="col-lg-6">
+                    <section class="card border-0 shadow-sm h-100" aria-label="@loop.Name">
+                        <div class="card-body">
+                            <div class="d-flex justify-content-between gap-2">
+                                <h3 class="h6">@loop.Name</h3>
+                                <button type="button" class="btn btn-sm btn-link" @onclick="() => Edit(loop)">Edit</button>
+                            </div>
+                            <p class="small">@loop.Description</p>
+                            <dl class="small mb-0">
+                                <dt>Triggers</dt><dd class="gws-preserve-lines">@loop.Triggers</dd>
+                                <dt>Routine</dt><dd>@loop.Routine</dd>
+                                <dt>Reward</dt><dd>@loop.PerceivedReward</dd>
+                                <dt>Replacement</dt><dd>@loop.ReplacementBehavior</dd>
+                                <dt>Reminder</dt><dd><em>@loop.Reinforcement</em></dd>
+                            </dl>
+                        </div>
+                    </section>
+                </div>
+            }
+        </div>
+    }
+}
+
+@code {
+    private IReadOnlyList<RewireLoop> _loops = [];
+    private RewireLoop? _editing;
+
+    protected override async Task LoadAsync() => _loops = await Rewire.ListLoopsAsync(Username);
+
+    private void Edit(RewireLoop? loop) => _editing = loop is null
+        ? new RewireLoop { Username = Username }
+        : new RewireLoop
+        {
+            Id = loop.Id, Username = loop.Username, Name = loop.Name, Description = loop.Description, Triggers = loop.Triggers,
+            Routine = loop.Routine, PerceivedReward = loop.PerceivedReward, ReplacementBehavior = loop.ReplacementBehavior,
+            DefaultExercise = loop.DefaultExercise, Reinforcement = loop.Reinforcement, Status = loop.Status
+        };
+
+    private Task SaveAsync() => RunAsync(async () =>
+    {
+        await Rewire.SaveLoopAsync(Username, _editing!);
+        _editing = null;
+        await LoadAsync();
+    }, "Saved.");
+}

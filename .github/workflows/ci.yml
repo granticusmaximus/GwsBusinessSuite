@@ -1,6 +1,12 @@
 name: CI
 
+# The release gate lives on dev (14-12-26, Grant): every push to dev runs it, and so does the
+# dev -> main pull request, whose ".NET Build & Test" check main's branch protection requires
+# (with the branch up to date, so what merges is exactly what passed). deploy.yml doesn't test again.
 on:
+  push:
+    branches:
+      - dev
   pull_request:
     branches:
       - main
@@ -31,7 +37,7 @@ jobs:
       # "isn't supported on this platform" on Linux (confirmed live). maui-android alone has no
       # such platform restriction.
 
-      # Same speed-ups as deploy.yml's test job (2026-10-18): cached packages and Chromium, and
+      # Speed-ups (2026-10-18, from deploy.yml's former test job): cached packages and Chromium, and
       # --server-only (the native app is covered by clients.yml).
       - uses: actions/cache@v6
         with:

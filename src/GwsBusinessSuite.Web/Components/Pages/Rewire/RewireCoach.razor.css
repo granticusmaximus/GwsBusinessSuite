@@ -1,0 +1,17 @@
+.rewire-msg {
+    max-width: 85%;
+    margin-block-end: var(--gws-step-3);
+    padding: var(--gws-step-2) var(--gws-step-3);
+    border-radius: var(--gws-radius-lg);
+}
+
+.rewire-msg-user {
+    margin-inline-start: auto;
+    background: var(--gws-neu-well);
+    box-shadow: var(--gws-neu-inset-shadow);
+}
+
+.rewire-msg-coach {
+    background: var(--gws-neu-raised);
+    box-shadow: var(--gws-neu-raised-shadow-sm);
+}
