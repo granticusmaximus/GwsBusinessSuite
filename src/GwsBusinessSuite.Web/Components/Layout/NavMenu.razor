@@ -49,6 +49,8 @@
         <section class="gws-workspace" id="gws-ws-home" data-workspace="home" data-workspace-label="Home"
                  aria-label="Home" hidden="@(!IsWorkspace("home"))">
             <h2 class="gws-workspace-title">Home</h2>
+            @* Home passed five links with Project Rewire (14-12-26), so it opens with a heading too. *@
+            <h3 class="gws-subnav-section">Your work</h3>
             <a class="@AppLinkClass(AdminApps.Home)" href="@AdminApps.Home.HrefFor(_audience)" aria-current="@AppCurrent(AdminApps.Home)" title="Home">
                     <i class="bi @AdminApps.Home.Icon" aria-hidden="true"></i>
                     <span class="gws-nav-link-copy"><span>Home</span><small>Overview, my day and loose ends</small></span>
@@ -84,6 +86,12 @@
                     <i class="bi @AdminApps.Community.Icon" aria-hidden="true"></i>
                     <span class="gws-nav-link-copy"><span>Community</span><small>@AdminApps.Community.Description</small></span>
                 </a>
+            @* Project Rewire (14-12-26): each person's own, so it's in Home for every role. *@
+            <h3 class="gws-subnav-section">Personal Development</h3>
+            <a class="@AppLinkClass(AdminApps.Rewire)" href="@AdminApps.Rewire.HrefFor(_audience)" aria-current="@AppCurrent(AdminApps.Rewire)" title="Project Rewire">
+                <i class="bi @AdminApps.Rewire.Icon" aria-hidden="true"></i>
+                <span class="gws-nav-link-copy"><span>Project Rewire</span><small>Notice, interrupt, redirect</small></span>
+            </a>
         </section>
         }
 

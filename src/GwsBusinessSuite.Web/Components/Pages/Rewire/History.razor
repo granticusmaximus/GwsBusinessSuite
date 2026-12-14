@@ -1,0 +1,18 @@
+@using GwsBusinessSuite.Domain.Entities
+@* Every program enrollment, newest first: kept for good, whether completed, ended or restarted. *@
+<section class="card border-0 shadow-sm mt-4" aria-labelledby="rw-hist-title">
+    <div class="card-header bg-white"><strong id="rw-hist-title">Program history</strong></div>
+    <ul class="list-group list-group-flush">
+        @foreach (var e in Items)
+        {
+            <li class="list-group-item d-flex justify-content-between gap-2">
+                <span>@e.ProgramName</span>
+                <span class="small text-muted text-nowrap">@e.StartDate.ToGwsDate()@(e.EndedOn is { } end ? $" – {end.ToGwsDate()}" : "") · @e.Status</span>
+            </li>
+        }
+    </ul>
+</section>
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<RewireEnrollment> Items { get; set; } = [];
+}

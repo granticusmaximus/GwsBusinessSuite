@@ -174,6 +174,18 @@ public interface IAppDbContext : IAsyncDisposable
     DbSet<BusinessIntelligenceWidget> BusinessIntelligenceWidgets { get; }
     DbSet<BiReportSubscription> BiReportSubscriptions { get; }
     DbSet<MindMap> MindMaps { get; }
+    DbSet<RewireSettings> RewireSettings { get; }
+    DbSet<RewireLoop> RewireLoops { get; }
+    DbSet<RewireCheckIn> RewireCheckIns { get; }
+    DbSet<RewireEvent> RewireEvents { get; }
+    DbSet<RewireExercise> RewireExercises { get; }
+    DbSet<RewireEnrollment> RewireEnrollments { get; }
+    DbSet<RewireAssignment> RewireAssignments { get; }
+    DbSet<RewireGoal> RewireGoals { get; }
+    DbSet<RewireGoalEntry> RewireGoalEntries { get; }
+    DbSet<RewireCoachSession> RewireCoachSessions { get; }
+    DbSet<RewireCoachMessage> RewireCoachMessages { get; }
+    DbSet<RewireWeeklyReview> RewireWeeklyReviews { get; }
     DbSet<AnalyticsGoal> AnalyticsGoals { get; }
     DbSet<AnalyticsFunnel> AnalyticsFunnels { get; }
     DbSet<AnalyticsFunnelStep> AnalyticsFunnelSteps { get; }

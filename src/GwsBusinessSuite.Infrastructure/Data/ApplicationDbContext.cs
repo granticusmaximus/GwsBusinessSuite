@@ -250,6 +250,18 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
     public DbSet<BusinessIntelligenceWidget> BusinessIntelligenceWidgets => Set<BusinessIntelligenceWidget>();
     public DbSet<BiReportSubscription> BiReportSubscriptions => Set<BiReportSubscription>();
     public DbSet<MindMap> MindMaps => Set<MindMap>();
+    public DbSet<RewireSettings> RewireSettings => Set<RewireSettings>();
+    public DbSet<RewireLoop> RewireLoops => Set<RewireLoop>();
+    public DbSet<RewireCheckIn> RewireCheckIns => Set<RewireCheckIn>();
+    public DbSet<RewireEvent> RewireEvents => Set<RewireEvent>();
+    public DbSet<RewireExercise> RewireExercises => Set<RewireExercise>();
+    public DbSet<RewireEnrollment> RewireEnrollments => Set<RewireEnrollment>();
+    public DbSet<RewireAssignment> RewireAssignments => Set<RewireAssignment>();
+    public DbSet<RewireGoal> RewireGoals => Set<RewireGoal>();
+    public DbSet<RewireGoalEntry> RewireGoalEntries => Set<RewireGoalEntry>();
+    public DbSet<RewireCoachSession> RewireCoachSessions => Set<RewireCoachSession>();
+    public DbSet<RewireCoachMessage> RewireCoachMessages => Set<RewireCoachMessage>();
+    public DbSet<RewireWeeklyReview> RewireWeeklyReviews => Set<RewireWeeklyReview>();
     public DbSet<AnalyticsGoal> AnalyticsGoals => Set<AnalyticsGoal>();
     public DbSet<AnalyticsFunnel> AnalyticsFunnels => Set<AnalyticsFunnel>();
     public DbSet<AnalyticsFunnelStep> AnalyticsFunnelSteps => Set<AnalyticsFunnelStep>();
@@ -1034,6 +1046,7 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
             .HasIndex(x => new { x.OwnerUsername, x.SortOrder });
         modelBuilder.Entity<MindMap>().Property(x => x.OwnerUsername).HasMaxLength(256);
         modelBuilder.Entity<MindMap>().Property(x => x.Title).HasMaxLength(120);
+        ConfigureRewire(modelBuilder);
         modelBuilder.Entity<AnalyticsGoal>().HasIndex(x => x.Name).IsUnique();
         modelBuilder.Entity<AnalyticsGoal>().HasIndex(x => new { x.IsActive, x.MatchType });
         modelBuilder.Entity<AnalyticsGoal>().Property(x => x.Name).HasMaxLength(120);
@@ -1475,6 +1488,98 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
         {
             entry.Entity.PublishedAtUnixSeconds = entry.Entity.PublishedAt?.ToUnixTimeSeconds();
         }
+    }
+
+    // Project Rewire (14-12-26): every table is per person, so each leads its indexes with Username.
+    private static void ConfigureRewire(ModelBuilder modelBuilder)
+    {
+        modelBuilder.Entity<RewireSettings>(entity =>
+        {
+            entity.Property(x => x.Username).HasMaxLength(256);
+            entity.Property(x => x.TimeZoneId).HasMaxLength(64);
+            entity.HasIndex(x => x.Username).IsUnique();
+        });
+        modelBuilder.Entity<RewireLoop>(entity =>
+        {
+            entity.Property(x => x.Username).HasMaxLength(256);
+            entity.Property(x => x.SeedKey).HasMaxLength(64);
+            entity.Property(x => x.Name).HasMaxLength(120);
+            entity.Property(x => x.Status).HasMaxLength(16);
+            entity.HasIndex(x => new { x.Username, x.SortOrder });
+        });
+        modelBuilder.Entity<RewireCheckIn>(entity =>
+        {
+            entity.Property(x => x.Username).HasMaxLength(256);
+            entity.Property(x => x.Kind).HasMaxLength(16);
+            entity.HasIndex(x => new { x.Username, x.LocalDate, x.Kind }).IsUnique();
+        });
+        modelBuilder.Entity<RewireEvent>(entity =>
+        {
+            entity.Property(x => x.Username).HasMaxLength(256);
+            entity.Property(x => x.Trigger).HasMaxLength(500);
+            entity.HasIndex(x => new { x.Username, x.OccurredAtUnixSeconds });
+            entity.HasIndex(x => x.LoopId);
+        });
+        modelBuilder.Entity<RewireExercise>(entity =>
+        {
+            entity.Property(x => x.Username).HasMaxLength(256);
+            entity.Property(x => x.SeedKey).HasMaxLength(64);
+            entity.Property(x => x.Title).HasMaxLength(200);
+            entity.Property(x => x.Category).HasMaxLength(64);
+            entity.HasIndex(x => new { x.Username, x.Category });
+        });
+        modelBuilder.Entity<RewireEnrollment>(entity =>
+        {
+            entity.Property(x => x.Username).HasMaxLength(256);
+            entity.Property(x => x.ProgramKey).HasMaxLength(64);
+            entity.Property(x => x.ProgramName).HasMaxLength(200);
+            entity.Property(x => x.Status).HasMaxLength(16);
+            entity.HasIndex(x => new { x.Username, x.Status });
+        });
+        modelBuilder.Entity<RewireAssignment>(entity =>
+        {
+            entity.Property(x => x.Username).HasMaxLength(256);
+            entity.Property(x => x.Title).HasMaxLength(200);
+            entity.Property(x => x.PhaseName).HasMaxLength(120);
+            entity.Property(x => x.Category).HasMaxLength(64);
+            entity.Property(x => x.Status).HasMaxLength(16);
+            entity.HasIndex(x => new { x.Username, x.ScheduledDate });
+            entity.HasIndex(x => new { x.EnrollmentId, x.DayNumber });
+        });
+        modelBuilder.Entity<RewireGoal>(entity =>
+        {
+            entity.Property(x => x.Username).HasMaxLength(256);
+            entity.Property(x => x.Kind).HasMaxLength(16);
+            entity.Property(x => x.Title).HasMaxLength(200);
+            entity.Property(x => x.Status).HasMaxLength(16);
+            entity.HasIndex(x => new { x.Username, x.Status });
+        });
+        modelBuilder.Entity<RewireGoalEntry>(entity =>
+        {
+            entity.Property(x => x.Username).HasMaxLength(256);
+            entity.HasIndex(x => new { x.GoalId, x.LocalDate }).IsUnique();
+            entity.HasIndex(x => new { x.Username, x.LocalDate });
+        });
+        modelBuilder.Entity<RewireCoachSession>(entity =>
+        {
+            entity.Property(x => x.Username).HasMaxLength(256);
+            entity.Property(x => x.Mode).HasMaxLength(16);
+            entity.Property(x => x.Title).HasMaxLength(200);
+            entity.HasIndex(x => new { x.Username, x.LastActivityUnixSeconds });
+        });
+        modelBuilder.Entity<RewireCoachMessage>(entity =>
+        {
+            entity.Property(x => x.Username).HasMaxLength(256);
+            entity.Property(x => x.Role).HasMaxLength(8);
+            entity.Property(x => x.Source).HasMaxLength(8);
+            entity.HasIndex(x => new { x.SessionId, x.Sequence });
+        });
+        modelBuilder.Entity<RewireWeeklyReview>(entity =>
+        {
+            entity.Property(x => x.Username).HasMaxLength(256);
+            entity.Property(x => x.InterpretationSource).HasMaxLength(8);
+            entity.HasIndex(x => new { x.Username, x.WeekStart }).IsUnique();
+        });
     }
 
     // Migrates the module's original hardcoded in-memory reference data (2 sources, 5

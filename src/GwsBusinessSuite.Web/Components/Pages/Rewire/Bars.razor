@@ -1,0 +1,30 @@
+@using GwsBusinessSuite.Application.Rewire
+@* A labelled count distribution as horizontal bars, with the numbers written out for screen readers. *@
+<section class="card border-0 shadow-sm h-100" aria-label="@Title">
+    <div class="card-header bg-white"><strong>@Title</strong></div>
+    @if (Items.Count == 0)
+    {
+        <EmptyState Icon="bi-bar-chart" Message="@Empty" />
+    }
+    else
+    {
+        <ul class="list-unstyled card-body mb-0">
+            @foreach (var item in Items)
+            {
+                <li class="rewire-bar-row">
+                    <span class="rewire-bar-label">@item.Label</span>
+                    <span class="rewire-bar-track" aria-hidden="true"><span class="rewire-bar-fill" style="width: @(Width(item.Count))%"></span></span>
+                    <span class="rewire-bar-count">@item.Count</span>
+                </li>
+            }
+        </ul>
+    }
+</section>
+
+@code {
+    [Parameter, EditorRequired] public string Title { get; set; } = string.Empty;
+    [Parameter, EditorRequired] public IReadOnlyList<CountItem> Items { get; set; } = [];
+    [Parameter] public string Empty { get; set; } = "Nothing recorded.";
+
+    private int Width(int count) => (int)Math.Round(100.0 * count / Math.Max(1, Items.Max(i => i.Count)));
+}

@@ -1,0 +1,135 @@
+@page "/admin/rewire/goals"
+@rendermode AdminRenderMode.Interactive
+@attribute [Authorize(Policy = "PortalAccess")]
+@using GwsBusinessSuite.Domain.Entities
+@inherits RewirePageBase
+
+<PageTitle>Goals · Project Rewire</PageTitle>
+
+<PageHeader Title="Goals and habits" Icon="bi-flag" Description="Behavioural goals, practice habits and if-then plans. Progress is counted per week; there are no streaks to break.">
+    <Actions>
+        <button type="button" class="btn btn-primary" @onclick="() => Edit(null)"><i class="bi bi-plus-lg me-1" aria-hidden="true"></i>New</button>
+    </Actions>
+</PageHeader>
+
+@if (Error is not null) { <div class="alert alert-danger" role="alert">@Error</div> }
+@if (Status is not null) { <div class="alert alert-success" role="status">@Status</div> }
+
+@if (!Loaded)
+{
+    <LoadingIndicator />
+}
+else
+{
+    @if (_editing is { } goal)
+    {
+        <form class="card border-0 shadow-sm mb-4" @onsubmit="SaveAsync" @onsubmit:preventDefault aria-labelledby="rw-goal-form">
+            <div class="card-header bg-white"><strong id="rw-goal-form">@(goal.Id == Guid.Empty ? "New goal or habit" : "Edit")</strong></div>
+            <div class="card-body">
+                <div class="row g-2">
+                    <div class="col-sm-4 mb-3">
+                        <label class="form-label small" for="rw-g-kind">Kind</label>
+                        <select id="rw-g-kind" class="form-select" @bind="goal.Kind">
+                            <option value="@RewireGoalKinds.Goal">Goal</option>
+                            <option value="@RewireGoalKinds.Habit">Practice habit</option>
+                            <option value="@RewireGoalKinds.Intention">If-then plan</option>
+                        </select>
+                    </div>
+                    <div class="col-sm-8"><RewireField Id="rw-g-title" Label="Title" @bind-Value="goal.Title" MaxLength="200" Placeholder="e.g. Produce something before optional research" /></div>
+                </div>
+                <RewireField Id="rw-g-ifthen" Label="If-then plan (optional)" @bind-Value="goal.IfThen" Placeholder="If I find an exciting new feature, then I will add it to my backlog and return to the task." />
+                <RewireField Id="rw-g-desc" Label="Description (optional)" @bind-Value="goal.Description" Rows="2" />
+                <RewireField Id="rw-g-crit" Label="How you'll know it's done (optional)" @bind-Value="goal.CompletionCriteria" />
+                <div class="row g-2 mb-3">
+                    <div class="col-sm-4">
+                        <label class="form-label small" for="rw-g-target">Times a week (optional)</label>
+                        <input id="rw-g-target" type="number" min="1" max="14" class="form-control" value="@goal.TargetPerWeek" @onchange="e => goal.TargetPerWeek = int.TryParse(e.Value?.ToString(), out var t) ? t : null" />
+                    </div>
+                    <div class="col-sm-4"><LoopPicker Id="rw-g-loop" Loops="_loops" @bind-Value="goal.LoopId" /></div>
+                    <div class="col-sm-4">
+                        <label class="form-label small" for="rw-g-status">Status</label>
+                        <select id="rw-g-status" class="form-select" @bind="goal.Status">
+                            <option value="@RewireStatuses.Active">Active</option>
+                            <option value="@RewireStatuses.Paused">Paused</option>
+                            <option value="@RewireStatuses.Completed">Completed</option>
+                            <option value="@RewireStatuses.Archived">Archived</option>
+                        </select>
+                    </div>
+                </div>
+                <button type="submit" class="btn btn-primary" disabled="@Busy">Save</button>
+                <button type="button" class="btn btn-outline-secondary" @onclick="() => _editing = null">Cancel</button>
+            </div>
+        </form>
+    }
+
+    @if (_goals.Count == 0)
+    {
+        <EmptyState Icon="bi-flag" Title="No goals yet" Message="Try one: &quot;Capture new ideas in a backlog&quot;, 5 times a week." />
+    }
+    else
+    {
+        <section class="card border-0 shadow-sm" aria-label="Goals and habits">
+            <ul class="list-group list-group-flush">
+                @foreach (var g in _goals)
+                {
+                    var week = _entries.Count(e => e.GoalId == g.Id && e.LocalDate > Today.AddDays(-7));
+                    var doneToday = _entries.Any(e => e.GoalId == g.Id && e.LocalDate == Today);
+                    <li class="list-group-item d-flex flex-wrap justify-content-between align-items-center gap-2">
+                        <div>
+                            <div class="fw-semibold">@g.Title <span class="gws-pill ms-1">@g.Kind</span>@if (g.Status != RewireStatuses.Active) { <span class="gws-pill ms-1">@g.Status</span> }</div>
+                            @if (g.IfThen is { Length: > 0 } plan) { <div class="small"><em>@plan</em></div> }
+                            <div class="small text-muted">
+                                Practised @week time(s) in the last 7 days@(g.TargetPerWeek is { } t ? $" (aim: {t})" : "")
+                            </div>
+                        </div>
+                        <div class="text-nowrap">
+                            @if (g.Status == RewireStatuses.Active)
+                            {
+                                <button type="button" class="btn btn-sm @(doneToday ? "btn-success" : "btn-outline-secondary")" disabled="@Busy" aria-pressed="@doneToday" @onclick="() => ToggleAsync(g)">
+                                    <i class="bi @(doneToday ? "bi-check2-square" : "bi-square") me-1" aria-hidden="true"></i>Today
+                                </button>
+                            }
+                            <button type="button" class="btn btn-sm btn-link" @onclick="() => Edit(g)">Edit</button>
+                        </div>
+                    </li>
+                }
+            </ul>
+        </section>
+        <p class="small text-muted mt-2">A missed day is just a missed day. What matters is coming back to it.</p>
+    }
+}
+
+@code {
+    private IReadOnlyList<RewireGoal> _goals = [];
+    private IReadOnlyList<RewireGoalEntry> _entries = [];
+    private IReadOnlyList<RewireLoop> _loops = [];
+    private RewireGoal? _editing;
+
+    protected override async Task LoadAsync()
+    {
+        _goals = await Rewire.ListGoalsAsync(Username);
+        _entries = await Rewire.ListGoalEntriesAsync(Username, Today.AddDays(-30));
+        _loops = await Rewire.ListLoopsAsync(Username, includeInactive: false);
+    }
+
+    private void Edit(RewireGoal? g) => _editing = g is null
+        ? new RewireGoal { Username = Username }
+        : new RewireGoal
+        {
+            Id = g.Id, Username = g.Username, Kind = g.Kind, Title = g.Title, Description = g.Description, IfThen = g.IfThen,
+            CompletionCriteria = g.CompletionCriteria, TargetPerWeek = g.TargetPerWeek, LoopId = g.LoopId, Status = g.Status
+        };
+
+    private Task SaveAsync() => RunAsync(async () =>
+    {
+        await Rewire.SaveGoalAsync(Username, _editing!);
+        _editing = null;
+        await LoadAsync();
+    }, "Saved.");
+
+    private Task ToggleAsync(RewireGoal g) => RunAsync(async () =>
+    {
+        await Rewire.TogglePracticeAsync(Username, g.Id);
+        _entries = await Rewire.ListGoalEntriesAsync(Username, Today.AddDays(-30));
+    });
+}

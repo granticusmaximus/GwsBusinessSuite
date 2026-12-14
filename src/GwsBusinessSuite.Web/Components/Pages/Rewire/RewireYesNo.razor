@@ -1,0 +1,17 @@
+@* A yes / no question that can be left unanswered. *@
+<label class="form-label small" for="@Id">@Label</label>
+<select id="@Id" class="form-select" value="@(Value switch { true => "yes", false => "no", _ => "" })" @onchange="OnChangeAsync">
+    <option value="">Not answered</option>
+    <option value="yes">Yes</option>
+    <option value="no">No</option>
+</select>
+
+@code {
+    [Parameter, EditorRequired] public string Id { get; set; } = string.Empty;
+    [Parameter, EditorRequired] public string Label { get; set; } = string.Empty;
+    [Parameter] public bool? Value { get; set; }
+    [Parameter] public EventCallback<bool?> ValueChanged { get; set; }
+
+    private Task OnChangeAsync(ChangeEventArgs e) =>
+        ValueChanged.InvokeAsync(e.Value?.ToString() switch { "yes" => true, "no" => false, _ => null });
+}

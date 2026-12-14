@@ -1,0 +1,11 @@
+.rewire-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--gws-step-2);
+}
+
+.rewire-kpis {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 12rem), 1fr));
+    gap: var(--gws-step-3);
+}

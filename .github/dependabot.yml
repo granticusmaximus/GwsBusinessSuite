@@ -2,8 +2,10 @@ version: 2
 updates:
   # Main .NET solution. Grouped into one weekly PR rather than one-per-package to keep
   # this from becoming noise - review and merge like any other PR, nothing here auto-merges.
+  # target-branch dev (14-12-26): every change goes through dev and its release gate before main.
   - package-ecosystem: "nuget"
     directory: "/"
+    target-branch: "dev"
     schedule:
       interval: "weekly"
     groups:
@@ -21,6 +23,7 @@ updates:
 
   - package-ecosystem: "github-actions"
     directory: "/"
+    target-branch: "dev"
     schedule:
       interval: "weekly"
     groups:

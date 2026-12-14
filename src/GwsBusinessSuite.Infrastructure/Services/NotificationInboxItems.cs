@@ -70,12 +70,12 @@ public static class NotificationInboxItems
     private static string SeverityWord(string severity) => severity.Length == 0 ? severity : char.ToUpperInvariant(severity[0]) + severity[1..];
 
     // Every kind the bell can show, for the notification settings list.
-    public static readonly IReadOnlyList<string> AllKinds = ["chat", "board", "access", "overwatch", "world-news", "identity", "intel", "case", "exposure", "sentinelgpt", "docker", "social"];
+    public static readonly IReadOnlyList<string> AllKinds = ["chat", "board", "access", "overwatch", "world-news", "identity", "intel", "case", "exposure", "sentinelgpt", "docker", "social", "rewire"];
     // Business-wide kinds: only admins see them, or can mark them read for everyone.
     public static readonly IReadOnlySet<string> AdminKinds = new HashSet<string>(StringComparer.Ordinal) { "docker", "social", "exposure" };
 
     // Kinds with no read flag of their own (12-12-26): reading one marks it done.
-    public static readonly IReadOnlySet<string> DoneWhenRead = new HashSet<string>(StringComparer.Ordinal) { "case", "ai-models", "decisions", "missions", "incident" };
+    public static readonly IReadOnlySet<string> DoneWhenRead = new HashSet<string>(StringComparer.Ordinal) { "case", "ai-models", "decisions", "missions", "incident", "rewire" };
 
     public static string KindLabel(string kind) => kind switch
     {
@@ -95,6 +95,7 @@ public static class NotificationInboxItems
         "decisions" => "Decisions",
         "missions" => "Missions",
         "incident" => "Incidents",
+        "rewire" => "Project Rewire",
         _ => kind
     };
 }

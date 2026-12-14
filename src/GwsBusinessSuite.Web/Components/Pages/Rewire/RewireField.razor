@@ -1,0 +1,26 @@
+@* A labelled optional text field for Project Rewire forms: one line, or a textarea when Rows > 1. *@
+<div class="mb-3">
+    <label class="form-label small" for="@Id">@Label</label>
+    @if (Rows > 1)
+    {
+        <textarea id="@Id" class="form-control" rows="@Rows" maxlength="@MaxLength" placeholder="@Placeholder" value="@Value" @onchange="OnChangeAsync"></textarea>
+    }
+    else
+    {
+        <input id="@Id" class="form-control" maxlength="@MaxLength" placeholder="@Placeholder" value="@Value" @onchange="OnChangeAsync" />
+    }
+    @if (Hint is not null) { <div class="form-text">@Hint</div> }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public string Id { get; set; } = string.Empty;
+    [Parameter, EditorRequired] public string Label { get; set; } = string.Empty;
+    [Parameter] public string? Value { get; set; }
+    [Parameter] public EventCallback<string?> ValueChanged { get; set; }
+    [Parameter] public int Rows { get; set; } = 1;
+    [Parameter] public int MaxLength { get; set; } = 4000;
+    [Parameter] public string? Placeholder { get; set; }
+    [Parameter] public string? Hint { get; set; }
+
+    private Task OnChangeAsync(ChangeEventArgs e) => ValueChanged.InvokeAsync(e.Value?.ToString());
+}

@@ -1,0 +1,23 @@
+@* A 1-to-N rating that can be left blank (every rating in Project Rewire is optional). *@
+<label class="form-label small" for="@Id">@Label</label>
+<select id="@Id" class="form-select" value="@(Value?.ToString() ?? string.Empty)" @onchange="OnChangeAsync">
+    <option value="">Not rated</option>
+    @for (var i = Min; i <= Max; i++)
+    {
+        <option value="@i">@i@(i == Min && LowHint is not null ? $" ({LowHint})" : i == Max && HighHint is not null ? $" ({HighHint})" : "")</option>
+    }
+</select>
+
+@code {
+    [Parameter, EditorRequired] public string Id { get; set; } = string.Empty;
+    [Parameter, EditorRequired] public string Label { get; set; } = string.Empty;
+    [Parameter] public int? Value { get; set; }
+    [Parameter] public EventCallback<int?> ValueChanged { get; set; }
+    [Parameter] public int Min { get; set; } = 1;
+    [Parameter] public int Max { get; set; } = 10;
+    [Parameter] public string? LowHint { get; set; }
+    [Parameter] public string? HighHint { get; set; }
+
+    private Task OnChangeAsync(ChangeEventArgs e) =>
+        ValueChanged.InvokeAsync(int.TryParse(e.Value?.ToString(), out var v) ? v : null);
+}

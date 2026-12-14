@@ -1,0 +1,223 @@
+@page "/admin/rewire"
+@rendermode AdminRenderMode.Interactive
+@attribute [Authorize(Policy = "PortalAccess")]
+@using GwsBusinessSuite.Application.Rewire
+@using GwsBusinessSuite.Domain.Entities
+@inherits RewirePageBase
+@inject RewireProgramService Programs
+@inject RewireInsightsService Insights
+@inject RewireCoachService Coach
+
+<PageTitle>Project Rewire</PageTitle>
+
+<PageHeader Title="Project Rewire" Icon="bi-arrow-repeat" Description="Notice a pattern, interrupt it, redirect it, and learn from your own records. Private to you." />
+
+@if (Error is not null) { <div class="alert alert-danger" role="alert">@Error</div> }
+
+@if (!Loaded)
+{
+    <LoadingIndicator Message="Loading your day…" />
+}
+else
+{
+    <nav class="rewire-actions mb-4" aria-label="Quick actions">
+        <a class="btn btn-primary" href="admin/rewire/check-in?kind=Morning"><i class="bi bi-sunrise me-1" aria-hidden="true"></i>Morning check-in</a>
+        <a class="btn btn-outline-secondary" href="admin/rewire/check-in?kind=Midday"><i class="bi bi-sun me-1" aria-hidden="true"></i>Midday recalibration</a>
+        <a class="btn btn-outline-secondary" href="admin/rewire/check-in?kind=Evening"><i class="bi bi-moon-stars me-1" aria-hidden="true"></i>Evening reflection</a>
+        <a class="btn btn-outline-secondary" href="admin/rewire/journal?new=1"><i class="bi bi-pencil me-1" aria-hidden="true"></i>Record a loop</a>
+        <a class="btn btn-outline-secondary" href="admin/rewire/journal?interrupt=1"><i class="bi bi-sign-stop me-1" aria-hidden="true"></i>Interrupt a loop</a>
+        <a class="btn btn-outline-secondary" href="admin/rewire/program"><i class="bi bi-play-circle me-1" aria-hidden="true"></i>Today's exercise</a>
+        <a class="btn btn-outline-secondary" href="admin/rewire/coach"><i class="bi bi-chat-heart me-1" aria-hidden="true"></i>Coach</a>
+        <a class="btn btn-outline-secondary" href="admin/rewire/analytics"><i class="bi bi-graph-up me-1" aria-hidden="true"></i>Review progress</a>
+    </nav>
+
+    @if (_reminders.Count > 0)
+    {
+        <div class="alert alert-info" role="status">
+            <strong>Due now:</strong>
+            @foreach (var reminder in _reminders)
+            {
+                <a class="ms-2" href="@reminder.Link.TrimStart('/')">@reminder.Title</a>
+            }
+        </div>
+    }
+
+    <div class="row g-4">
+        <div class="col-xl-7">
+            <section class="card border-0 shadow-sm mb-4" aria-labelledby="rw-today">
+                <div class="card-header bg-white"><strong id="rw-today">Today · @Today.ToGwsDate()</strong></div>
+                <div class="card-body">
+                    @if (_program is null)
+                    {
+                        <EmptyState Icon="bi-calendar-check" Title="No program yet" Message="The 30-day program gives you one small exercise a day. Missed days never reset it.">
+                            <a class="btn btn-primary mt-2" href="admin/rewire/program">See the program</a>
+                        </EmptyState>
+                    }
+                    else
+                    {
+                        <p class="mb-1 text-muted small">@_program.Enrollment.ProgramName</p>
+                        <p class="mb-2">
+                            @if (_program.Enrollment.Status == RewireStatuses.Paused)
+                            {
+                                <span class="gws-pill gws-pill-warning">Paused</span>
+                            }
+                            else
+                            {
+                                <span>Day @_program.ProgramDay of @_program.TotalDays</span>
+                            }
+                            <span class="text-muted ms-2">@_program.Completed completed</span>
+                        </p>
+                        @if (_program.Today is { } today)
+                        {
+                            <h3 class="h6 mb-1">@today.Title</h3>
+                            <p class="mb-2">@today.Instructions</p>
+                            <span class="gws-pill @(today.Status == RewireAssignmentStatuses.Completed ? "gws-pill-success" : "gws-pill-info")">@today.Status</span>
+                        }
+                        else if (_program.Enrollment.Status != RewireStatuses.Paused)
+                        {
+                            <p class="mb-0 text-muted">No exercise scheduled today.</p>
+                        }
+                        @if (_program.Overdue.Count > 0)
+                        {
+                            <p class="small text-muted mt-2 mb-0">@_program.Overdue.Count earlier exercise(s) still open. They don't count against you; do, skip or reschedule them on the Program tab.</p>
+                        }
+                    }
+                    <hr />
+                    <h3 class="h6">Today's objective</h3>
+                    @if (_morning?.PrimaryObjective is { Length: > 0 } objective)
+                    {
+                        <p class="mb-1">@objective</p>
+                    }
+                    else
+                    {
+                        <p class="text-muted mb-1">Set one in your morning check-in.</p>
+                    }
+                    @if (_morning?.Recommendation is { Length: > 0 } recommendation)
+                    {
+                        <p class="gws-preserve-lines small text-muted mb-0">@recommendation</p>
+                    }
+                    <div class="d-flex flex-wrap gap-2 mt-3" aria-label="Today's check-ins">
+                        @foreach (var kind in RewireCheckInKinds.All)
+                        {
+                            var done = _todayKinds.Contains(kind);
+                            <a class="gws-pill @(done ? "gws-pill-success" : "")" href="admin/rewire/check-in?kind=@kind">
+                                <i class="bi @(done ? "bi-check2" : "bi-circle") me-1" aria-hidden="true"></i>@kind @(done ? "done" : "pending")
+                            </a>
+                        }
+                    </div>
+                </div>
+            </section>
+
+            <section class="card border-0 shadow-sm mb-4" aria-labelledby="rw-recent">
+                <div class="card-header bg-white d-flex justify-content-between"><strong id="rw-recent">Recent journal entries</strong><a class="small" href="admin/rewire/journal">All</a></div>
+                @if (_events.Count == 0)
+                {
+                    <EmptyState Icon="bi-journal-text" Message="Nothing recorded yet. When you notice a loop, a one-line entry is enough." />
+                }
+                else
+                {
+                    <ul class="list-group list-group-flush">
+                        @foreach (var e in _events)
+                        {
+                            <li class="list-group-item">
+                                <div class="d-flex justify-content-between gap-2">
+                                    <span class="fw-semibold">@e.Trigger</span>
+                                    <span class="small text-muted text-nowrap">@RewireTime.Local(e.OccurredAt, _settings?.TimeZoneId).ToGwsDateTime()</span>
+                                </div>
+                                <div class="small text-muted">
+                                    @LoopName(e.LoopId)
+                                    @if (e.ReplacementPerformed) { <span class="gws-pill gws-pill-success ms-1">Redirected</span> }
+                                    else if (e.InterruptionAttempted) { <span class="gws-pill gws-pill-info ms-1">Interrupt tried</span> }
+                                    else if (e.AnalysisNecessary) { <span class="gws-pill ms-1">Necessary analysis</span> }
+                                </div>
+                            </li>
+                        }
+                    </ul>
+                }
+            </section>
+        </div>
+
+        <div class="col-xl-5">
+            <section class="rewire-kpis mb-4" aria-label="The last 7 days">
+                <KpiCard Label="Practice consistency" Value="@Pct(_week?.PracticeConsistency)" Detail="@ConsistencyDetail" Icon="bi-calendar-check" Href="admin/rewire/analytics" />
+                <KpiCard Label="Interruption rate" Value="@Pct(_week?.InterruptionRate)" Detail="@InterruptDetail" Icon="bi-sign-stop" Href="admin/rewire/analytics" />
+                <KpiCard Label="Redirections" Value="@(_week?.Redirections.ToString() ?? "0")" Detail="Replacement carried out, last 7 days" Icon="bi-arrow-return-right" Href="admin/rewire/journal" />
+            </section>
+            <p class="small text-muted">These count only what you recorded. Fewer entries means less to go on, not fewer loops.</p>
+
+            <section class="card border-0 shadow-sm mb-4" aria-labelledby="rw-review">
+                <div class="card-header bg-white"><strong id="rw-review">Next weekly review</strong></div>
+                <div class="card-body">
+                    <p class="mb-2">@NextReviewText</p>
+                    <a class="btn btn-sm btn-outline-secondary" href="admin/rewire/reviews">Open reviews</a>
+                </div>
+            </section>
+
+            <section class="card border-0 shadow-sm mb-4" aria-labelledby="rw-saved">
+                <div class="card-header bg-white d-flex justify-content-between"><strong id="rw-saved">Saved coaching</strong><a class="small" href="admin/rewire/coach">Coach</a></div>
+                @if (_saved.Count == 0)
+                {
+                    <EmptyState Icon="bi-bookmark" Message="Save a useful coaching reply and it appears here." />
+                }
+                else
+                {
+                    <ul class="list-group list-group-flush">
+                        @foreach (var m in _saved)
+                        {
+                            <li class="list-group-item small gws-preserve-lines">@Trim(m.Content)</li>
+                        }
+                    </ul>
+                }
+            </section>
+        </div>
+    </div>
+    <p class="small text-muted">Project Rewire is a self-reflection tool. It doesn't diagnose anything or measure brain changes, and it isn't a substitute for professional care.</p>
+}
+
+@code {
+    private RewireSettings? _settings;
+    private RewireProgramState? _program;
+    private RewireCheckIn? _morning;
+    private HashSet<string> _todayKinds = [];
+    private IReadOnlyList<RewireEvent> _events = [];
+    private IReadOnlyList<RewireLoop> _loops = [];
+    private IReadOnlyList<RewireReminder> _reminders = [];
+    private IReadOnlyList<RewireCoachMessage> _saved = [];
+    private RewireMetrics? _week;
+    private bool _reviewedThisWeek;
+
+    protected override async Task LoadAsync()
+    {
+        _settings = await Rewire.GetSettingsAsync(Username);
+        _program = await Programs.GetCurrentAsync(Username);
+        var checkIns = await Rewire.ListCheckInsAsync(Username, Today, Today);
+        _todayKinds = checkIns.Select(c => c.Kind).ToHashSet();
+        _morning = checkIns.FirstOrDefault(c => c.Kind == RewireCheckInKinds.Morning);
+        _events = await Rewire.ListEventsAsync(Username, limit: 5);
+        _loops = await Rewire.ListLoopsAsync(Username);
+        _reminders = await Rewire.DueRemindersAsync(Username);
+        _saved = (await Coach.SavedAsync(Username)).TakeLast(3).ToList();
+        _week = await Insights.MetricsAsync(Username, Today.AddDays(-6), Today);
+        _reviewedThisWeek = (await Insights.ListReviewsAsync(Username)).Any(r => r.WeekStart == RewireTime.WeekStart(Today));
+    }
+
+    private string LoopName(Guid? id) => _loops.FirstOrDefault(l => l.Id == id)?.Name ?? "No loop chosen";
+
+    private string ConsistencyDetail => _week is { ExercisesEligible: > 0 } w ? $"{w.ExercisesCompleted} of {w.ExercisesEligible} scheduled, last 7 days" : "No scheduled exercises yet";
+
+    private string InterruptDetail => _week is { RecognizedEvents: > 0 } w ? $"{w.InterruptionAttempts} of {w.RecognizedEvents} recognized loops" : "No recognized loops recorded";
+
+    private string NextReviewText
+    {
+        get
+        {
+            if (_settings is null) return string.Empty;
+            if (_reviewedThisWeek) return "This week's review is saved.";
+            var day = (DayOfWeek)_settings.WeeklyReviewDay;
+            var days = ((int)day - (int)Today.DayOfWeek + 7) % 7;
+            return days == 0 ? "Today." : $"{day}, {Today.AddDays(days).ToGwsDate()}.";
+        }
+    }
+
+    private static string Trim(string text) => text.Length > 240 ? text[..240] + "…" : text;
+}

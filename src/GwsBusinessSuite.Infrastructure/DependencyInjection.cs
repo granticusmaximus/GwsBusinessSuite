@@ -478,6 +478,11 @@ public static class DependencyInjection
         services.AddScoped<IBusinessIntelligenceService, BusinessIntelligenceService>();
         services.AddScoped<IBiReportEmailService, BiReportEmailService>();
         services.AddScoped<IMindMapService, MindMapService>();
+        // Project Rewire (14-12-26): private, per-person behavioural practice.
+        services.AddScoped<GwsBusinessSuite.Application.Rewire.RewireService>();
+        services.AddScoped<GwsBusinessSuite.Application.Rewire.RewireProgramService>();
+        services.AddScoped<GwsBusinessSuite.Application.Rewire.RewireInsightsService>();
+        services.AddScoped<GwsBusinessSuite.Application.Rewire.RewireCoachService>();
         // 28-11-26: old mind maps are copied into Sentinel pages (mindmap blocks), once.
         services.AddScoped<MindMapPageMigrator>();
         services.AddHostedService<MindMapPageMigrationBackgroundService>();

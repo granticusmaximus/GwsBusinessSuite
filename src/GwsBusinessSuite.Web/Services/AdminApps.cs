@@ -162,8 +162,24 @@ public static class AdminApps
         new("admin/privacy-operations", "Privacy", "Requests, retention and incidents", "bi-person-lock", AdminTabAccess.Admin)
     ]);
 
+    // Project Rewire (14-12-26): personal development, private to each person, for every staff role.
+    public static readonly AdminApp Rewire = new("Project Rewire", "Personal development: notice, interrupt, redirect", "bi-arrow-repeat",
+    [
+        new("admin/rewire", "Overview", "Today, your program and quick actions", "bi-arrow-repeat"),
+        new("admin/rewire/check-in", "Check-in", "Morning, midday and evening", "bi-sunrise"),
+        new("admin/rewire/journal", "Journal", "Record and interrupt loops", "bi-journal-text"),
+        new("admin/rewire/coach", "Coach", "Cognitive coaching", "bi-chat-heart"),
+        new("admin/rewire/program", "Program", "Your training program", "bi-calendar-check"),
+        new("admin/rewire/exercises", "Exercises", "The exercise library", "bi-list-check"),
+        new("admin/rewire/loops", "Loops", "The patterns you're working on", "bi-arrow-repeat"),
+        new("admin/rewire/goals", "Goals", "Goals, habits and if-then plans", "bi-flag"),
+        new("admin/rewire/analytics", "Analytics", "Calculated from your records", "bi-graph-up"),
+        new("admin/rewire/reviews", "Reviews", "Weekly reviews", "bi-calendar-week"),
+        new("admin/rewire/settings", "Settings", "Reminders, AI and your data", "bi-gear")
+    ]);
+
     public static readonly IReadOnlyList<AdminApp> All =
-        [Home, SentinelGpt, Community, News, Posts, Inbox, Pages, SiteDesign, Affiliate, Crm, Money, Health, TrustAccess];
+        [Home, SentinelGpt, Community, News, Posts, Inbox, Pages, SiteDesign, Affiliate, Crm, Money, Health, TrustAccess, Rewire];
 
     // The app whose tab strip a page shows: only a tab's own page, not the pages under it.
     public static AdminApp? ForTabPage(string relativePath) => All.FirstOrDefault(app => app.IsTabPage(relativePath));

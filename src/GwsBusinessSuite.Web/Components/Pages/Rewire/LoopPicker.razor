@@ -1,0 +1,22 @@
+@using GwsBusinessSuite.Domain.Entities
+@* Choose one of the person's active loops, or none. *@
+<div class="mb-3">
+    <label class="form-label small" for="@Id">Loop</label>
+    <select id="@Id" class="form-select" value="@(Value?.ToString() ?? "")" @onchange="OnChangeAsync">
+        <option value="">Not sure / none</option>
+        @foreach (var loop in Loops)
+        {
+            <option value="@loop.Id">@loop.Name</option>
+        }
+    </select>
+</div>
+
+@code {
+    [Parameter] public string Id { get; set; } = "rw-loop";
+    [Parameter, EditorRequired] public IReadOnlyList<RewireLoop> Loops { get; set; } = [];
+    [Parameter] public Guid? Value { get; set; }
+    [Parameter] public EventCallback<Guid?> ValueChanged { get; set; }
+
+    private Task OnChangeAsync(ChangeEventArgs e) =>
+        ValueChanged.InvokeAsync(Guid.TryParse(e.Value?.ToString(), out var id) ? id : null);
+}

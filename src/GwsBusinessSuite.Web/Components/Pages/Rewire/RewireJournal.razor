@@ -1,0 +1,306 @@
+@page "/admin/rewire/journal"
+@rendermode AdminRenderMode.Interactive
+@attribute [Authorize(Policy = "PortalAccess")]
+@using GwsBusinessSuite.Application.Rewire
+@using GwsBusinessSuite.Domain.Entities
+@inherits RewirePageBase
+@inject IJSRuntime JS
+
+<PageTitle>Journal · Project Rewire</PageTitle>
+
+<PageHeader Title="Behavioral journal" Icon="bi-journal-text" Description="Record a loop in a few seconds, or walk through interrupting one right now.">
+    <Actions>
+        <button type="button" class="btn btn-primary" @onclick="StartInterrupt"><i class="bi bi-sign-stop me-1" aria-hidden="true"></i>Interrupt a loop</button>
+        <button type="button" class="btn btn-outline-secondary" @onclick="() => StartRecord(null)"><i class="bi bi-pencil me-1" aria-hidden="true"></i>Record</button>
+    </Actions>
+</PageHeader>
+
+@if (Error is not null) { <div class="alert alert-danger" role="alert">@Error</div> }
+@if (Status is not null) { <div class="alert alert-success" role="status">@Status</div> }
+
+@if (!Loaded)
+{
+    <LoadingIndicator />
+}
+else
+{
+    @if (_mode == Mode.Interrupt)
+    {
+        <section class="card border-0 shadow-sm mb-4 rewire-step-card" aria-labelledby="rw-step-title">
+            <div class="card-header bg-white d-flex justify-content-between align-items-center">
+                <strong id="rw-step-title">Step @_step of 8 · @StepTitle</strong>
+                <button type="button" class="btn btn-sm btn-link" @onclick="Close">Cancel</button>
+            </div>
+            <div class="card-body">
+                <div class="progress mb-3" role="progressbar" aria-label="Interrupt progress" aria-valuenow="@_step" aria-valuemin="1" aria-valuemax="8">
+                    <div class="progress-bar" style="width: @(_step * 100 / 8)%"></div>
+                </div>
+                @switch (_step)
+                {
+                    case 1:
+                        <p>Pause. Which pattern might this be? It's a hypothesis, not a verdict.</p>
+                        <LoopPicker Loops="_loops" @bind-Value="_entry.LoopId" />
+                        break;
+                    case 2:
+                        <RewireField Id="rw-trigger" Label="What set it off?" @bind-Value="_entry.Trigger" Placeholder="e.g. found a new framework while fixing a bug" />
+                        <RewireField Id="rw-response" Label="What were you doing or about to do?" @bind-Value="_entry.OriginalResponse" Rows="2" />
+                        break;
+                    case 3:
+                        <p>Is this behaviour actually unhelpful right now?</p>
+                        <div class="form-check mb-2">
+                            <input class="form-check-input" type="radio" name="rw-necessary" id="rw-nec-no" checked="@(!_entry.AnalysisNecessary)" @onchange="() => _entry.AnalysisNecessary = false" />
+                            <label class="form-check-label" for="rw-nec-no">Yes: it's more preparation, scope or checking than this situation needs.</label>
+                        </div>
+                        <div class="form-check mb-2">
+                            <input class="form-check-input" type="radio" name="rw-necessary" id="rw-nec-yes" checked="@_entry.AnalysisNecessary" @onchange="() => _entry.AnalysisNecessary = true" />
+                            <label class="form-check-label" for="rw-nec-yes">No: this analysis is necessary (for example security, health, legal or financial consequences).</label>
+                        </div>
+                        @if (_entry.AnalysisNecessary)
+                        {
+                            <div class="alert alert-info mt-3 mb-0">Then carry on deliberately. Due diligence on consequential decisions isn't a loop. It can help to set a stopping point: a time, or the question that, once answered, is enough.</div>
+                        }
+                        break;
+                    case 4:
+                        <RewireField Id="rw-replacement" Label="Replacement behaviour" @bind-Value="_entry.ReplacementBehavior" Rows="2" Hint="Suggested from the loop. Change it if something else fits better." />
+                        break;
+                    case 5:
+                        <RewireField Id="rw-next" Label="The smallest useful next action" @bind-Value="_entry.NextAction" Placeholder="Something you can start in two minutes" Hint="Small, safe and reversible is best." />
+                        break;
+                    case 6:
+                        <p class="lead">Go and do it now: <strong>@(_entry.NextAction ?? "your next action")</strong>.</p>
+                        <p class="text-muted">Come back when you've done it, or if you decide not to. Either answer is useful.</p>
+                        break;
+                    case 7:
+                        <div class="row g-2 mb-3">
+                            <div class="col-sm-6"><RewireYesNo Id="rw-performed" Label="Did you do the replacement?" Value="_entry.ReplacementPerformed" ValueChanged="v => _entry.ReplacementPerformed = v == true" /></div>
+                            <div class="col-sm-6"><RewireRating Id="rw-effect" Label="How well did it work?" Min="1" Max="5" LowHint="not at all" HighHint="very well" @bind-Value="_entry.Effectiveness" /></div>
+                        </div>
+                        <RewireField Id="rw-outcome" Label="What happened?" @bind-Value="_entry.Outcome" Rows="2" />
+                        <MoreDetails Entry="_entry" />
+                        break;
+                    default:
+                        <div class="text-center py-3" role="status">
+                            <i class="bi bi-check2-circle rewire-done-icon" aria-hidden="true"></i>
+                            <p class="lead mt-2">You chose deliberately. That's the practice.</p>
+                            @if (Reinforcement is { Length: > 0 } statement)
+                            {
+                                <blockquote class="blockquote">"@statement"</blockquote>
+                            }
+                        </div>
+                        break;
+                }
+            </div>
+            <div class="card-footer d-flex justify-content-between gap-2">
+                @if (_step is > 1 and < 8) { <button type="button" class="btn btn-outline-secondary" @onclick="() => _step--">Back</button> } else { <span></span> }
+                @if (_step == 3 && _entry.AnalysisNecessary)
+                {
+                    <button type="button" class="btn btn-primary" disabled="@Busy" @onclick="SaveInterruptAsync">Save and carry on</button>
+                }
+                else if (_step < 7)
+                {
+                    <button type="button" class="btn btn-primary" @onclick="Next">@(_step == 6 ? "I'm back" : "Next")</button>
+                }
+                else if (_step == 7)
+                {
+                    <button type="button" class="btn btn-primary" disabled="@Busy" @onclick="SaveInterruptAsync">Save</button>
+                }
+                else
+                {
+                    <button type="button" class="btn btn-primary" @onclick="Close">Done</button>
+                }
+            </div>
+        </section>
+    }
+    else if (_mode == Mode.Record)
+    {
+        <form class="card border-0 shadow-sm mb-4" @onsubmit="SaveRecordAsync" @onsubmit:preventDefault aria-labelledby="rw-record-title">
+            <div class="card-header bg-white d-flex justify-content-between align-items-center">
+                <strong id="rw-record-title">@(_entry.Id == Guid.Empty ? "Record a loop" : "Edit entry")</strong>
+                <button type="button" class="btn btn-sm btn-link" @onclick="Close">Cancel</button>
+            </div>
+            <div class="card-body">
+                <div class="row g-2">
+                    <div class="col-md-5"><LoopPicker Loops="_loops" @bind-Value="_entry.LoopId" /></div>
+                    <div class="col-md-7"><RewireField Id="rw-q-trigger" Label="Trigger" @bind-Value="_entry.Trigger" Placeholder="What set it off?" /></div>
+                </div>
+                <RewireField Id="rw-q-response" Label="What you did" @bind-Value="_entry.OriginalResponse" />
+                <div class="d-flex flex-wrap gap-3 mb-3">
+                    <div class="form-check"><input class="form-check-input" type="checkbox" id="rw-q-rec" @bind="_entry.Recognized" /><label class="form-check-label" for="rw-q-rec">I recognized the loop</label></div>
+                    <div class="form-check"><input class="form-check-input" type="checkbox" id="rw-q-att" @bind="_entry.InterruptionAttempted" /><label class="form-check-label" for="rw-q-att">I tried to interrupt it</label></div>
+                    <div class="form-check"><input class="form-check-input" type="checkbox" id="rw-q-done" @bind="_entry.ReplacementPerformed" disabled="@(!_entry.InterruptionAttempted)" /><label class="form-check-label" for="rw-q-done">I did the replacement</label></div>
+                    <div class="form-check"><input class="form-check-input" type="checkbox" id="rw-q-nec" @bind="_entry.AnalysisNecessary" /><label class="form-check-label" for="rw-q-nec">The analysis was actually necessary</label></div>
+                </div>
+                <details class="mb-3" open="@(_entry.Id != Guid.Empty)">
+                    <summary>More details (optional)</summary>
+                    <div class="pt-3">
+                        <RewireField Id="rw-q-reward" Label="What it gave you (the reward)" @bind-Value="_entry.PerceivedReward" />
+                        <RewireField Id="rw-q-context" Label="Situation" @bind-Value="_entry.Context" Rows="2" />
+                        <RewireField Id="rw-q-replacement" Label="Replacement behaviour" @bind-Value="_entry.ReplacementBehavior" />
+                        <div class="row g-2 mb-3">
+                            <div class="col-sm-6"><RewireRating Id="rw-q-effect" Label="Effectiveness" Min="1" Max="5" @bind-Value="_entry.Effectiveness" /></div>
+                        </div>
+                        <RewireField Id="rw-q-outcome" Label="Outcome" @bind-Value="_entry.Outcome" Rows="2" />
+                        <MoreDetails Entry="_entry" />
+                    </div>
+                </details>
+                <button type="submit" class="btn btn-primary" disabled="@Busy"><i class="bi bi-check2 me-1" aria-hidden="true"></i>Save</button>
+            </div>
+        </form>
+    }
+
+    <section class="card border-0 shadow-sm" aria-labelledby="rw-entries">
+        <div class="card-header bg-white d-flex flex-wrap justify-content-between align-items-center gap-2">
+            <strong id="rw-entries">Entries</strong>
+            <div>
+                <label class="visually-hidden" for="rw-filter">Filter by loop</label>
+                <select id="rw-filter" class="form-select form-select-sm" value="@(_filter?.ToString() ?? "")" @onchange="FilterAsync">
+                    <option value="">Every loop</option>
+                    @foreach (var loop in _loops) { <option value="@loop.Id">@loop.Name</option> }
+                </select>
+            </div>
+        </div>
+        @if (_events.Count == 0)
+        {
+            <EmptyState Icon="bi-journal-text" Title="Nothing recorded" Message="When you notice a loop, record it here. A one-line entry is enough, and none recorded doesn't mean none happened." />
+        }
+        else
+        {
+            <ul class="list-group list-group-flush">
+                @foreach (var e in _events)
+                {
+                    <li class="list-group-item">
+                        <div class="d-flex justify-content-between gap-2">
+                            <div>
+                                <div class="fw-semibold">@e.Trigger</div>
+                                <div class="small text-muted">@LoopName(e.LoopId) · @RewireTime.Local(e.OccurredAt, _zone).ToGwsDateTime()</div>
+                                @if (!string.IsNullOrWhiteSpace(e.Outcome)) { <div class="small">@e.Outcome</div> }
+                            </div>
+                            <div class="text-nowrap">
+                                @if (e.ReplacementPerformed) { <span class="gws-pill gws-pill-success">Redirected</span> }
+                                else if (e.InterruptionAttempted) { <span class="gws-pill gws-pill-info">Interrupt tried</span> }
+                                else if (e.AnalysisNecessary) { <span class="gws-pill">Necessary</span> }
+                                <button type="button" class="btn btn-sm btn-link" @onclick="() => StartRecord(e)" aria-label="Edit entry">Edit</button>
+                                <button type="button" class="btn btn-sm btn-link text-danger" @onclick="() => DeleteAsync(e)" aria-label="Delete entry">Delete</button>
+                            </div>
+                        </div>
+                    </li>
+                }
+            </ul>
+        }
+    </section>
+}
+
+@code {
+    private enum Mode { List, Record, Interrupt }
+
+    [SupplyParameterFromQuery(Name = "new")] public string? NewQuery { get; set; }
+    [SupplyParameterFromQuery(Name = "interrupt")] public string? InterruptQuery { get; set; }
+
+    private Mode _mode;
+    private int _step = 1;
+    private RewireEvent _entry = Blank();
+    private IReadOnlyList<RewireLoop> _loops = [];
+    private IReadOnlyList<RewireEvent> _events = [];
+    private Guid? _filter;
+    private string _zone = "UTC";
+
+    protected override async Task LoadAsync()
+    {
+        _zone = (await Rewire.GetSettingsAsync(Username)).TimeZoneId;
+        _loops = await Rewire.ListLoopsAsync(Username, includeInactive: false);
+        await LoadEventsAsync();
+        if (InterruptQuery is not null) StartInterrupt();
+        else if (NewQuery is not null) StartRecord(null);
+    }
+
+    private async Task LoadEventsAsync() => _events = await Rewire.ListEventsAsync(Username, loopId: _filter, limit: 100);
+
+    private static RewireEvent Blank() => new() { Username = string.Empty, Recognized = true };
+
+    private void StartInterrupt()
+    {
+        _entry = Blank();
+        _entry.InterruptionAttempted = true;
+        _step = 1;
+        _mode = Mode.Interrupt;
+    }
+
+    private void StartRecord(RewireEvent? existing)
+    {
+        _entry = existing is null ? Blank() : Copy(existing);
+        _mode = Mode.Record;
+    }
+
+    private void Close()
+    {
+        _mode = Mode.List;
+        _entry = Blank();
+    }
+
+    private void Next()
+    {
+        Error = null;
+        if (_step == 2 && string.IsNullOrWhiteSpace(_entry.Trigger)) { Error = "Name the trigger, even in a few words."; return; }
+        if (_step == 1 && _entry.LoopId is { } id && string.IsNullOrWhiteSpace(_entry.ReplacementBehavior))
+            _entry.ReplacementBehavior = _loops.FirstOrDefault(l => l.Id == id)?.ReplacementBehavior;
+        _step++;
+    }
+
+    private string? Reinforcement => _loops.FirstOrDefault(l => l.Id == _entry.LoopId)?.Reinforcement;
+
+    private string StepTitle => _step switch
+    {
+        1 => "Recognize the pattern",
+        2 => "Identify the trigger",
+        3 => "Is it unhelpful here?",
+        4 => "Choose a replacement",
+        5 => "Smallest useful next action",
+        6 => "Do it",
+        7 => "Record the outcome",
+        _ => "Reinforce"
+    };
+
+    private Task SaveInterruptAsync() => RunAsync(async () =>
+    {
+        _entry.InterruptionAttempted = !_entry.AnalysisNecessary;
+        await Rewire.SaveEventAsync(Username, _entry);
+        await LoadEventsAsync();
+        if (_entry.AnalysisNecessary) { Close(); Status = "Saved as necessary analysis."; }
+        else _step = 8;
+    });
+
+    private Task SaveRecordAsync() => RunAsync(async () =>
+    {
+        await Rewire.SaveEventAsync(Username, _entry);
+        Close();
+        await LoadEventsAsync();
+    }, "Saved.");
+
+    private async Task DeleteAsync(RewireEvent e)
+    {
+        var confirmed = await JS.InvokeAsync<bool>("gwsPrompt.confirm", "Delete this journal entry? This can't be undone.");
+        if (!confirmed) return;
+        await RunAsync(async () =>
+        {
+            await Rewire.DeleteEventAsync(Username, e.Id);
+            await LoadEventsAsync();
+        }, "Deleted.");
+    }
+
+    private async Task FilterAsync(ChangeEventArgs e)
+    {
+        _filter = Guid.TryParse(e.Value?.ToString(), out var id) ? id : null;
+        await RunAsync(LoadEventsAsync);
+    }
+
+    private string LoopName(Guid? id) => _loops.FirstOrDefault(l => l.Id == id)?.Name ?? "No loop chosen";
+
+    private static RewireEvent Copy(RewireEvent e) => new()
+    {
+        Id = e.Id, Username = e.Username, LoopId = e.LoopId, OccurredAt = e.OccurredAt, Trigger = e.Trigger, Context = e.Context,
+        OriginalResponse = e.OriginalResponse, PerceivedReward = e.PerceivedReward, Emotion = e.Emotion, Intensity = e.Intensity,
+        Recognized = e.Recognized, AnalysisNecessary = e.AnalysisNecessary, InterruptionAttempted = e.InterruptionAttempted,
+        ReplacementBehavior = e.ReplacementBehavior, NextAction = e.NextAction, ReplacementPerformed = e.ReplacementPerformed,
+        Effectiveness = e.Effectiveness, RecoveryMinutes = e.RecoveryMinutes, Outcome = e.Outcome, Notes = e.Notes
+    };
+}

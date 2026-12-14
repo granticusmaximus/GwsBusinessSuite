@@ -1,0 +1,199 @@
+@page "/admin/rewire/check-in"
+@rendermode AdminRenderMode.Interactive
+@attribute [Authorize(Policy = "PortalAccess")]
+@using System.Globalization
+@using GwsBusinessSuite.Application.Rewire
+@using GwsBusinessSuite.Domain.Entities
+@inherits RewirePageBase
+@inject NavigationManager Navigation
+
+<PageTitle>Check-in · Project Rewire</PageTitle>
+
+<PageHeader Title="Daily check-in" Icon="bi-sunrise" Description="A minute or two, three times a day. Every field is optional, and a missed check-in is never a failure." />
+
+@if (Error is not null) { <div class="alert alert-danger" role="alert">@Error</div> }
+@if (Status is not null) { <div class="alert alert-success" role="status">@Status</div> }
+
+@if (!Loaded)
+{
+    <LoadingIndicator />
+}
+else
+{
+    <div class="d-flex flex-wrap align-items-end gap-3 mb-3">
+        <div class="btn-group" role="group" aria-label="Which check-in">
+            @foreach (var k in RewireCheckInKinds.All)
+            {
+                <a class="btn @(k == _kind ? "btn-primary" : "btn-outline-secondary")" href="@Link(_date, k)" aria-current="@(k == _kind ? "page" : null)">@KindLabel(k)</a>
+            }
+        </div>
+        <div>
+            <label class="form-label small" for="rw-date">Date</label>
+            <input id="rw-date" type="date" class="form-control" value="@_date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)" max="@Today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)" @onchange="OnDateChanged" />
+        </div>
+    </div>
+
+    <div class="row g-4">
+        <div class="col-xl-7">
+            <form class="card border-0 shadow-sm" @onsubmit="SaveAsync" @onsubmit:preventDefault>
+                <div class="card-header bg-white"><strong>@KindLabel(_kind) · @_date.ToGwsDate()</strong>@if (_existing) { <span class="gws-pill gws-pill-success ms-2">Saved, editing</span> }</div>
+                <div class="card-body">
+                    @if (_kind == RewireCheckInKinds.Morning)
+                    {
+                        <div class="row g-2 mb-3">
+                            <div class="col-sm-4"><RewireRating Id="rw-energy" Label="Energy" @bind-Value="_input.Energy" LowHint="drained" HighHint="full" /></div>
+                            <div class="col-sm-4"><RewireRating Id="rw-clarity" Label="Mental clarity" @bind-Value="_input.Clarity" LowHint="foggy" HighHint="clear" /></div>
+                            <div class="col-sm-4"><RewireRating Id="rw-stress" Label="Stress" @bind-Value="_input.Stress" LowHint="calm" HighHint="very high" /></div>
+                        </div>
+                        <RewireField Id="rw-mood" Label="Mood (optional)" @bind-Value="_input.Mood" />
+                        <RewireField Id="rw-objective" Label="Today's primary objective" @bind-Value="_input.PrimaryObjective" />
+                        <RewireField Id="rw-challenges" Label="Challenges you expect" @bind-Value="_input.AnticipatedChallenges" Rows="2" />
+                        <fieldset class="mb-3">
+                            <legend class="form-label small">Loops that might show up today</legend>
+                            @foreach (var loop in _loops)
+                            {
+                                <div class="form-check">
+                                    <input class="form-check-input" type="checkbox" id="rw-al-@loop.Id" checked="@_anticipated.Contains(loop.Name)" @onchange="e => ToggleLoop(loop.Name, e)" />
+                                    <label class="form-check-label" for="rw-al-@loop.Id">@loop.Name</label>
+                                </div>
+                            }
+                        </fieldset>
+                    }
+                    else if (_kind == RewireCheckInKinds.Midday)
+                    {
+                        <RewireField Id="rw-focus" Label="What are you focused on?" @bind-Value="_input.CurrentFocus" />
+                        <RewireField Id="rw-progress" Label="Progress toward today's objective" @bind-Value="_input.Progress" Rows="2" />
+                        <div class="row g-2 mb-3">
+                            <div class="col-sm-6"><RewireYesNo Id="rw-recognized" Label="Did you notice a loop?" @bind-Value="_input.LoopRecognized" /></div>
+                            <div class="col-sm-6"><RewireYesNo Id="rw-attempted" Label="Did you try to interrupt it?" @bind-Value="_input.InterruptionAttempted" /></div>
+                        </div>
+                        <RewireField Id="rw-obstacles" Label="Obstacles right now" @bind-Value="_input.Obstacles" Rows="2" />
+                        <div class="row g-2 mb-3">
+                            <div class="col-sm-6"><RewireRating Id="rw-energy" Label="Energy (optional)" @bind-Value="_input.Energy" /></div>
+                            <div class="col-sm-6"><RewireRating Id="rw-stress" Label="Stress (optional)" @bind-Value="_input.Stress" /></div>
+                        </div>
+                    }
+                    else
+                    {
+                        <RewireField Id="rw-well" Label="What went well?" @bind-Value="_input.WentWell" Rows="2" />
+                        <RewireField Id="rw-occurred" Label="Which loops showed up?" @bind-Value="_input.LoopsOccurred" Rows="2" />
+                        <RewireField Id="rw-replacements" Label="Which replacement behaviours did you try?" @bind-Value="_input.ReplacementsAttempted" Rows="2" />
+                        <RewireField Id="rw-helpful" Label="What helped?" @bind-Value="_input.HelpfulInterventions" Rows="2" />
+                        <RewireField Id="rw-different" Label="What would you approach differently?" @bind-Value="_input.DoDifferently" Rows="2" />
+                        <div class="mb-3 col-sm-6"><RewireYesNo Id="rw-exercise" Label="Did you do today's exercise?" @bind-Value="_input.ExerciseCompleted" /></div>
+                        <RewireField Id="rw-gratitude" Label="Something you're grateful for (optional)" @bind-Value="_input.Gratitude" Rows="2" />
+                    }
+                    <RewireField Id="rw-notes" Label="Notes (optional)" @bind-Value="_input.Notes" Rows="2" />
+                    <button type="submit" class="btn btn-primary" disabled="@Busy"><i class="bi bi-check2 me-1" aria-hidden="true"></i>Save check-in</button>
+                </div>
+            </form>
+        </div>
+        <div class="col-xl-5">
+            @if (_input.Recommendation is { Length: > 0 } recommendation)
+            {
+                <section class="card border-0 shadow-sm mb-4" aria-labelledby="rw-rec" aria-live="polite">
+                    <div class="card-header bg-white"><strong id="rw-rec">@(_kind == RewireCheckInKinds.Evening ? "Today in summary" : "Suggestion")</strong></div>
+                    <div class="card-body gws-preserve-lines">@recommendation</div>
+                    <div class="card-footer small text-muted">Built from what you entered, by fixed rules (no AI).</div>
+                </section>
+            }
+            <section class="card border-0 shadow-sm" aria-labelledby="rw-hist">
+                <div class="card-header bg-white"><strong id="rw-hist">Last 14 days</strong></div>
+                @if (_history.Count == 0)
+                {
+                    <EmptyState Icon="bi-calendar" Message="No check-ins yet." />
+                }
+                else
+                {
+                    <ul class="list-group list-group-flush">
+                        @foreach (var day in _history.GroupBy(c => c.LocalDate))
+                        {
+                            <li class="list-group-item d-flex justify-content-between align-items-center gap-2">
+                                <span>@day.Key.ToGwsDate()</span>
+                                <span>
+                                    @foreach (var c in day.OrderBy(c => RewireCheckInKinds.All.ToList().IndexOf(c.Kind)))
+                                    {
+                                        <a class="gws-pill gws-pill-success" href="@Link(c.LocalDate, c.Kind)">@c.Kind</a>
+                                    }
+                                </span>
+                            </li>
+                        }
+                    </ul>
+                }
+            </section>
+        </div>
+    </div>
+}
+
+@code {
+    [SupplyParameterFromQuery(Name = "kind")] public string? KindQuery { get; set; }
+    [SupplyParameterFromQuery(Name = "date")] public string? DateQuery { get; set; }
+
+    private string? _loadedFor;
+    private string _kind = RewireCheckInKinds.Morning;
+    private DateOnly _date;
+    private bool _existing;
+    private RewireCheckIn _input = new() { Username = string.Empty };
+    private IReadOnlyList<RewireLoop> _loops = [];
+    private IReadOnlyList<RewireCheckIn> _history = [];
+    private HashSet<string> _anticipated = new(StringComparer.OrdinalIgnoreCase);
+
+    protected override async Task LoadAsync()
+    {
+        _loadedFor = $"{KindQuery}|{DateQuery}";
+        var settings = await Rewire.GetSettingsAsync(Username);
+        _kind = RewireCheckInKinds.All.FirstOrDefault(k => string.Equals(k, KindQuery, StringComparison.OrdinalIgnoreCase))
+            ?? DefaultKind(RewireTime.Local(DateTimeOffset.UtcNow, settings.TimeZoneId).Hour);
+        _date = DateOnly.TryParseExact(DateQuery, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var d) && d <= Today ? d : Today;
+        _loops = await Rewire.ListLoopsAsync(Username, includeInactive: false);
+        _history = await Rewire.ListCheckInsAsync(Username, Today.AddDays(-13), Today);
+        var existing = await Rewire.GetCheckInAsync(Username, _date, _kind);
+        _existing = existing is not null;
+        _input = existing ?? new RewireCheckIn { Username = Username, Kind = _kind, LocalDate = _date };
+        _anticipated = (_input.AnticipatedLoops ?? string.Empty).Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToHashSet(StringComparer.OrdinalIgnoreCase);
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        // Switching tabs changes only the query string, so reload for the new kind or date.
+        if (Loaded && _loadedFor != $"{KindQuery}|{DateQuery}") await RunAsync(LoadAsync);
+    }
+
+    // With no kind asked for, the one that fits the person's local time of day.
+    private static string DefaultKind(int hour) => hour switch
+    {
+        < 11 => RewireCheckInKinds.Morning,
+        < 17 => RewireCheckInKinds.Midday,
+        _ => RewireCheckInKinds.Evening
+    };
+
+    private void ToggleLoop(string name, ChangeEventArgs e)
+    {
+        if (e.Value is true) _anticipated.Add(name); else _anticipated.Remove(name);
+    }
+
+    private Task SaveAsync() => RunAsync(async () =>
+    {
+        _input.Kind = _kind;
+        _input.LocalDate = _date;
+        _input.AnticipatedLoops = _kind == RewireCheckInKinds.Morning && _anticipated.Count > 0 ? string.Join("; ", _anticipated) : _input.AnticipatedLoops;
+        _input = await Rewire.SaveCheckInAsync(Username, _input);
+        _existing = true;
+        _history = await Rewire.ListCheckInsAsync(Username, Today.AddDays(-13), Today);
+    }, "Saved.");
+
+    private void OnDateChanged(ChangeEventArgs e)
+    {
+        if (DateOnly.TryParseExact(e.Value?.ToString(), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var d))
+            Navigation.NavigateTo(Link(d, _kind));
+    }
+
+    private static string Link(DateOnly date, string kind) => $"admin/rewire/check-in?kind={kind}&date={date:yyyy-MM-dd}";
+
+    private static string KindLabel(string kind) => kind switch
+    {
+        RewireCheckInKinds.Morning => "Morning",
+        RewireCheckInKinds.Midday => "Midday",
+        _ => "Evening"
+    };
+}

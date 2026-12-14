@@ -1,0 +1,268 @@
+@page "/admin/rewire/coach"
+@rendermode AdminRenderMode.Interactive
+@attribute [Authorize(Policy = "PortalAccess")]
+@using GwsBusinessSuite.Application.Rewire
+@using GwsBusinessSuite.Domain.Entities
+@inherits RewirePageBase
+@inject RewireCoachService Coach
+@inject IJSRuntime JS
+
+<PageTitle>Coach · Project Rewire</PageTitle>
+
+<PageHeader Title="Cognitive coach" Icon="bi-chat-heart" Description="Talk a situation through. Works without AI too: every mode has a built-in guide." />
+
+@if (Error is not null) { <div class="alert alert-danger" role="alert">@Error</div> }
+@if (Status is not null) { <div class="alert alert-success" role="status">@Status</div> }
+
+@if (!Loaded)
+{
+    <LoadingIndicator />
+}
+else
+{
+    <div class="row g-4">
+        <div class="col-lg-4">
+            <section class="card border-0 shadow-sm mb-4" aria-labelledby="rw-c-new">
+                <div class="card-header bg-white"><strong id="rw-c-new">New conversation</strong></div>
+                <div class="card-body">
+                    <fieldset class="mb-3">
+                        <legend class="form-label small">Mode</legend>
+                        @foreach (var mode in RewireCoachModes.All)
+                        {
+                            <div class="form-check">
+                                <input class="form-check-input" type="radio" name="rw-c-mode" id="rw-c-mode-@mode.Key" checked="@(_mode == mode.Key)" @onchange="() => _mode = mode.Key" />
+                                <label class="form-check-label" for="rw-c-mode-@mode.Key"><i class="bi @mode.Icon me-1" aria-hidden="true"></i><strong>@mode.Label</strong> <span class="small text-muted">@mode.Purpose</span></label>
+                            </div>
+                        }
+                    </fieldset>
+                    @if (_recent.Count > 0)
+                    {
+                        <label class="form-label small" for="rw-c-event">Link a journal entry (optional)</label>
+                        <select id="rw-c-event" class="form-select mb-3" value="@(_linkEvent?.ToString() ?? "")" @onchange="e => _linkEvent = Guid.TryParse(e.Value?.ToString(), out var id) ? id : null">
+                            <option value="">None</option>
+                            @foreach (var e in _recent) { <option value="@e.Id">@e.LocalDate.ToGwsDate(): @Short(e.Trigger)</option> }
+                        </select>
+                    }
+                    <button type="button" class="btn btn-primary" disabled="@Busy" @onclick="StartAsync">Start</button>
+                </div>
+            </section>
+
+            <section class="card border-0 shadow-sm" aria-labelledby="rw-c-hist">
+                <div class="card-header bg-white d-flex justify-content-between align-items-center">
+                    <strong id="rw-c-hist">Previous conversations</strong>
+                    @if (_sessions.Count > 0) { <button type="button" class="btn btn-sm btn-link text-danger" @onclick="DeleteAllAsync">Delete all</button> }
+                </div>
+                @if (_sessions.Count == 0)
+                {
+                    <EmptyState Icon="bi-chat" Message="None yet." />
+                }
+                else
+                {
+                    <div class="list-group list-group-flush">
+                        @foreach (var s in _sessions)
+                        {
+                            <button type="button" class="list-group-item list-group-item-action @(s.Id == _session?.Id ? "active" : "")" aria-current="@(s.Id == _session?.Id ? "true" : null)" @onclick="() => OpenAsync(s)">@s.Title</button>
+                        }
+                    </div>
+                }
+            </section>
+        </div>
+
+        <div class="col-lg-8">
+            @if (_session is null)
+            {
+                <EmptyState Icon="bi-chat-heart" Title="Pick a mode to start" Message="Not sure which? Interrupt is for right now; Debug is for figuring out whether a loop is happening." />
+            }
+            else
+            {
+                <section class="card border-0 shadow-sm" aria-labelledby="rw-c-conv">
+                    <div class="card-header bg-white d-flex justify-content-between align-items-center">
+                        <strong id="rw-c-conv">@_session.Title</strong>
+                        <button type="button" class="btn btn-sm btn-link text-danger" @onclick="DeleteSessionAsync">Delete</button>
+                    </div>
+                    <div class="card-body" aria-live="polite" aria-busy="@Busy">
+                        @if (_messages.Count == 0)
+                        {
+                            <p class="text-muted">Describe what's happening in a sentence or two.</p>
+                        }
+                        @foreach (var m in _messages)
+                        {
+                            <div class="rewire-msg @(m.Role == "user" ? "rewire-msg-user" : "rewire-msg-coach")">
+                                <div class="gws-preserve-lines">@m.Content</div>
+                                @if (m.Role == "coach")
+                                {
+                                    <div class="small text-muted mt-1 d-flex flex-wrap gap-2 align-items-center">
+                                        <span>@(m.Source == "model" ? "Model" : "Built-in guide")</span>
+                                        <button type="button" class="btn btn-sm btn-link p-0" @onclick="() => ToggleSaveAsync(m)"><i class="bi @(m.Saved ? "bi-bookmark-check-fill" : "bi-bookmark") me-1" aria-hidden="true"></i>@(m.Saved ? "Saved" : "Save")</button>
+                                        <button type="button" class="btn btn-sm btn-link p-0" disabled="@Busy" @onclick="() => DraftExerciseAsync(m)">Make an exercise</button>
+                                        <button type="button" class="btn btn-sm btn-link p-0" @onclick="() => DraftGoal(m)">Make a goal</button>
+                                    </div>
+                                }
+                            </div>
+                        }
+                        @if (_notice is not null) { <p class="small text-muted">@_notice</p> }
+                    </div>
+
+                    @if (_exerciseDraft is { } ex)
+                    {
+                        <div class="card-body border-top">
+                            <h3 class="h6">New exercise from this reply <span class="small text-muted fw-normal">(@(_draftFromModel ? "drafted by the model" : "copied from the reply"))</span></h3>
+                            <RewireField Id="rw-c-ex-title" Label="Title" @bind-Value="ex.Title" />
+                            <RewireField Id="rw-c-ex-instr" Label="Instructions" @bind-Value="ex.Instructions" Rows="3" />
+                            <p class="small text-muted">@ex.Category · @ex.EstimatedMinutes min. Nothing is added until you press Add.</p>
+                            <button type="button" class="btn btn-sm btn-primary" disabled="@Busy" @onclick="AddExerciseAsync">Add to my library</button>
+                            <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => _exerciseDraft = null">Discard</button>
+                        </div>
+                    }
+                    @if (_goalDraft is { } goal)
+                    {
+                        <div class="card-body border-top">
+                            <h3 class="h6">New goal from this reply</h3>
+                            <RewireField Id="rw-c-g-title" Label="Title" @bind-Value="goal.Title" MaxLength="200" />
+                            <RewireField Id="rw-c-g-ifthen" Label="If-then plan (optional)" @bind-Value="goal.IfThen" />
+                            <button type="button" class="btn btn-sm btn-primary" disabled="@Busy" @onclick="AddGoalAsync">Add goal</button>
+                            <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => _goalDraft = null">Discard</button>
+                        </div>
+                    }
+
+                    <form class="card-footer" @onsubmit="SendAsync" @onsubmit:preventDefault>
+                        <label class="form-label small" for="rw-c-text">Your message</label>
+                        <textarea id="rw-c-text" class="form-control mb-2" rows="3" maxlength="4000" @bind="_text" @bind:event="oninput"></textarea>
+                        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
+                            @if (_settings?.AiIncludeHistory == true)
+                            {
+                                <div class="form-check">
+                                    <input class="form-check-input" type="checkbox" id="rw-c-share" @bind="_share" />
+                                    <label class="form-check-label small" for="rw-c-share">Include my last 14 days of journal entries</label>
+                                </div>
+                            }
+                            else
+                            {
+                                <span class="small text-muted">History sharing is off (Settings).</span>
+                            }
+                            <button type="submit" class="btn btn-primary" disabled="@(Busy || string.IsNullOrWhiteSpace(_text))">@(Busy ? "Thinking…" : "Send")</button>
+                        </div>
+                        <p class="small text-muted mt-2 mb-0">@Disclosure</p>
+                    </form>
+                </section>
+            }
+        </div>
+    </div>
+}
+
+@code {
+    private RewireSettings? _settings;
+    private IReadOnlyList<RewireCoachSession> _sessions = [];
+    private IReadOnlyList<RewireCoachMessage> _messages = [];
+    private IReadOnlyList<RewireEvent> _recent = [];
+    private RewireCoachSession? _session;
+    private string _mode = "Interrupt";
+    private Guid? _linkEvent;
+    private string _text = string.Empty;
+    private bool _share;
+    private string? _notice;
+    private RewireExercise? _exerciseDraft;
+    private bool _draftFromModel;
+    private RewireGoal? _goalDraft;
+
+    protected override async Task LoadAsync()
+    {
+        _settings = await Rewire.GetSettingsAsync(Username);
+        _sessions = await Coach.ListSessionsAsync(Username);
+        _recent = await Rewire.ListEventsAsync(Username, limit: 10);
+    }
+
+    private string Disclosure => _settings?.AiEnabled != true
+        ? "AI is off in your Rewire settings: replies come from the built-in guide, and nothing leaves the app."
+        : !Coach.ModelConfigured
+            ? "No model is configured on this server: replies come from the built-in guide."
+            : "Your message goes to the suite's own model (your Mac or the GWS AI server), never a third-party AI service. A linked entry is included; your wider history only if you tick the box.";
+
+    private Task StartAsync() => RunAsync(async () =>
+    {
+        _session = await Coach.StartAsync(Username, _mode, _linkEvent);
+        _messages = [];
+        _notice = null;
+        _sessions = await Coach.ListSessionsAsync(Username);
+    });
+
+    private Task OpenAsync(RewireCoachSession s) => RunAsync(async () =>
+    {
+        _session = s;
+        _notice = null;
+        _exerciseDraft = null;
+        _goalDraft = null;
+        _messages = await Coach.MessagesAsync(Username, s.Id);
+    });
+
+    private Task SendAsync() => RunAsync(async () =>
+    {
+        var text = _text;
+        var reply = await Coach.SendAsync(Username, _session!.Id, text, _share);
+        _text = string.Empty;
+        _notice = reply.Notice;
+        _messages = await Coach.MessagesAsync(Username, _session.Id);
+    });
+
+    private Task ToggleSaveAsync(RewireCoachMessage m) => RunAsync(async () =>
+    {
+        await Coach.SetSavedAsync(Username, m.Id, !m.Saved);
+        _messages = await Coach.MessagesAsync(Username, _session!.Id);
+    });
+
+    private Task DraftExerciseAsync(RewireCoachMessage m) => RunAsync(async () =>
+    {
+        var (draft, fromModel) = await Coach.DraftExerciseAsync(Username, m.Id);
+        _draftFromModel = fromModel;
+        _exerciseDraft = new RewireExercise
+        {
+            Username = Username, Title = draft.Title, Instructions = draft.Instructions, EstimatedMinutes = draft.Minutes,
+            Category = draft.Category, Description = draft.Reason, Objective = draft.Reason, CompletionCriteria = "Done once.",
+            ReflectionQuestions = "What happened? Was it useful?"
+        };
+    });
+
+    private Task AddExerciseAsync() => RunAsync(async () =>
+    {
+        await Rewire.SaveExerciseAsync(Username, _exerciseDraft!);
+        _exerciseDraft = null;
+    }, "Added to your exercise library.");
+
+    private void DraftGoal(RewireCoachMessage m)
+    {
+        var first = m.Content.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).FirstOrDefault() ?? "Goal from coaching";
+        _goalDraft = new RewireGoal { Username = Username, Title = first.Length > 200 ? first[..200] : first, Description = m.Content };
+    }
+
+    private Task AddGoalAsync() => RunAsync(async () =>
+    {
+        await Rewire.SaveGoalAsync(Username, _goalDraft!);
+        _goalDraft = null;
+    }, "Goal added.");
+
+    private async Task DeleteSessionAsync()
+    {
+        if (!await JS.InvokeAsync<bool>("gwsPrompt.confirm", "Delete this conversation?")) return;
+        await RunAsync(async () =>
+        {
+            await Coach.DeleteSessionAsync(Username, _session!.Id);
+            _session = null;
+            _messages = [];
+            _sessions = await Coach.ListSessionsAsync(Username);
+        }, "Deleted.");
+    }
+
+    private async Task DeleteAllAsync()
+    {
+        if (!await JS.InvokeAsync<bool>("gwsPrompt.confirm", "Delete every coaching conversation, including saved replies?")) return;
+        await RunAsync(async () =>
+        {
+            await Coach.DeleteAllSessionsAsync(Username);
+            _session = null;
+            _messages = [];
+            _sessions = [];
+        }, "All coaching history deleted.");
+    }
+
+    private static string Short(string text) => text.Length > 50 ? text[..50] + "…" : text;
+}
