@@ -1,16 +1,16 @@
 name: CI
 
-# The release gate lives on dev (14-12-26, Grant): every push to dev runs it, and so does the
-# dev -> main pull request, whose ".NET Build & Test" check main's branch protection requires
-# (with the branch up to date, so what merges is exactly what passed). deploy.yml doesn't test again.
+# The release gate lives on dev (14-12-26, Grant): every push to dev runs it once. The dev -> main
+# pull request needs no run of its own: its ".NET Build & Test" check is the push run's (checks
+# belong to the commit), and main's protection requires dev to be up to date, so dev's tree is
+# exactly what merges. Pull requests into dev (Dependabot's) are checked before they land.
+# deploy.yml doesn't test again.
 on:
   push:
     branches:
       - dev
   pull_request:
     branches:
-      - main
-      # Dependabot's PRs target dev: they're checked before they land there.
       - dev
 
 jobs:
