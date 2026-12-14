@@ -7,8 +7,8 @@ public sealed class PasswordPolicyTests
 {
     [Theory]
     [InlineData("")]
-    [InlineData("short7x!")]
-    [InlineData("eleven11ch")]
+    [InlineData("short1")]
+    [InlineData("seven7!")]
     public void IsWeak_ForAPasswordShorterThanTheMinimumLength_ShouldBeWeak(string password)
     {
         PasswordPolicy.IsWeak(password, "someone", out var reason).Should().BeTrue();
@@ -22,12 +22,9 @@ public sealed class PasswordPolicyTests
         reason.Should().Contain("username");
     }
 
-    // Every other entry in the blocklist ("password", "admin", "changeme", "letmein",
-    // "12345678", "123456789", "qwertyuiop", "password123") is shorter than MinLength (12),
-    // so with the current policy those get caught by the length check first, not this one -
-    // "administrator" (13 characters) is the only blocklist entry actually long enough to
-    // reach and exercise this branch, so it's the one worth pinning here.
     [Theory]
+    [InlineData("password")]
+    [InlineData("12345678")]
     [InlineData("administrator")]
     [InlineData("ADMINISTRATOR")]
     [InlineData("Administrator")]
@@ -41,6 +38,13 @@ public sealed class PasswordPolicyTests
     public void IsWeak_ForALongUniquePassword_ShouldNotBeWeak()
     {
         PasswordPolicy.IsWeak("Tr0ub4dor&CorrectHorse", "someone", out var reason).Should().BeFalse();
+        reason.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void IsWeak_ForAUniqueEightCharacterPassword_ShouldNotBeWeak()
+    {
+        PasswordPolicy.IsWeak("N3wPass!", "someone", out var reason).Should().BeFalse();
         reason.Should().BeEmpty();
     }
 

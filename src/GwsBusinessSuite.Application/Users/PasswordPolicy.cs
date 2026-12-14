@@ -1,14 +1,13 @@
 namespace GwsBusinessSuite.Application.Users;
 
 // A single password policy shared by every path that sets a password (initial admin
-// seed in Program.cs, CreateUserAsync, ResetPasswordAsync) - previously the seed path
-// alone required 12+ characters plus a username/common-password check, while
-// CreateUserAsync/ResetPasswordAsync only required 8 characters with no other checks.
+// seed in Program.cs, CreateUserAsync, ResetPasswordAsync). Grant's required minimum is eight
+// characters; the username and common-password checks apply to every password-setting path.
 // Length + a common-password blocklist + not-matching-the-username follows NIST 800-63B's
 // guidance (favor length over forced complexity classes like "must contain a symbol").
 public static class PasswordPolicy
 {
-    public const int MinLength = 12;
+    public const int MinLength = 8;
 
     private static readonly string[] CommonWeakPasswords =
     [

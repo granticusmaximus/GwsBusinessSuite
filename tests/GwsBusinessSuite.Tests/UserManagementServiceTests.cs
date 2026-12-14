@@ -51,7 +51,7 @@ public sealed class UserManagementServiceTests
     }
 
     [Fact]
-    public async Task CreateUserAsync_ShouldFail_ForPasswordShorterThanTwelveCharacters()
+    public async Task CreateUserAsync_ShouldFail_ForPasswordShorterThanEightCharacters()
     {
         using var connection = await OpenConnectionAsync();
         var service = CreateService(connection);
@@ -64,7 +64,7 @@ public sealed class UserManagementServiceTests
         });
 
         result.Succeeded.Should().BeFalse();
-        result.FailureReason.Should().Contain("12 characters");
+        result.FailureReason.Should().Contain("8 characters");
         (await service.ListUsersAsync()).Should().BeEmpty();
     }
 
@@ -167,7 +167,7 @@ public sealed class UserManagementServiceTests
     }
 
     [Fact]
-    public async Task ResetPasswordAsync_ShouldFail_ForPasswordShorterThanTwelveCharacters()
+    public async Task ResetPasswordAsync_ShouldFail_ForPasswordShorterThanEightCharacters()
     {
         using var connection = await OpenConnectionAsync();
         var service = CreateService(connection);
@@ -177,7 +177,7 @@ public sealed class UserManagementServiceTests
         var result = await service.ResetPasswordAsync(userId, "short1");
 
         result.Succeeded.Should().BeFalse();
-        result.FailureReason.Should().Contain("12 characters");
+        result.FailureReason.Should().Contain("8 characters");
     }
 
     [Fact]
