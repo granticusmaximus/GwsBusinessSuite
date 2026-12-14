@@ -10,6 +10,8 @@ on:
   pull_request:
     branches:
       - main
+      # Dependabot's PRs target dev: they're checked before they land there.
+      - dev
 
 jobs:
   dotnet:
