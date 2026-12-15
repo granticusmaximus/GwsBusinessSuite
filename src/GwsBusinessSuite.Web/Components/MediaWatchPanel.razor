@@ -882,10 +882,10 @@ else
             <form class="d-flex gap-2 mb-3 media-watch-library" @onsubmit="SearchLibraryAsync" @onsubmit:preventDefault="true">
                 <input class="form-control form-control-sm" placeholder="Search your library: queued, clipped and read" aria-label="Search your library"
                        @bind="_libraryQuery" @bind:event="oninput" />
-                <button type="submit" class="btn btn-sm btn-outline-secondary" disabled="@(_libraryQuery.Trim().Length < 2)">Search</button>
+                <button type="submit" class="btn btn-sm btn-outline-secondary text-nowrap flex-shrink-0" disabled="@(_libraryQuery.Trim().Length < 2)">Search</button>
                 @if (_libraryHits is not null)
                 {
-                    <button type="button" class="btn btn-sm btn-link" @onclick="() => { _libraryHits = null; _libraryQuery = string.Empty; }">Clear</button>
+                    <button type="button" class="btn btn-sm btn-link text-nowrap flex-shrink-0" @onclick="() => { _libraryHits = null; _libraryQuery = string.Empty; }">Clear</button>
                 }
             </form>
             @if (_libraryHits is { } libraryHits)
