@@ -1,10 +1,16 @@
 name: CI
 
-# The release gate lives on dev (14-12-26, Grant): every push to dev runs it once. The dev -> main
-# pull request needs no run of its own: its ".NET Build & Test" check is the push run's (checks
-# belong to the commit), and main's protection requires dev to be up to date, so dev's tree is
-# exactly what merges. Pull requests into dev (Dependabot's) are checked before they land.
-# deploy.yml doesn't test again.
+# Release gate and automated dev -> main promotion (15-12-26, Grant):
+# - Every push to dev runs ".NET Build & Test" (verify-release.sh) ONCE — never duplicated on the
+#   dev -> main PR (checks belong to the commit SHA) and never re-run in deploy.yml.
+# - In parallel on push to dev, open-pr ensures a dev -> main pull request exists (opened as Draft
+#   when the commit subject contains [wip] or [no-deploy]).
+# - Once ".NET Build & Test" passes on push to dev, promote verifies the exact tested SHA is still
+#   at dev's tip, merges the PR into main with a merge commit (never squash/rebase, never deleting
+#   dev), fast-forwards dev to the new merge commit (GITHUB_TOKEN pushes don't re-trigger CI), and
+#   dispatches deploy.yml on main once (GITHUB_TOKEN merges don't trigger push:main, so no duplicate
+#   deploy ever runs).
+# - Pull requests into dev (e.g. Dependabot) run ".NET Build & Test" only, with read-only permissions.
 on:
   push:
     branches:
@@ -13,7 +19,74 @@ on:
     branches:
       - dev
 
+permissions:
+  contents: read
+
 jobs:
+  open-pr:
+    name: Open dev -> main PR
+    if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    concurrency:
+      group: promote-dev-to-main
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - name: Ensure dev -> main pull request exists
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          HEAD_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+
+          compare_json="$(gh api "repos/${REPO}/compare/main...${HEAD_SHA}")"
+          ahead_by="$(jq -r '.ahead_by' <<<"$compare_json")"
+          if [ "$ahead_by" -eq 0 ]; then
+            echo "dev has no new commits ahead of main; skipping PR creation." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          existing_url="$(gh pr list --repo "$REPO" --base main --head dev --state open --json url --jq '.[0].url // empty')"
+          if [ -n "$existing_url" ]; then
+            echo "Using existing dev -> main pull request: ${existing_url}" | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          title="$(jq -r '.commits[-1].commit.message | split("\n")[0]' <<<"$compare_json")"
+          if [ -z "$title" ] || [ "$title" = "null" ]; then
+            title="Promote dev to main"
+          fi
+
+          body_file="$(mktemp)"
+          {
+            echo "Automated promotion from \`dev\` to \`main\`."
+            echo ""
+            echo "### Included commits (${ahead_by})"
+            jq -r '.commits[] | "- `\(.sha[0:7])` \(.commit.message | split("\n")[0])"' <<<"$compare_json"
+            echo ""
+            echo "_Merges automatically with a merge commit once \`.NET Build & Test\` passes. Mark this PR as Draft (or include \`[wip]\` / \`[no-deploy]\` in the commit message) to hold deployment._"
+          } > "$body_file"
+
+          draft_args=()
+          if printf '%s' "$title" | grep -qiE '\[(wip|no-deploy)\]'; then
+            draft_args+=(--draft)
+          fi
+
+          if pr_url="$(gh pr create --repo "$REPO" --base main --head dev --title "$title" --body-file "$body_file" "${draft_args[@]}" 2>&1)"; then
+            echo "Opened dev -> main pull request: ${pr_url}" | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            if printf '%s' "$pr_url" | grep -qi 'not permitted to create or approve pull requests'; then
+              echo "::warning::Enable Settings -> Actions -> General -> 'Allow GitHub Actions to create and approve pull requests' so dev -> main PRs can be opened automatically."
+            fi
+            echo "$pr_url"
+            exit 1
+          fi
+
   dotnet:
     name: .NET Build & Test
     runs-on: ubuntu-latest
@@ -21,6 +94,11 @@ jobs:
     # (stalled apt-get mirror, zero output) can otherwise run for hours against GitHub's default
     # 6-hour job timeout before anyone notices.
     timeout-minutes: 45
+    concurrency:
+      group: ci-dotnet-${{ github.ref }}
+      cancel-in-progress: true
+    permissions:
+      contents: read
 
     steps:
       - uses: actions/checkout@v7
@@ -28,16 +106,6 @@ jobs:
       - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: "10.0.x"
-
-      # GwsBusinessSuite.App's net10.0-android target is part of the main solution, so a plain
-      # `dotnet restore`/`build` here needs the maui-android workload present - GitHub's
-      # ubuntu-latest image stopped bundling it (a real, external break: this same job used to
-      # pass without this step). `android` alone isn't enough - the actual NETSDK1147 error names
-      # `maui-android` specifically. clients.yml's own Android job installs the broader `maui`
-      # meta-workload instead, but that only works there because it runs on macos-latest - `maui`
-      # pulls in every platform including macOS-only iOS/MacCatalyst, which fails outright with
-      # "isn't supported on this platform" on Linux (confirmed live). maui-android alone has no
-      # such platform restriction.
 
       # Speed-ups (2026-10-18, from deploy.yml's former test job): cached packages and Chromium, and
       # --server-only (the native app is covered by clients.yml).
@@ -58,3 +126,125 @@ jobs:
           --install-playwright-deps
           --require-clean
           --output "$GITHUB_STEP_SUMMARY"
+
+  promote:
+    name: Auto-merge & Deploy
+    needs: [dotnet]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: promote-dev-to-main
+      cancel-in-progress: false
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: write
+    steps:
+      - name: Merge verified dev -> main PR and dispatch production deploy
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          HEAD_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+
+          # Never merge a superseded commit if a newer push already landed on dev.
+          current_dev_sha="$(gh api "repos/${REPO}/git/ref/heads/dev" --jq '.object.sha')"
+          if [ "$current_dev_sha" != "$HEAD_SHA" ]; then
+            echo "dev moved to ${current_dev_sha} while this run tested ${HEAD_SHA}; skipping promotion so the newer run handles it." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          compare_json="$(gh api "repos/${REPO}/compare/main...${HEAD_SHA}")"
+          ahead_by="$(jq -r '.ahead_by' <<<"$compare_json")"
+          behind_by="$(jq -r '.behind_by' <<<"$compare_json")"
+
+          if [ "$ahead_by" -eq 0 ]; then
+            echo "dev has no commits ahead of main; nothing to merge." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          head_subject="$(jq -r '.commits[-1].commit.message | split("\n")[0]' <<<"$compare_json")"
+          if printf '%s' "$head_subject" | grep -qiE '\[(wip|no-deploy)\]'; then
+            echo "Commit message contains [wip] or [no-deploy]; holding auto-merge." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          if [ "$behind_by" -gt 0 ]; then
+            echo "::error::dev is ${behind_by} commit(s) behind main. Run 'git fetch && git merge origin/main' on dev and push so main's up-to-date branch protection is satisfied."
+            exit 1
+          fi
+
+          pr_number="$(gh pr list --repo "$REPO" --base main --head dev --state open --json number --jq '.[0].number // empty')"
+          if [ -z "$pr_number" ]; then
+            title="${head_subject:-Promote dev to main}"
+            body_file="$(mktemp)"
+            {
+              echo "Automated promotion from \`dev\` to \`main\`."
+              echo ""
+              echo "### Included commits (${ahead_by})"
+              jq -r '.commits[] | "- `\(.sha[0:7])` \(.commit.message | split("\n")[0])"' <<<"$compare_json"
+            } > "$body_file"
+            pr_url="$(gh pr create --repo "$REPO" --base main --head dev --title "$title" --body-file "$body_file")"
+            pr_number="${pr_url##*/}"
+          fi
+
+          # Wait briefly for GitHub to finalize mergeability and propagate the just-completed
+          # ".NET Build & Test" check onto the PR, then merge with a merge commit (never deleting dev).
+          merged=false
+          for attempt in 1 2 3 4 5 6; do
+            pr_json="$(gh pr view "$pr_number" --repo "$REPO" --json state,isDraft,headRefOid,mergeStateStatus)"
+            pr_state="$(jq -r '.state' <<<"$pr_json")"
+            pr_draft="$(jq -r '.isDraft' <<<"$pr_json")"
+            pr_head="$(jq -r '.headRefOid' <<<"$pr_json")"
+            merge_state="$(jq -r '.mergeStateStatus' <<<"$pr_json")"
+
+            if [ "$pr_state" = "MERGED" ]; then
+              echo "PR #${pr_number} is already merged." | tee -a "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            if [ "$pr_draft" = "true" ]; then
+              echo "PR #${pr_number} is marked Draft; skipping auto-merge." | tee -a "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            if [ "$pr_head" != "$HEAD_SHA" ]; then
+              echo "PR #${pr_number} head moved to ${pr_head}; skipping promotion." | tee -a "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+
+            if gh pr merge "$pr_number" --repo "$REPO" --merge --match-head-commit "$HEAD_SHA"; then
+              merged=true
+              break
+            fi
+
+            echo "Attempt ${attempt}/6: PR #${pr_number} mergeStateStatus=${merge_state}; retrying in 10s..."
+            sleep 10
+          done
+
+          if [ "$merged" != "true" ]; then
+            echo "::error::Unable to auto-merge PR #${pr_number} after 6 attempts (last mergeStateStatus=${merge_state:-unknown}). Check branch protection rules on main."
+            exit 1
+          fi
+
+          merge_sha="$(gh api "repos/${REPO}/git/ref/heads/main" --jq '.object.sha')"
+          echo "Merged PR #${pr_number} into main (${merge_sha}) with a merge commit." | tee -a "$GITHUB_STEP_SUMMARY"
+
+          # Fast-forward dev to the merge commit (non-force) so dev stays 0 commits behind main
+          # without triggering another CI run (GITHUB_TOKEN pushes do not trigger push workflows).
+          if gh api --method PATCH "repos/${REPO}/git/refs/heads/dev" -f sha="$merge_sha" -F force=false >/dev/null 2>&1; then
+            echo "Fast-forwarded dev to ${merge_sha} (0 behind main)." | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Skipped dev fast-forward (a newer commit may have landed on dev)." | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+
+          # GITHUB_TOKEN merges do not trigger push:main workflows, so explicitly dispatch
+          # deploy.yml once for the new main merge commit.
+          gh workflow run deploy.yml \
+            --repo "$REPO" \
+            --ref main \
+            -f rehearse_rollback=false \
+            -f rehearse_migration_copy=false \
+            -f measure_sentinel_latency=false
+          echo "Dispatched Deploy to DigitalOcean for main (${merge_sha})." | tee -a "$GITHUB_STEP_SUMMARY"
