@@ -83,6 +83,13 @@
 		<EmbeddedResource Include="..\..\tests\GwsBusinessSuite.Tests\TestData\overwatch-visual-tour.js" LogicalName="overwatch-visual-tour.js" />
 	</ItemGroup>
 
+	<!-- The Windows app's Sentinel and Kanban icons (14-12-26): beside the program, for the installer's
+	     shortcuts and each workspace's window (WindowsWorkspace). -->
+	<ItemGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'windows'">
+		<None Remove="Platforms\Windows\WorkspaceIcons\*.ico" />
+		<Content Include="Platforms\Windows\WorkspaceIcons\*.ico" Link="WorkspaceIcons\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+	</ItemGroup>
+
 	<ItemGroup>
 		<ProjectReference Include="..\GwsBusinessSuite.Application\GwsBusinessSuite.Application.csproj" />
 		<ProjectReference Include="..\GwsBusinessSuite.OllamaKit\GwsBusinessSuite.OllamaKit.csproj" />

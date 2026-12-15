@@ -142,6 +142,10 @@ public static class MauiProgram
 		Microsoft.Maui.Handlers.WebViewHandler.Mapper.AppendToMapping(
 			"TrustedWindowsDownloads",
 			(handler, _) => TrustedWindowsDownloads.Configure(handler.PlatformView));
+		// A Sentinel or Kanban shortcut's window tells the server which workspace it shows (14-12-26).
+		Microsoft.Maui.Handlers.WebViewHandler.Mapper.AppendToMapping(
+			"WindowsStandaloneWorkspace",
+			(handler, _) => WindowsWorkspace.ConfigureWebView(handler.PlatformView));
 #endif
 
 		// Enter sends / Shift+Enter newlines in the SentinelGPT composer. Registered once here

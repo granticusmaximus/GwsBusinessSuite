@@ -374,7 +374,7 @@ public partial class MainPage : ContentPage
             _ = HandleNativeRequestAsync(nativeUri.Host, nativeUri.Query);
             return;
         }
-#if MACCATALYST
+#if MACCATALYST || WINDOWS
         if (App.StandaloneKind is { } standalone && Uri.TryCreate(args.Url, UriKind.Absolute, out var standaloneUri))
         {
             var destination = MacWorkspaceNavigation.ClassifyStandalone(AppEndpoints.BaseUrl, standalone, standaloneUri);
@@ -420,7 +420,7 @@ public partial class MainPage : ContentPage
         _ = Launcher.Default.OpenAsync(uri);
     }
 
-#if MACCATALYST
+#if MACCATALYST || WINDOWS
     // A page of another workspace opens in that workspace's app (12-12-26); any other page, or a
     // workspace app that isn't installed, asks to open it in the suite.
     private async Task OpenElsewhereAsync(MacWorkspaceKind kind, Uri uri)
@@ -431,7 +431,8 @@ public partial class MainPage : ContentPage
             {
                 if (await Launcher.Default.TryOpenAsync(new Uri(MacWorkspaceNavigation.LaunchUrl(other, uri.PathAndQuery)))) return;
             }
-            catch (Exception ex) when (ex is UriFormatException or InvalidOperationException or FeatureNotSupportedException)
+            catch (Exception ex) when (ex is UriFormatException or InvalidOperationException or FeatureNotSupportedException
+                or System.Runtime.InteropServices.COMException)
             {
                 DebugLog($"Workspace link: {MacWorkspaceNavigation.Title(other)} didn't open: {ex.Message}");
             }
@@ -484,6 +485,20 @@ public partial class MainPage : ContentPage
                 return;
             }
             if (Microsoft.Maui.Controls.Application.Current is App app) app.OpenSentinelWindow(query);
+#elif WINDOWS
+            // On Windows the Sentinel window is the GWS Sentinel app, through the link its installer registers.
+            if (App.StandaloneKind is not null) return;
+            try
+            {
+                var link = MacWorkspaceNavigation.LaunchUrl(MacWorkspaceKind.Sentinel, SentinelWindowNavigation.WindowPath + query);
+                if (await Launcher.Default.TryOpenAsync(new Uri(link))) return;
+            }
+            catch (Exception ex) when (ex is UriFormatException or InvalidOperationException or FeatureNotSupportedException
+                or System.Runtime.InteropServices.COMException)
+            {
+                DebugLog($"Sentinel window: GWS Sentinel didn't open: {ex.Message}");
+            }
+            await DisplayAlertAsync("GWS Sentinel", "GWS Sentinel isn't installed. Run the GWS Business Suite installer again.", "OK");
 #endif
             return;
         }

@@ -2,24 +2,27 @@ name: Native Clients
 
 on:
   workflow_dispatch:
+  # All development goes through dev (14-12-26), so the native builds run there: once per push, and on
+  # pull requests into dev. main only takes a dev pull request, so it doesn't build them again.
   push:
     branches:
-      - main
-      - "codex/**"
+      - dev
     paths:
       - "src/GwsBusinessSuite.App/**"
       - "src/GwsBusinessSuite.OllamaKit/**"
       - "src/GwsBusinessSuite.SentinelAgentKit/**"
       - "Directory.Build.props"
+      - "scripts/windows/**"
       - ".github/workflows/clients.yml"
   pull_request:
     branches:
-      - main
+      - dev
     paths:
       - "src/GwsBusinessSuite.App/**"
       - "src/GwsBusinessSuite.OllamaKit/**"
       - "src/GwsBusinessSuite.SentinelAgentKit/**"
       - "Directory.Build.props"
+      - "scripts/windows/**"
       - ".github/workflows/clients.yml"
 
 permissions:
@@ -159,10 +162,33 @@ jobs:
           if ($null -eq $windows_executable) { throw "Windows application executable was not produced." }
           New-Item -ItemType Directory -Force artifacts | Out-Null
           Compress-Archive -Path "$($windows_executable.Directory.FullName)/*" -DestinationPath artifacts/GWS-Business-Suite-windows-x64-unsigned.zip
+      # The installer (14-12-26): GWS Business Suite, GWS Sentinel and GWS Kanban shortcuts, for the
+      # signed-in person only, so it needs no administrator rights. Inno Setup, if the runner lacks it.
+      - name: Build Windows installer
+        shell: pwsh
+        run: |
+          $windows_executable = Get-ChildItem src/GwsBusinessSuite.App/bin/Release -Recurse -Filter GwsBusinessSuite.App.exe | Select-Object -First 1
+          foreach ($icon in "sentinel", "kanban") {
+            if (-not (Test-Path (Join-Path $windows_executable.Directory.FullName "WorkspaceIcons/$icon.ico"))) { throw "WorkspaceIcons/$icon.ico is missing from the build." }
+          }
+          $iscc = Join-Path ${env:ProgramFiles(x86)} "Inno Setup 6/ISCC.exe"
+          if (-not (Test-Path $iscc)) {
+            choco install innosetup --no-progress -y | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw "Inno Setup didn't install." }
+          }
+          & $iscc "/DAppVersion=1.0.${{ github.run_number }}" "/DSourceDir=$($windows_executable.Directory.FullName)" "/O$(Resolve-Path artifacts)" scripts/windows/gws-business-suite.iss
+          if ($LASTEXITCODE -ne 0) { throw "The installer didn't build." }
       - name: Upload Windows artifact
         uses: actions/upload-artifact@v7
         with:
           name: gws-windows-x64-unsigned
           path: artifacts/GWS-Business-Suite-windows-x64-unsigned.zip
+          if-no-files-found: error
+          retention-days: 14
+      - name: Upload Windows installer
+        uses: actions/upload-artifact@v7
+        with:
+          name: gws-windows-x64-installer
+          path: artifacts/GWS-Business-Suite-Setup-x64.exe
           if-no-files-found: error
           retention-days: 14

@@ -13,6 +13,9 @@ public partial class App : Microsoft.Maui.Controls.Application
 	private readonly List<Window> _workspaceWindows = [];
 	internal static MacWorkspaceKind? StandaloneKind =>
 		MacWorkspaceNavigation.FromBundleId(Foundation.NSBundle.MainBundle.BundleIdentifier);
+#elif WINDOWS
+	// The Sentinel or Kanban shortcut's --workspace (14-12-26).
+	internal static MacWorkspaceKind? StandaloneKind => WindowsWorkspace.Kind;
 #endif
     public App(OfflineSyncService offlineSync, NativeSessionClient session, WorldNewsSummaryRelay worldNewsSummaries,
         WorldNewsEmbedRelay worldNewsEmbeddings, SentinelAgentMacRelay agentRelay)
@@ -37,7 +40,7 @@ public partial class App : Microsoft.Maui.Controls.Application
 	protected override void OnResume()
 	{
 		base.OnResume();
-#if MACCATALYST
+#if MACCATALYST || WINDOWS
 		if (StandaloneKind is not null) return;
 #endif
 		_ = _offlineSync.SyncAsync();
@@ -46,7 +49,7 @@ public partial class App : Microsoft.Maui.Controls.Application
 	protected override void OnStart()
 	{
 		base.OnStart();
-#if MACCATALYST
+#if MACCATALYST || WINDOWS
 		if (StandaloneKind is not null) return;
 #endif
 		// Sends waiting Quick Notes and refreshes offline page copies (Sentinel item 12).
@@ -80,6 +83,22 @@ public partial class App : Microsoft.Maui.Controls.Application
 				state?.TryGetValue(MacWorkspaceNavigation.LocationKey, out location);
 			}
 			return BuildWorkspaceWindow(workspace, query, location);
+		}
+#elif WINDOWS
+		if (StandaloneKind is { } standalone)
+		{
+			var services = IPlatformApplication.Current?.Services
+				?? throw new InvalidOperationException("The application services are unavailable.");
+			var page = services.GetRequiredService<MainPage>();
+			page.WorkspaceKind = standalone;
+			if (WindowsWorkspace.LaunchPath is { } launch) page.RestoredWorkspaceLocation = AppEndpoints.BaseUrl + launch;
+			var workspaceWindow = new Window(page) { Title = "GWS " + MacWorkspaceNavigation.Title(standalone), MinimumWidth = 480, MinimumHeight = 480 };
+			workspaceWindow.HandlerChanged += (_, _) =>
+			{
+				if (workspaceWindow.Handler?.PlatformView is Microsoft.UI.Xaml.Window platformWindow)
+					WindowsWorkspace.ConfigureWindow(platformWindow);
+			};
+			return workspaceWindow;
 		}
 #endif
 		var window = new Window(new AppShell());
