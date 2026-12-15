@@ -570,6 +570,10 @@ else
                             {
                                 var currentFormula = GetFormulaDraft(property);
                                 var formulaPreview = PreviewFormulaForSampleRow(currentFormula, property.Id);
+                                var suggestions = SentinelFormulaAutocomplete.Suggest(
+                                    currentFormula,
+                                    Database.Properties.Where(p => p.Id != property.Id).Select(p => p.Name).ToList(),
+                                    maxResults: 6);
                                 <div class="col-12">
                                     <label class="form-label small text-secondary mb-1">Formula builder</label>
                                     <div class="d-flex gap-2">
@@ -582,6 +586,19 @@ else
                                                 @onclick="() => SetFormulaAsync(property, GetFormulaDraft(property))"
                                                 disabled="@(IsBusy || !formulaPreview.IsValid)">Save</button>
                                     </div>
+                                    @if (suggestions.Count > 0)
+                                    {
+                                        <div class="d-flex flex-wrap align-items-center gap-1 mt-1">
+                                            <span class="small text-secondary me-1">Autocomplete:</span>
+                                            @foreach (var suggestion in suggestions)
+                                            {
+                                                var insertText = suggestion.InsertText;
+                                                <button type="button" class="btn btn-sm btn-outline-primary py-0 px-1"
+                                                        title="@suggestion.Description"
+                                                        @onclick="() => AppendFormulaToken(property, insertText)" disabled="@IsBusy">@suggestion.Label</button>
+                                            }
+                                        </div>
+                                    }
                                     <div class="d-flex flex-wrap align-items-center gap-1 mt-1">
                                         <span class="small text-secondary me-1">Fields:</span>
                                         @foreach (var refProp in Database.Properties.Where(p => p.Id != property.Id).OrderBy(p => p.SortOrder))
@@ -907,7 +924,26 @@ else
                         </button>
                     </li>
                 }
+                <li class="nav-item">
+                    <button type="button" class="nav-link @(_showAiViewBuilder ? "active" : "text-secondary")" @onclick="() => _showAiViewBuilder = !_showAiViewBuilder" disabled="@(IsBusy || Database.IsLocked)" title="Describe a view in plain English">
+                        <i class="bi bi-stars me-1"></i>AI View
+                    </button>
+                </li>
             </ul>
+
+            @if (_showAiViewBuilder)
+            {
+                <div class="border rounded-3 p-2 mb-3 d-flex flex-wrap align-items-center gap-2">
+                    <input class="form-control form-control-sm flex-grow-1"
+                           placeholder="e.g. Board grouped by Status sorted by Due Date desc where Priority is High"
+                           @bind="_aiViewPrompt" @bind:event="oninput" disabled="@(IsBusy || Database.IsLocked)" />
+                    <button type="button" class="btn btn-sm btn-primary"
+                            @onclick="CreateViewFromAiPromptAsync"
+                            disabled="@(IsBusy || Database.IsLocked || string.IsNullOrWhiteSpace(_aiViewPrompt))">
+                        Create view
+                    </button>
+                </div>
+            }
 
             @if (ActiveView is not null)
             {
@@ -2968,6 +3004,25 @@ else
     private Task AddListViewAsync() => AddSimpleViewAsync(WikiDatabaseViewTypes.List, "List");
     private Task AddGalleryViewAsync() => AddSimpleViewAsync(WikiDatabaseViewTypes.Gallery, "Gallery");
 
+    private bool _showAiViewBuilder;
+    private string _aiViewPrompt = string.Empty;
+
+    private async Task CreateViewFromAiPromptAsync()
+    {
+        if (Database is null || string.IsNullOrWhiteSpace(_aiViewPrompt)) return;
+        var proposal = SentinelAiViewBuilder.BuildViewFromPrompt(_aiViewPrompt, Database.Properties.ToList());
+        await Work(async () =>
+        {
+            var user = await CurrentUserNameAsync();
+            var view = await WikiDatabaseService.SaveViewAsync(WikiDatabaseId, null, proposal.Name, proposal.ViewType, proposal.Config, user);
+            await ReloadAsync();
+            _activeViewId = view.Id;
+            _personalOverride = null;
+            _aiViewPrompt = string.Empty;
+            _showAiViewBuilder = false;
+        });
+    }
+
     private async Task AddAdvancedViewAsync(string type, string name)
     {
         var preferredProperty = type switch
@@ -4022,6 +4077,9 @@ else
             NumberFormat = config.NumberFormat,
             DefaultValue = config.DefaultValue,
             AssigneeFormula = config.AssigneeFormula,
+            DoneStatusPropertyId = config.DoneStatusPropertyId,
+            DoneAtPropertyId = config.DoneAtPropertyId,
+            TitleFormula = config.TitleFormula,
             VisibleTo = config.VisibleTo
         };
     }

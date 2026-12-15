@@ -48,7 +48,7 @@
             <div class="mb-3">
                 <label for="gws-login-username" class="form-label fw-semibold small">Username</label>
                 <input class="form-control" id="gws-login-username" name="username" autocomplete="username"
-                       required />
+                       value="@PrefilledUsername" required />
             </div>
 
             <div class="mb-3">
@@ -56,6 +56,15 @@
                 <input class="form-control" id="gws-login-password" type="password" name="password"
                        autocomplete="current-password" required />
             </div>
+
+            @if (ShowMfaField)
+            {
+                <div class="mb-3">
+                    <label for="gws-login-totp" class="form-label fw-semibold small">Authenticator code</label>
+                    <input class="form-control" id="gws-login-totp" name="totpCode"
+                           inputmode="numeric" autocomplete="one-time-code" placeholder="6-digit code" required />
+                </div>
+            }
 
             <button type="submit" class="btn btn-primary w-100 gws-login-submit">Sign In</button>
         </form>
@@ -78,6 +87,13 @@
 
     [SupplyParameterFromQuery(Name = "minutes")]
     public int? LockoutMinutes { get; set; }
+
+    [SupplyParameterFromQuery(Name = "username")]
+    public string? PrefilledUsername { get; set; }
+
+    private bool ShowMfaField =>
+        string.Equals(Error, "mfa_required", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(Error, "mfa_invalid", StringComparison.OrdinalIgnoreCase);
 
     [CascadingParameter]
     private Task<AuthenticationState>? AuthenticationStateTask { get; set; }
@@ -127,6 +143,14 @@
         else if (string.Equals(Error, "device", StringComparison.OrdinalIgnoreCase))
         {
             ErrorMessage = "The app's sign-in didn't carry over (it may have taken over a minute) - sign in here instead.";
+        }
+        else if (string.Equals(Error, "mfa_required", StringComparison.OrdinalIgnoreCase))
+        {
+            ErrorMessage = "Two-step verification is enabled on this account. Enter your 6-digit authenticator code.";
+        }
+        else if (string.Equals(Error, "mfa_invalid", StringComparison.OrdinalIgnoreCase))
+        {
+            ErrorMessage = "That authenticator code wasn't valid. Check your authenticator app and try again.";
         }
         else
         {

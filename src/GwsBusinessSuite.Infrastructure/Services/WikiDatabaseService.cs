@@ -929,6 +929,11 @@ public sealed class WikiDatabaseService(
                 : null,
             editor.Type == WikiDatabasePropertyTypes.Person && !string.IsNullOrWhiteSpace(editor.AssigneeFormula)
                 ? editor.AssigneeFormula.Trim()
+                : null,
+            editor.Type == WikiDatabasePropertyTypes.Checkbox ? editor.DoneStatusPropertyId : null,
+            editor.Type is WikiDatabasePropertyTypes.Checkbox or WikiDatabasePropertyTypes.Status ? editor.DoneAtPropertyId : null,
+            editor.Type == WikiDatabasePropertyTypes.Title && !string.IsNullOrWhiteSpace(editor.TitleFormula)
+                ? editor.TitleFormula.Trim()
                 : null);
         // F-297: a restricted property is changed only by someone who can see it, and who sees it is
         // changed only by the database's owner or someone already allowed.
@@ -1411,6 +1416,10 @@ public sealed class WikiDatabaseService(
                 // F-053 property defaults: fill blank eligible properties before validation.
                 WikiDatabasePropertyDefaults.ApplyDefaults(properties, values, performedBy, now);
             }
+            // F-611 done time metadata & F-612 map done state to field.
+            SentinelDoneMetadata.Apply(properties, values, isNew ? null : previousValues, now);
+            // F-613 derived node title: compute blank Title from TitleFormula when configured.
+            SentinelDerivedTitle.Apply(properties, values, performedBy);
             // F-517 formula-based assignee: evaluate AssigneeFormula for blank Person properties.
             ApplyFormulaAssignees(properties, values, performedBy);
             var validationErrors = WikiDatabasePropertyValidation.Validate(properties, values);

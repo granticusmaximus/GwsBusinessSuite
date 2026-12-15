@@ -127,4 +127,66 @@ public sealed class WindowsWorkspaceTests
         WorkspaceSingleInstance.TrySendActivation(pipeName, WorkspaceSingleInstance.FormatPayload(null)).Should().BeTrue();
         (await focusOnly.Task.WaitAsync(TimeSpan.FromSeconds(5))).Should().BeNull();
     }
+
+    [Fact]
+    public async Task WindowsHello_ShouldSanitizePrompts_AndReportNonWindowsAvailabilityCleanly()
+    {
+        WindowsHelloUnlock.SanitizePromptReason(null).Should().NotBeNullOrWhiteSpace();
+        WindowsHelloUnlock.SanitizePromptReason(new string('a', 300)).Length.Should().Be(140);
+        WindowsHelloUnlock.FormatAvailabilityMessage(WindowsHelloAvailability.Available).Should().Contain("ready");
+        WindowsHelloUnlock.FormatAvailabilityMessage(WindowsHelloAvailability.NotConfiguredForUser).Should().Contain("Windows Settings");
+
+        if (!OperatingSystem.IsWindows())
+        {
+            var result = await WindowsHelloUnlock.RequestVerificationAsync("Unlock Sentinel");
+            result.Verified.Should().BeFalse();
+            result.Availability.Should().Be(WindowsHelloAvailability.UnsupportedPlatform);
+        }
+    }
+
+    [Fact]
+    public void WindowsAutoUpdater_ShouldDetectNewerReleaseWithTrustedInstaller_AndRejectUntrustedUrls()
+    {
+        WindowsAutoUpdater.IsNewerVersion("1.0.0", "v1.2.0").Should().BeTrue();
+        WindowsAutoUpdater.IsNewerVersion("1.2.0", "v1.2.0").Should().BeFalse();
+        WindowsAutoUpdater.IsNewerVersion("2.0.0", "1.9.5").Should().BeFalse();
+
+        WindowsAutoUpdater.IsTrustedDownloadUrl("https://github.com/grant/gws/releases/download/v1.2.0/GWS-Business-Suite-Setup-x64.exe").Should().BeTrue();
+        WindowsAutoUpdater.IsTrustedDownloadUrl("http://github.com/grant/gws/releases/download/v1.2.0/GWS-Business-Suite-Setup-x64.exe").Should().BeFalse();
+        WindowsAutoUpdater.IsTrustedDownloadUrl("https://evil.example/GWS-Business-Suite-Setup-x64.exe").Should().BeFalse();
+
+        var newerJson = """
+            {
+              "tag_name": "v1.3.0",
+              "html_url": "https://github.com/grant/gws/releases/tag/v1.3.0",
+              "body": "Bug fixes and Windows Hello support.",
+              "assets": [
+                {
+                  "name": "GWS-Business-Suite-Setup-x64.exe",
+                  "browser_download_url": "https://github.com/grant/gws/releases/download/v1.3.0/GWS-Business-Suite-Setup-x64.exe"
+                }
+              ]
+            }
+            """;
+        var available = WindowsAutoUpdater.EvaluateReleaseJson("1.2.0", newerJson);
+        available.UpdateAvailable.Should().BeTrue();
+        available.LatestVersion.Should().Be("v1.3.0");
+        available.InstallerDownloadUrl.Should().EndWith(WindowsAutoUpdater.ExpectedInstallerAssetName);
+
+        var upToDate = WindowsAutoUpdater.EvaluateReleaseJson("1.3.0", newerJson);
+        upToDate.UpdateAvailable.Should().BeFalse();
+
+        var untrustedJson = """
+            {
+              "tag_name": "v2.0.0",
+              "assets": [
+                {
+                  "name": "GWS-Business-Suite-Setup-x64.exe",
+                  "browser_download_url": "https://attacker.example/setup.exe"
+                }
+              ]
+            }
+            """;
+        WindowsAutoUpdater.EvaluateReleaseJson("1.0.0", untrustedJson).UpdateAvailable.Should().BeFalse();
+    }
 }

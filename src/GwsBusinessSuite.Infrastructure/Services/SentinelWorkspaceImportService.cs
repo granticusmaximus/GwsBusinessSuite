@@ -38,7 +38,7 @@ public sealed class SentinelWorkspaceImportService(IAppDbContext dbContext)
         RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
     private static readonly HashSet<string> DocumentExtensions =
-        [".md", ".markdown", ".html", ".htm", ".csv"];
+        [".md", ".markdown", ".html", ".htm", ".csv", ".docx"];
 
     private static readonly IReadOnlyDictionary<string, string> ContentTypes =
         new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
@@ -129,6 +129,18 @@ public sealed class SentinelWorkspaceImportService(IAppDbContext dbContext)
                 continue;
             }
 
+            var content = extension == ".docx"
+                ? string.Empty
+                : await ReadTextAsync(entry, cancellationToken);
+            byte[]? rawBytes = null;
+            if (extension == ".docx")
+            {
+                await using var entryStream = entry.Open();
+                using var buffer = new MemoryStream();
+                await entryStream.CopyToAsync(buffer, cancellationToken);
+                rawBytes = buffer.ToArray();
+            }
+
             documents.Add(new ArchiveDocument(
                 path,
                 RemoveExtension(path),
@@ -136,7 +148,8 @@ public sealed class SentinelWorkspaceImportService(IAppDbContext dbContext)
                 extension,
                 ExtractTitle(path),
                 ExtractExportId(path),
-                await ReadTextAsync(entry, cancellationToken)));
+                content,
+                rawBytes));
         }
 
         if (documents.Count == 0)
@@ -650,6 +663,11 @@ public sealed class SentinelWorkspaceImportService(IAppDbContext dbContext)
         IReadOnlyDictionary<string, ArchiveDocumentLink> documentLinksByPath,
         ICollection<string> warnings)
     {
+        if (document.Extension == ".docx" && document.RawBytes is { Length: > 0 })
+        {
+            return WikiBlockJson.Serialize(SentinelDocxImporter.Import(document.RawBytes));
+        }
+
         var source = document.Extension is ".html" or ".htm"
             ? HtmlToMarkdown(document.Content)
             : document.Content;
@@ -996,8 +1014,10 @@ public sealed class SentinelWorkspaceImportService(IAppDbContext dbContext)
         string extension,
         string title,
         string exportId,
-        string content)
+        string content,
+        byte[]? rawBytes = null)
     {
+        public byte[]? RawBytes { get; } = rawBytes;
         public string EntryPath { get; } = entryPath;
         public string StemPath { get; } = stemPath;
         public string DirectoryPath { get; } = directoryPath;

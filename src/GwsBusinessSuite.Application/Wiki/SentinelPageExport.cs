@@ -7,7 +7,7 @@ namespace GwsBusinessSuite.Application.Wiki;
 // sub-pages the user can view) and the in-app images they use; SentinelExportFlattener turns the
 // blocks into a short list of printable elements, which both the PDF and the .docx writer draw.
 
-public enum SentinelExportFormat { Pdf, Docx }
+public enum SentinelExportFormat { Pdf, Docx, Html }
 
 public sealed record SentinelExportImage(byte[] Bytes, string Format, int Width, int Height);
 
@@ -23,6 +23,10 @@ public interface ISentinelPageExportService
 {
     // Null when the page doesn't exist, is in the trash, or the user can't view it.
     Task<SentinelExportFile?> ExportAsync(Guid pageId, string username, SentinelExportFormat format, bool includeSubPages, CancellationToken cancellationToken = default);
+
+    // F-355: Portable ZIP archive of every Sentinel page and database accessible to this user.
+    Task<SentinelExportFile> ExportWorkspaceZipAsync(string username, CancellationToken cancellationToken = default) =>
+        throw new NotSupportedException("Workspace ZIP export is not available on this implementation.");
 }
 
 public abstract record ExportElement(int Indent);
