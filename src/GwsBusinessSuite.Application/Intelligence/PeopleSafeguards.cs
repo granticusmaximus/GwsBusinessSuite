@@ -32,7 +32,8 @@ public static class PeopleSafeguards
     public static readonly IReadOnlySet<string> SearchSources = new HashSet<string>(PublicRoleSources, StringComparer.Ordinal)
     {
         PeopleSourceNames.Gleif, PeopleSourceNames.Usernames, PeopleSourceNames.OpenAlex, PeopleSourceNames.OffshoreLeaks,
-        PeopleSourceNames.AdverseNews
+        PeopleSourceNames.AdverseNews, PeopleSourceNames.Fec, PeopleSourceNames.CourtListener, PeopleSourceNames.Orcid,
+        PeopleSourceNames.GitHub, PeopleSourceNames.WebMentions
     };
 
     // The Wikidata statements People search reads; asking for any other throws, so a sensitive
@@ -127,6 +128,12 @@ public static class PeopleSourceNames
     public const string UkParliament = "UK Parliament";
     public const string UsCongress = "US Congress";
     public const string OffshoreLeaks = "ICIJ Offshore Leaks";
+    // Records about anyone, public role or not (15-12-26).
+    public const string Fec = "FEC donors";
+    public const string CourtListener = "CourtListener";
+    public const string Orcid = "ORCID";
+    public const string GitHub = "GitHub";
+    public const string WebMentions = "Web mentions";
     // News that names a watched person beside an adverse word (unit C); matched by name only.
     public const string AdverseNews = "Adverse news";
 }

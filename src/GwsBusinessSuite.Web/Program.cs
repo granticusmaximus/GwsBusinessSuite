@@ -75,14 +75,11 @@ builder.Services.AddHttpClient<TurnstileService>(client => client.Timeout = Time
 // Overwatch's key-less terrain tiles (OverwatchTerrain).
 builder.Services.AddHttpClient("terrain-tiles", client => client.Timeout = TimeSpan.FromSeconds(15));
 
+// The key ring is set up once, in AddInfrastructure (DataProtectionKeyRing); backups copy the same folder.
+var dataProtectionKeysPath = GwsBusinessSuite.Infrastructure.Services.DataProtectionKeyRing.Resolve(builder.Configuration);
 builder.Services.AddOptions<DatabaseBackupOptions>()
-    .Bind(builder.Configuration.GetSection(DatabaseBackupOptions.SectionName));
-var dataProtectionKeysPath = builder.Configuration["DataProtection:KeysPath"]
-    ?? builder.Configuration[$"{DatabaseBackupOptions.SectionName}:DataProtectionKeysPath"]
-    ?? "/app/data/data-protection-keys";
-builder.Services.AddDataProtection()
-    .SetApplicationName("GwsBusinessSuite")
-    .PersistKeysToFileSystem(new DirectoryInfo(dataProtectionKeysPath));
+    .Bind(builder.Configuration.GetSection(DatabaseBackupOptions.SectionName))
+    .PostConfigure(options => options.DataProtectionKeysPath = dataProtectionKeysPath);
 builder.Services.AddScoped<DatabaseBackupService>();
 builder.Services.AddScoped<IBackupOperations, BackupOperations>();
 builder.Services.AddHostedService<DatabaseBackupBackgroundService>();

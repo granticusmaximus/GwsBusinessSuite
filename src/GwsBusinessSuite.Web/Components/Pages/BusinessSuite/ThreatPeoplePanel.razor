@@ -18,11 +18,12 @@
             <div>
                 <h2 class="h5 mb-1"><i class="bi bi-person-vcard me-1" aria-hidden="true"></i>People search</h2>
                 <p class="small text-secondary mb-0">
-                    Public records about people in public roles: sanctions lists (OFAC, UK, EU, UN, Canada, Switzerland), FBI wanted posters,
-                    Wikidata, SEC insider filings, Senate lobbying registrations and FARA foreign-agent registrations, plus GLEIF for an
-                    organisation and a username check across sites.
+                    Public records about anyone: FEC political donations, court opinions (CourtListener), ORCID researchers, GitHub
+                    profiles and web pages that name them; and for people in public roles, sanctions lists (OFAC, UK, EU, UN, Canada,
+                    Switzerland), FBI wanted posters, Wikidata, SEC insider filings, Senate lobbying registrations and FARA foreign-agent
+                    registrations, plus GLEIF for an organisation and a username check across sites.
                     Not included: home addresses, phone numbers, face matching, live location, people-search broker sites, anyone under 18,
-                    or religion, ethnicity, sexuality, health and party politics. Every search is kept in your search log with its purpose.
+                    or religion, ethnicity, sexuality and health. Every search is kept in your search log with its purpose.
                     Someone with no public role is treated as a private person: checking their accounts, or searching them again and again,
                     needs a further reason.
                 </p>
@@ -124,7 +125,7 @@
             <i class="bi @(result.PublicRole ? "bi-building-check" : "bi-person-lock") me-1" aria-hidden="true"></i>
             @(result.PublicRole
                 ? "A public role was found for this person, so nothing is held back."
-                : "No public role was found for this name: it's treated as a private person. Account checks need a further reason.")
+                : "No public role was found for this name: it's treated as a private person. Their public records are shown; account checks need a further reason.")
         </p>
         <section class="people-sources" aria-label="Sources searched">
             @foreach (var source in result.Sources)

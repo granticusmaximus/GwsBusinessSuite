@@ -30,7 +30,8 @@ public sealed class WebPushDispatcher(
     GwsBusinessSuite.Application.ThreatIntel.ThreatAlertNotifier threats,
     TimeProvider timeProvider,
     ILogger<WebPushDispatcher> logger,
-    NotificationEmailService? emails = null) : IHostedService
+    NotificationEmailService? emails = null,
+    RewireReminderSweep? rewire = null) : IHostedService
 {
     // What's been pushed (kind:id -> when), so an event that brings older items again (boards,
     // SentinelGPT jobs) doesn't push them twice.
@@ -52,6 +53,7 @@ public sealed class WebPushDispatcher(
         intel.OnBrief += OnIntelBrief;
         threats.OnFinding += OnThreatFinding;
         threats.OnCaseHit += OnCaseHit;
+        if (rewire is not null) rewire.Due += OnRewireDue;
         return Task.CompletedTask;
     }
 
@@ -70,6 +72,7 @@ public sealed class WebPushDispatcher(
         intel.OnBrief -= OnIntelBrief;
         threats.OnFinding -= OnThreatFinding;
         threats.OnCaseHit -= OnCaseHit;
+        if (rewire is not null) rewire.Due -= OnRewireDue;
         return Task.CompletedTask;
     }
 
@@ -127,6 +130,9 @@ public sealed class WebPushDispatcher(
     }
 
     private void OnRoutineRan(string username, InboxItem item) => Send(username, item);
+
+    // A Project Rewire reminder that just came due: once per reminder (its id is per person, kind and day).
+    private void OnRewireDue(string username, InboxItem item) => Send(username, item);
 
     // Business-wide alerts: pushed to Admins with a device; emailed to any active Admin who asked
     // for that kind by email (12-12-26), device or not. Same once-only rule for both.

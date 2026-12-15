@@ -92,11 +92,19 @@ public sealed class ThreatIntelFeedServicesTests
              {"ip_address":"50.16.16.211","port":443,"status":"online","hostname":null,"as_number":14618,"as_name":"AMAZON-AES","country":"US","first_seen":"2025-12-30 13:56:31","last_online":"2026-03-12","malware":"QakBot"}]
             """;
         const string urlhaus = """
-            {"3928801":[{"dateadded":"2026-10-05 02:02:13 UTC","url":"http://180.244.15.54:39118/bin.sh","url_status":"online","last_online":"2026-10-05 02:02:13 UTC","threat":"malware_download","tags":["mirai"],"urlhaus_link":"https://urlhaus.abuse.ch/url/3928801/","reporter":"x"}],
-             "3928700":[{"dateadded":"2026-10-04 01:00:00 UTC","url":"http://example.test/a.exe","url_status":"offline","last_online":null,"threat":"malware_download","tags":null,"urlhaus_link":"https://urlhaus.abuse.ch/url/3928700/","reporter":"x"}]}
+            ################################################################
+            # abuse.ch URLhaus Database Dump (CSV - recent URLs)           #
+            ################################################################
+            # id,dateadded,url,url_status,last_online,threat,tags,urlhaus_link,reporter
+            "3928801","2026-10-05 02:02:13","http://180.244.15.54:39118/bin.sh","online","2026-10-05 02:02:13","malware_download","mirai","https://urlhaus.abuse.ch/url/3928801/","x"
+            "3928700","2026-10-04 01:00:00","http://example.test/a.exe","offline","","malware_download","None","https://urlhaus.abuse.ch/url/3928700/","x"
             """;
         const string threatfox = """
-            {"1952028":[{"ioc_value":"188.165.224.129:8084","ioc_type":"ip:port","threat_type":"botnet_cc","malware":"win.vshell","malware_alias":null,"malware_printable":"VShell","first_seen_utc":"2026-10-05 02:05:04","last_seen_utc":null,"confidence_level":100,"is_compromised":true,"reference":null,"tags":"vshell, c2","anonymous":1,"reporter":"anonymous"}]}
+            ################################################################
+            # ThreatFox IOCs: recent                                       #
+            ################################################################
+            # "first_seen_utc","ioc_id","ioc_value","ioc_type","threat_type","fk_malware","malware_alias","malware_printable","last_seen_utc","confidence_level","reference","tags","anonymous","reporter"
+            "2026-10-05 02:05:04", "1952028", "188.165.224.129:8084", "ip:port", "botnet_cc", "win.vshell", "None", "VShell", "", "100", "None", "vshell,c2", "1", "anonymous"
             """;
         const string bazaar = """
             ################################################################
@@ -106,9 +114,11 @@ public sealed class ThreatIntelFeedServicesTests
             "2026-10-05 00:42:15", "b7689b12e1b94e628c8398ec86a6ad5ba564f107c5085464f3d03f408959545b", "46de", "cde1", "abuse_ch", "i686", "elf", "application/x-executable", "n/a", "n/a", "n/a", "n/a", "384:x", "T1"
             "2026-10-05 00:38:02", "d07b4210db5c2610daedc2831915af6c4e9f7966739ff789a0af2a18bb5dca66", "1486", "fa67", "abuse_ch", "kushnet.x64-test", "elf", "application/x-executable", "Mirai", "n/a", "n/a", "n/a", "12288:x", "T1"
             """;
+        var requested = new List<string>();
+        var route = Route(("feodotracker", Ok(feodo)), ("urlhaus-api", Ok(urlhaus)), ("threatfox-api", Ok(threatfox)), ("mb-api", Ok(bazaar)));
         var service = new MalwareFeedService(
-            Client(Route(("feodotracker", Ok(feodo)), ("urlhaus", Ok(urlhaus)), ("threatfox", Ok(threatfox)), ("bazaar", Ok(bazaar)))),
-            Cache(), NullLogger<MalwareFeedService>.Instance);
+            Client(request => { requested.Add(request.RequestUri!.ToString()); return route(request); }),
+            Cache(), NullLogger<MalwareFeedService>.Instance, Microsoft.Extensions.Options.Options.Create(new AbuseChOptions { AuthKey = "k3y" }));
 
         var c2 = await service.GetBotnetC2ServersAsync();
         c2.Select(s => s.Malware).Should().Equal("QakBot", "Emotet"); // online first
@@ -146,6 +156,25 @@ public sealed class ThreatIntelFeedServicesTests
         var byMd5 = await service.FindMatchesAsync(new ClassifiedIndicator(IndicatorKind.Md5, "1486", null));
         byMd5.Should().ContainSingle(m => m.Feed == "MalwareBazaar");
         (await service.FindMatchesAsync(ThreatIndicatorClassifier.Classify("grantwatson.dev"))).Should().BeEmpty();
+        // The new keyed export URLs (the old ones answer 410 Gone since 21-10-26).
+        requested.Should().Contain("https://urlhaus-api.abuse.ch/v2/files/exports/k3y/recent.csv")
+            .And.Contain("https://threatfox-api.abuse.ch/v2/files/exports/k3y/recent.csv")
+            .And.Contain("https://mb-api.abuse.ch/v2/files/exports/k3y/recent.csv");
+    }
+
+    [Fact]
+    public async Task KeyedAbuseChFeeds_AreSkippedWithoutAnAuthKey_WithoutAnyRequest()
+    {
+        var requested = new List<string>();
+        var service = new MalwareFeedService(Client(request => { requested.Add(request.RequestUri!.Host); return Ok("[]"); }),
+            Cache(), NullLogger<MalwareFeedService>.Instance);
+
+        service.HasAuthKey.Should().BeFalse();
+        (await service.GetRecentMaliciousUrlsAsync()).Should().BeEmpty();
+        (await service.GetRecentIndicatorsAsync()).Should().BeEmpty();
+        (await service.GetRecentSamplesAsync()).Should().BeEmpty();
+        await service.GetBotnetC2ServersAsync();
+        requested.Should().Equal("feodotracker.abuse.ch");
     }
 
     [Fact]
