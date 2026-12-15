@@ -76,33 +76,42 @@ public sealed class ContentStudioService(
         {
             Title = request.Title.Trim(),
             Premise = request.Premise.Trim(),
-            CreatedBy = request.PerformedBy
+            CreatedBy = string.IsNullOrWhiteSpace(request.PerformedBy) ? "content-studio" : request.PerformedBy.Trim()
         };
         db.SeoArticleSeries.Add(series);
         await db.SaveChangesAsync(cancellationToken);
         return MapSeries(series);
     }
 
-    private static ContentStudioSeriesView MapSeries(SeoArticleSeries series) => new()
+    private static ContentStudioSeriesView MapSeries(SeoArticleSeries series)
     {
-        SeriesId = series.Id,
-        Title = series.Title,
-        Premise = series.Premise,
-        ArticleCount = series.Drafts.Count,
-        Articles = series.Drafts.OrderBy(x => x.SeriesOrder).Select(x => new ContentStudioDraftSummary
+        var ordered = series.Drafts
+            .OrderBy(x => x.SeriesOrder)
+            .ThenBy(x => x.CreatedAt)
+            .ToList();
+
+        return new ContentStudioSeriesView
         {
-            DraftId = x.Id,
-            Topic = x.Topic,
-            Title = x.Title,
-            Status = x.Status,
-            RevisionNumber = x.RevisionNumber,
-            CreatedAt = x.CreatedAt,
-            UpdatedAt = x.UpdatedAt,
             SeriesId = series.Id,
-            SeriesTitle = series.Title,
-            SeriesOrder = x.SeriesOrder
-        }).ToList()
-    };
+            Title = series.Title,
+            Premise = series.Premise,
+            ArticleCount = ordered.Count,
+            NextArticleOrder = ordered.Select(x => x.SeriesOrder ?? 0).DefaultIfEmpty().Max() + 1,
+            Articles = ordered.Select(x => new ContentStudioDraftSummary
+            {
+                DraftId = x.Id,
+                Topic = x.Topic,
+                Title = x.Title,
+                Status = x.Status,
+                RevisionNumber = x.RevisionNumber,
+                CreatedAt = x.CreatedAt,
+                UpdatedAt = x.UpdatedAt,
+                SeriesId = series.Id,
+                SeriesTitle = series.Title,
+                SeriesOrder = x.SeriesOrder
+            }).ToList()
+        };
+    }
 
     public Task<int> CountPendingReviewAsync(CancellationToken cancellationToken = default) =>
         db.SeoArticleDrafts.CountAsync(x => x.Status == SeoArticleDraftStatuses.PendingReview, cancellationToken);
@@ -334,12 +343,19 @@ public sealed class ContentStudioService(
             markdown = await CompileAndRepairAsync(modelRuntime, model, markdown, timeoutCts.Token);
         }
 
+        if (factChecker is not null)
+        {
+            yield return new ContentStudioGenerationChunk(
+                "\n\n_Checking factual claims against retrieved sources…_\n", null);
+        }
+
         var (saved, flaggedClaimCount) = await PersistGeneratedDraftAsync(request, markdown, scoredOffers, cancellationToken);
         yield return new ContentStudioGenerationChunk(null, saved, flaggedClaimCount);
     }
 
     // Shared by GenerateArticleAsync and GenerateArticleStreamAsync so both persist identically
-    // (including [VERIFY:...] extraction below) regardless of which path produced the markdown.
+    // (including [VERIFY:...] extraction and post-generation verification below) regardless of
+    // which path produced the markdown.
     private async Task<(ArticleGenerationResult Saved, int FlaggedClaimCount)> PersistGeneratedDraftAsync(
         ArticleGenerationRequest request,
         string markdown,
@@ -350,65 +366,8 @@ public sealed class ContentStudioService(
         var slug = CreateSlug(request.Topic);
         var title = request.Topic.Trim();
 
-        // BuildSystemPrompt instructs the model to insert a literal [VERIFY: ...] placeholder
-        // instead of guessing at anything it isn't sure of - that convention is already
-        // reliably followed, but until now nothing read it back out; it just sat in the raw
-        // markdown for a human to notice or miss. Surfacing the count/list here (cheap - a
-        // regex scan, no extra model call) turns "hopefully someone spots it" into an explicit
-        // checklist a reviewer can't accidentally skip past.
-        var flaggedClaims = ExtractVerifyFlags(markdownWithAffiliateSlots);
-        var sourceNotes = "Verify references against Microsoft Learn and official .NET docs before publishing.";
-        if (flaggedClaims.Count > 0)
-        {
-            sourceNotes = $"SentinelGPT flagged {flaggedClaims.Count} claim(s) it could not verify while writing - review each before publishing:\n"
-                + string.Join('\n', flaggedClaims.Select(claim => $"- {claim}"))
-                + $"\n\n{sourceNotes}";
-        }
-
-        // Compiler results go at the top, above the model's own [VERIFY] flags: these are the
-        // errors it could not fix even when handed them directly, so they are the likeliest place
-        // an article is still wrong. A clean result is stated too - "0 problems" is information,
-        // and silence would be indistinguishable from the check not having run.
-        var codeReport = GeneratedCodeVerifier.Verify(markdownWithAffiliateSlots);
-        if (codeReport.BlocksChecked > 0)
-        {
-            var codeNote = codeReport.IsClean
-                ? $"Code check: all {codeReport.BlocksChecked} C# block(s) compile."
-                : $"Code check: {codeReport.Problems.Count} block(s) still fail to compile after "
-                  + $"{MaxRepairAttempts} repair attempt(s) - these are the most likely errors in this draft:\n"
-                  + string.Join('\n', codeReport.Problems.Select(problem =>
-                      $"- Block {problem.BlockNumber}: {problem.Diagnostic}"));
-            sourceNotes = $"{codeNote}\n\n{sourceNotes}";
-        }
-
-        if (factChecker is not null)
-        {
-            try
-            {
-                var check = await factChecker.CheckAsync(markdownWithAffiliateSlots, "content-studio", cancellationToken);
-                var review = check.NeedsReview;
-                var checkNote = $"Evidence check: {check.Findings.Count} factual claim(s) checked against retrieved sources; "
-                    + $"{check.SupportedCount} supported and {review.Count} need review.";
-                if (check.BudgetExhausted)
-                    checkNote += $" Efficiency budget reached: the {check.Budget} highest-risk claims were checked from {check.CandidateCount} candidates; the rest remain reviewer-owned.";
-                if (review.Count > 0)
-                {
-                    checkNote += "\n" + string.Join("\n", review.Select(finding =>
-                    {
-                        var sources = finding.SourceUrls.Count == 0
-                            ? "No supporting source was retrieved."
-                            : "Sources: " + string.Join(", ", finding.SourceUrls);
-                        return $"- [{finding.Verdict}, {finding.Confidence}%] {finding.Claim} — {finding.Reason} {sources}";
-                    }));
-                }
-                sourceNotes = $"{checkNote}\n\n{sourceNotes}";
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
-            {
-                logger.LogWarning(ex, "Content Studio evidence check failed for topic '{Topic}'.", request.Topic);
-                sourceNotes = "Evidence check could not finish. Treat every factual claim as unverified until a reviewer checks it.\n\n" + sourceNotes;
-            }
-        }
+        var (sourceNotes, flaggedClaimCount) = await BuildSourceNotesAsync(
+            markdownWithAffiliateSlots, request.Topic, cancellationToken);
 
         var draft = new SeoArticleDraft
         {
@@ -465,11 +424,11 @@ public sealed class ContentStudioService(
         await freshContext.SaveChangesAsync(cancellationToken);
 
         logger.LogInformation(
-            "Content Studio draft {DraftId} generated successfully for topic '{Topic}' with slug '{Slug}' ({FlaggedClaimCount} claim(s) flagged for verification).",
+            "Content Studio draft {DraftId} generated successfully for topic '{Topic}' with slug '{Slug}' ({FlaggedClaimCount} claim(s) flagged for review).",
             draft.Id,
             request.Topic,
             slug,
-            flaggedClaims.Count);
+            flaggedClaimCount);
 
         var saved = await GetDraftCoreAsync(freshContext, draft.Id, cancellationToken);
         if (saved is null)
@@ -477,7 +436,73 @@ public sealed class ContentStudioService(
             throw new InvalidOperationException("The generated draft could not be reloaded from persistence.");
         }
 
-        return (saved, flaggedClaims.Count);
+        return (saved, flaggedClaimCount);
+    }
+
+    private async Task<(string SourceNotes, int ReviewItemCount)> BuildSourceNotesAsync(
+        string markdownWithAffiliateSlots,
+        string topic,
+        CancellationToken cancellationToken)
+    {
+        // BuildSystemPrompt instructs the model to insert a literal [VERIFY: ...] placeholder
+        // instead of guessing at anything it isn't sure of - surfacing the count/list here turns
+        // "hopefully someone spots it" into an explicit checklist a reviewer can't accidentally skip.
+        var flaggedClaims = ExtractVerifyFlags(markdownWithAffiliateSlots);
+        var sourceNotes = "Verify references against Microsoft Learn and official .NET docs before publishing.";
+        if (flaggedClaims.Count > 0)
+        {
+            sourceNotes = $"SentinelGPT flagged {flaggedClaims.Count} claim(s) it could not verify while writing - review each before publishing:\n"
+                + string.Join('\n', flaggedClaims.Select(claim => $"- {claim}"))
+                + $"\n\n{sourceNotes}";
+        }
+
+        // Compiler results sit above the model's own [VERIFY] flags: these are the errors it could
+        // not fix even when handed them directly, so they are the likeliest place an article is
+        // still wrong. A clean result is stated too so silence isn't confused with skipping the check.
+        var codeReport = GeneratedCodeVerifier.Verify(markdownWithAffiliateSlots);
+        if (codeReport.BlocksChecked > 0)
+        {
+            var codeNote = codeReport.IsClean
+                ? $"Code check: all {codeReport.BlocksChecked} C# block(s) compile."
+                : $"Code check: {codeReport.Problems.Count} block(s) still fail to compile after "
+                  + $"{MaxRepairAttempts} repair attempt(s) - these are the most likely errors in this draft:\n"
+                  + string.Join('\n', codeReport.Problems.Select(problem =>
+                      $"- Block {problem.BlockNumber}: {problem.Diagnostic}"));
+            sourceNotes = $"{codeNote}\n\n{sourceNotes}";
+        }
+
+        var reviewItemCount = flaggedClaims.Count;
+        if (factChecker is not null)
+        {
+            try
+            {
+                var check = await factChecker.CheckAsync(markdownWithAffiliateSlots, "content-studio", cancellationToken);
+                var review = check.NeedsReview;
+                reviewItemCount += review.Count;
+                var checkNote = $"Evidence check: {check.Findings.Count} factual claim(s) checked against retrieved sources; "
+                    + $"{check.SupportedCount} supported and {review.Count} need review.";
+                if (check.BudgetExhausted)
+                    checkNote += $" Efficiency budget reached: the {check.Budget} highest-risk claims were checked from {check.CandidateCount} candidates; the rest remain reviewer-owned.";
+                if (review.Count > 0)
+                {
+                    checkNote += "\n" + string.Join("\n", review.Select(finding =>
+                    {
+                        var sources = finding.SourceUrls.Count == 0
+                            ? "No supporting source was retrieved."
+                            : "Sources: " + string.Join(", ", finding.SourceUrls);
+                        return $"- [{finding.Verdict}, {finding.Confidence}%] {finding.Claim} — {finding.Reason} {sources}";
+                    }));
+                }
+                sourceNotes = $"{checkNote}\n\n{sourceNotes}";
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+            {
+                logger.LogWarning(ex, "Content Studio evidence check failed for topic '{Topic}'.", topic);
+                sourceNotes = "Evidence check could not finish. Treat every factual claim as unverified until a reviewer checks it.\n\n" + sourceNotes;
+            }
+        }
+
+        return (sourceNotes, reviewItemCount);
     }
 
     private static readonly Regex VerifyFlagPattern = new(@"\[VERIFY:\s*([^\]]*)\]", RegexOptions.Compiled | RegexOptions.IgnoreCase);
@@ -537,7 +562,7 @@ public sealed class ContentStudioService(
         var scoredOffers = await offerScoringService.ScoreOffersAsync(baseRequest, maxOffers: AffiliateSlotTokens.Length, cancellationToken);
         var existingArticles = await GetExistingArticleLinksAsync(cancellationToken);
         var prompt = BuildPrompt(baseRequest, scoredOffers, existingArticles,
-            await BuildSeriesPromptContextAsync(draft.SeriesId, cancellationToken)) + $"\n\nRequested revisions:\n- {revisionNotes}";
+            await BuildSeriesPromptContextAsync(draft.SeriesId, cancellationToken, draft.SeriesOrder, draft.Id)) + $"\n\nRequested revisions:\n- {revisionNotes}";
 
         var configuredModel = string.IsNullOrWhiteSpace(modelOverride)
             ? await GetEffectiveModelAsync(cancellationToken)
@@ -563,6 +588,7 @@ public sealed class ContentStudioService(
         }
 
         var revisedMarkdownWithAffiliateSlots = EnsureAffiliatePlaceholders(revisedMarkdown);
+        var (revisedSourceNotes, _) = await BuildSourceNotesAsync(revisedMarkdownWithAffiliateSlots, draft.Topic, cancellationToken);
 
         await using var freshContext = await dbContextFactory.CreateDbContextAsync(cancellationToken);
 
@@ -576,6 +602,7 @@ public sealed class ContentStudioService(
 
         freshDraft.ArticleMarkdown = revisedMarkdownWithAffiliateSlots;
         freshDraft.OutlineMarkdown = ExtractSection(revisedMarkdownWithAffiliateSlots, "## Outline");
+        freshDraft.SourceNotesMarkdown = revisedSourceNotes;
         freshDraft.RequestedModifications = revisionNotes;
         freshDraft.Status = SeoArticleDraftStatuses.PendingReview;
         freshDraft.RevisionNumber += 1;
@@ -1200,13 +1227,26 @@ public sealed class ContentStudioService(
         """;
     }
 
-    private async Task<string> BuildSeriesPromptContextAsync(Guid? seriesId, CancellationToken cancellationToken)
+    private async Task<string> BuildSeriesPromptContextAsync(
+        Guid? seriesId,
+        CancellationToken cancellationToken,
+        int? beforeSeriesOrder = null,
+        Guid? excludeDraftId = null)
     {
         if (seriesId is null) return string.Empty;
         var series = await db.SeoArticleSeries.AsNoTracking().FirstOrDefaultAsync(x => x.Id == seriesId, cancellationToken);
         if (series is null) throw new InvalidOperationException("The selected article series no longer exists.");
-        var prior = await db.SeoArticleDrafts.AsNoTracking()
-            .Where(x => x.SeriesId == seriesId)
+        var query = db.SeoArticleDrafts.AsNoTracking()
+            .Where(x => x.SeriesId == seriesId);
+        if (excludeDraftId is { } excludedId)
+        {
+            query = query.Where(x => x.Id != excludedId);
+        }
+        if (beforeSeriesOrder is { } maxOrder)
+        {
+            query = query.Where(x => x.SeriesOrder != null && x.SeriesOrder < maxOrder);
+        }
+        var prior = await query
             .OrderBy(x => x.SeriesOrder)
             .Select(x => new { x.SeriesOrder, x.Title, x.ArticleMarkdown })
             .ToListAsync(cancellationToken);
@@ -1497,6 +1537,7 @@ public sealed class ContentStudioService(
             }),
             CanonicalUrl = $"{siteBaseUrl}/blog/{draft.Slug}",
             Status = draft.Status,
+            SourceNotes = draft.SourceNotesMarkdown,
             RequestedModifications = draft.RequestedModifications,
             RevisionNumber = draft.RevisionNumber,
             CreatedAt = draft.CreatedAt,
@@ -1531,7 +1572,6 @@ public sealed class ContentStudioService(
         var draft = await db.SeoArticleDrafts
             .Include(x => x.AffiliatePlacements)
             .Include(x => x.WorkflowEvents)
-            .Include(x => x.Series)
             .FirstOrDefaultAsync(x => x.Id == draftId, cancellationToken);
 
         if (draft is null) return false;
@@ -1587,6 +1627,7 @@ public sealed class ContentStudioService(
             .AsNoTracking()
             .Include(x => x.AffiliatePlacements)
             .Include(x => x.WorkflowEvents)
+            .Include(x => x.Series)
             .FirstOrDefaultAsync(x => x.Id == draftId, cancellationToken);
     }
 

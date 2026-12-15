@@ -44,6 +44,25 @@ public sealed class NativeWorkspaceNavigationTests
 
         startup.Should().Contain("_session.HasNativeContentStudioAccessAsync()");
         startup.Should().Contain("hasLiveSession && (!deviceIsProvisioned || nativeAccess is not false)");
+
+        var program = File.ReadAllText(Path.Combine(RepoRoot, "src/GwsBusinessSuite.Web/Program.cs"));
+        var endpoint = Slice(program, "app.MapGet(\"/admin/api/native/session\"", "app.MapPost(\"/admin/api/native/quick-notes\"");
+        endpoint.Should().Contain("X-GWS-Native");
+        endpoint.Should().Contain("httpContext.User.HasClaim(\"amr\", \"device-secret\")");
+        endpoint.Should().Contain(".RequireAuthorization()");
+    }
+
+    [Fact]
+    public void ContentStudioPages_ShouldLoadSeriesSequentiallyAndSurfaceSourceNotes()
+    {
+        var studio = File.ReadAllText(Path.Combine(RepoRoot, "src/GwsBusinessSuite.Web/Components/Pages/BusinessSuite/ContentStudio.razor"));
+        studio.Should().NotContain("Task.WhenAll(RefreshDrafts(), RefreshSeriesAsync())",
+            "both methods share one scoped DbContext and must not run concurrently");
+
+        var draft = File.ReadAllText(Path.Combine(RepoRoot, "src/GwsBusinessSuite.Web/Components/Pages/BusinessSuite/ContentStudioDraft.razor"));
+        draft.Should().Contain("CurrentDraft.SourceNotes");
+        draft.Should().Contain("Sources and Verification");
+        draft.Should().Contain("CurrentDraft.SeriesTitle");
     }
 
     private static string Slice(string source, string start, string end)

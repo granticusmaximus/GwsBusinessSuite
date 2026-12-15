@@ -8,8 +8,8 @@ using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
-using System.Reflection;
 using GwsBusinessSuite.Infrastructure.Services;
+using GwsBusinessSuite.WorldNewsKit;
 
 namespace GwsBusinessSuite.Tests;
 
@@ -104,15 +104,257 @@ public sealed class ContentStudioServiceTests
     [Fact]
     public void EfficientFactCheck_ShouldSelectOnlyRiskBearingClaimsBeforeApplyingHardBudget()
     {
-        var method = typeof(ContentStudioArticleFactCheckService).GetMethod(
-            "SelectRiskyClaims", BindingFlags.NonPublic | BindingFlags.Static);
-        var claims = Assert.IsAssignableFrom<IReadOnlyList<string>>(method!.Invoke(null,
-            ["A calm introduction. .NET 10 requires a supported runtime. This is always 50% faster. Use dependency injection for services."]));
+        var markdown = """
+            A calm introduction.
+            .NET 10 requires a supported runtime.
+            This is always 50% faster.
+            Use dependency injection for services.
+            ```csharp
+            var x = 99; // code blocks must never be treated as prose claims
+            ```
+            """;
+
+        var claims = ContentStudioArticleFactCheckService.SelectRiskyClaims(markdown);
 
         Assert.Equal(3, ContentStudioArticleFactCheckService.ClaimBudget);
         Assert.Contains(claims, claim => claim.Contains(".NET 10", StringComparison.Ordinal));
         Assert.Contains(claims, claim => claim.Contains("50%", StringComparison.Ordinal));
         Assert.DoesNotContain(claims, claim => claim.Contains("calm introduction", StringComparison.Ordinal));
+        Assert.DoesNotContain(claims, claim => claim.Contains("var x = 99", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task FactCheckService_ShouldApplyClaimBudgetDeduplicateSourcesAndSurvivePerClaimError()
+    {
+        var checkedClaims = new List<string>();
+        var service = new ContentStudioArticleFactCheckService((claim, _, _) =>
+        {
+            checkedClaims.Add(claim);
+            if (checkedClaims.Count == 2)
+            {
+                throw new HttpRequestException("Upstream search timed out.");
+            }
+
+            var sources = new[]
+            {
+                new ClaimEvidence(1, ClaimCheck.Kinds.Web, "learn.microsoft.com", "Docs", "https://learn.microsoft.com/en-us/dotnet/", null, null, ClaimCheck.Classes.News),
+                new ClaimEvidence(2, ClaimCheck.Kinds.Web, "learn.microsoft.com", "Docs duplicate", "HTTPS://LEARN.MICROSOFT.COM/en-us/dotnet/", null, null, ClaimCheck.Classes.News),
+                new ClaimEvidence(3, ClaimCheck.Kinds.Web, "rfc-editor.org", "RFC", "https://www.rfc-editor.org/rfc/rfc9110", null, null, ClaimCheck.Classes.News)
+            };
+            var verdict = checkedClaims.Count == 1
+                ? new ClaimVerdict(ClaimCheck.Leanings.Supported, 88, "Confirmed by official documentation.")
+                : new ClaimVerdict(ClaimCheck.Leanings.Contradicted, 82, "Official docs state otherwise.");
+            return Task.FromResult(new ClaimCheckResult(claim, sources, null, verdict, null, DateTimeOffset.UtcNow));
+        });
+
+        var markdown = string.Join("\n\n",
+            "ASP.NET Core 10 always reduces memory usage by 45% across every workload.",
+            "TLS 1.3 requires 100% of clients to disable HTTP/2 permanently.",
+            ".NET 9 was deprecated in 2024 and never supported Linux containers.",
+            "EF Core 10 guarantees 90% faster SQLite writes on all hardware.",
+            "SignalR always requires at least 16 GB of memory in production.");
+
+        var result = await service.CheckAsync(markdown, "content-studio");
+
+        Assert.Equal(ContentStudioArticleFactCheckService.ClaimBudget, checkedClaims.Count);
+        Assert.Equal(5, result.CandidateCount);
+        Assert.True(result.BudgetExhausted);
+        Assert.Equal(3, result.Findings.Count);
+        Assert.Equal(1, result.SupportedCount);
+        Assert.Equal(2, result.NeedsReview.Count);
+        Assert.Equal(2, result.Findings[0].SourceUrls.Count);
+        Assert.Equal(ClaimCheck.Leanings.Unproven, result.Findings[1].Verdict);
+        Assert.Equal(0, result.Findings[1].Confidence);
+        Assert.Equal(ClaimCheck.Leanings.Contradicted, result.Findings[2].Verdict);
+    }
+
+    [Fact]
+    public async Task GenerateArticleAsync_ShouldSurfaceEvidenceCheckFindingsAndBudgetNoteInSourceNotes()
+    {
+        var (db, factory) = await CreateDbAsync();
+        var ollama = new FakeOllamaService { GenerateTextResult = "# Article\n\nGenerated body with factual claims." };
+        var factChecker = new FakeArticleFactCheckService(new ArticleFactCheckResult(
+            [
+                new ArticleFactCheckFinding(
+                    ".NET 10 ships with long-term support.",
+                    "Supported",
+                    90,
+                    "Confirmed by Microsoft release lifecycle.",
+                    ["https://dotnet.microsoft.com/platform/support/policy/dotnet-core"]),
+                new ArticleFactCheckFinding(
+                    "SQLite always outperforms PostgreSQL by 80%.",
+                    "Contradicted",
+                    85,
+                    "Benchmarks depend on write concurrency.",
+                    ["https://www.sqlite.org/whentouse.html"]),
+                new ArticleFactCheckFinding(
+                    "Blazor Server uses 12 KB per circuit in all cases.",
+                    "Unproven",
+                    20,
+                    "No authoritative source confirmed an exact 12 KB ceiling.",
+                    [])
+            ],
+            CandidateCount: 5,
+            Budget: 3));
+        var service = CreateService(db, factory, ollama, factChecker: factChecker);
+
+        var result = await service.GenerateArticleAsync(new ArticleGenerationRequest { Topic = "Evidence Checked Draft" });
+
+        Assert.Contains("Evidence check: 3 factual claim(s) checked against retrieved sources; 1 supported and 2 need review.", result.SourceNotes);
+        Assert.Contains("Efficiency budget reached: the 3 highest-risk claims were checked from 5 candidates", result.SourceNotes);
+        Assert.Contains("[Contradicted, 85%] SQLite always outperforms PostgreSQL by 80%.", result.SourceNotes);
+        Assert.Contains("https://www.sqlite.org/whentouse.html", result.SourceNotes);
+        Assert.Contains("[Unproven, 20%] Blazor Server uses 12 KB per circuit in all cases.", result.SourceNotes);
+        Assert.Contains("No supporting source was retrieved.", result.SourceNotes);
+        Assert.DoesNotContain(".NET 10 ships with long-term support.", result.SourceNotes);
+
+        var persisted = await db.SeoArticleDrafts.SingleAsync();
+        Assert.Equal(result.SourceNotes, persisted.SourceNotesMarkdown);
+    }
+
+    [Fact]
+    public async Task GenerateArticleStreamAsync_ShouldEmitFactCheckStatusAndCountClaimsNeedingReview()
+    {
+        var (db, factory) = await CreateDbAsync();
+        var ollama = new FakeOllamaService { GenerateStreamFragments = ["# Streamed\n\n", "Body with [VERIFY: exact latency]"] };
+        var factChecker = new FakeArticleFactCheckService(new ArticleFactCheckResult(
+            [
+                new ArticleFactCheckFinding("Claim A", "Contradicted", 80, "Contradicted by docs.", ["https://example.com/docs"])
+            ],
+            CandidateCount: 1,
+            Budget: 3));
+        var service = CreateService(db, factory, ollama, factChecker: factChecker);
+
+        var deltas = new List<string>();
+        ContentStudioGenerationChunk? finalChunk = null;
+        await foreach (var chunk in service.GenerateArticleStreamAsync(new ArticleGenerationRequest { Topic = "Streamed Evidence" }))
+        {
+            if (chunk.Delta is { } delta) deltas.Add(delta);
+            if (chunk.CompletedDraft is not null) finalChunk = chunk;
+        }
+
+        Assert.Contains(deltas, d => d.Contains("Checking factual claims against retrieved sources", StringComparison.Ordinal));
+        Assert.NotNull(finalChunk);
+        Assert.Equal(2, finalChunk!.FlaggedClaimCount);
+        Assert.Contains("[Contradicted, 80%] Claim A", finalChunk.CompletedDraft!.SourceNotes);
+    }
+
+    [Fact]
+    public async Task GenerateArticleAsync_ShouldStillPersistDraftAndWarnInSourceNotes_WhenEvidenceCheckFails()
+    {
+        var (db, factory) = await CreateDbAsync();
+        var ollama = new FakeOllamaService { GenerateTextResult = "# Article\n\nGenerated body." };
+        var factChecker = new FakeArticleFactCheckService(throwException: new InvalidOperationException("Search unavailable"));
+        var service = CreateService(db, factory, ollama, factChecker: factChecker);
+
+        var result = await service.GenerateArticleAsync(new ArticleGenerationRequest { Topic = "Resilient Draft" });
+
+        Assert.Contains("Evidence check could not finish", result.SourceNotes);
+        Assert.Equal(1, await db.SeoArticleDrafts.CountAsync());
+    }
+
+    [Fact]
+    public async Task Series_GetDraftShouldIncludeSeriesTitle_AndRevisionShouldOnlyIncludeEarlierInstallments()
+    {
+        var (db, factory) = await CreateDbAsync();
+        var ollama = new FakeOllamaService { GenerateTextResult = "# Article\n\nInitial body." };
+        var factChecker = new FakeArticleFactCheckService(new ArticleFactCheckResult(
+            [new ArticleFactCheckFinding("Revised claim", "Unproven", 15, "Needs citation.", [])],
+            CandidateCount: 1,
+            Budget: 3));
+        var service = CreateService(db, factory, ollama, factChecker: factChecker);
+        var series = await service.CreateSeriesAsync(new CreateArticleSeriesRequest(
+            "Production Blazor", "Build a production-ready Blazor application step by step.", "author"));
+
+        var part1 = await service.GenerateArticleAsync(new ArticleGenerationRequest { Topic = "Architecture", SeriesId = series.SeriesId });
+        var part2 = await service.GenerateArticleAsync(new ArticleGenerationRequest { Topic = "Observability", SeriesId = series.SeriesId });
+        var part3 = await service.GenerateArticleAsync(new ArticleGenerationRequest { Topic = "Deployment", SeriesId = series.SeriesId });
+
+        var loadedPart2 = await service.GetDraftAsync(part2.DraftId);
+        Assert.NotNull(loadedPart2);
+        Assert.Equal(series.SeriesId, loadedPart2!.SeriesId);
+        Assert.Equal("Production Blazor", loadedPart2.SeriesTitle);
+        Assert.Equal(2, loadedPart2.SeriesOrder);
+
+        ollama.GenerateTextResult = "# Revised Observability\n\nUpdated body.";
+        var revisedPart2 = await service.RequestRevisionAsync(new DraftRevisionRequest
+        {
+            DraftId = part2.DraftId,
+            RequestedModifications = "Add OpenTelemetry metrics examples.",
+            PerformedBy = "editor"
+        });
+
+        Assert.NotNull(revisedPart2);
+        Assert.Equal("Production Blazor", revisedPart2!.SeriesTitle);
+        Assert.Contains("Part 1: Architecture", ollama.LastUserPrompt);
+        Assert.DoesNotContain("Part 2: Observability", ollama.LastUserPrompt);
+        Assert.DoesNotContain("Part 3: Deployment", ollama.LastUserPrompt);
+        Assert.Contains("[Unproven, 15%] Revised claim", revisedPart2.SourceNotes);
+
+        ollama.GenerateTextResult = "# Revised Architecture\n\nUpdated foundation.";
+        await service.RequestRevisionAsync(new DraftRevisionRequest
+        {
+            DraftId = part1.DraftId,
+            RequestedModifications = "Clarify project boundaries.",
+            PerformedBy = "editor"
+        });
+
+        Assert.Contains("This is the first installment.", ollama.LastUserPrompt);
+        Assert.DoesNotContain("Part 1: Architecture", ollama.LastUserPrompt);
+        Assert.DoesNotContain("Part 2: Observability", ollama.LastUserPrompt);
+        Assert.DoesNotContain("Part 3: Deployment", ollama.LastUserPrompt);
+    }
+
+    [Fact]
+    public async Task Series_DeletingEarlierDraftShouldKeepNextArticleOrderMonotonic_AndAllowMultipleOneOffDrafts()
+    {
+        var (db, factory) = await CreateDbAsync();
+        var ollama = new FakeOllamaService { GenerateTextResult = "# Article\n\nGenerated body" };
+        var service = CreateService(db, factory, ollama);
+        var series = await service.CreateSeriesAsync(new CreateArticleSeriesRequest(
+            "Distributed Systems", "Practical patterns for resilient services.", "author"));
+
+        var part1 = await service.GenerateArticleAsync(new ArticleGenerationRequest { Topic = "Idempotency", SeriesId = series.SeriesId });
+        var part2 = await service.GenerateArticleAsync(new ArticleGenerationRequest { Topic = "Outbox Pattern", SeriesId = series.SeriesId });
+        Assert.True(await service.DeleteDraftAsync(part1.DraftId));
+
+        var listed = Assert.Single(await service.ListSeriesAsync());
+        Assert.Equal(1, listed.ArticleCount);
+        Assert.Equal(3, listed.NextArticleOrder);
+
+        var part3 = await service.GenerateArticleAsync(new ArticleGenerationRequest { Topic = "Retries", SeriesId = series.SeriesId });
+        Assert.Equal(3, part3.SeriesOrder);
+        Assert.Contains("Part 2: Outbox Pattern", ollama.LastUserPrompt);
+        Assert.Equal(part2.SeriesId, part3.SeriesId);
+
+        var oneOff1 = await service.GenerateArticleAsync(new ArticleGenerationRequest { Topic = "One-off One" });
+        var oneOff2 = await service.GenerateArticleAsync(new ArticleGenerationRequest { Topic = "One-off Two" });
+        Assert.Null(oneOff1.SeriesId);
+        Assert.Null(oneOff1.SeriesOrder);
+        Assert.Null(oneOff2.SeriesId);
+        Assert.Null(oneOff2.SeriesOrder);
+    }
+
+    [Fact]
+    public async Task AddContentStudioArticleSeries_MigrationShouldCreateSeriesTableAndDraftColumns()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        var options = new DbContextOptionsBuilder<ApplicationDbContext>().UseSqlite(connection).Options;
+        await using var db = new ApplicationDbContext(options);
+
+        await db.Database.MigrateAsync();
+
+        var applied = await db.Database.GetAppliedMigrationsAsync();
+        Assert.Contains("20261215163602_AddContentStudioArticleSeries", applied);
+
+        await using var tableCheck = connection.CreateCommand();
+        tableCheck.CommandText = "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'SeoArticleSeries';";
+        Assert.Equal(1L, Convert.ToInt64(await tableCheck.ExecuteScalarAsync()));
+
+        await using var columnCheck = connection.CreateCommand();
+        columnCheck.CommandText = "SELECT COUNT(*) FROM pragma_table_info('SeoArticleDrafts') WHERE name IN ('SeriesId', 'SeriesOrder');";
+        Assert.Equal(2L, Convert.ToInt64(await columnCheck.ExecuteScalarAsync()));
     }
 
     [Fact]
@@ -824,7 +1066,8 @@ public sealed class ContentStudioServiceTests
         ApplicationDbContext db,
         IAppDbContextFactory factory,
         IOllamaService ollama,
-        ServerAiMode serverAiMode = ServerAiMode.Full)
+        ServerAiMode serverAiMode = ServerAiMode.Full,
+        IArticleFactCheckService? factChecker = null)
     {
         var options = Options.Create(new ContentStudioOptions());
 
@@ -837,7 +1080,19 @@ public sealed class ContentStudioServiceTests
             new SiteSettingsService(db),
             options,
             NullLogger<ContentStudioService>.Instance,
-            Options.Create(new ServerAiOptions { Mode = serverAiMode }));
+            Options.Create(new ServerAiOptions { Mode = serverAiMode }),
+            factChecker);
+    }
+
+    private sealed class FakeArticleFactCheckService(
+        ArticleFactCheckResult? result = null,
+        Exception? throwException = null) : IArticleFactCheckService
+    {
+        public Task<ArticleFactCheckResult> CheckAsync(string markdown, string username, CancellationToken cancellationToken = default)
+        {
+            if (throwException is not null) throw throwException;
+            return Task.FromResult(result ?? new ArticleFactCheckResult([], 0, 3));
+        }
     }
 
     private sealed class FakeAppDbContextFactory(DbContextOptions<ApplicationDbContext> options) : IAppDbContextFactory

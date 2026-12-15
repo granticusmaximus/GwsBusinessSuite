@@ -182,7 +182,7 @@
                                 <div class="small text-secondary">@selected.Premise</div>
                             </div>
                             <button class="btn btn-sm btn-outline-primary" @onclick="() => StartNextArticle(selected)">
-                                Create article @(selected.ArticleCount + 1)
+                                Create article @selected.NextArticleOrder
                             </button>
                         </div>
                         @if (selected.Articles.Count > 0)
@@ -190,7 +190,12 @@
                             <ol class="small mt-3 mb-0">
                                 @foreach (var article in selected.Articles)
                                 {
-                                    <li><button class="btn btn-link btn-sm p-0" @onclick="() => OpenDraft(article.DraftId)">@article.Title</button></li>
+                                    <li class="mb-1">
+                                        <button class="btn btn-link btn-sm p-0 align-baseline" @onclick="() => OpenDraft(article.DraftId)">
+                                            @(article.SeriesOrder is { } order ? $"Part {order}: " : string.Empty)@article.Title
+                                        </button>
+                                        <span class="ms-2"><StatusPill Tone="StatusTones.ForArticleDraft(article.Status)">@article.Status</StatusPill></span>
+                                    </li>
                                 }
                             </ol>
                         }
@@ -382,6 +387,8 @@
 
     private List<ContentStudioDraftSummary> Drafts { get; set; } = new();
     private List<ContentStudioSeriesView> Series { get; set; } = new();
+    [SupplyParameterFromQuery(Name = "seriesId")]
+    public Guid? QuerySeriesId { get; set; }
     private string NewSeriesTitle { get; set; } = string.Empty;
     private string NewSeriesPremise { get; set; } = string.Empty;
     private string SelectedSeriesIdText { get; set; } = string.Empty;
@@ -404,7 +411,8 @@
                 string.Equals(draft.Status, SelectedDraftStatus, StringComparison.OrdinalIgnoreCase))
             .Where(draft =>
                 string.IsNullOrWhiteSpace(DraftSearchTerm) ||
-                draft.Topic.Contains(DraftSearchTerm.Trim(), StringComparison.OrdinalIgnoreCase))
+                draft.Topic.Contains(DraftSearchTerm.Trim(), StringComparison.OrdinalIgnoreCase) ||
+                draft.SeriesTitle.Contains(DraftSearchTerm.Trim(), StringComparison.OrdinalIgnoreCase))
             .ToList();
 
     private string BusyElapsedText => BusyStartedAt is null
@@ -413,12 +421,25 @@
 
     protected override async Task OnInitializedAsync()
     {
-        await Task.WhenAll(RefreshDrafts(), RefreshSeriesAsync());
+        await RefreshDrafts();
+        await RefreshSeriesAsync();
+        if (QuerySeriesId is { } querySeriesId && Series.FirstOrDefault(x => x.SeriesId == querySeriesId) is { } matched)
+        {
+            StartNextArticle(matched);
+        }
     }
 
     private async Task RefreshSeriesAsync()
     {
-        Series = (await ContentStudioService.ListSeriesAsync()).ToList();
+        try
+        {
+            Series = (await ContentStudioService.ListSeriesAsync()).ToList();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Unable to load Content Studio article series.");
+            ErrorMessage = $"Unable to load article series. {ex.Message}";
+        }
     }
 
     private async Task CreateSeriesAsync()
@@ -447,7 +468,7 @@
         Topic = string.Empty;
         PrimaryKeyword = string.Empty;
         SecondaryKeywords = string.Empty;
-        StatusMessage = $"Creating article {series.ArticleCount + 1} in '{series.Title}'. Enter the next topic in Article Brief; earlier installments will be included automatically.";
+        StatusMessage = $"Creating article {series.NextArticleOrder} in '{series.Title}'. Enter the next topic in Article Brief; earlier installments will be included automatically.";
     }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
@@ -550,6 +571,7 @@
         {
             var deleted = await ContentStudioService.DeleteDraftAsync(draftId);
             await RefreshDrafts(showOverlay: false);
+            await RefreshSeriesAsync();
             StatusMessage = deleted
                 ? $"Draft '{topic}' deleted."
                 : "Draft could not be found.";
@@ -588,6 +610,7 @@
             }
 
             await RefreshDrafts(showOverlay: false);
+            await RefreshSeriesAsync();
             StatusMessage = $"Draft '{updated.Title}' marked as no longer interested. Use Open on any remaining draft to review and manage it on the detail page.";
         }
         catch (Exception ex)
@@ -665,7 +688,7 @@
         }
 
         ErrorMessage = string.Empty;
-        StatusMessage = $"Generating a draft for '{Topic.Trim()}' with SentinelGPT...";
+        StatusMessage = $"Generating a draft for '{Topic.Trim()}' with SentinelGPT…";
         _isGeneratingDraft = true;
         _generatingMarkdownPreview = string.Empty;
         BeginBusy("Generating article content and scoring affiliate placements. This can take several minutes on local hardware.");
@@ -724,7 +747,7 @@
             await RefreshDrafts(showOverlay: false);
             await RefreshSeriesAsync();
             StatusMessage = flaggedClaimCount > 0
-                ? $"Draft generated for '{result.Title}', but SentinelGPT flagged {flaggedClaimCount} claim(s) it couldn't verify while writing - review the Source Notes before publishing."
+                ? $"Draft generated for '{result.Title}', with {flaggedClaimCount} claim(s) needing review — check Sources and Verification before publishing."
                 : $"Draft generated successfully for '{result.Title}'. Use Open in the draft list to review and manage this draft on the detail page.";
             Navigation.NavigateTo($"/admin/content-studio/draft/{result.DraftId}");
         }

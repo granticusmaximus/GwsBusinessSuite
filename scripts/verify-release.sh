@@ -334,7 +334,7 @@ app_changes() {
 if [[ "$(uname -s)" == "Darwin" && "$full" != true ]] && { [[ "$with_app" == true ]] || app_changes; }; then
   run_check "Mac app build (Release, as CI)" \
     dotnet build src/GwsBusinessSuite.App/GwsBusinessSuite.App.csproj -f net10.0-maccatalyst -c Release \
-      -p:RuntimeIdentifier=maccatalyst-arm64 -p:RunAOTCompilation=false \
+      -p:GwsClientTargetFramework=net10.0-maccatalyst -p:RuntimeIdentifier=maccatalyst-arm64 -p:RunAOTCompilation=false \
       --nologo -v quiet -p:ValidateXcodeVersion=false -p:EnableCodeSigning=false
 elif [[ "$full" != true ]]; then
   printf '| Mac app build (Release, as CI) | NOT RUN (no app changes, or not a Mac) | 0s |\n' >>"$rows_file"

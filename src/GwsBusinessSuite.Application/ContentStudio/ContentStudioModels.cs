@@ -98,6 +98,7 @@ public sealed class ArticleGenerationResult
     public string Keywords { get; init; } = string.Empty;
     public string CanonicalUrl { get; init; } = string.Empty;
     public string Status { get; init; } = string.Empty;
+    public string SourceNotes { get; init; } = string.Empty;
     public string RequestedModifications { get; init; } = string.Empty;
     public int RevisionNumber { get; init; }
     public DateTimeOffset CreatedAt { get; init; }
@@ -168,6 +169,7 @@ public sealed class ContentStudioSeriesView
     public string Title { get; init; } = string.Empty;
     public string Premise { get; init; } = string.Empty;
     public int ArticleCount { get; init; }
+    public int NextArticleOrder { get; init; } = 1;
     public IReadOnlyList<ContentStudioDraftSummary> Articles { get; init; } = Array.Empty<ContentStudioDraftSummary>();
 }
 
