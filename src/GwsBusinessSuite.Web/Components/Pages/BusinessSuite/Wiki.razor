@@ -437,6 +437,54 @@
                 <div class="sentinel-search-scope">
                     Searches titles and the contents of pages, attachments, databases, and rows.
                 </div>
+                <div class="d-flex flex-wrap align-items-center gap-2 mt-1">
+                    @if (SelectedPageId.HasValue)
+                    {
+                        <div class="form-check form-check-inline mb-0 small">
+                            <input class="form-check-input" type="checkbox" id="sentinelScopeCurrentPage"
+                                   @bind="_scopeSearchToCurrentPage" />
+                            <label class="form-check-label small text-secondary" for="sentinelScopeCurrentPage">This page &amp; sub-pages</label>
+                        </div>
+                    }
+                    <button type="button" class="btn btn-sm btn-link p-0 text-decoration-none small"
+                            @onclick="() => _showSearchTemplates = !_showSearchTemplates">
+                        <i class="bi bi-stars me-1"></i>@(_showSearchTemplates ? "Hide queries" : "Queries & templates")
+                    </button>
+                </div>
+                @if (_showSearchTemplates)
+                {
+                    var suggestedQueries = CurrentSuggestedQueries();
+                    <div class="border rounded-3 p-2 mt-2 small">
+                        <div class="fw-semibold text-secondary mb-1">Suggested queries</div>
+                        <div class="d-flex flex-wrap gap-1 mb-2">
+                            @foreach (var suggestion in suggestedQueries)
+                            {
+                                <button type="button" class="btn btn-sm btn-outline-secondary py-0 px-2"
+                                        @onclick="() => RunSavedSearchAsync(suggestion)">@suggestion</button>
+                            }
+                        </div>
+                        <div class="fw-semibold text-secondary mb-1">Query &amp; collection templates</div>
+                        <div class="d-flex flex-column gap-1">
+                            @foreach (var template in SentinelQueryTemplates.All)
+                            {
+                                <div class="d-flex align-items-center justify-content-between gap-1">
+                                    <button type="button" class="btn btn-sm btn-link p-0 text-start text-truncate text-decoration-none"
+                                            title="@template.Description" @onclick="() => RunSavedSearchAsync(template.Query)">
+                                        <i class="bi @(template.Kind == SentinelQueryTemplates.CollectionKind ? "bi-collection" : "bi-search") me-1"></i>@template.Name
+                                    </button>
+                                    @if (SelectedPageId.HasValue && _canEditPage && !EditLocked)
+                                    {
+                                        <button type="button" class="btn btn-sm btn-outline-secondary py-0 px-1 flex-shrink-0"
+                                                title="Insert as a Search block on this page"
+                                                @onclick="() => InsertSearchTemplateBlockAsync(template)">
+                                            <i class="bi bi-plus-lg"></i>
+                                        </button>
+                                    }
+                                </div>
+                            }
+                        </div>
+                    </div>
+                }
             </div>
             <div class="sentinel-home-entry">
                 <button type="button" class="sentinel-nav-item @(_showHome ? "is-active" : string.Empty)" aria-pressed="@(_showHome ? "true" : "false")"
@@ -633,7 +681,7 @@
                                 <option value="year">Past year</option>
                             </select>
                         </div>
-                        var filteredWorkspaceResults = ApplySearchFilters(WorkspaceSearchResults, _searchAuthorFilter, _searchDateFilter);
+                        var filteredWorkspaceResults = ApplyScopedSearchFilter(ApplySearchFilters(WorkspaceSearchResults, _searchAuthorFilter, _searchDateFilter));
                         @if (filteredWorkspaceResults.Count == 0)
                         {
                             <div class="p-4 text-secondary">
@@ -1109,6 +1157,21 @@
                                         }
                                     </button>
                                 }
+                                <div class="sentinel-style-menu-heading">Visibility</div>
+                                @foreach (var widgetOpt in new (string Key, string Label, bool On)[] {
+                                    ("metadata", "Show page metadata", _widgetSettings.ShowMetadata),
+                                    ("widgets", "Show automatic widgets", _widgetSettings.ShowAutomaticWidgets),
+                                    ("dependencies", "Show dependencies", _widgetSettings.ShowDependencies) })
+                                {
+                                    <button type="button" class="dropdown-item d-flex justify-content-between align-items-center"
+                                            @onclick="() => ToggleWidgetSettingAsync(widgetOpt.Key)">
+                                        @widgetOpt.Label
+                                        @if (widgetOpt.On)
+                                        {
+                                            <i class="bi bi-check-lg"></i>
+                                        }
+                                    </button>
+                                }
                                 <div class="sentinel-style-menu-heading">Font</div>
                                 @foreach (var font in new (string? Value, string Label)[] { (null, "Default"), ("serif", "Serif"), ("mono", "Monospace") })
                                 {
@@ -1267,6 +1330,8 @@
                         </div>
                     }
 
+                    @if (_widgetSettings.ShowMetadata)
+                    {
                     <details class="sentinel-page-properties">
                         <summary><i class="bi bi-sliders2"></i><span>Page properties</span><i class="bi bi-chevron-right"></i></summary>
                         <div class="sentinel-properties">
@@ -1298,6 +1363,7 @@
                             }
                         </div>
                     </details>
+                    }
 
                     @if (_showCoverPicker)
                     {
@@ -1401,6 +1467,11 @@
                                  OnDiscussionCountsChanged="UpdateDiscussionCountsAsync"
                                  OnDiscussionHighlightsChanged="UpdateDiscussionHighlightsAsync" />
 
+            @if (_widgetSettings.ShowAutomaticWidgets)
+            {
+            @if (_widgetSettings.ShowBacklinks)
+            {
+            var visibleBacklinks = SentinelBacklinkFilter.Apply(Backlinks, _backlinkFilter);
             <div class="card border-0 shadow-sm mt-4 sentinel-support-panel">
                 <div class="card-header bg-white border-bottom py-3 d-flex justify-content-between align-items-center gap-3">
                     <div>
@@ -1408,10 +1479,16 @@
                         <div class="small text-secondary">Pages in Sentinel that link to this page.</div>
                     </div>
                     <div class="d-flex align-items-center gap-2">
+                        @if (Backlinks.Count > 0)
+                        {
+                            <input class="form-control form-control-sm" style="max-width:12rem;"
+                                   placeholder="Filter backlinks…" aria-label="Filter backlinks"
+                                   @bind="_backlinkFilter" @bind:event="oninput" />
+                        }
                         <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="OpenGraphModalAsync" disabled="@IsBusy">
                             <i class="bi bi-diagram-2 me-1"></i>View graph
                         </button>
-                        <span class="badge text-bg-secondary">@Backlinks.Count</span>
+                        <span class="badge text-bg-secondary">@visibleBacklinks.Count</span>
                     </div>
                 </div>
                 <div class="card-body p-0">
@@ -1419,10 +1496,14 @@
                     {
                         <div class="p-4 text-secondary small">No pages link here yet.</div>
                     }
+                    else if (visibleBacklinks.Count == 0)
+                    {
+                        <div class="p-4 text-secondary small">No backlinks match "@_backlinkFilter".</div>
+                    }
                     else
                     {
                         <div class="list-group list-group-flush">
-                            @foreach (var backlink in Backlinks)
+                            @foreach (var backlink in visibleBacklinks)
                             {
                                 <button type="button" class="list-group-item list-group-item-action text-start"
                                         @onclick="() => OpenPageAsync(backlink.SourcePageId)" disabled="@IsBusy">
@@ -1434,9 +1515,119 @@
                     }
                 </div>
             </div>
-            @if (SelectedPageId is { } connectionsPageId)
+            }
+            @if (_widgetSettings.ShowConnections && SelectedPageId is { } connectionsPageId)
             {
                 <SentinelConnectionsPanel WikiPageId="connectionsPageId" OnOpenPage="OpenAskedPageAsync" />
+            }
+            @if (_widgetSettings.ShowDependencies && SelectedPageId is { } depPageId)
+            {
+                var depMap = BuildCurrentPageDependencyMap(depPageId);
+                <div class="card border-0 shadow-sm mt-4 sentinel-support-panel">
+                    <div class="card-header bg-white border-bottom py-3 d-flex justify-content-between align-items-center gap-3">
+                        <div>
+                            <div class="fw-semibold"><i class="bi bi-diagram-3 me-1"></i>Dependencies &amp; references</div>
+                            <div class="small text-secondary">Tables, automations, controls, formulas, and pages referenced by this document.</div>
+                        </div>
+                        <span class="badge text-bg-secondary">@depMap.TotalReferences</span>
+                    </div>
+                    <div class="card-body small">
+                        @if (depMap.TotalReferences == 0)
+                        {
+                            <div class="text-secondary">No tables, automations, controls, formulas, or page links found on this page yet.</div>
+                        }
+                        else
+                        {
+                            <div class="row g-3">
+                                <div class="col-md-6">
+                                    <div class="fw-semibold mb-1">Tables (@depMap.TableReferences.Count)</div>
+                                    @if (depMap.TableReferences.Count == 0)
+                                    {
+                                        <div class="text-secondary">None</div>
+                                    }
+                                    else
+                                    {
+                                        @foreach (var item in depMap.TableReferences)
+                                        {
+                                            <div class="text-truncate">
+                                                @if (item.TargetId is { } targetDbId)
+                                                {
+                                                    <button type="button" class="btn btn-sm btn-link p-0 text-decoration-none" @onclick="() => OpenDatabaseAsync(targetDbId)">
+                                                        <i class="bi bi-table me-1"></i>@item.TargetLabel
+                                                    </button>
+                                                }
+                                                else
+                                                {
+                                                    <span><i class="bi bi-table me-1"></i>@item.TargetLabel</span>
+                                                }
+                                            </div>
+                                        }
+                                    }
+                                </div>
+                                <div class="col-md-6">
+                                    <div class="fw-semibold mb-1">Automations (@depMap.AutomationReferences.Count)</div>
+                                    @if (depMap.AutomationReferences.Count == 0)
+                                    {
+                                        <div class="text-secondary">None</div>
+                                    }
+                                    else
+                                    {
+                                        @foreach (var item in depMap.AutomationReferences)
+                                        {
+                                            <div class="text-truncate"><i class="bi bi-lightning-charge me-1"></i>@item.SourceLabel → @item.TargetLabel</div>
+                                        }
+                                    }
+                                </div>
+                                <div class="col-md-6">
+                                    <div class="fw-semibold mb-1">Controls (@depMap.ControlReferences.Count)</div>
+                                    @if (depMap.ControlReferences.Count == 0)
+                                    {
+                                        <div class="text-secondary">None</div>
+                                    }
+                                    else
+                                    {
+                                        @foreach (var item in depMap.ControlReferences)
+                                        {
+                                            <div class="text-truncate"><i class="bi bi-ui-checks me-1"></i>@item.TargetLabel (@item.Detail)</div>
+                                        }
+                                    }
+                                </div>
+                                <div class="col-md-6">
+                                    <div class="fw-semibold mb-1">Formulas (@depMap.FormulaReferences.Count)</div>
+                                    @if (depMap.FormulaReferences.Count == 0)
+                                    {
+                                        <div class="text-secondary">None</div>
+                                    }
+                                    else
+                                    {
+                                        @foreach (var item in depMap.FormulaReferences)
+                                        {
+                                            <div class="text-truncate"><i class="bi bi-calculator me-1"></i><code>@item.Detail</code></div>
+                                        }
+                                    }
+                                </div>
+                                @if (depMap.PageReferences.Count > 0)
+                                {
+                                    <div class="col-12">
+                                        <div class="fw-semibold mb-1">Page links (@depMap.PageReferences.Count)</div>
+                                        <div class="d-flex flex-wrap gap-1">
+                                            @foreach (var item in depMap.PageReferences)
+                                            {
+                                                @if (item.TargetId is { } targetPageId)
+                                                {
+                                                    <button type="button" class="btn btn-sm btn-outline-secondary py-0 px-2" @onclick="() => OpenPageAsync(targetPageId)">
+                                                        @item.TargetLabel
+                                                    </button>
+                                                }
+                                            }
+                                        </div>
+                                    </div>
+                                }
+                            </div>
+                        }
+                    </div>
+                </div>
+            }
             }
 
             <div class="card border-0 shadow-sm mt-4 sentinel-support-panel">
@@ -2130,7 +2321,8 @@
         if (!Guid.TryParse(workflowId, out var id)) return "Choose a workflow first.";
         try
         {
-            // The same fields a page-changed trigger would give, plus who pressed it.
+            // The same fields a page-changed trigger would give, plus who pressed it
+            // and F-514 evaluated "=formula" button arguments.
             var payload = new System.Text.Json.Nodes.JsonObject
             {
                 ["wikiPageId"] = SelectedPageId?.ToString(),
@@ -2138,6 +2330,29 @@
                 ["blockId"] = blockId,
                 ["triggeredBy"] = CurrentUsername
             };
+            var buttonBlock = Guid.TryParse(blockId, out var parsedBlockId)
+                ? WikiBlockJson.ParseBlocks(Editor.BlocksJson).FirstOrDefault(b => b.Id == parsedBlockId)
+                : null;
+            if (buttonBlock is not null && buttonBlock.Props.Count > 0)
+            {
+                var buttonContext = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase)
+                {
+                    ["PageTitle"] = Editor.Title,
+                    ["CurrentUser"] = CurrentUsername,
+                    ["BlockId"] = blockId
+                };
+                var evaluatedArgs = SentinelCanvasFormulas.EvaluateButtonArguments(buttonBlock.Props, buttonContext);
+                var argsNode = new System.Text.Json.Nodes.JsonObject();
+                foreach (var pair in evaluatedArgs)
+                {
+                    argsNode[pair.Key] = pair.Value;
+                }
+                payload["buttonArgs"] = argsNode;
+                if (evaluatedArgs.TryGetValue("formula", out var formulaResult))
+                {
+                    payload["formulaResult"] = formulaResult;
+                }
+            }
             var execution = await AutomationExecutionService.ExecuteAsync(
                 id, payload.ToJsonString(), GwsBusinessSuite.Domain.Entities.AutomationExecutionModes.Manual);
             return execution.Status switch
@@ -3569,6 +3784,10 @@
 
     // ---- F-283 sidebar sections, F-012 tabs, F-011 saved layouts (03-12-26) ----
     private SentinelSidebarSections.Layout _sidebarLayout = SentinelSidebarSections.Parse(null);
+    private SentinelPageWidgetSettings _widgetSettings = SentinelPageWidgetSettings.Default;
+    private string _backlinkFilter = string.Empty;
+    private bool _scopeSearchToCurrentPage;
+    private bool _showSearchTemplates;
     private bool _customizingSidebar;
     private IReadOnlyList<SentinelTab> _tabs = [];
     private IReadOnlyList<SentinelSavedLayout> _savedLayouts = [];
@@ -3597,6 +3816,7 @@
             _sidebarLayout = SentinelSidebarSections.Parse(await Preferences.GetAsync(CurrentUsername, GwsBusinessSuite.Application.AdminPortal.UserPreferenceRules.SentinelSidebar));
             _tabs = SentinelTabs.ParseTabs(await Preferences.GetAsync(CurrentUsername, GwsBusinessSuite.Application.AdminPortal.UserPreferenceRules.SentinelTabs));
             _savedLayouts = SentinelTabs.ParseLayouts(await Preferences.GetAsync(CurrentUsername, GwsBusinessSuite.Application.AdminPortal.UserPreferenceRules.SentinelLayouts));
+            _widgetSettings = SentinelPageWidgetSettings.Parse(await Preferences.GetAsync(CurrentUsername, GwsBusinessSuite.Application.AdminPortal.UserPreferenceRules.SentinelPageWidgets));
         }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
         {
@@ -5886,6 +6106,72 @@
             case "comments": Editor.HideDiscussions = Editor.HideDiscussions != true; break;
         }
         ScheduleAutosave();
+    }
+
+    // F-571 optional automatic widgets & F-573 metadata visibility (15-12-26).
+    private async Task ToggleWidgetSettingAsync(string key)
+    {
+        _widgetSettings = key switch
+        {
+            "metadata" => _widgetSettings with { ShowMetadata = !_widgetSettings.ShowMetadata },
+            "widgets" => _widgetSettings with { ShowAutomaticWidgets = !_widgetSettings.ShowAutomaticWidgets },
+            "dependencies" => _widgetSettings with { ShowDependencies = !_widgetSettings.ShowDependencies },
+            _ => _widgetSettings
+        };
+        await SavePreferenceAsync(
+            GwsBusinessSuite.Application.AdminPortal.UserPreferenceRules.SentinelPageWidgets,
+            SentinelPageWidgetSettings.Serialize(_widgetSettings));
+    }
+
+    // F-535..F-539 document dependency map for the open page.
+    private SentinelDocumentDependencyMap BuildCurrentPageDependencyMap(Guid pageId)
+    {
+        var blocks = WikiBlockJson.ParseBlocks(Editor.BlocksJson);
+        var dbTitles = WikiDatabases.ToDictionary(d => d.Id, d => d.Title);
+        var pageTitles = WikiPages.ToDictionary(p => p.Id, p => p.Title);
+        return SentinelDependencyAnalyzer.AnalyzePage(pageId, Editor.Title, blocks, dbTitles, null, pageTitles);
+    }
+
+    // F-593 suggested queries for the open page.
+    private IReadOnlyList<string> CurrentSuggestedQueries()
+    {
+        var headings = WikiBlockJson.ParseBlocks(Editor.BlocksJson)
+            .Where(b => b.Type is WikiBlockTypes.Heading1 or WikiBlockTypes.Heading2 or WikiBlockTypes.Heading3)
+            .Select(b => b.PlainText.Trim())
+            .Where(t => t.Length > 0)
+            .ToList();
+        var hasSubPages = SelectedPageId is { } pid && WikiPages.Any(p => p.ParentWikiPageId == pid);
+        return SentinelQueryTemplates.SuggestQueries(Editor.Title, headings, hasSubPages);
+    }
+
+    // F-606 / F-607 scoped node & descendant search filter.
+    private List<SentinelSearchResult> ApplyScopedSearchFilter(List<SentinelSearchResult> results)
+    {
+        if (!_scopeSearchToCurrentPage || SelectedPageId is not { } rootId)
+        {
+            return results;
+        }
+        var treePages = WikiPages
+            .Select(p => new SentinelScopedSearchPage(p.Id, p.ParentWikiPageId, p.Title, string.Empty))
+            .Concat(WikiDatabases.Select(d => new SentinelScopedSearchPage(d.Id, d.ParentWikiPageId, d.Title, string.Empty)))
+            .ToList();
+        var allowed = SentinelScopedSearch.DescendantIds(rootId, treePages, includeRoot: true);
+        return results.Where(r => allowed.Contains(r.Id)).ToList();
+    }
+
+    // F-608 insert a search node template block onto the current page.
+    private async Task InsertSearchTemplateBlockAsync(SentinelQueryTemplate template)
+    {
+        if (!SelectedPageId.HasValue || EditLocked || !_canEditPage) return;
+        var blocks = WikiBlockJson.ParseBlocks(Editor.BlocksJson).ToList();
+        blocks.Add(SentinelQueryTemplates.CreateSearchBlock(
+            template.Query,
+            _scopeSearchToCurrentPage ? SelectedPageId : null,
+            template.Key));
+        Editor.BlocksJson = WikiBlockJson.Serialize(blocks);
+        _editorGeneration++;
+        ScheduleAutosave();
+        await InvokeAsync(StateHasChanged);
     }
 
     // The page's headings for the floating outline, from what the editor last reported.

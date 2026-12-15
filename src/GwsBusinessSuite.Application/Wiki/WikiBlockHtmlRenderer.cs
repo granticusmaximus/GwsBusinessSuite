@@ -19,12 +19,20 @@ public static class WikiBlockHtmlRenderer
         .UseAdvancedExtensions()
         .Build();
 
-    public static string RenderRichText(IReadOnlyList<WikiRichTextSpan> spans)
+    // Optional thread-local canvas formula context set while RenderPage runs with context (F-512).
+    [ThreadStatic]
+    private static IReadOnlyDictionary<string, object?>? s_canvasContext;
+
+    public static string RenderRichText(IReadOnlyList<WikiRichTextSpan> spans, IReadOnlyDictionary<string, object?>? canvasContext = null)
     {
+        var activeContext = canvasContext ?? s_canvasContext;
         var builder = new StringBuilder();
         foreach (var span in spans)
         {
-            var text = WebUtility.HtmlEncode(span.Text).Replace("\n", "<br />");
+            var rawText = !span.Code && !span.Equation && span.Text.Contains("{{=", StringComparison.Ordinal)
+                ? SentinelCanvasFormulas.RenderCanvasText(span.Text, activeContext)
+                : span.Text;
+            var text = WebUtility.HtmlEncode(rawText).Replace("\n", "<br />");
             // An inline equation keeps its LaTeX between \( \), the delimiters KaTeX's auto-render reads.
             if (span.Equation) text = $"<span class=\"wiki-inline-equation\">\\({text}\\)</span>";
             if (span.Code) text = $"<code>{text}</code>";
@@ -190,23 +198,35 @@ public static class WikiBlockHtmlRenderer
             + "<span class=\"wiki-page-link-arrow\" aria-hidden=\"true\">›</span></div>";
     }
 
-    public static string RenderPage(IReadOnlyList<WikiBlock> blocks, IReadOnlyList<WikiPage>? pagesForWikiLinks = null)
+    public static string RenderPage(
+        IReadOnlyList<WikiBlock> blocks,
+        IReadOnlyList<WikiPage>? pagesForWikiLinks = null,
+        IReadOnlyDictionary<string, object?>? canvasContext = null)
     {
-        var headings = blocks
-            .Where(block => block.Type is WikiBlockTypes.Heading1 or WikiBlockTypes.Heading2 or WikiBlockTypes.Heading3)
-            .Select((block, index) => (Block: block, Anchor: $"sentinel-heading-{index + 1}"))
-            .ToList();
-        var headingAnchors = headings.ToDictionary(item => item.Block.Id, item => item.Anchor);
+        var previousContext = s_canvasContext;
+        if (canvasContext is not null) s_canvasContext = canvasContext;
+        try
+        {
+            var headings = blocks
+                .Where(block => block.Type is WikiBlockTypes.Heading1 or WikiBlockTypes.Heading2 or WikiBlockTypes.Heading3)
+                .Select((block, index) => (Block: block, Anchor: $"sentinel-heading-{index + 1}"))
+                .ToList();
+            var headingAnchors = headings.ToDictionary(item => item.Block.Id, item => item.Anchor);
 
-        var builder = new StringBuilder();
-        RenderNodes(
-            builder,
-            BuildRenderTree(blocks),
-            headings,
-            headingAnchors,
-            pagesForWikiLinks,
-            indentOffset: 0);
-        return builder.ToString();
+            var builder = new StringBuilder();
+            RenderNodes(
+                builder,
+                BuildRenderTree(blocks),
+                headings,
+                headingAnchors,
+                pagesForWikiLinks,
+                indentOffset: 0);
+            return builder.ToString();
+        }
+        finally
+        {
+            s_canvasContext = previousContext;
+        }
     }
 
     private static IReadOnlyList<RenderNode> BuildRenderTree(IReadOnlyList<WikiBlock> blocks)

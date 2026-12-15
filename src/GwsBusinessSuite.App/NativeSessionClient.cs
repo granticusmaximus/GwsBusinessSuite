@@ -72,10 +72,12 @@ public sealed class NativeSessionClient(HttpClient httpClient)
 
     // A persistent password cookie is enough for the ordinary workspace, but it does not carry
     // the device-secret proof required by Content Studio. Null means the server could not be
-    // checked, so startup can keep using the otherwise-live cookie instead of prompting offline.
+    // reached, so startup can keep using the otherwise-live cookie instead of prompting offline;
+    // SignInFirst/SessionExpired means the server rejected the cookie so device login must run.
     public async Task<bool?> HasNativeContentStudioAccessAsync(CancellationToken cancellationToken = default)
     {
         var (json, error) = await GetJsonAsync("/admin/api/native/session", cancellationToken);
+        if (error is SignInFirst or SessionExpired) return false;
         if (json is not { ValueKind: JsonValueKind.Object } body || error is not null) return null;
         return body.TryGetProperty("nativeContentStudio", out var native)
             && native.ValueKind is JsonValueKind.True;

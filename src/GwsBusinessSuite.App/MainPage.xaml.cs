@@ -60,6 +60,8 @@ public partial class MainPage : ContentPage
 #if MACCATALYST
     private bool _nativeOverwatchCompatibilityReloaded;
     private WKWebView? _workspaceChromeConfiguredView;
+    private bool _promptedDeviceLoginOnCurrentLogin;
+    private bool _deviceLoginInFlight;
 #endif
 
     private readonly CameraWatcher _cameraWatcher;
@@ -223,19 +225,22 @@ public partial class MainPage : ContentPage
         // already. When this Mac is provisioned, verify that the cookie came from device login:
         // an ordinary password cookie is valid but lacks Content Studio's native-only claim.
         var hasLiveSession = await HasLiveSessionCookieAsync();
-        var nativeAccess = hasLiveSession && !string.IsNullOrWhiteSpace(deviceSecret)
+        var isProvisioned = !string.IsNullOrWhiteSpace(deviceSecret);
+        var nativeAccess = hasLiveSession && isProvisioned
             ? await _session.HasNativeContentStudioAccessAsync()
             : null;
-        if (ShouldReuseSession(hasLiveSession, !string.IsNullOrWhiteSpace(deviceSecret), nativeAccess))
+        DebugLog($"StartPasswordSignInAsync: hasLiveSession={hasLiveSession} provisioned={isProvisioned} nativeAccess={nativeAccess?.ToString() ?? "null"}");
+        if (ShouldReuseSession(hasLiveSession, isProvisioned, nativeAccess))
         {
             WorkspaceView.Source = WorkspaceStartUrl;
             return;
         }
-        if (!string.IsNullOrWhiteSpace(deviceSecret) && await TryDeviceLoginAsync(deviceSecret) is { } signInUrl)
+        if (isProvisioned && await TryDeviceLoginAsync(deviceSecret!) is { } signInUrl)
         {
             WorkspaceView.Source = signInUrl;
             return;
         }
+        if (isProvisioned) _promptedDeviceLoginOnCurrentLogin = true;
 #else
         await Task.CompletedTask;
 #endif
@@ -246,6 +251,18 @@ public partial class MainPage : ContentPage
 
     internal static bool ShouldReuseSession(bool hasLiveSession, bool deviceIsProvisioned, bool? nativeAccess) =>
         hasLiveSession && (!deviceIsProvisioned || nativeAccess is not false);
+
+    // After signing out (or when the 8-hour cookie expires mid-session), the WebView lands on
+    // /admin/login. On a provisioned Mac, offer device-secret sign-in once per login visit so
+    // re-signing in restores the amr=device-secret claim (and AI Studio) instead of dropping
+    // back to a browser-only password session.
+    internal static bool ShouldPromptDeviceLoginOnLoginPage(string? url, bool deviceIsProvisioned, bool alreadyPrompted) =>
+        deviceIsProvisioned
+        && !alreadyPrompted
+        && Uri.TryCreate(url, UriKind.Absolute, out var uri)
+        && AppEndpoints.IsTrusted(uri)
+        && uri.AbsolutePath.TrimEnd('/').Equals("/admin/login", StringComparison.OrdinalIgnoreCase)
+        && !uri.Query.Contains("error=device", StringComparison.OrdinalIgnoreCase);
 
 #if MACCATALYST
     // A real incident: WKWebsiteDataStore.DefaultDataStore's on-disk cache kept serving a
@@ -309,9 +326,11 @@ public partial class MainPage : ContentPage
 
     private async void OnConfigureDeviceLoginClicked(object? sender, EventArgs e)
     {
+        var existing = await _deviceSecretStore.GetAsync();
+        var status = string.IsNullOrWhiteSpace(existing) ? "Not configured on this Mac yet." : "Currently configured on this Mac.";
         var secret = await DisplayPromptAsync(
             "Configure Mac Access",
-            "Enter the device secret configured on the server (NATIVE_APP_DEVICE_SECRET). Leave blank and confirm to remove a previously saved secret.");
+            $"{status} Enter the device secret configured on the server (NATIVE_APP_DEVICE_SECRET) to enable Mac-only tools like AI Studio. Leave blank and confirm to remove a previously saved secret.");
         if (secret is null) return;
 
         if (string.IsNullOrWhiteSpace(secret))
@@ -321,8 +340,29 @@ public partial class MainPage : ContentPage
             return;
         }
 
-        await _deviceSecretStore.SetAsync(secret.Trim());
-        await DisplayAlertAsync("Mac Access", "Saved. Relaunch the app, then sign in with your username and password to enable Mac-only tools.", "OK");
+        var trimmed = secret.Trim();
+        await _deviceSecretStore.SetAsync(trimmed);
+#if MACCATALYST
+        if (!IsWorkspaceWindow && !_deviceLoginInFlight)
+        {
+            _deviceLoginInFlight = true;
+            try
+            {
+                if (await TryDeviceLoginAsync(trimmed) is { } signInUrl)
+                {
+                    _promptedDeviceLoginOnCurrentLogin = false;
+                    BeginBlockingNavigation();
+                    WorkspaceView.Source = signInUrl;
+                    return;
+                }
+            }
+            finally
+            {
+                _deviceLoginInFlight = false;
+            }
+        }
+#endif
+        await DisplayAlertAsync("Mac Access", "Saved. Sign out and sign back in (or relaunch the app) to enable Mac-only tools.", "OK");
     }
 
     protected override void OnDisappearing()
@@ -608,6 +648,33 @@ public partial class MainPage : ContentPage
                     _nativeOverwatchCompatibilityReloaded = true;
                     webView.ReloadFromOrigin();
                     return;
+                }
+                if (Uri.TryCreate(args.Url, UriKind.Absolute, out var navigatedUri)
+                    && !navigatedUri.AbsolutePath.TrimEnd('/').Equals("/admin/login", StringComparison.OrdinalIgnoreCase))
+                {
+                    _promptedDeviceLoginOnCurrentLogin = false;
+                }
+                else if (!_deviceLoginInFlight && (!IsWorkspaceWindow || App.StandaloneKind is not null))
+                {
+                    var deviceSecret = await _deviceSecretStore.GetAsync();
+                    if (ShouldPromptDeviceLoginOnLoginPage(args.Url, !string.IsNullOrWhiteSpace(deviceSecret), _promptedDeviceLoginOnCurrentLogin))
+                    {
+                        _promptedDeviceLoginOnCurrentLogin = true;
+                        _deviceLoginInFlight = true;
+                        try
+                        {
+                            if (await TryDeviceLoginAsync(deviceSecret!) is { } signInUrl)
+                            {
+                                BeginBlockingNavigation();
+                                WorkspaceView.Source = signInUrl;
+                                return;
+                            }
+                        }
+                        finally
+                        {
+                            _deviceLoginInFlight = false;
+                        }
+                    }
                 }
 #if DEBUG
                 if (!IsWorkspaceWindow) OverwatchSelfTest.OnNavigated(webView, args.Url);

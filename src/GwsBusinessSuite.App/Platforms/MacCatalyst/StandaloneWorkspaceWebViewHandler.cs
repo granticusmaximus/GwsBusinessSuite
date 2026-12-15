@@ -11,8 +11,9 @@ internal sealed class StandaloneWorkspaceWebViewHandler : WebViewHandler
     protected override WKWebView CreatePlatformView()
     {
         var configuration = MauiWKWebView.CreateConfiguration();
-        if (App.StandaloneKind is { } kind)
-            configuration.ApplicationNameForUserAgent = StandaloneWorkspaceRoutes.UserAgentPrefix + MacWorkspaceNavigation.Key(kind);
+        configuration.ApplicationNameForUserAgent = App.StandaloneKind is { } kind
+            ? StandaloneWorkspaceRoutes.UserAgentPrefix + MacWorkspaceNavigation.Key(kind)
+            : "GWSBusinessSuite-Mac";
         return new MauiWKWebView(CGRect.Empty, this, configuration);
     }
 }

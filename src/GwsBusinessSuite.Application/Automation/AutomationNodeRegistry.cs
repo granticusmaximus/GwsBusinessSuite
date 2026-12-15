@@ -508,6 +508,19 @@ public sealed partial class AutomationNodeRegistry(
         // through the Wiki UI itself.
         await EnsureCanEditDatabaseAsync(wikiDatabaseId, workflowOwnerUsername, node.Name, cancellationToken);
 
+        // F-515: evaluate "=formula" automation values against the target row's properties.
+        if (SentinelCanvasFormulas.IsFormulaValue(value))
+        {
+            var database = await wikiDatabaseService.GetDatabaseAsync(wikiDatabaseId, cancellationToken);
+            var targetRow = database?.Rows.FirstOrDefault(r => r.Id == rowId);
+            if (database is not null && targetRow is not null)
+            {
+                var rowValues = WikiPropertyValues.ParseObject(targetRow.PropertyValuesJson);
+                value = SentinelCanvasFormulas.EvaluateAutomationValue(
+                    value, database.Properties.ToList(), rowValues, workflowOwnerUsername ?? "automation-engine");
+            }
+        }
+
         // "automation-engine" (see WikiDatabaseService.SaveRowAsync) is the actor that skips
         // re-firing database.rowChangedTrigger, preventing an automation loop. When the
         // workflow has explicitly opted in (AllowDownstreamAutomationTriggers), use a
@@ -573,16 +586,42 @@ public sealed partial class AutomationNodeRegistry(
         var parentRowId = Guid.TryParse(parentRowIdText, out var parsedParentRowId) ? parsedParentRowId : (Guid?)null;
 
         // Same per-key resolution as core.set's "values": string leaves support {{ $json.path }}
-        // expressions, everything else (numbers/booleans/arrays already shaped for a specific
-        // property type) is copied through unchanged.
+        // expressions and F-515 "=formula" expressions, everything else (numbers/booleans/arrays
+        // already shaped for a specific property type) is copied through unchanged.
         var values = new JsonObject();
+        var formulaKeys = new List<string>();
         if (parameters["propertyValues"] is JsonObject propertyValues)
         {
             foreach (var pair in propertyValues)
             {
-                values[pair.Key] = pair.Value is JsonValue value && value.TryGetValue<string>(out var text)
-                    ? JsonValue.Create(ResolveText(text, input, nodeOutputsByName))
-                    : pair.Value?.DeepClone();
+                if (pair.Value is JsonValue value && value.TryGetValue<string>(out var text))
+                {
+                    var resolved = ResolveText(text, input, nodeOutputsByName);
+                    values[pair.Key] = JsonValue.Create(resolved);
+                    if (SentinelCanvasFormulas.IsFormulaValue(resolved))
+                    {
+                        formulaKeys.Add(pair.Key);
+                    }
+                }
+                else
+                {
+                    values[pair.Key] = pair.Value?.DeepClone();
+                }
+            }
+        }
+
+        if (formulaKeys.Count > 0)
+        {
+            var database = await wikiDatabaseService.GetDatabaseAsync(wikiDatabaseId, cancellationToken);
+            if (database is not null)
+            {
+                var props = database.Properties.ToList();
+                foreach (var key in formulaKeys)
+                {
+                    var rawFormula = values[key]?.GetValue<string>();
+                    values[key] = JsonValue.Create(SentinelCanvasFormulas.EvaluateAutomationValue(
+                        rawFormula, props, values, workflowOwnerUsername ?? "automation-engine"));
+                }
             }
         }
 

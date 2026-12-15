@@ -1,4 +1,4 @@
-﻿using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace GwsBusinessSuite.App;
 
@@ -107,6 +107,12 @@ public partial class App : Microsoft.Maui.Controls.Application
 		// smaller, so a page can't land between its breakpoints (12-11-26).
 		window.MinimumWidth = 820;
 		window.MinimumHeight = 600;
+#elif WINDOWS
+		window.HandlerChanged += (_, _) =>
+		{
+			if (window.Handler?.PlatformView is Microsoft.UI.Xaml.Window platformWindow)
+				WindowsWorkspace.TrackWindow(platformWindow);
+		};
 #endif
 		return window;
 	}

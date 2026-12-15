@@ -61,14 +61,14 @@
                 <li><a class="dropdown-item" href="admin/world-news/desk" title="The story budget and the tips readers have sent"><i class="bi bi-journal-text me-2" aria-hidden="true"></i>Desk</a></li>
                 <li><a class="dropdown-item" href="admin/world-news/sources" title="Every feed's health, the crawl's numbers and where coverage is thin"><i class="bi bi-broadcast me-2" aria-hidden="true"></i>Sources</a></li>
                 <li><a class="dropdown-item" href="admin/world-news/shared-pdfs"><i class="bi bi-share me-2" aria-hidden="true"></i>Shared PDFs</a></li>
-                }
-                <li><a class="dropdown-item" href="admin/world-news/methodology" title="How stories are labelled, and how well the labels hold up"><i class="bi bi-clipboard-check me-2" aria-hidden="true"></i>Methodology</a></li>
-                <li><a class="dropdown-item" href="admin/world-news/front-pages" title="What each country's own outlets lead with, side by side"><i class="bi bi-newspaper me-2" aria-hidden="true"></i>Front pages</a></li>
                 <li>
                     <button type="button" class="dropdown-item" @onclick="ToggleBriefingAsync" title="A Morning world briefing page in your Sentinel at 07:00 each day">
                         <i class="bi @(_briefing ? "bi-sunrise-fill" : "bi-sunrise") me-2" aria-hidden="true"></i>Morning briefing in Sentinel: @(_briefing ? "on" : "off")
                     </button>
                 </li>
+                }
+                <li><a class="dropdown-item" href="admin/world-news/methodology" title="How stories are labelled, and how well the labels hold up"><i class="bi bi-clipboard-check me-2" aria-hidden="true"></i>Methodology</a></li>
+                <li><a class="dropdown-item" href="admin/world-news/front-pages" title="What each country's own outlets lead with, side by side"><i class="bi bi-newspaper me-2" aria-hidden="true"></i>Front pages</a></li>
                 <li><hr class="dropdown-divider" /></li>
                 <li>
                     <button type="button" class="dropdown-item" @onclick="RegroupNow" disabled="@(News.IsRegrouping || News.IsPulling)"
@@ -1664,7 +1664,7 @@ else
 
     private async Task ToggleBriefingAsync()
     {
-        if (string.IsNullOrWhiteSpace(_username)) return;
+        if (!_isAdmin || string.IsNullOrWhiteSpace(_username)) return;
         _briefing = !_briefing;
         var on = _briefing;
         var user = _username;

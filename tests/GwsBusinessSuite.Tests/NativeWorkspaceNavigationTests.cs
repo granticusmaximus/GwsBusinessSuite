@@ -50,6 +50,26 @@ public sealed class NativeWorkspaceNavigationTests
         endpoint.Should().Contain("X-GWS-Native");
         endpoint.Should().Contain("httpContext.User.HasClaim(\"amr\", \"device-secret\")");
         endpoint.Should().Contain(".RequireAuthorization()");
+
+        // Signing out or hitting /admin/login mid-session must re-offer device login on provisioned
+        // Macs instead of silently falling back to a password-only cookie without AI Studio.
+        var navigated = Slice(source, "private async void OnWorkspaceNavigated", "private void StartNavigationTimeout");
+        navigated.Should().Contain("ShouldPromptDeviceLoginOnLoginPage(")
+            .And.Contain("TryDeviceLoginAsync(deviceSecret!)");
+
+        // Saving the device secret in Configure Mac Access should sign in immediately rather than
+        // forcing an extra relaunch.
+        var configure = Slice(source, "private async void OnConfigureDeviceLoginClicked", "protected override void OnDisappearing");
+        configure.Should().Contain("TryDeviceLoginAsync(trimmed)");
+
+        // NativeSessionClient must treat expired/missing sessions as false (re-login), not null (offline).
+        var client = File.ReadAllText(Path.Combine(RepoRoot, "src/GwsBusinessSuite.App/NativeSessionClient.cs"));
+        var check = Slice(client, "HasNativeContentStudioAccessAsync", "GetOfflinePagesAsync");
+        check.Should().Contain("if (error is SignInFirst or SessionExpired) return false;");
+
+        // Main Mac WebView should identify itself with GWSBusinessSuite-Mac UA.
+        var handler = File.ReadAllText(Path.Combine(RepoRoot, "src/GwsBusinessSuite.App/Platforms/MacCatalyst/StandaloneWorkspaceWebViewHandler.cs"));
+        handler.Should().Contain("GWSBusinessSuite-Mac");
     }
 
     [Fact]

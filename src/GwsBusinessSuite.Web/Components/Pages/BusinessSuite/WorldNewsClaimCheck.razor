@@ -130,18 +130,21 @@
         }
         <div class="d-flex flex-wrap gap-2 align-items-center mb-2">
             <span class="small text-secondary">@result.At.ToLocalGwsDateTime() · @result.Sources.Count sources</span>
-            <button type="button" class="btn btn-sm btn-outline-secondary" disabled="@_saving" @onclick="SaveToSentinelAsync">
-                <i class="bi bi-journal-plus me-1" aria-hidden="true"></i>Save to Sentinel
-            </button>
-            @if (_savedPage is { } pageId)
+            @if (_isAdmin)
             {
-                if (_standalone)
+                <button type="button" class="btn btn-sm btn-outline-secondary" disabled="@_saving" @onclick="SaveToSentinelAsync">
+                    <i class="bi bi-journal-plus me-1" aria-hidden="true"></i>Save to Sentinel
+                </button>
+                @if (_savedPage is { } pageId)
                 {
-                    <span class="small" role="status">Saved to Sentinel. Open GWS Business Suite and go to Sentinel to view it.</span>
-                }
-                else
-                {
-                    <a class="small" href="admin/sentinel?page=@pageId">Open the Sentinel page</a>
+                    if (_standalone)
+                    {
+                        <span class="small" role="status">Saved to Sentinel. Open GWS Business Suite and go to Sentinel to view it.</span>
+                    }
+                    else
+                    {
+                        <a class="small" href="admin/sentinel?page=@pageId">Open the Sentinel page</a>
+                    }
                 }
             }
             @if (result.Mode == ClaimCheck.Modes.Claim && result.Id is { } id)
@@ -231,7 +234,10 @@
     private static readonly (string Outcome, string Label)[] Outcomes =
         [(ClaimCheck.Outcomes.True, "True"), (ClaimCheck.Outcomes.False, "False"), (ClaimCheck.Outcomes.Unclear, "Still unclear")];
 
+    [CascadingParameter] private Task<AuthenticationState>? AuthState { get; set; }
+
     private string _username = string.Empty;
+    private bool _isAdmin;
     private string _mode = ClaimCheck.Modes.Claim;
     private string _text = string.Empty;
     private bool _busy;
@@ -261,6 +267,7 @@
     protected override async Task OnInitializedAsync()
     {
         _username = await CurrentUserAccessor.GetCurrentUsernameAsync();
+        _isAdmin = AuthState is not null && (await AuthState).User.IsInRole(GwsBusinessSuite.Domain.Entities.AppRoles.Admin);
         if (ModeParameter is ClaimCheck.Modes.Research or ClaimCheck.Modes.Text) _mode = ModeParameter;
         if (!string.IsNullOrWhiteSpace(TextParameter)) _text = TextParameter.Trim();
         LoadHistory();
@@ -358,7 +365,7 @@
 
     private async Task SaveToSentinelAsync()
     {
-        if (_result is not { } result || _saving) return;
+        if (!_isAdmin || _result is not { } result || _saving) return;
         _saving = true;
         _error = null;
         try

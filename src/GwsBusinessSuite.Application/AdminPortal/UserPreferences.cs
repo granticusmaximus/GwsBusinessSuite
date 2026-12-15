@@ -58,13 +58,14 @@ public static class UserPreferenceRules
     public const string SentinelSidebar = "sentinel:sidebar";
     public const string SentinelTabs = "sentinel:tabs";
     public const string SentinelLayouts = "sentinel:layouts";
+    public const string SentinelPageWidgets = "sentinel:page-widgets";
     // F-410 (03-12-26): the notification kinds a person turned off, {"muted":[...]}.
     public const string Notifications = "notifications";
     // The alert digest email (11-12-26): AlertDigest's {"every","to","sentAt"}.
     public const string AlertDigest = "notifications:digest";
     // Email notifications (12-12-26): NotificationEmails' {"now","privacy","looks","looksSentAt"}.
     public const string NotificationEmail = "notifications:email";
-    private static readonly HashSet<string> SentinelJsonKeys = [SentinelSidebar, SentinelTabs, SentinelLayouts, Notifications, AlertDigest, NotificationEmail];
+    private static readonly HashSet<string> SentinelJsonKeys = [SentinelSidebar, SentinelTabs, SentinelLayouts, SentinelPageWidgets, Notifications, AlertDigest, NotificationEmail];
     private const int MaxSentinelJsonLength = 16000;
 
     private static bool IsJsonKey(string key) => key.StartsWith(BoardFiltersPrefix, StringComparison.Ordinal) || SentinelJsonKeys.Contains(key);

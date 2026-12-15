@@ -477,7 +477,7 @@ public sealed class WebCrawler(
         return new WorldNewsImportResult(pages.Count, articles.Count, added);
     }
 
-    private static WorldArticle? ToWorldArticle(StoredPage page)
+    internal static WorldArticle? ToWorldArticle(StoredPage page)
     {
         if (IsSkipped(page.Host)) return null;
         var title = ArticleNormalizer.CleanTitle(page.Title);
@@ -492,27 +492,30 @@ public sealed class WebCrawler(
             .DistinctBy(outlet => (outlet.Name, outlet.Language, outlet.Country))
             .ToArray();
 
+        var hostInfo = OutletNames.ClassifyHost(page.Host);
+        var detectedLanguage = OutletNames.DetectLanguage(title);
+
         string outletName, language, country;
         if (outlets.Length > 0)
         {
             var names = outlets.Select(o => o.Name).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
             var languages = outlets.Select(o => o.Language).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
             var countries = outlets.Select(o => o.Country).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
-            outletName = names.Length == 1 ? names[0] : page.Host;
-            language = languages.Length == 1 ? languages[0] : "Unknown";
-            country = countries.Length == 1 ? countries[0] : "Unknown";
+            outletName = names.Length == 1 ? names[0] : hostInfo.CanonicalName ?? page.Host;
+            language = languages.Length == 1 ? languages[0] : detectedLanguage ?? hostInfo.Language ?? "Unknown";
+            country = countries.Length == 1 ? countries[0] : hostInfo.Country ?? "Unknown";
         }
         else if (CuratedTechBlogFeeds.Feeds.FirstOrDefault(f => Uri.TryCreate(f.Url, UriKind.Absolute, out var feed) && SameHost(feed.Host, page.Host)) is { Name: { Length: > 0 } techName })
         {
             outletName = techName;
-            language = "English";
+            language = detectedLanguage ?? "English";
             country = "United States";
         }
         else
         {
-            outletName = page.Host;
-            language = "Unknown";
-            country = "Unknown";
+            outletName = hostInfo.CanonicalName ?? page.Host;
+            language = detectedLanguage ?? hostInfo.Language ?? "Unknown";
+            country = hostInfo.Country ?? "Unknown";
         }
 
         var url = ArticleNormalizer.CanonicalUrl(page.Url);

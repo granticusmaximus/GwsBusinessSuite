@@ -41,4 +41,25 @@ public sealed class DeployDiskCleanupTests
         deploy.Should().NotContain("-lt 5242880");
         System.Text.RegularExpressions.Regex.Matches(deploy, @"-lt 31457280 \]").Count.Should().Be(2);
     }
+
+    // 15-12-26: dev pushes open a dev -> main PR, run verify-release.sh ONCE, auto-merge with a
+    // merge commit (keeping dev), fast-forward dev, and dispatch deploy.yml once without duplicating
+    // CI runs or deploys.
+    [Fact]
+    public void CiWorkflow_ShouldPromoteDevToMainOnceWithoutDuplicatingChecksOrDeploys()
+    {
+        var ci = Read(".github/workflows/ci.yml");
+        ci.Should().Contain("name: .NET Build & Test")
+            .And.Contain("if: github.event_name == 'push' && github.ref == 'refs/heads/dev'")
+            .And.Contain("gh pr merge \"$pr_number\" --repo \"$REPO\" --merge --match-head-commit \"$HEAD_SHA\"")
+            .And.Contain("gh api --method PATCH \"repos/${REPO}/git/refs/heads/dev\" -f sha=\"$merge_sha\" -F force=false")
+            .And.Contain("gh workflow run deploy.yml")
+            .And.Contain("-f rehearse_rollback=false")
+            .And.Contain("-f rehearse_migration_copy=false")
+            .And.Contain("-f measure_sentinel_latency=false");
+
+        ci.Should().NotContain("--squash")
+            .And.NotContain("--rebase")
+            .And.NotContain("--delete-branch");
+    }
 }

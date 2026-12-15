@@ -232,4 +232,49 @@ public sealed class IntelligenceFeaturesTests
             new DateOnly(2026, 11, 1), new DateOnly(2026, 12, 15), "FCC", "Sets speeds.", "broadband");
         PublicComment.Prompt(doc, " Rural homes need this. ").Should().Contain("Broadband rule").And.Contain("15-12-26").And.EndWith("Rural homes need this.");
     }
+
+    [Fact]
+    public void WebCrawler_ToWorldArticle_ShouldClassifyStateMediaCountryAndLanguage()
+    {
+        var fetched = Now.ToUnixTimeSeconds();
+
+        var statePage = new GwsBusinessSuite.Infrastructure.WebCrawl.StoredPage(
+            1, "https://tass.com/world/12345", "tass.com",
+            "Regional talks resume after border agreement signed", fetched, fetched);
+        var stateArticle = GwsBusinessSuite.Infrastructure.WebCrawl.WebCrawler.ToWorldArticle(statePage);
+        stateArticle.Should().NotBeNull();
+        stateArticle!.Outlet.Should().Be("TASS");
+        stateArticle.Country.Should().Be("Russia");
+        stateArticle.Language.Should().Be("English");
+        OutletNames.IsStateMedia(stateArticle.Outlet).Should().BeTrue();
+        OutletNames.IsStateMedia("tass.ru").Should().BeTrue();
+
+        var foreignPage = new GwsBusinessSuite.Infrastructure.WebCrawl.StoredPage(
+            2, "https://example-news.fr/article/1", "example-news.fr",
+            "Les ministres se réunissent pour discuter du budget", fetched, fetched);
+        var foreignArticle = GwsBusinessSuite.Infrastructure.WebCrawl.WebCrawler.ToWorldArticle(foreignPage);
+        foreignArticle.Should().NotBeNull();
+        foreignArticle!.Country.Should().Be("France");
+        foreignArticle.Language.Should().Be("French");
+        OutletNames.IsStateMedia(foreignArticle.Outlet).Should().BeFalse();
+
+        OutletNames.DetectLanguage("Київ оголосив нові плани відновлення інфраструктури").Should().Be("Ukrainian");
+        OutletNames.DetectLanguage("東京で新しい気候対策サミットが開幕しました").Should().Be("Japanese");
+    }
+
+    [Fact]
+    public void IntelligencePages_ShouldHideSentinelActionsForNonAdminUsers()
+    {
+        var repoRoot = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../.."));
+        var claimCheck = File.ReadAllText(Path.Combine(repoRoot, "src/GwsBusinessSuite.Web/Components/Pages/BusinessSuite/WorldNewsClaimCheck.razor"));
+        claimCheck.Should().Contain("@if (_isAdmin)").And.Contain("if (!_isAdmin || _result is not { } result || _saving) return;");
+
+        var worldNews = File.ReadAllText(Path.Combine(repoRoot, "src/GwsBusinessSuite.Web/Components/Pages/BusinessSuite/WorldNews.razor"));
+        worldNews.Should().Contain("if (!_isAdmin || string.IsNullOrWhiteSpace(_username)) return;");
+        var adminBlock = worldNews[worldNews.IndexOf("@if (_isAdmin)", StringComparison.Ordinal)..worldNews.IndexOf("Methodology", StringComparison.Ordinal)];
+        adminBlock.Should().Contain("Morning briefing in Sentinel");
+
+        var overwatch = File.ReadAllText(Path.Combine(repoRoot, "src/GwsBusinessSuite.Web/Components/Pages/BusinessSuite/OverwatchGrid.razor"));
+        overwatch.Should().Contain("Saving camera reports to Sentinel requires an Admin account.");
+    }
 }

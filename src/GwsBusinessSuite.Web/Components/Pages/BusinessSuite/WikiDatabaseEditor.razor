@@ -49,6 +49,14 @@ else
                 <a class="btn btn-sm btn-outline-secondary" href="@($"admin/sentinel/databases/{Database.Id}/export.csv")" title="Export every row as a CSV file" download>
                     <i class="bi bi-download me-1"></i>Export
                 </a>
+                <button type="button" class="btn btn-sm @(_showCollection ? "btn-secondary" : "btn-outline-secondary")" @onclick="() => _showCollection = !_showCollection" disabled="@IsBusy"
+                        title="Curate a manual collection of rows in this view" aria-pressed="@(_showCollection ? "true" : "false")">
+                    <i class="bi bi-collection me-1"></i>Collection@(ActiveManualRowIds.Count > 0 ? $" ({ActiveManualRowIds.Count})" : "")
+                </button>
+                <button type="button" class="btn btn-sm @(_showDependencies ? "btn-secondary" : "btn-outline-secondary")" @onclick="() => _showDependencies = !_showDependencies" disabled="@IsBusy"
+                        title="Inspect table, automation, control, and formula references" aria-pressed="@(_showDependencies ? "true" : "false")">
+                    <i class="bi bi-diagram-3 me-1"></i>Dependencies
+                </button>
                 <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => _showProperties = !_showProperties" disabled="@(IsBusy || Database.IsLocked)">
                     <i class="bi bi-list-columns-reverse me-1"></i>Properties
                 </button>
@@ -194,6 +202,150 @@ else
                 <AuthorizeView Policy="AdminOnly">
                     <SentinelDatabaseRulesPanel Database="Database" />
                 </AuthorizeView>
+            }
+
+            @if (_showCollection)
+            {
+                var manualIds = ActiveManualRowIds;
+                <div class="border rounded-3 p-3 mb-3">
+                    <div class="d-flex align-items-center justify-content-between gap-2 mb-2">
+                        <div>
+                            <div class="fw-semibold small">Curated collection</div>
+                            <div class="small text-secondary">Pin specific rows in a custom order for this view. Leave empty to show all rows.</div>
+                        </div>
+                        @if (manualIds.Count > 0 && CanEdit)
+                        {
+                            <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="ClearManualCollectionAsync" disabled="@IsBusy">
+                                Show all rows
+                            </button>
+                        }
+                    </div>
+                    @if (CanEdit && Database.Rows.Count > 0)
+                    {
+                        <div class="d-flex gap-2 mb-2">
+                            <select class="form-select form-select-sm" @bind="_manualCollectionRowToAdd" disabled="@IsBusy" aria-label="Add row to curated collection">
+                                <option value="">Choose a row to add…</option>
+                                @foreach (var row in Database.Rows.OrderBy(r => r.SortOrder))
+                                {
+                                    @if (!manualIds.Contains(row.Id))
+                                    {
+                                        <option value="@row.Id">@GetDatabaseRowTitle(Database, row)</option>
+                                    }
+                                }
+                            </select>
+                            <button type="button" class="btn btn-sm btn-primary flex-shrink-0" @onclick="AddManualCollectionRowAsync"
+                                    disabled="@(IsBusy || string.IsNullOrWhiteSpace(_manualCollectionRowToAdd))">
+                                <i class="bi bi-plus-lg me-1"></i>Add
+                            </button>
+                        </div>
+                    }
+                    @if (manualIds.Count == 0)
+                    {
+                        <div class="small text-secondary">Showing all rows in this view. Add rows above to turn this view into a curated manual collection.</div>
+                    }
+                    else
+                    {
+                        <div class="list-group list-group-flush border rounded-3 overflow-hidden">
+                            @for (var i = 0; i < manualIds.Count; i++)
+                            {
+                                var index = i;
+                                var rowId = manualIds[index];
+                                var row = Database.Rows.FirstOrDefault(r => r.Id == rowId);
+                                if (row is null) continue;
+                                <div class="list-group-item py-1 d-flex align-items-center justify-content-between gap-2">
+                                    <span class="small text-truncate">@GetDatabaseRowTitle(Database, row)</span>
+                                    @if (CanEdit)
+                                    {
+                                        <div class="d-flex align-items-center gap-1 flex-shrink-0">
+                                            <button type="button" class="btn btn-sm btn-outline-secondary py-0 px-1" @onclick="() => MoveManualCollectionRowAsync(rowId, -1)"
+                                                    disabled="@(IsBusy || index == 0)" title="Move up"><i class="bi bi-arrow-up"></i></button>
+                                            <button type="button" class="btn btn-sm btn-outline-secondary py-0 px-1" @onclick="() => MoveManualCollectionRowAsync(rowId, 1)"
+                                                    disabled="@(IsBusy || index == manualIds.Count - 1)" title="Move down"><i class="bi bi-arrow-down"></i></button>
+                                            <button type="button" class="btn btn-sm btn-link text-danger py-0 px-1" @onclick="() => RemoveManualCollectionRowAsync(rowId)"
+                                                    disabled="@IsBusy" title="Remove from collection"><i class="bi bi-x-lg"></i></button>
+                                        </div>
+                                    }
+                                </div>
+                            }
+                        </div>
+                    }
+                </div>
+            }
+
+            @if (_showDependencies)
+            {
+                var depMap = BuildDatabaseDependencyMap();
+                <div class="border rounded-3 p-3 mb-3">
+                    <div class="d-flex align-items-center justify-content-between gap-2 mb-2">
+                        <div class="fw-semibold small"><i class="bi bi-diagram-3 me-1"></i>Dependencies &amp; references</div>
+                        <span class="badge text-bg-secondary">@depMap.TotalReferences total</span>
+                    </div>
+                    @if (depMap.TotalReferences == 0)
+                    {
+                        <div class="small text-secondary">No table relations, button controls, automations, or formulas reference other items yet.</div>
+                    }
+                    else
+                    {
+                        <div class="row g-2 small">
+                            <div class="col-md-6">
+                                <div class="fw-semibold mb-1">Tables (@depMap.TableReferences.Count)</div>
+                                @if (depMap.TableReferences.Count == 0)
+                                {
+                                    <div class="text-secondary">None</div>
+                                }
+                                else
+                                {
+                                    @foreach (var item in depMap.TableReferences)
+                                    {
+                                        <div class="text-truncate"><i class="bi bi-table me-1"></i>@item.SourceLabel → @item.TargetLabel</div>
+                                    }
+                                }
+                            </div>
+                            <div class="col-md-6">
+                                <div class="fw-semibold mb-1">Formulas (@depMap.FormulaReferences.Count)</div>
+                                @if (depMap.FormulaReferences.Count == 0)
+                                {
+                                    <div class="text-secondary">None</div>
+                                }
+                                else
+                                {
+                                    @foreach (var item in depMap.FormulaReferences)
+                                    {
+                                        <div class="text-truncate"><i class="bi bi-calculator me-1"></i>@item.SourceLabel: <code>@item.Detail</code></div>
+                                    }
+                                }
+                            </div>
+                            <div class="col-md-6">
+                                <div class="fw-semibold mb-1">Controls (@depMap.ControlReferences.Count)</div>
+                                @if (depMap.ControlReferences.Count == 0)
+                                {
+                                    <div class="text-secondary">None</div>
+                                }
+                                else
+                                {
+                                    @foreach (var item in depMap.ControlReferences)
+                                    {
+                                        <div class="text-truncate"><i class="bi bi-ui-checks me-1"></i>@item.TargetLabel (@item.Detail)</div>
+                                    }
+                                }
+                            </div>
+                            <div class="col-md-6">
+                                <div class="fw-semibold mb-1">Automations (@depMap.AutomationReferences.Count)</div>
+                                @if (depMap.AutomationReferences.Count == 0)
+                                {
+                                    <div class="text-secondary">None</div>
+                                }
+                                else
+                                {
+                                    @foreach (var item in depMap.AutomationReferences)
+                                    {
+                                        <div class="text-truncate"><i class="bi bi-lightning-charge me-1"></i>@item.SourceLabel → @item.TargetLabel</div>
+                                    }
+                                }
+                            </div>
+                        </div>
+                    }
+                </div>
             }
 
             @if (_showCsvImport)
@@ -387,6 +539,22 @@ else
                                                        @onchange="e => SetPropertyValidationPatternAsync(property, e.Value?.ToString() ?? string.Empty)" disabled="@IsBusy" />
                                             </div>
                                         }
+                                        @if (WikiDatabasePropertyDefaults.EligibleTypes.Contains(property.Type))
+                                        {
+                                            <div class="col-md-6">
+                                                <input class="form-control form-control-sm" placeholder="Default value (e.g. today, +7d, @@me)"
+                                                       value="@propertyConfig.DefaultValue" aria-label="@($"Default value for {property.Name}")"
+                                                       @onchange="e => SetPropertyDefaultValueAsync(property, e.Value?.ToString() ?? string.Empty)" disabled="@IsBusy" />
+                                            </div>
+                                        }
+                                        @if (property.Type == WikiDatabasePropertyTypes.Person)
+                                        {
+                                            <div class="col-md-6">
+                                                <input class="form-control form-control-sm font-monospace" placeholder="Assignee formula (e.g. if([Priority] == &quot;High&quot;, &quot;grant&quot;, &quot;@@me&quot;))"
+                                                       value="@propertyConfig.AssigneeFormula" aria-label="@($"Assignee formula for {property.Name}")"
+                                                       @onchange="e => SetPropertyAssigneeFormulaAsync(property, e.Value?.ToString() ?? string.Empty)" disabled="@IsBusy" />
+                                            </div>
+                                        }
                                     </div>
                                 </div>
                             }
@@ -400,12 +568,48 @@ else
                             </div>
                             @if (property.Type == WikiDatabasePropertyTypes.Formula)
                             {
+                                var currentFormula = GetFormulaDraft(property);
+                                var formulaPreview = PreviewFormulaForSampleRow(currentFormula, property.Id);
                                 <div class="col-12">
-                                    <label class="form-label small text-secondary mb-1">Formula</label>
-                                    <input class="form-control form-control-sm font-monospace"
-                                           value="@WikiDatabasePropertyConfig.Parse(property).FormulaExpression"
-                                           @onchange="e => SetFormulaAsync(property, e.Value?.ToString() ?? string.Empty)"
-                                           disabled="@IsBusy" placeholder="[Hours] * [Rate]" />
+                                    <label class="form-label small text-secondary mb-1">Formula builder</label>
+                                    <div class="d-flex gap-2">
+                                        <input class="form-control form-control-sm font-monospace"
+                                               value="@currentFormula"
+                                               @oninput="e => UpdateFormulaDraft(property.Id, e.Value?.ToString() ?? string.Empty)"
+                                               @onchange="e => SetFormulaAsync(property, e.Value?.ToString() ?? string.Empty)"
+                                               disabled="@IsBusy" placeholder="[Hours] * [Rate]" />
+                                        <button type="button" class="btn btn-sm btn-outline-primary flex-shrink-0"
+                                                @onclick="() => SetFormulaAsync(property, GetFormulaDraft(property))"
+                                                disabled="@(IsBusy || !formulaPreview.IsValid)">Save</button>
+                                    </div>
+                                    <div class="d-flex flex-wrap align-items-center gap-1 mt-1">
+                                        <span class="small text-secondary me-1">Fields:</span>
+                                        @foreach (var refProp in Database.Properties.Where(p => p.Id != property.Id).OrderBy(p => p.SortOrder))
+                                        {
+                                            var propToken = $"[{refProp.Name}]";
+                                            <button type="button" class="btn btn-sm btn-outline-secondary py-0 px-1"
+                                                    @onclick="() => AppendFormulaToken(property, propToken)" disabled="@IsBusy">@propToken</button>
+                                        }
+                                    </div>
+                                    <div class="d-flex flex-wrap align-items-center gap-1 mt-1">
+                                        <span class="small text-secondary me-1">Functions:</span>
+                                        @foreach (var fn in WikiDatabaseComputation.FunctionCatalog.Take(10))
+                                        {
+                                            var fnToken = $"{fn.Name}()";
+                                            <button type="button" class="btn btn-sm btn-outline-secondary py-0 px-1" title="@fn.Description"
+                                                    @onclick="() => AppendFormulaToken(property, fnToken)" disabled="@IsBusy">@fnToken</button>
+                                        }
+                                    </div>
+                                    <div class="small mt-1 @(formulaPreview.IsValid ? "text-success" : "text-danger")">
+                                        @if (formulaPreview.IsValid)
+                                        {
+                                            <span>Preview: <code>@(string.IsNullOrEmpty(formulaPreview.Result) ? "(empty)" : formulaPreview.Result)</code></span>
+                                        }
+                                        else
+                                        {
+                                            <span>@formulaPreview.Error</span>
+                                        }
+                                    </div>
                                     <div class="form-text">Reference properties as <code>[Property name]</code>. Function names are case-insensitive.</div>
                                     <details class="sentinel-formula-reference mt-2">
                                         <summary>Formula reference</summary>
@@ -535,8 +739,19 @@ else
                         <div class="col-md-5">
                             @if (_newPropertyType == WikiDatabasePropertyTypes.Formula)
                             {
-                                <input class="form-control form-control-sm mb-2 font-monospace" placeholder="[Hours] * [Rate]" @bind="_newFormulaExpression" />
-                                <div class="form-text mb-2">Use <code>[Property name]</code> references with logic, number, text, or date functions. The full reference appears after creation.</div>
+                                var newPreview = PreviewFormulaForSampleRow(_newFormulaExpression, null);
+                                <input class="form-control form-control-sm mb-1 font-monospace" placeholder="[Hours] * [Rate]" @bind="_newFormulaExpression" @bind:event="oninput" />
+                                <div class="d-flex flex-wrap gap-1 mb-1">
+                                    @foreach (var refProp in Database.Properties.OrderBy(p => p.SortOrder).Take(6))
+                                    {
+                                        var propToken = $"[{refProp.Name}]";
+                                        <button type="button" class="btn btn-sm btn-outline-secondary py-0 px-1"
+                                                @onclick="() => AppendNewFormulaToken(propToken)">@propToken</button>
+                                    }
+                                </div>
+                                <div class="small mb-2 @(newPreview.IsValid ? "text-success" : "text-danger")">
+                                    @(newPreview.IsValid ? $"Preview: {(string.IsNullOrEmpty(newPreview.Result) ? "(empty)" : newPreview.Result)}" : newPreview.Error)
+                                </div>
                             }
                             else if (_newPropertyType == WikiDatabasePropertyTypes.Relation)
                             {
@@ -1820,6 +2035,10 @@ else
     private bool _showRowTemplates;
     private bool _showCsvImport;
     private bool _showRules;
+    private bool _showCollection;
+    private bool _showDependencies;
+    private string _manualCollectionRowToAdd = string.Empty;
+    private readonly Dictionary<Guid, string> _formulaDrafts = [];
     private bool _showTrashedRows;
     private List<WikiDatabaseRow> TrashedRows { get; set; } = new();
     private List<WikiDatabaseRowTemplate> RowTemplates { get; set; } = new();
@@ -1936,12 +2155,15 @@ else
         {
             if (Database is null) return [];
             var config = ActiveViewConfig ?? WikiDatabaseViewConfig.Empty;
+            var baseRows = WikiDatabaseManualCollections.Apply(Database.Rows.ToList(), config);
             var filtered = WikiDatabaseViewLogic.ApplyFilters(
-                Database.Rows.ToList(), Database.Properties.ToList(), config.Filters, config.FilterGroup);
+                baseRows, Database.Properties.ToList(), config.Filters, config.FilterGroup);
             if (_quickPicks.Count > 0 || _meMode)
                 filtered = WikiDatabaseViewLogic.ApplyQuickFilters(filtered, Database.Properties.ToList(), _quickPicks, _meMode ? _me : null);
             if (!string.IsNullOrWhiteSpace(_rowSearch))
                 filtered = WikiDatabaseViewLogic.ApplySearch(filtered, Database.Properties.ToList(), _rowSearch);
+            if (config.ManualRowIds is { Count: > 0 } && config.Sorts.Count == 0)
+                return filtered;
             return WikiDatabaseViewLogic.ApplySort(filtered, Database.Properties.ToList(), config.Sorts);
         }
     }
@@ -2348,6 +2570,96 @@ else
         await WikiDatabaseService.SavePropertyAsync(WikiDatabaseId, editor, user);
         await ReloadAsync();
     });
+
+    private async Task SetPropertyDefaultValueAsync(WikiDatabaseProperty property, string value) => await Work(async () =>
+    {
+        var user = await CurrentUserNameAsync();
+        var editor = CreatePropertyEditor(property);
+        editor.DefaultValue = string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+        await WikiDatabaseService.SavePropertyAsync(WikiDatabaseId, editor, user);
+        await ReloadAsync();
+    });
+
+    private async Task SetPropertyAssigneeFormulaAsync(WikiDatabaseProperty property, string expression) => await Work(async () =>
+    {
+        var user = await CurrentUserNameAsync();
+        var editor = CreatePropertyEditor(property);
+        editor.AssigneeFormula = string.IsNullOrWhiteSpace(expression) ? null : expression.Trim();
+        await WikiDatabaseService.SavePropertyAsync(WikiDatabaseId, editor, user);
+        await ReloadAsync();
+    });
+
+    private IReadOnlyList<Guid> ActiveManualRowIds => ActiveViewConfig?.ManualRowIds ?? [];
+
+    private async Task AddManualCollectionRowAsync()
+    {
+        if (!Guid.TryParse(_manualCollectionRowToAdd, out var rowId)) return;
+        await UpdateActiveViewConfigAsync(config => WikiDatabaseManualCollections.AddRow(config, rowId));
+        _manualCollectionRowToAdd = string.Empty;
+    }
+
+    private Task RemoveManualCollectionRowAsync(Guid rowId) =>
+        UpdateActiveViewConfigAsync(config => WikiDatabaseManualCollections.RemoveRow(config, rowId));
+
+    private Task MoveManualCollectionRowAsync(Guid rowId, int offset) =>
+        UpdateActiveViewConfigAsync(config => WikiDatabaseManualCollections.MoveRow(config, rowId, offset));
+
+    private Task ClearManualCollectionAsync() =>
+        UpdateActiveViewConfigAsync(config => config with { ManualRowIds = null });
+
+    private string GetFormulaDraft(WikiDatabaseProperty property) =>
+        _formulaDrafts.TryGetValue(property.Id, out var draft)
+            ? draft
+            : WikiDatabasePropertyConfig.Parse(property).FormulaExpression ?? string.Empty;
+
+    private void UpdateFormulaDraft(Guid propertyId, string value) => _formulaDrafts[propertyId] = value;
+
+    private void AppendFormulaToken(WikiDatabaseProperty property, string token)
+    {
+        var current = GetFormulaDraft(property);
+        _formulaDrafts[property.Id] = string.IsNullOrWhiteSpace(current) ? token : $"{current} {token}";
+    }
+
+    private void AppendNewFormulaToken(string token)
+    {
+        _newFormulaExpression = string.IsNullOrWhiteSpace(_newFormulaExpression) || _newFormulaExpression == "0"
+            ? token
+            : $"{_newFormulaExpression} {token}";
+    }
+
+    private SentinelCanvasFormulas.FormulaPreview PreviewFormulaForSampleRow(string? expression, Guid? excludePropertyId)
+    {
+        if (Database is null) return SentinelCanvasFormulas.PreviewFormula(expression);
+        var availableNames = Database.Properties
+            .Where(p => excludePropertyId is null || p.Id != excludePropertyId.Value)
+            .Select(p => p.Name)
+            .ToList();
+        var sampleContext = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
+        var sampleRow = Database.Rows.OrderBy(r => r.SortOrder).FirstOrDefault();
+        if (sampleRow is not null)
+        {
+            var values = WikiPropertyValues.ParseObject(sampleRow.PropertyValuesJson);
+            foreach (var prop in Database.Properties)
+            {
+                if (prop.Type == WikiDatabasePropertyTypes.Number)
+                    sampleContext[prop.Name] = WikiPropertyValues.GetNumber(values, prop.Id);
+                else if (prop.Type == WikiDatabasePropertyTypes.Checkbox)
+                    sampleContext[prop.Name] = WikiPropertyValues.GetCheckbox(values, prop.Id);
+                else
+                    sampleContext[prop.Name] = WikiPropertyValues.GetText(values, prop.Id);
+            }
+        }
+        return SentinelCanvasFormulas.PreviewFormula(expression, availableNames, sampleContext);
+    }
+
+    private SentinelDocumentDependencyMap BuildDatabaseDependencyMap()
+    {
+        if (Database is null)
+            return new SentinelDocumentDependencyMap(Guid.Empty, string.Empty, [], [], [], [], [], []);
+        var relatedTitles = _databaseChoices.ToDictionary(db => db.Id, db => db.Title);
+        var workflowNames = _workflowChoices.ToDictionary(w => w.Id, w => w.Name);
+        return SentinelDependencyAnalyzer.AnalyzeDatabase(Database, relatedTitles, workflowNames);
+    }
 
     private async Task SetFormulaAsync(WikiDatabaseProperty property, string expression) => await Work(async () =>
     {
@@ -3708,6 +4020,8 @@ else
             MaxValue = config.MaxValue,
             ValidationPattern = config.ValidationPattern,
             NumberFormat = config.NumberFormat,
+            DefaultValue = config.DefaultValue,
+            AssigneeFormula = config.AssigneeFormula,
             VisibleTo = config.VisibleTo
         };
     }
