@@ -122,7 +122,7 @@
         if (!_initialized)
         {
             _dotNetRef = DotNetObjectReference.Create(this);
-            _module = await JS.InvokeAsync<IJSObjectReference>("import", "./js/wiki-block-editor.js?v=15");
+            _module = await JS.InvokeAsync<IJSObjectReference>("import", "./js/wiki-block-editor.js?v=16");
             await _module.InvokeVoidAsync("initialize", _editorContainer, _dotNetRef, _blocksJson);
             await _module.InvokeVoidAsync("setLocked", _editorContainer, _page?.EditLockedBy is not null);
             _initialized = true;
@@ -149,6 +149,25 @@
         _blocksJson = blocksJson;
         ScheduleAutosave();
         return Task.CompletedTask;
+    }
+
+    [JSInvokable]
+    public Task<string> ParseMarkdownToBlocksJson(string markdown) =>
+        Task.FromResult(WikiBlockJson.Serialize(WikiBlockJson.FromMarkdown(markdown)));
+
+    [JSInvokable]
+    public Task<IReadOnlyList<SentinelDocumentFormatOption>> GetDocumentFormats() =>
+        Task.FromResult(SentinelDocumentFormats.All);
+
+    [JSInvokable]
+    public Task<SentinelDocumentFormatResponse> FormatTextToSentinelBlocks(string rawText, string? formatKey = null)
+    {
+        var formatted = SentinelDocumentFormatter.Format(rawText, formatKey);
+        return Task.FromResult(new SentinelDocumentFormatResponse(
+            formatted.FormatKey,
+            formatted.FormatLabel,
+            WikiBlockJson.Serialize(formatted.Blocks),
+            formatted.Summary));
     }
 
     private void ScheduleAutosave()

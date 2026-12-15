@@ -104,10 +104,14 @@ export function initialize(container, dotNetRef, initialBlocksJson, historyKey =
         wikiLinkRequestId: 0,
         mentionRequestId: 0,
         inlineToolbar: null,
+        blockSelectionToolbar: null,
         blockMenu: null,
         // Server-owned writing-action catalog, fetched lazily the first time the AI menu is
         // opened and cached for the life of the editor instance.
         writingActions: null,
+        documentFormats: null,
+        formatNotice: null,
+        formatNoticeTimer: null,
         discussionCounts: new Map(),
         // In-memory only (not persisted) - one entry per debounced edit burst or structural
         // op, same granularity as OnBlocksChanged. Cleared whenever setBlocks replaces the
@@ -198,7 +202,13 @@ export function initialize(container, dotNetRef, initialBlocksJson, historyKey =
     container.addEventListener('keyup', state.selectionHandler);
     container.addEventListener('mousedown', event => onBlockMouseDown(state, event));
     document.addEventListener('mousemove', state.blockSelectMoveHandler = event => onBlockMouseMove(state, event));
-    document.addEventListener('mouseup', state.blockSelectUpHandler = () => { state.blockDragSelect = null; });
+    document.addEventListener('mouseup', state.blockSelectUpHandler = () => {
+        const wasDragging = state.blockDragSelect?.active === true;
+        state.blockDragSelect = null;
+        if (wasDragging && !state.locked && state.blockSelection?.blockEls?.length > 1) {
+            showBlockSelectionToolbar(state);
+        }
+    });
     container.addEventListener('copy', event => onBlockSelectionCopy(state, event));
     container.addEventListener('cut', event => onBlockSelectionCut(state, event));
     document.addEventListener('dragstart', state.externalPageDragStartHandler = event => beginExternalPageDrag(event));
@@ -451,6 +461,7 @@ function renderBlocks(container, state, blocksJson) {
     // in-progress or finalized cross-block selection would be dangling after this.
     state.blockDragSelect = null;
     state.blockSelection = null;
+    closeBlockSelectionToolbar(state);
     container.innerHTML = '';
     for (const block of blocks) {
         container.appendChild(createBlockElement(block, state));
@@ -490,6 +501,7 @@ export function applyRemoteBlocks(container, blocksJson, changedIds, noLocalChan
 
     state.blockDragSelect = null;
     state.blockSelection = null;
+    closeBlockSelectionToolbar(state);
     const ordered = [];
     for (const block of blocks) {
         const id = String(block.id).toLowerCase();
@@ -725,6 +737,7 @@ export function dispose(container) {
     if (state.notifyTimer) clearTimeout(state.notifyTimer);
     if (state.locked) unlockEditables(state);
     closeFloatingMenus(state);
+    clearFormatNotice(state);
     if (state.focusInHandler) container.removeEventListener('focusin', state.focusInHandler);
     if (state.linkClickHandler) container.removeEventListener('click', state.linkClickHandler);
     closeDateReminderPanel(state);
@@ -3594,6 +3607,14 @@ function onContentKeyDown(state, content, event) {
             focusBlockAtEnd(editing);
             return;
         }
+        if ((event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === 'a') {
+            event.preventDefault();
+            const allBlocks = [...state.container.querySelectorAll(':scope > .wiki-block')];
+            if (allBlocks.length > 0) {
+                setBlockSelection(state, allBlocks, allBlocks[0], allBlocks[allBlocks.length - 1], { showToolbar: true });
+            }
+            return;
+        }
         if ((event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === 'd') {
             event.preventDefault();
             const last = state.blockSelection.blockEls[state.blockSelection.blockEls.length - 1];
@@ -3624,6 +3645,26 @@ function onContentKeyDown(state, content, event) {
             window.getSelection()?.removeAllRanges();
             setBlockSelection(state, [blockEl], blockEl, blockEl);
         }
+        return;
+    }
+
+    if ((event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === 'a') {
+        event.preventDefault();
+        const allBlocks = [...state.container.querySelectorAll(':scope > .wiki-block')];
+        if (allBlocks.length > 0 && isEntireBlockContentSelected(content)) {
+            window.getSelection()?.removeAllRanges();
+            closeInlineToolbar(state);
+            setBlockSelection(state, allBlocks, allBlocks[0], allBlocks[allBlocks.length - 1], { showToolbar: true });
+            return;
+        }
+        const selection = window.getSelection();
+        if (selection) {
+            const range = document.createRange();
+            range.selectNodeContents(content);
+            selection.removeAllRanges();
+            selection.addRange(range);
+        }
+        if (!state.locked) showInlineToolbar(state);
         return;
     }
 
@@ -4852,11 +4893,13 @@ function repositionSuggestionMenu(state) {
 function closeFloatingMenus(state, event) {
     if (event && (state.slashMenu?.contains(event.target) || state.wikiLinkMenu?.contains(event.target)
         || state.mentionMenu?.contains(event.target) || state.inlineToolbar?.contains(event.target)
+        || state.blockSelectionToolbar?.contains(event.target) || state.formatNotice?.contains(event.target)
         || state.blockMenu?.contains(event.target) || state.turnIntoMenu?.contains(event.target))) return;
     closeSlashMenu(state);
     closeWikiLinkMenu(state);
     closeMentionMenu(state);
     closeInlineToolbar(state);
+    closeBlockSelectionToolbar(state);
     closeBlockMenu(state);
 }
 
@@ -5073,7 +5116,8 @@ function applyBlockRangeSelection(state, anchorEl, focusEl) {
     const focusIndex = blocks.indexOf(focusEl);
     if (anchorIndex === -1 || focusIndex === -1) return;
     const [lo, hi] = anchorIndex <= focusIndex ? [anchorIndex, focusIndex] : [focusIndex, anchorIndex];
-    setBlockSelection(state, blocks.slice(lo, hi + 1), anchorEl, focusEl);
+    const slice = blocks.slice(lo, hi + 1);
+    setBlockSelection(state, slice, anchorEl, focusEl, { showToolbar: !state.blockDragSelect?.active && slice.length > 1 });
 }
 
 function extendBlockSelectionByArrow(state, direction) {
@@ -5088,10 +5132,11 @@ function extendBlockSelectionByArrow(state, direction) {
     blocks[nextIndex].scrollIntoView({ block: 'nearest' });
 }
 
-function setBlockSelection(state, blockEls, anchorEl, focusEl) {
+function setBlockSelection(state, blockEls, anchorEl, focusEl, options = {}) {
     clearBlockSelectionClasses(state);
     if (!blockEls || blockEls.length === 0) {
         state.blockSelection = null;
+        closeBlockSelectionToolbar(state);
         return;
     }
     for (const el of blockEls) el.classList.add('wiki-block-selected');
@@ -5100,6 +5145,11 @@ function setBlockSelection(state, blockEls, anchorEl, focusEl) {
         anchorEl: anchorEl || blockEls[0],
         focusEl: focusEl || blockEls[blockEls.length - 1]
     };
+    if (options.showToolbar && !state.locked) {
+        showBlockSelectionToolbar(state);
+    } else {
+        closeBlockSelectionToolbar(state);
+    }
 }
 
 function clearBlockSelectionClasses(state) {
@@ -5110,6 +5160,19 @@ function clearBlockSelectionClasses(state) {
 function clearBlockSelection(state) {
     clearBlockSelectionClasses(state);
     state.blockSelection = null;
+    closeBlockSelectionToolbar(state);
+}
+
+function isEntireBlockContentSelected(content) {
+    if (!content) return false;
+    const fullText = content.textContent || '';
+    if (fullText.trim().length === 0) return true;
+    const selection = window.getSelection();
+    if (!selection || selection.rangeCount === 0 || selection.isCollapsed) return false;
+    const range = selection.getRangeAt(0);
+    if (!content.contains(range.commonAncestorContainer)) return false;
+    const selectedText = range.toString();
+    return selectedText.length >= fullText.length && selectedText.trim() === fullText.trim();
 }
 
 function blockPlainText(blockEl) {
@@ -5146,6 +5209,7 @@ function deleteBlockSelection(state) {
 
     blockEls.forEach(el => el.remove());
     state.blockSelection = null;
+    closeBlockSelectionToolbar(state);
 
     refreshBlockPresentation(state.container);
     if (focusTarget) focusBlock(focusTarget);
@@ -6254,6 +6318,12 @@ function showInlineToolbar(state) {
     toolbar.setAttribute('aria-label', 'Text formatting');
 
     appendWritingAssistantButton(toolbar, state, range);
+    appendFormatDocumentControl(toolbar, state, { mode: 'inline', range, content });
+
+    const divider = document.createElement('span');
+    divider.className = 'wiki-toolbar-divider';
+    divider.setAttribute('aria-hidden', 'true');
+    toolbar.appendChild(divider);
 
     const actions = [
         { label: 'B', title: 'Bold', tag: 'b', className: 'is-bold' },
@@ -6542,6 +6612,355 @@ function appendColorMenuButton(toolbar, state, selectionRange) {
 
 function closeInlineToolbar(state) {
     if (state.inlineToolbar) { state.inlineToolbar.remove(); state.inlineToolbar = null; }
+}
+
+function closeBlockSelectionToolbar(state) {
+    if (state.blockSelectionToolbar) { state.blockSelectionToolbar.remove(); state.blockSelectionToolbar = null; }
+}
+
+function clearFormatNotice(state) {
+    if (state.formatNoticeTimer) { clearTimeout(state.formatNoticeTimer); state.formatNoticeTimer = null; }
+    if (state.formatNotice) { state.formatNotice.remove(); state.formatNotice = null; }
+}
+
+function showFormatNotice(state, summary) {
+    clearFormatNotice(state);
+    if (!summary) return;
+    const notice = document.createElement('div');
+    notice.className = 'wiki-format-notice';
+    notice.setAttribute('role', 'status');
+    notice.setAttribute('aria-live', 'polite');
+
+    const text = document.createElement('span');
+    text.textContent = summary;
+
+    const undoButton = document.createElement('button');
+    undoButton.type = 'button';
+    undoButton.textContent = 'Undo';
+    undoButton.addEventListener('mousedown', event => event.preventDefault());
+    undoButton.addEventListener('click', event => {
+        event.stopPropagation();
+        clearFormatNotice(state);
+        undo(state);
+    });
+
+    notice.append(text, undoButton);
+    document.body.appendChild(notice);
+    state.formatNotice = notice;
+    state.formatNoticeTimer = setTimeout(() => clearFormatNotice(state), 6000);
+}
+
+const DEFAULT_DOCUMENT_FORMATS = [
+    { key: 'auto', label: 'Auto (nearest format)', description: 'Detect the closest Sentinel document format automatically' },
+    { key: 'meeting-notes', label: 'Meeting notes', description: 'Metadata strip, Agenda, Notes, Decisions, and Action items' },
+    { key: 'todo-list', label: 'To-do list', description: 'Grouped sections with interactive checkboxes' },
+    { key: 'project-tracker', label: 'Project tracker', description: 'Goal, Milestones as checkboxes, Risks, and tables' },
+    { key: 'roadmap', label: 'Roadmap', description: 'Now, Next, Later, or phased timeline sections' },
+    { key: 'technical-guide', label: 'Technical guide', description: 'Prerequisites, numbered steps, code blocks, and callouts' },
+    { key: 'article', label: 'Article / Brief', description: 'Headline, lead summary, clean sections, quotes, and takeaways' },
+    { key: 'structured-notes', label: 'Structured notes', description: 'Headings, nested lists, callouts, quotes, code, and tables' }
+];
+
+async function loadDocumentFormats(state) {
+    if (state.documentFormats) return state.documentFormats;
+    try {
+        const formats = await state.dotNetRef.invokeMethodAsync('GetDocumentFormats');
+        if (Array.isArray(formats) && formats.length > 0) {
+            state.documentFormats = formats;
+            return formats;
+        }
+    } catch { /* fall back to built-in catalog when the host does not expose GetDocumentFormats */ }
+    return DEFAULT_DOCUMENT_FORMATS;
+}
+
+function appendFormatDocumentControl(toolbar, state, target) {
+    const formatButton = document.createElement('button');
+    formatButton.type = 'button';
+    formatButton.className = 'wiki-format-btn';
+    formatButton.textContent = 'Format';
+    formatButton.title = 'Format selection to Sentinel standards (auto-detect nearest document format)';
+    formatButton.setAttribute('aria-label', 'Format to Sentinel standards');
+    formatButton.addEventListener('mousedown', event => event.preventDefault());
+    formatButton.addEventListener('click', async event => {
+        event.stopPropagation();
+        await runDocumentFormat(state, target, 'auto', toolbar);
+    });
+
+    const caretButton = document.createElement('button');
+    caretButton.type = 'button';
+    caretButton.className = 'wiki-format-caret';
+    caretButton.textContent = '▾';
+    caretButton.title = 'Choose Sentinel document format';
+    caretButton.setAttribute('aria-label', 'Choose Sentinel document format');
+    caretButton.setAttribute('aria-haspopup', 'menu');
+    caretButton.addEventListener('mousedown', event => event.preventDefault());
+    caretButton.addEventListener('click', async event => {
+        event.stopPropagation();
+        if (toolbar.querySelector('.wiki-format-menu')) {
+            toolbar.querySelectorAll('.wiki-format-menu').forEach(menu => menu.remove());
+            return;
+        }
+        toolbar.querySelectorAll('.wiki-ai-menu, .wiki-color-menu').forEach(menu => menu.remove());
+
+        const menu = document.createElement('div');
+        menu.className = 'wiki-ai-menu wiki-format-menu';
+        menu.setAttribute('role', 'menu');
+        menu.setAttribute('aria-label', 'Sentinel document formats');
+        setWritingMenuStatus(menu, 'Loading formats…');
+        toolbar.appendChild(menu);
+
+        const formats = await loadDocumentFormats(state);
+        if (!toolbar.isConnected) return;
+        menu.innerHTML = '';
+
+        for (const format of formats) {
+            const option = document.createElement('button');
+            option.type = 'button';
+            option.setAttribute('role', 'menuitem');
+            const label = document.createElement('span');
+            label.textContent = format.label;
+            if (format.description) {
+                const desc = document.createElement('span');
+                desc.className = 'wiki-format-menu-desc';
+                desc.textContent = format.description;
+                label.appendChild(desc);
+            }
+            option.appendChild(label);
+            option.addEventListener('mousedown', mouseEvent => mouseEvent.preventDefault());
+            option.addEventListener('click', async optionEvent => {
+                optionEvent.stopPropagation();
+                await runDocumentFormat(state, target, format.key, toolbar);
+            });
+            menu.appendChild(option);
+        }
+        keepMenuInView(menu);
+    });
+
+    toolbar.append(formatButton, caretButton);
+}
+
+function showBlockSelectionToolbar(state) {
+    closeBlockSelectionToolbar(state);
+    if (state.locked || !state.blockSelection || state.blockSelection.blockEls.length === 0) return;
+
+    const blockEls = state.blockSelection.blockEls;
+    const allBlocks = [...state.container.querySelectorAll(':scope > .wiki-block')];
+    const isAll = allBlocks.length > 0 && blockEls.length === allBlocks.length;
+
+    const toolbar = document.createElement('div');
+    toolbar.className = 'wiki-inline-toolbar wiki-block-selection-toolbar';
+    toolbar.setAttribute('role', 'toolbar');
+    toolbar.setAttribute('aria-label', 'Selected blocks actions');
+
+    const count = document.createElement('span');
+    count.className = 'wiki-block-selection-count';
+    count.textContent = isAll
+        ? `All ${blockEls.length} block${blockEls.length === 1 ? '' : 's'}`
+        : `${blockEls.length} blocks`;
+    toolbar.appendChild(count);
+
+    const divider = document.createElement('span');
+    divider.className = 'wiki-toolbar-divider';
+    divider.setAttribute('aria-hidden', 'true');
+    toolbar.appendChild(divider);
+
+    appendFormatDocumentControl(toolbar, state, { mode: 'blocks' });
+
+    const actionsDivider = document.createElement('span');
+    actionsDivider.className = 'wiki-toolbar-divider';
+    actionsDivider.setAttribute('aria-hidden', 'true');
+    toolbar.appendChild(actionsDivider);
+
+    const deleteButton = document.createElement('button');
+    deleteButton.type = 'button';
+    deleteButton.textContent = 'Delete';
+    deleteButton.title = 'Delete selected blocks';
+    deleteButton.setAttribute('aria-label', 'Delete selected blocks');
+    deleteButton.addEventListener('mousedown', event => event.preventDefault());
+    deleteButton.addEventListener('click', event => {
+        event.stopPropagation();
+        deleteBlockSelection(state);
+    });
+    toolbar.appendChild(deleteButton);
+
+    document.body.appendChild(toolbar);
+    const rect = blockEls[0].getBoundingClientRect();
+    const toolbarRect = toolbar.getBoundingClientRect();
+    toolbar.style.left = `${window.scrollX + Math.max(8, Math.min(rect.left + (rect.width - toolbarRect.width) / 2, window.innerWidth - toolbarRect.width - 8))}px`;
+    toolbar.style.top = `${window.scrollY + Math.max(8, rect.top - toolbarRect.height - 8)}px`;
+    state.blockSelectionToolbar = toolbar;
+}
+
+function extractNodeMarkdownWithNewlines(root) {
+    if (!root) return '';
+    let out = '';
+    const walk = node => {
+        if (node.nodeType === Node.TEXT_NODE) {
+            out += node.nodeValue || '';
+            return;
+        }
+        if (node.nodeType !== Node.ELEMENT_NODE) return;
+        const tag = node.tagName.toLowerCase();
+        if (tag === 'br') {
+            out += '\n';
+            return;
+        }
+        const isBlockBreak = tag === 'div' || tag === 'p' || tag === 'li';
+        if (isBlockBreak && out.length > 0 && !out.endsWith('\n')) {
+            out += '\n';
+        }
+        if (tag === 'a') {
+            const href = node.getAttribute('href') || '';
+            const label = (node.textContent || '').trim();
+            if (label && /^https?:\/\//i.test(href)) {
+                out += `[${label}](${href})`;
+            } else {
+                out += label;
+            }
+            return;
+        }
+        if (tag === 'code') {
+            out += `\`${node.textContent || ''}\``;
+            return;
+        }
+        if (tag === 'b' || tag === 'strong') {
+            const raw = extractNodeMarkdownWithNewlines(node);
+            const inner = raw.trim();
+            if (inner) out += `${raw.match(/^\s*/)[0]}**${inner}**${raw.match(/\s*$/)[0]}`;
+            else out += raw;
+            return;
+        }
+        if (tag === 'i' || tag === 'em') {
+            const raw = extractNodeMarkdownWithNewlines(node);
+            const inner = raw.trim();
+            if (inner) out += `${raw.match(/^\s*/)[0]}*${inner}*${raw.match(/\s*$/)[0]}`;
+            else out += raw;
+            return;
+        }
+        for (const child of node.childNodes) walk(child);
+        if (isBlockBreak && !out.endsWith('\n')) {
+            out += '\n';
+        }
+    };
+    for (const child of root.childNodes) walk(child);
+    return out.replace(/\n{3,}/g, '\n\n').trim();
+}
+
+function serializeBlockForFormatting(blockEl) {
+    const type = blockEl.dataset.blockType || 'paragraph';
+    const indent = '  '.repeat(blockIndent(blockEl));
+    if (type === 'divider') return '---';
+    const content = blockEl.querySelector('.wiki-block-content');
+    const text = extractNodeMarkdownWithNewlines(content);
+    if (!text) return '';
+    switch (type) {
+        case 'heading_1': return `# ${text}`;
+        case 'heading_2': return `## ${text}`;
+        case 'heading_3': return `### ${text}`;
+        case 'bulleted_list_item': return `${indent}- ${text}`;
+        case 'numbered_list_item': return `${indent}1. ${text}`;
+        case 'to_do': {
+            const checked = blockEl.querySelector('.wiki-todo-checkbox')?.checked === true;
+            return `${indent}- [${checked ? 'x' : ' '}] ${text}`;
+        }
+        case 'quote': return text.split('\n').map(line => `> ${line}`).join('\n');
+        case 'code': {
+            const lang = blockEl.querySelector('.wiki-code-language')?.value || '';
+            return `\`\`\`${lang}\n${content?.textContent || ''}\n\`\`\``;
+        }
+        default:
+            return text;
+    }
+}
+
+function extractTextForDocumentFormat(state, target) {
+    if (target.mode === 'blocks') {
+        const blockEls = state.blockSelection?.blockEls || [];
+        return blockEls
+            .map(serializeBlockForFormatting)
+            .filter(part => part.length > 0)
+            .join('\n\n');
+    }
+
+    const { content, range } = target;
+    if (!content) return '';
+    if (isEntireBlockContentSelected(content)) {
+        return extractNodeMarkdownWithNewlines(content);
+    }
+    if (!range) return '';
+    const temp = document.createElement('div');
+    temp.appendChild(range.cloneContents());
+    return extractNodeMarkdownWithNewlines(temp);
+}
+
+async function runDocumentFormat(state, target, formatKey, toolbar) {
+    if (state.locked) return;
+    const rawText = extractTextForDocumentFormat(state, target);
+    if (!rawText || !rawText.trim()) return;
+
+    const buttons = toolbar ? [...toolbar.querySelectorAll('button')] : [];
+    buttons.forEach(btn => { btn.disabled = true; });
+
+    let response = null;
+    try {
+        response = await state.dotNetRef.invokeMethodAsync('FormatTextToSentinelBlocks', rawText, formatKey);
+    } catch {
+        response = null;
+    }
+
+    let parsedBlocks = null;
+    try {
+        parsedBlocks = response?.blocksJson ? JSON.parse(response.blocksJson) : null;
+    } catch {
+        parsedBlocks = null;
+    }
+
+    if (!Array.isArray(parsedBlocks) || parsedBlocks.length === 0) {
+        buttons.forEach(btn => { btn.disabled = false; });
+        return;
+    }
+
+    const created = parsedBlocks.map(block => createBlockElement(block, state));
+
+    if (target.mode === 'blocks') {
+        const blockEls = state.blockSelection?.blockEls || [];
+        if (blockEls.length === 0 || !blockEls[0].isConnected) return;
+        blockEls[0].before(...created);
+        blockEls.forEach(el => el.remove());
+        state.blockSelection = null;
+        closeBlockSelectionToolbar(state);
+    } else {
+        const blockEl = target.content?.closest?.('.wiki-block');
+        if (!blockEl || !blockEl.isConnected) return;
+        const replaceWholeBlock = isEntireBlockContentSelected(target.content);
+        if (replaceWholeBlock) {
+            blockEl.replaceWith(...created);
+        } else if (target.range && created.length === 1 && created[0].dataset.blockType === 'paragraph') {
+            const replacementHtml = created[0].querySelector('.wiki-block-content')?.innerHTML || '';
+            const selection = window.getSelection();
+            selection?.removeAllRanges();
+            selection?.addRange(target.range);
+            target.range.deleteContents();
+            const temp = document.createElement('div');
+            temp.innerHTML = replacementHtml;
+            const fragment = document.createDocumentFragment();
+            while (temp.firstChild) fragment.appendChild(temp.firstChild);
+            target.range.insertNode(fragment);
+        } else if (target.range) {
+            target.range.deleteContents();
+            if (target.content.textContent.trim().length === 0) {
+                blockEl.replaceWith(...created);
+            } else {
+                blockEl.after(...created);
+            }
+        }
+        closeInlineToolbar(state);
+    }
+
+    refreshBlockPresentation(state.container);
+    focusBlock(created[0]);
+    notifyChanged(state);
+    showFormatNotice(state, response.summary || `Formatted as ${response.formatLabel || 'Sentinel standard'}`);
 }
 
 function toggleInlineTag(tagName, attributes) {

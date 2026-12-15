@@ -3100,6 +3100,21 @@
         Task.FromResult(WikiBlockJson.Serialize(WikiBlockJson.FromMarkdown(markdown)));
 
     [JSInvokable]
+    public Task<IReadOnlyList<SentinelDocumentFormatOption>> GetDocumentFormats() =>
+        Task.FromResult(SentinelDocumentFormats.All);
+
+    [JSInvokable]
+    public Task<SentinelDocumentFormatResponse> FormatTextToSentinelBlocks(string rawText, string? formatKey = null)
+    {
+        var formatted = SentinelDocumentFormatter.Format(rawText, formatKey);
+        return Task.FromResult(new SentinelDocumentFormatResponse(
+            formatted.FormatKey,
+            formatted.FormatLabel,
+            WikiBlockJson.Serialize(formatted.Blocks),
+            formatted.Summary));
+    }
+
+    [JSInvokable]
     public async Task OpenBlockDiscussion(string blockId)
     {
         if (Guid.TryParse(blockId, out var parsedBlockId) && _sentinelDiscussions is not null)
@@ -3936,7 +3951,7 @@
         if (SelectedDatabaseId is null && !_blockEditorInitialized)
         {
             _blockEditorRef ??= DotNetObjectReference.Create(this);
-            _blockEditorModule ??= await JS.InvokeAsync<IJSObjectReference>("import", "./js/wiki-block-editor.js?v=15");
+            _blockEditorModule ??= await JS.InvokeAsync<IJSObjectReference>("import", "./js/wiki-block-editor.js?v=16");
             await _blockEditorModule.InvokeVoidAsync(
                 "initialize",
                 _blockEditorContainer,

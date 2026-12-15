@@ -354,7 +354,7 @@
             {
                 try
                 {
-                    _module = await JS.InvokeAsync<IJSObjectReference>("import", "./js/wiki-block-editor.js?v=15");
+                    _module = await JS.InvokeAsync<IJSObjectReference>("import", "./js/wiki-block-editor.js?v=16");
                 }
                 catch (JSException ex) when (attempt < 2)
                 {
@@ -403,6 +403,25 @@
         _blocksJson = blocksJson;
         ScheduleAutosave();
         return Task.CompletedTask;
+    }
+
+    [JSInvokable]
+    public Task<string> ParseMarkdownToBlocksJson(string markdown) =>
+        Task.FromResult(WikiBlockJson.Serialize(WikiBlockJson.FromMarkdown(markdown)));
+
+    [JSInvokable]
+    public Task<IReadOnlyList<SentinelDocumentFormatOption>> GetDocumentFormats() =>
+        Task.FromResult(SentinelDocumentFormats.All);
+
+    [JSInvokable]
+    public Task<SentinelDocumentFormatResponse> FormatTextToSentinelBlocks(string rawText, string? formatKey = null)
+    {
+        var formatted = SentinelDocumentFormatter.Format(rawText, formatKey);
+        return Task.FromResult(new SentinelDocumentFormatResponse(
+            formatted.FormatKey,
+            formatted.FormatLabel,
+            WikiBlockJson.Serialize(formatted.Blocks),
+            formatted.Summary));
     }
 
     // Silent background persistence, distinct from the explicit "Save page" button: debounced
