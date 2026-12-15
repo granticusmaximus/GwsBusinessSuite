@@ -142,6 +142,72 @@
 
 <div class="card border-0 shadow-sm mb-4">
     <div class="card-header bg-white border-bottom py-3 d-flex align-items-center gap-2">
+        <i class="bi bi-collection" aria-hidden="true"></i>
+        <span class="fw-semibold">Article Series (optional)</span>
+    </div>
+    <div class="card-body">
+        <p class="text-secondary small">Create the series once, then attach each new brief. SentinelGPT reads the premise and earlier installments so the next article advances the story instead of repeating it.</p>
+        <div class="row g-3">
+            <div class="col-md-5">
+                <label class="form-label fw-semibold small" for="seriesTitle">Series title</label>
+                <input id="seriesTitle" class="form-control" @bind="NewSeriesTitle" @bind:event="oninput" placeholder="e.g. Building a production Blazor app" />
+            </div>
+            <div class="col-md-7">
+                <label class="form-label fw-semibold small" for="seriesPremise">What the series promises readers</label>
+                <input id="seriesPremise" class="form-control" @bind="NewSeriesPremise" @bind:event="oninput" placeholder="What readers will understand or build across the series" />
+            </div>
+        </div>
+        <button class="btn btn-outline-primary mt-3" @onclick="CreateSeriesAsync"
+                disabled="@(IsBusy || string.IsNullOrWhiteSpace(NewSeriesTitle) || string.IsNullOrWhiteSpace(NewSeriesPremise))">
+            <i class="bi bi-plus-circle me-1" aria-hidden="true"></i>Create series
+        </button>
+
+        @if (Series.Count > 0)
+        {
+            <div class="mt-4">
+                <label class="form-label fw-semibold small" for="articleSeries">Series for this article</label>
+                <select id="articleSeries" class="form-select" @bind="SelectedSeriesIdText">
+                    <option value="">One-off article</option>
+                    @foreach (var series in Series)
+                    {
+                        <option value="@series.SeriesId">@series.Title (@series.ArticleCount article@(series.ArticleCount == 1 ? "" : "s"))</option>
+                    }
+                </select>
+                @if (SelectedSeries is { } selected)
+                {
+                    <div class="mt-3 p-3 border rounded-3">
+                        <div class="d-flex flex-wrap justify-content-between gap-2">
+                            <div>
+                                <div class="fw-semibold">@selected.Title</div>
+                                <div class="small text-secondary">@selected.Premise</div>
+                            </div>
+                            <button class="btn btn-sm btn-outline-primary" @onclick="() => StartNextArticle(selected)">
+                                Create article @selected.NextArticleOrder
+                            </button>
+                        </div>
+                        @if (selected.Articles.Count > 0)
+                        {
+                            <ol class="small mt-3 mb-0">
+                                @foreach (var article in selected.Articles)
+                                {
+                                    <li class="mb-1">
+                                        <button class="btn btn-link btn-sm p-0 align-baseline" @onclick="() => OpenDraft(article.DraftId)">
+                                            @(article.SeriesOrder is { } order ? $"Part {order}: " : string.Empty)@article.Title
+                                        </button>
+                                        <span class="ms-2"><StatusPill Tone="StatusTones.ForArticleDraft(article.Status)">@article.Status</StatusPill></span>
+                                    </li>
+                                }
+                            </ol>
+                        }
+                    </div>
+                }
+            </div>
+        }
+    </div>
+</div>
+
+<div class="card border-0 shadow-sm mb-4">
+    <div class="card-header bg-white border-bottom py-3 d-flex align-items-center gap-2">
         <span class="badge text-bg-secondary rounded-pill">2</span>
         <span class="fw-semibold">Article Brief</span>
     </div>
@@ -266,7 +332,13 @@
                         @foreach (var draft in FilteredDrafts)
                         {
                             <tr>
-                                <td class="fw-semibold">@draft.Topic</td>
+                                <td class="fw-semibold">
+                                    @draft.Topic
+                                    @if (draft.SeriesOrder is { } order)
+                                    {
+                                        <div class="small text-secondary">@draft.SeriesTitle · Article @order</div>
+                                    }
+                                </td>
                                 <td><StatusPill Tone="StatusTones.ForArticleDraft(draft.Status)">@draft.Status</StatusPill></td>
                                 <td>@draft.RevisionNumber</td>
                                 <td>@FormatDate(draft.UpdatedAt ?? draft.CreatedAt)</td>
@@ -314,6 +386,15 @@
     private TrendResearchResult? TrendResult { get; set; }
 
     private List<ContentStudioDraftSummary> Drafts { get; set; } = new();
+    private List<ContentStudioSeriesView> Series { get; set; } = new();
+    [SupplyParameterFromQuery(Name = "seriesId")]
+    public Guid? QuerySeriesId { get; set; }
+    private string NewSeriesTitle { get; set; } = string.Empty;
+    private string NewSeriesPremise { get; set; } = string.Empty;
+    private string SelectedSeriesIdText { get; set; } = string.Empty;
+    private ContentStudioSeriesView? SelectedSeries => Guid.TryParse(SelectedSeriesIdText, out var id)
+        ? Series.FirstOrDefault(x => x.SeriesId == id)
+        : null;
     private bool IsBusy { get; set; }
     private string BusyMessage { get; set; } = "Working with SentinelGPT and local workflow persistence.";
     private DateTimeOffset? BusyStartedAt { get; set; }
@@ -330,7 +411,8 @@
                 string.Equals(draft.Status, SelectedDraftStatus, StringComparison.OrdinalIgnoreCase))
             .Where(draft =>
                 string.IsNullOrWhiteSpace(DraftSearchTerm) ||
-                draft.Topic.Contains(DraftSearchTerm.Trim(), StringComparison.OrdinalIgnoreCase))
+                draft.Topic.Contains(DraftSearchTerm.Trim(), StringComparison.OrdinalIgnoreCase) ||
+                draft.SeriesTitle.Contains(DraftSearchTerm.Trim(), StringComparison.OrdinalIgnoreCase))
             .ToList();
 
     private string BusyElapsedText => BusyStartedAt is null
@@ -340,6 +422,53 @@
     protected override async Task OnInitializedAsync()
     {
         await RefreshDrafts();
+        await RefreshSeriesAsync();
+        if (QuerySeriesId is { } querySeriesId && Series.FirstOrDefault(x => x.SeriesId == querySeriesId) is { } matched)
+        {
+            StartNextArticle(matched);
+        }
+    }
+
+    private async Task RefreshSeriesAsync()
+    {
+        try
+        {
+            Series = (await ContentStudioService.ListSeriesAsync()).ToList();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Unable to load Content Studio article series.");
+            ErrorMessage = $"Unable to load article series. {ex.Message}";
+        }
+    }
+
+    private async Task CreateSeriesAsync()
+    {
+        ErrorMessage = string.Empty;
+        try
+        {
+            var created = await ContentStudioService.CreateSeriesAsync(new CreateArticleSeriesRequest(
+                NewSeriesTitle, NewSeriesPremise, await CurrentUserNameAsync()));
+            await RefreshSeriesAsync();
+            SelectedSeriesIdText = created.SeriesId.ToString();
+            NewSeriesTitle = string.Empty;
+            NewSeriesPremise = string.Empty;
+            StatusMessage = $"Series '{created.Title}' created. Add the first article brief below.";
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Unable to create Content Studio article series.");
+            ErrorMessage = $"Unable to create the series. {ex.Message}";
+        }
+    }
+
+    private void StartNextArticle(ContentStudioSeriesView series)
+    {
+        SelectedSeriesIdText = series.SeriesId.ToString();
+        Topic = string.Empty;
+        PrimaryKeyword = string.Empty;
+        SecondaryKeywords = string.Empty;
+        StatusMessage = $"Creating article {series.NextArticleOrder} in '{series.Title}'. Enter the next topic in Article Brief; earlier installments will be included automatically.";
     }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
@@ -442,6 +571,7 @@
         {
             var deleted = await ContentStudioService.DeleteDraftAsync(draftId);
             await RefreshDrafts(showOverlay: false);
+            await RefreshSeriesAsync();
             StatusMessage = deleted
                 ? $"Draft '{topic}' deleted."
                 : "Draft could not be found.";
@@ -480,6 +610,7 @@
             }
 
             await RefreshDrafts(showOverlay: false);
+            await RefreshSeriesAsync();
             StatusMessage = $"Draft '{updated.Title}' marked as no longer interested. Use Open on any remaining draft to review and manage it on the detail page.";
         }
         catch (Exception ex)
@@ -557,7 +688,7 @@
         }
 
         ErrorMessage = string.Empty;
-        StatusMessage = $"Generating a draft for '{Topic.Trim()}' with SentinelGPT...";
+        StatusMessage = $"Generating a draft for '{Topic.Trim()}' with SentinelGPT…";
         _isGeneratingDraft = true;
         _generatingMarkdownPreview = string.Empty;
         BeginBusy("Generating article content and scoring affiliate placements. This can take several minutes on local hardware.");
@@ -575,6 +706,7 @@
             var lastRenderAt = DateTimeOffset.UtcNow;
             var request = new ArticleGenerationRequest
             {
+                SeriesId = Guid.TryParse(SelectedSeriesIdText, out var seriesId) ? seriesId : null,
                 Topic = Topic,
                 TargetAudience = TargetAudience,
                 PrimaryKeyword = PrimaryKeyword,
@@ -613,8 +745,9 @@
             }
 
             await RefreshDrafts(showOverlay: false);
+            await RefreshSeriesAsync();
             StatusMessage = flaggedClaimCount > 0
-                ? $"Draft generated for '{result.Title}', but SentinelGPT flagged {flaggedClaimCount} claim(s) it couldn't verify while writing - review the Source Notes before publishing."
+                ? $"Draft generated for '{result.Title}', with {flaggedClaimCount} claim(s) needing review — check Sources and Verification before publishing."
                 : $"Draft generated successfully for '{result.Title}'. Use Open in the draft list to review and manage this draft on the detail page.";
             Navigation.NavigateTo($"/admin/content-studio/draft/{result.DraftId}");
         }

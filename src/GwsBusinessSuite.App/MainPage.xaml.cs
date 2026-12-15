@@ -218,14 +218,19 @@ public partial class MainPage : ContentPage
     private async Task StartPasswordSignInAsync()
     {
 #if MACCATALYST
+        var deviceSecret = await _deviceSecretStore.GetAsync();
         // A session kept from the last launch (the cookie lasts 8 hours) signs the web view in
-        // already, so don't ask for the password again on every relaunch.
-        if (await HasLiveSessionCookieAsync())
+        // already. When this Mac is provisioned, verify that the cookie came from device login:
+        // an ordinary password cookie is valid but lacks Content Studio's native-only claim.
+        var hasLiveSession = await HasLiveSessionCookieAsync();
+        var nativeAccess = hasLiveSession && !string.IsNullOrWhiteSpace(deviceSecret)
+            ? await _session.HasNativeContentStudioAccessAsync()
+            : null;
+        if (ShouldReuseSession(hasLiveSession, !string.IsNullOrWhiteSpace(deviceSecret), nativeAccess))
         {
             WorkspaceView.Source = WorkspaceStartUrl;
             return;
         }
-        var deviceSecret = await _deviceSecretStore.GetAsync();
         if (!string.IsNullOrWhiteSpace(deviceSecret) && await TryDeviceLoginAsync(deviceSecret) is { } signInUrl)
         {
             WorkspaceView.Source = signInUrl;
@@ -238,6 +243,9 @@ public partial class MainPage : ContentPage
         // platform: load the WebView and let the user sign in with their password.
         WorkspaceView.Source = WorkspaceStartUrl;
     }
+
+    internal static bool ShouldReuseSession(bool hasLiveSession, bool deviceIsProvisioned, bool? nativeAccess) =>
+        hasLiveSession && (!deviceIsProvisioned || nativeAccess is not false);
 
 #if MACCATALYST
     // A real incident: WKWebsiteDataStore.DefaultDataStore's on-disk cache kept serving a

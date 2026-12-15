@@ -6,6 +6,7 @@ using GwsBusinessSuite.Domain.Entities;
 using GwsBusinessSuite.Infrastructure.Data;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 
@@ -358,6 +359,35 @@ public sealed class RewireTests
         settings.RemindOnWeekends = true;
         RewireReminders.Due(settings, new DateTimeOffset(2026, 12, 20, 17, 0, 0, TimeSpan.Zero), sunday).Select(r => r.Kind)
             .Should().BeEquivalentTo([RewireCheckInKinds.Midday, "Exercise", "Weekly"]);
+    }
+
+    // 15-12-26: reminders reach the phone. The sweep raises a reminder in the 15 minutes after it
+    // comes due (once per run; WebPushDispatcher pushes each id once), never for an inactive account
+    // or someone who hasn't opened Rewire, and not again for an old one after a restart.
+    [Fact]
+    public async Task ReminderSweep_ShouldRaiseFreshReminders_ForActivePeopleWhoUseRewire()
+    {
+        await using var f = await Fixture.CreateAsync();
+        f.Db.AppUsers.Add(new AppUser { Username = Grant, Role = AppRoles.Admin, PasswordHash = "x", CreatedBy = "system" });
+        f.Db.AppUsers.Add(new AppUser { Username = Other, Role = AppRoles.Admin, PasswordHash = "x", CreatedBy = "system", IsActive = false });
+        await f.Db.SaveChangesAsync();
+        await f.Rewire.GetSettingsAsync(Grant);
+        await f.Rewire.GetSettingsAsync(Other);
+        var services = new ServiceCollection().AddSingleton<IAppDbContext>(f.Db).AddSingleton(f.Rewire).BuildServiceProvider();
+        var sweep = new GwsBusinessSuite.Infrastructure.Services.RewireReminderSweep(services.GetRequiredService<IServiceScopeFactory>(),
+            f.Clock, NullLogger<GwsBusinessSuite.Infrastructure.Services.RewireReminderSweep>.Instance);
+        var raised = new List<(string Who, GwsBusinessSuite.Application.AdminPortal.InboxItem Item)>();
+        sweep.Due += (who, item) => raised.Add((who, item));
+
+        f.Clock.Set(new DateTimeOffset(2026, 12, 14, 12, 5, 0, TimeSpan.Zero)); // 07:05 in New York: morning just due
+        (await sweep.SweepAsync()).Should().Be(1);
+        raised.Should().ContainSingle();
+        raised[0].Who.Should().Be(Grant, "an inactive account gets nothing");
+        raised[0].Item.Kind.Should().Be("rewire");
+        raised[0].Item.NavigateTo.Should().Be("/admin/rewire/check-in?kind=Morning");
+
+        f.Clock.Set(new DateTimeOffset(2026, 12, 14, 12, 40, 0, TimeSpan.Zero)); // still due, but 40 minutes old
+        (await sweep.SweepAsync()).Should().Be(0, "an old reminder isn't pushed again after a restart; the bell still has it");
     }
 
     [Fact]

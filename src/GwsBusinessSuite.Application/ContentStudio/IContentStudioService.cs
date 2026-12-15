@@ -5,6 +5,10 @@ namespace GwsBusinessSuite.Application.ContentStudio;
 public interface IContentStudioService
 {
     Task<IReadOnlyList<ContentStudioDraftSummary>> ListDraftsAsync(CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<ContentStudioSeriesView>> ListSeriesAsync(CancellationToken cancellationToken = default) =>
+        throw new NotSupportedException("This Content Studio implementation does not support article series.");
+    Task<ContentStudioSeriesView> CreateSeriesAsync(CreateArticleSeriesRequest request, CancellationToken cancellationToken = default) =>
+        throw new NotSupportedException("This Content Studio implementation does not support article series.");
     Task<int> CountPendingReviewAsync(CancellationToken cancellationToken = default);
     Task<ArticleGenerationResult?> GetDraftAsync(Guid draftId, CancellationToken cancellationToken = default);
     Task<ArticleGenerationResult> GenerateArticleAsync(

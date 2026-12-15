@@ -202,6 +202,9 @@ jobs:
             sync_env_secret OpenStates__ApiKey "${OPENSTATES_API_KEY:-}"
             sync_env_secret AirNow__ApiKey "${AIRNOW_API_KEY:-}"
             sync_env_secret Eia__ApiKey "${EIA_API_KEY:-}"
+            # abuse.ch Auth-Key (free, auth.abuse.ch) for URLhaus, ThreatFox and MalwareBazaar; uncomment
+            # once the ABUSECH_AUTH_KEY secret is set (and add it to the env block above).
+            # sync_env_secret AbuseCh__AuthKey "${ABUSECH_AUTH_KEY:-}"
 
             PREVIOUS_COMMIT=$(git rev-parse HEAD)
 

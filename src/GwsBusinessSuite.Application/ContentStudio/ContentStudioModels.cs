@@ -4,6 +4,7 @@ namespace GwsBusinessSuite.Application.ContentStudio;
 
 public sealed class ArticleGenerationRequest
 {
+    public Guid? SeriesId { get; init; }
     public string Topic { get; init; } = string.Empty;
     public string TargetAudience { get; init; } = string.Empty;
     public string PrimaryKeyword { get; init; } = string.Empty;
@@ -78,6 +79,9 @@ public sealed class AffiliatePlacementInteractionRequest
 
 public sealed class ArticleGenerationResult
 {
+    public Guid? SeriesId { get; init; }
+    public string SeriesTitle { get; init; } = string.Empty;
+    public int? SeriesOrder { get; init; }
     public Guid DraftId { get; init; }
     public string Topic { get; init; } = string.Empty;
     public string TargetAudience { get; init; } = string.Empty;
@@ -94,6 +98,7 @@ public sealed class ArticleGenerationResult
     public string Keywords { get; init; } = string.Empty;
     public string CanonicalUrl { get; init; } = string.Empty;
     public string Status { get; init; } = string.Empty;
+    public string SourceNotes { get; init; } = string.Empty;
     public string RequestedModifications { get; init; } = string.Empty;
     public int RevisionNumber { get; init; }
     public DateTimeOffset CreatedAt { get; init; }
@@ -151,6 +156,21 @@ public sealed class ContentStudioDraftSummary
     public int RevisionNumber { get; init; }
     public DateTimeOffset CreatedAt { get; init; }
     public DateTimeOffset? UpdatedAt { get; init; }
+    public Guid? SeriesId { get; init; }
+    public string SeriesTitle { get; init; } = string.Empty;
+    public int? SeriesOrder { get; init; }
+}
+
+public sealed record CreateArticleSeriesRequest(string Title, string Premise, string PerformedBy);
+
+public sealed class ContentStudioSeriesView
+{
+    public Guid SeriesId { get; init; }
+    public string Title { get; init; } = string.Empty;
+    public string Premise { get; init; } = string.Empty;
+    public int ArticleCount { get; init; }
+    public int NextArticleOrder { get; init; } = 1;
+    public IReadOnlyList<ContentStudioDraftSummary> Articles { get; init; } = Array.Empty<ContentStudioDraftSummary>();
 }
 
 public sealed class ContentStudioWorkflowEntry

@@ -75,14 +75,11 @@ builder.Services.AddHttpClient<TurnstileService>(client => client.Timeout = Time
 // Overwatch's key-less terrain tiles (OverwatchTerrain).
 builder.Services.AddHttpClient("terrain-tiles", client => client.Timeout = TimeSpan.FromSeconds(15));
 
+// The key ring is set up once, in AddInfrastructure (DataProtectionKeyRing); backups copy the same folder.
+var dataProtectionKeysPath = GwsBusinessSuite.Infrastructure.Services.DataProtectionKeyRing.Resolve(builder.Configuration);
 builder.Services.AddOptions<DatabaseBackupOptions>()
-    .Bind(builder.Configuration.GetSection(DatabaseBackupOptions.SectionName));
-var dataProtectionKeysPath = builder.Configuration["DataProtection:KeysPath"]
-    ?? builder.Configuration[$"{DatabaseBackupOptions.SectionName}:DataProtectionKeysPath"]
-    ?? "/app/data/data-protection-keys";
-builder.Services.AddDataProtection()
-    .SetApplicationName("GwsBusinessSuite")
-    .PersistKeysToFileSystem(new DirectoryInfo(dataProtectionKeysPath));
+    .Bind(builder.Configuration.GetSection(DatabaseBackupOptions.SectionName))
+    .PostConfigure(options => options.DataProtectionKeysPath = dataProtectionKeysPath);
 builder.Services.AddScoped<DatabaseBackupService>();
 builder.Services.AddScoped<IBackupOperations, BackupOperations>();
 builder.Services.AddHostedService<DatabaseBackupBackgroundService>();
@@ -1482,6 +1479,18 @@ app.MapDelete("/admin/api/mobile/devices/{pushToken}", async (
 // X-GWS-Native header is an extra guard on top of the session cookie's SameSite=Lax: a page on
 // another site can't add a custom header to a cross-site request without a CORS preflight this
 // app never answers.
+app.MapGet("/admin/api/native/session", (HttpContext httpContext) =>
+{
+    if (!httpContext.Request.Headers.TryGetValue("X-GWS-Native", out var marker) || marker != "1")
+        return Results.BadRequest(new { error = "Missing X-GWS-Native header." });
+    return Results.Json(new
+    {
+        nativeContentStudio = httpContext.User.HasClaim("amr", "device-secret")
+    });
+})
+    .RequireAuthorization()
+    .RequireRateLimiting("admin-read");
+
 app.MapPost("/admin/api/native/quick-notes", async (
     NativeQuickNoteRequest request,
     HttpContext httpContext,

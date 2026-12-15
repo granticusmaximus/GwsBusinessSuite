@@ -11799,6 +11799,12 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<Guid?>("SeriesId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int?>("SeriesOrder")
+                        .HasColumnType("INTEGER");
+
                     b.Property<string>("Slug")
                         .IsRequired()
                         .HasColumnType("TEXT");
@@ -11836,6 +11842,9 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("Status");
+
+                    b.HasIndex("SeriesId", "SeriesOrder")
+                        .IsUnique();
 
                     b.ToTable("SeoArticleDrafts");
                 });
@@ -11887,6 +11896,40 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                         .IsUnique();
 
                     b.ToTable("SeoArticleDraftRevisions");
+                });
+
+            modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.SeoArticleSeries", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CreatedBy")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Premise")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Title");
+
+                    b.ToTable("SeoArticleSeries");
                 });
 
             modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.SeoArticleWorkflowEvent", b =>
@@ -14824,6 +14867,16 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                     b.Navigation("Draft");
                 });
 
+            modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.SeoArticleDraft", b =>
+                {
+                    b.HasOne("GwsBusinessSuite.Domain.Entities.SeoArticleSeries", "Series")
+                        .WithMany("Drafts")
+                        .HasForeignKey("SeriesId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.Navigation("Series");
+                });
+
             modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.SeoArticleDraftRevision", b =>
                 {
                     b.HasOne("GwsBusinessSuite.Domain.Entities.SeoArticleDraft", "Draft")
@@ -15056,6 +15109,11 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                     b.Navigation("Revisions");
 
                     b.Navigation("WorkflowEvents");
+                });
+
+            modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.SeoArticleSeries", b =>
+                {
+                    b.Navigation("Drafts");
                 });
 
             modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.SocialPost", b =>

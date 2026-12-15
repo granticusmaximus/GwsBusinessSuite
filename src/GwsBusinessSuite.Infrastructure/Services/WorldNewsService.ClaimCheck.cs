@@ -20,6 +20,11 @@ public sealed partial class WorldNewsService
     public Task<ClaimCheckResult> CheckClaimAsync(string claim, string username, CancellationToken ct = default) =>
         InvestigateAsync(claim, username, ClaimCheck.Modes.Claim, null, [], ct);
 
+    // Budgeted callers already chose the claim. Skip the model search-planning pass, read at most
+    // three pages, then use one verdict call against the retrieved evidence.
+    public Task<ClaimCheckResult> CheckClaimLightAsync(string claim, string username, CancellationToken ct = default) =>
+        InvestigateAsync(claim, username, ClaimCheck.Modes.Claim, null, [], ct, light: true);
+
     public Task<ClaimCheckResult> ResearchAsync(string topic, string username, CancellationToken ct = default) =>
         InvestigateAsync(topic, username, ClaimCheck.Modes.Research, null, [], ct);
 

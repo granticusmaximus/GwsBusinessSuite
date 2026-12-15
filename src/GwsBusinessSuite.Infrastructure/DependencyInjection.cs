@@ -88,14 +88,16 @@ public static class DependencyInjection
         var serverAiMode = configuration.GetValue<ServerAiMode>($"{ServerAiOptions.SectionName}:Mode");
 
         // Persist Data Protection keys to the data volume so encrypted values
-        // (like the CJ developer key) survive Docker container rebuilds on deploy.
-        var dpKeysPath = new System.IO.DirectoryInfo(
-            configuration["DataProtection:KeysPath"] ?? "/app/data/dp-keys");
+        // (like the CJ developer key) survive Docker container rebuilds on deploy. One path for the
+        // whole app (DataProtectionKeyRing); keys from the old dp-keys folder are brought in.
+        var dpKeysPath = DataProtectionKeyRing.Resolve(configuration);
+        DataProtectionKeyRing.ImportLegacyKeys(dpKeysPath, DataProtectionKeyRing.LegacyPath);
         services.AddDataProtection()
-            .PersistKeysToFileSystem(dpKeysPath)
+            .PersistKeysToFileSystem(new System.IO.DirectoryInfo(dpKeysPath))
             .SetApplicationName("GwsBusinessSuite");
 
         services.Configure<ContentStudioOptions>(configuration.GetSection(ContentStudioOptions.SectionName));
+        services.AddScoped<IArticleFactCheckService, ContentStudioArticleFactCheckService>();
         services.AddOptions<ServerAiOptions>()
             .Bind(configuration.GetSection(ServerAiOptions.SectionName))
             .Validate(options => !options.ServerModelOnly || options.HasFailover,
@@ -1274,6 +1276,7 @@ public static class DependencyInjection
         // Threat Intelligence fresh feeds (06-11-26): CIRCL new CVEs, GitHub malicious packages, and
         // SEC 8-K Item 1.05 filings once SecEdgar:ContactEmail is set.
         services.AddOptions<SecEdgarOptions>().Bind(configuration.GetSection(SecEdgarOptions.SectionName));
+        services.AddSingleton<Microsoft.Extensions.Options.IPostConfigureOptions<SecEdgarOptions>, SecEdgarContactFromSite>();
         services.AddHttpClient<IThreatFeedService, ThreatFeedService>(client =>
         {
             client.Timeout = TimeSpan.FromSeconds(25);
@@ -1380,6 +1383,7 @@ public static class DependencyInjection
             client.Timeout = timeout;
         }
         services.AddHttpClient<IVulnerabilityIntelService, VulnerabilityIntelService>(client => ThreatIntelClient(client, TimeSpan.FromSeconds(30)));
+        services.AddOptions<AbuseChOptions>().Bind(configuration.GetSection(AbuseChOptions.SectionName));
         services.AddHttpClient<IMalwareFeedService, MalwareFeedService>(client => ThreatIntelClient(client, TimeSpan.FromSeconds(60)));
         services.AddHttpClient<IExposureIntelService, ExposureIntelService>(client => ThreatIntelClient(client, TimeSpan.FromSeconds(20)));
         services.AddHttpClient<IDataBreachFeedService, DataBreachFeedService>(client => ThreatIntelClient(client, TimeSpan.FromSeconds(30)));
@@ -1465,6 +1469,13 @@ public static class DependencyInjection
         services.AddHostedService(sp => sp.GetRequiredService<Services.Intelligence.PeopleRetentionService>());
         // A Fediverse handle names its own server, so this client only connects to public
         // addresses (the automation guard), never the droplet's own network.
+        // Records about anyone (15-12-26): FEC with the api.data.gov key the deploy already writes
+        // (DataGov__ApiKey, else DEMO_KEY), CourtListener with CourtListener__ApiToken.
+        services.AddOptions<Services.Intelligence.PeopleRecordsOptions>().Configure(options =>
+        {
+            options.FecApiKey = configuration["Fec:ApiKey"] ?? configuration["DataGov:ApiKey"];
+            options.CourtListenerToken = configuration["CourtListener:ApiToken"];
+        });
         services.AddHttpClient<IPeopleSearchService, Services.Intelligence.PeopleSearchService>(client => ThreatIntelClient(client, TimeSpan.FromSeconds(30)))
             .AddHttpMessageHandler<RefusedHostPauseHandler>()
             .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
@@ -1872,6 +1883,9 @@ public static class DependencyInjection
         // Email notifications (12-12-26): "email right away" kinds, privacy emails, others' looks.
         services.AddSingleton<NotificationEmailService>();
         services.AddHostedService(sp => sp.GetRequiredService<NotificationEmailService>());
+        // Project Rewire reminders pushed when they come due (15-12-26).
+        services.AddSingleton<RewireReminderSweep>();
+        services.AddHostedService(sp => sp.GetRequiredService<RewireReminderSweep>());
         services.AddHostedService<WebPushDispatcher>();
     }
 

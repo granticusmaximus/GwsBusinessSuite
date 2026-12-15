@@ -148,7 +148,7 @@
                             </li>
                         }
                     </ul>
-                    @if (_maliciousUrls.Count == 0) { <p class="text-secondary mb-0">No URLhaus data right now.</p> }
+                    @if (_maliciousUrls.Count == 0) { <p class="text-secondary mb-0">@(MalwareFeedService.HasAuthKey ? "No URLhaus data right now." : MalwareFeedNotes.NeedsKey)</p> }
                 }
                 else if (_malwareTab == "iocs")
                 {
@@ -164,7 +164,7 @@
                             </li>
                         }
                     </ul>
-                    @if (_indicators.Count == 0) { <p class="text-secondary mb-0">No ThreatFox data right now.</p> }
+                    @if (_indicators.Count == 0) { <p class="text-secondary mb-0">@(MalwareFeedService.HasAuthKey ? "No ThreatFox data right now." : MalwareFeedNotes.NeedsKey)</p> }
                 }
                 else if (_malwareTab == "samples")
                 {
@@ -180,7 +180,7 @@
                             </li>
                         }
                     </ul>
-                    @if (_samples.Count == 0) { <p class="text-secondary mb-0">No MalwareBazaar data right now.</p> }
+                    @if (_samples.Count == 0) { <p class="text-secondary mb-0">@(MalwareFeedService.HasAuthKey ? "No MalwareBazaar data right now." : MalwareFeedNotes.NeedsKey)</p> }
                 }
                 else
                 {

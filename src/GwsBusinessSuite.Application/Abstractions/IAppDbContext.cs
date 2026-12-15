@@ -158,6 +158,7 @@ public interface IAppDbContext : IAsyncDisposable
     DbSet<CmsPageRevision> CmsPageRevisions { get; }
     DbSet<AffiliateOffer> AffiliateOffers { get; }
     DbSet<SeoArticleDraft> SeoArticleDrafts { get; }
+    DbSet<SeoArticleSeries> SeoArticleSeries { get; }
     DbSet<SeoArticleAffiliatePlacement> SeoArticleAffiliatePlacements { get; }
     DbSet<SeoArticleAffiliateInteraction> SeoArticleAffiliateInteractions { get; }
     DbSet<SeoArticleWorkflowEvent> SeoArticleWorkflowEvents { get; }

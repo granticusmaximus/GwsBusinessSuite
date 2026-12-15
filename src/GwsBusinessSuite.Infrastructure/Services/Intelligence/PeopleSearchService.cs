@@ -13,7 +13,9 @@ using Microsoft.Extensions.Options;
 namespace GwsBusinessSuite.Infrastructure.Services.Intelligence;
 
 // People search (10-12-26, intelligence plan P): public records about people in public roles.
-// Sources, all key-less government or open data: the OFAC, UK and EU sanctions lists
+// Since 15-12-26 it also covers people with no public role (PeopleSearchService.Records: FEC
+// donors, CourtListener, ORCID, GitHub, web mentions). Public-role sources, all key-less
+// government or open data: the OFAC, UK and EU sanctions lists
 // (ISanctionsService), Wikidata (public figures; anyone born under 18 years ago is left out),
 // SEC EDGAR insider filings (Forms 3, 4, 5; only once SecEdgar:ContactEmail is set, as the SEC
 // asks), Senate LDA lobbyist registrations (lda.gov), FARA foreign-agent registrants, GLEIF for a
@@ -32,7 +34,9 @@ public sealed partial class PeopleSearchService(
     IOptions<SecEdgarOptions> sec,
     TimeProvider time,
     ILogger<PeopleSearchService> logger,
-    IIntelLedger? ledger = null) : IPeopleSearchService
+    IIntelLedger? ledger = null,
+    IOptions<PeopleRecordsOptions>? records = null,
+    GwsBusinessSuite.Application.Abstractions.IOllamaWebSearchService? web = null) : IPeopleSearchService
 {
     public const string WikidataApi = "https://www.wikidata.org/w/api.php";
     public const string EdgarSearch = "https://efts.sec.gov/LATEST/search-index";
@@ -121,6 +125,11 @@ public sealed partial class PeopleSearchService(
             tasks.Add(Safe(PeopleSourceNames.UkParliament, () => UkParliamentAsync(query, cancellationToken)));
             tasks.Add(Safe(PeopleSourceNames.UsCongress, () => UsCongressAsync(query, cancellationToken)));
             tasks.Add(Safe(PeopleSourceNames.OffshoreLeaks, () => OffshoreLeaksAsync(query, cancellationToken)));
+            tasks.Add(Safe(PeopleSourceNames.Fec, () => FecAsync(query, cancellationToken)));
+            tasks.Add(Safe(PeopleSourceNames.CourtListener, () => CourtListenerAsync(query, cancellationToken)));
+            tasks.Add(Safe(PeopleSourceNames.Orcid, () => OrcidAsync(query, cancellationToken)));
+            tasks.Add(Safe(PeopleSourceNames.GitHub, () => GitHubPeopleAsync(query, cancellationToken)));
+            tasks.Add(Safe(PeopleSourceNames.WebMentions, () => WebMentionsAsync(query, cancellationToken)));
         }
         if (!string.IsNullOrWhiteSpace(request.Organisation))
             tasks.Add(Safe(PeopleSourceNames.Gleif, () => OrganisationAsync(request.Organisation.Trim(), cancellationToken)));

@@ -61,11 +61,63 @@ else
             <span class="fw-semibold">@CurrentDraft.Title</span>
         </div>
         <div class="card-body">
-            <div class="d-flex flex-wrap gap-2 mb-3">
-                <StatusPill Tone="StatusTones.ForArticleDraft(CurrentDraft.Status)">Status: @CurrentDraft.Status</StatusPill>
-                <span class="badge text-bg-light">Revision: @CurrentDraft.RevisionNumber</span>
-                <span class="badge text-bg-light">Created: @FormatDate(CurrentDraft.CreatedAt)</span>
+            <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+                <div class="d-flex flex-wrap align-items-center gap-2">
+                    <StatusPill Tone="StatusTones.ForArticleDraft(CurrentDraft.Status)">Status: @CurrentDraft.Status</StatusPill>
+                    <span class="badge text-bg-light">Revision: @CurrentDraft.RevisionNumber</span>
+                    <span class="badge text-bg-light">Created: @FormatDate(CurrentDraft.CreatedAt)</span>
+                    @if (!string.IsNullOrWhiteSpace(CurrentDraft.SeriesTitle))
+                    {
+                        <span class="badge text-bg-secondary">
+                            <i class="bi bi-collection me-1" aria-hidden="true"></i>@CurrentDraft.SeriesTitle@(CurrentDraft.SeriesOrder is { } order ? $" · Article {order}" : string.Empty)
+                        </span>
+                    }
+                </div>
+                @if (CurrentDraft.SeriesId is { } seriesId)
+                {
+                    <a class="btn btn-sm btn-outline-primary d-inline-flex align-items-center gap-1"
+                       href="/admin/content-studio?seriesId=@seriesId">
+                        <i class="bi bi-plus-circle" aria-hidden="true"></i>
+                        <span>Create next article in series</span>
+                    </a>
+                }
             </div>
+
+            @if (!string.IsNullOrWhiteSpace(CurrentDraft.SourceNotes))
+            {
+                <div class="border rounded-3 p-3 mb-4 @(SourceNotesNeedAttention(CurrentDraft.SourceNotes) ? "border-warning" : "")"
+                     role="region" aria-label="Sources and verification">
+                    <div class="d-flex align-items-center gap-2 fw-semibold small mb-2">
+                        <i class="bi @(SourceNotesNeedAttention(CurrentDraft.SourceNotes) ? "bi-exclamation-triangle text-warning" : "bi-shield-check text-success")" aria-hidden="true"></i>
+                        <span>Sources and Verification</span>
+                    </div>
+                    <div class="small content-studio-source-notes">
+                        @foreach (var line in SplitSourceNoteLines(CurrentDraft.SourceNotes))
+                        {
+                            @if (string.IsNullOrWhiteSpace(line))
+                            {
+                                <div class="mb-2"></div>
+                            }
+                            else
+                            {
+                                <div class="mb-1">
+                                    @foreach (var segment in SplitTextAndLinks(line))
+                                    {
+                                        if (segment.IsLink)
+                                        {
+                                            <a href="@segment.Text" target="_blank" rel="noopener noreferrer">@segment.Text</a>
+                                        }
+                                        else
+                                        {
+                                            @segment.Text
+                                        }
+                                    }
+                                </div>
+                            }
+                        }
+                    </div>
+                </div>
+            }
 
             <div class="mb-4">
                 <div class="d-flex align-items-center justify-content-between mb-1">
@@ -782,6 +834,47 @@ placement.SlotToken);
         return value.ToLocalTime().ToString("dd-MM-yy HH:mm");
     }
 
+    private static bool SourceNotesNeedAttention(string notes) =>
+        notes.Contains("still fail to compile", StringComparison.OrdinalIgnoreCase)
+        || notes.Contains("could not finish", StringComparison.OrdinalIgnoreCase)
+        || notes.Contains("SentinelGPT flagged", StringComparison.OrdinalIgnoreCase)
+        || (notes.Contains("need review", StringComparison.OrdinalIgnoreCase)
+            && !notes.Contains("0 need review", StringComparison.OrdinalIgnoreCase));
+
+    private static string[] SplitSourceNoteLines(string notes) =>
+        notes.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n');
+
+    private static IReadOnlyList<(string Text, bool IsLink)> SplitTextAndLinks(string line)
+    {
+        var segments = new List<(string Text, bool IsLink)>();
+        var index = 0;
+        foreach (System.Text.RegularExpressions.Match match in System.Text.RegularExpressions.Regex.Matches(line, @"https?://[^\s,)\]]+"))
+        {
+            if (match.Index > index)
+            {
+                segments.Add((line[index..match.Index], false));
+            }
+            var candidate = match.Value.TrimEnd('.', ';');
+            var trailing = match.Value[candidate.Length..];
+            if (Uri.TryCreate(candidate, UriKind.Absolute, out var uri)
+                && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps))
+            {
+                segments.Add((candidate, true));
+                if (trailing.Length > 0) segments.Add((trailing, false));
+            }
+            else
+            {
+                segments.Add((match.Value, false));
+            }
+            index = match.Index + match.Length;
+        }
+        if (index < line.Length)
+        {
+            segments.Add((line[index..], false));
+        }
+        return segments;
+    }
+
     private static string FormatCtr(double value)
     {
         return $"{value * 100:0.0}%";
@@ -847,6 +940,10 @@ placement.SlotToken);
 }
 
 <style>
+    .content-studio-source-notes {
+        overflow-wrap: anywhere;
+    }
+
     .cj-ad-card {
         border: 1px solid #d8dee5;
         border-radius: 12px;
