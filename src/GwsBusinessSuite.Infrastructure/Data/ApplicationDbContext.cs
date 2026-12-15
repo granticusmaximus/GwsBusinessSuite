@@ -233,6 +233,7 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
     public DbSet<CmsPageRevision> CmsPageRevisions => Set<CmsPageRevision>();
     public DbSet<AffiliateOffer> AffiliateOffers => Set<AffiliateOffer>();
     public DbSet<SeoArticleDraft> SeoArticleDrafts => Set<SeoArticleDraft>();
+    public DbSet<SeoArticleSeries> SeoArticleSeries => Set<SeoArticleSeries>();
     public DbSet<SeoArticleAffiliatePlacement> SeoArticleAffiliatePlacements => Set<SeoArticleAffiliatePlacement>();
     public DbSet<SeoArticleAffiliateInteraction> SeoArticleAffiliateInteractions => Set<SeoArticleAffiliateInteraction>();
     public DbSet<SeoArticleWorkflowEvent> SeoArticleWorkflowEvents => Set<SeoArticleWorkflowEvent>();
@@ -946,6 +947,15 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
             .HasForeignKey(x => x.PageId)
             .OnDelete(DeleteBehavior.Cascade);
         modelBuilder.Entity<SeoArticleDraft>().HasIndex(x => x.Status);
+        modelBuilder.Entity<SeoArticleSeries>().HasIndex(x => x.Title);
+        modelBuilder.Entity<SeoArticleDraft>()
+            .HasOne(x => x.Series)
+            .WithMany(x => x.Drafts)
+            .HasForeignKey(x => x.SeriesId)
+            .OnDelete(DeleteBehavior.SetNull);
+        modelBuilder.Entity<SeoArticleDraft>()
+            .HasIndex(x => new { x.SeriesId, x.SeriesOrder })
+            .IsUnique();
         modelBuilder.Entity<SeoArticleAffiliatePlacement>()
             .HasOne(x => x.Draft)
             .WithMany(x => x.AffiliatePlacements)

@@ -36,6 +36,16 @@ public sealed class NativeWorkspaceNavigationTests
         progress.Should().Contain("InputTransparent=\"True\"");
     }
 
+    [Fact]
+    public void ProvisionedMac_ShouldCheckNativeClaimBeforeReusingPersistentSession()
+    {
+        var source = File.ReadAllText(Path.Combine(RepoRoot, "src/GwsBusinessSuite.App/MainPage.xaml.cs"));
+        var startup = Slice(source, "private async Task StartPasswordSignInAsync", "#if MACCATALYST\n    // A real incident");
+
+        startup.Should().Contain("_session.HasNativeContentStudioAccessAsync()");
+        startup.Should().Contain("hasLiveSession && (!deviceIsProvisioned || nativeAccess is not false)");
+    }
+
     private static string Slice(string source, string start, string end)
     {
         var startIndex = source.IndexOf(start, StringComparison.Ordinal);

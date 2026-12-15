@@ -160,12 +160,9 @@ else
     }
 
     // With no kind asked for, the one that fits the person's local time of day.
-    private static string DefaultKind(int hour) => hour switch
-    {
-        < 11 => RewireCheckInKinds.Morning,
-        < 17 => RewireCheckInKinds.Midday,
-        _ => RewireCheckInKinds.Evening
-    };
+    private static string DefaultKind(int hour) => hour < 11
+        ? RewireCheckInKinds.Morning
+        : hour < 17 ? RewireCheckInKinds.Midday : RewireCheckInKinds.Evening;
 
     private void ToggleLoop(string name, ChangeEventArgs e)
     {

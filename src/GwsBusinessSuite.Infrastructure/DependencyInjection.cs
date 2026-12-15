@@ -97,6 +97,7 @@ public static class DependencyInjection
             .SetApplicationName("GwsBusinessSuite");
 
         services.Configure<ContentStudioOptions>(configuration.GetSection(ContentStudioOptions.SectionName));
+        services.AddScoped<IArticleFactCheckService, ContentStudioArticleFactCheckService>();
         services.AddOptions<ServerAiOptions>()
             .Bind(configuration.GetSection(ServerAiOptions.SectionName))
             .Validate(options => !options.ServerModelOnly || options.HasFailover,

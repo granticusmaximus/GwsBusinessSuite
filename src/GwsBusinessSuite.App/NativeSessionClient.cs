@@ -70,6 +70,17 @@ public sealed class NativeSessionClient(HttpClient httpClient)
     // keeps a note for these instead of failing it.
     public static bool IsRetryable(string error) => error is SignInFirst or SessionExpired or Unreachable;
 
+    // A persistent password cookie is enough for the ordinary workspace, but it does not carry
+    // the device-secret proof required by Content Studio. Null means the server could not be
+    // checked, so startup can keep using the otherwise-live cookie instead of prompting offline.
+    public async Task<bool?> HasNativeContentStudioAccessAsync(CancellationToken cancellationToken = default)
+    {
+        var (json, error) = await GetJsonAsync("/admin/api/native/session", cancellationToken);
+        if (json is not { ValueKind: JsonValueKind.Object } body || error is not null) return null;
+        return body.TryGetProperty("nativeContentStudio", out var native)
+            && native.ValueKind is JsonValueKind.True;
+    }
+
     // Offline reading (Sentinel item 12): copies of the pages this person keeps offline.
     // known: the page versions already stored, so the server only sends HTML for what changed.
     // A page the server marks unchanged has a null Html: the stored copy stays as it is.

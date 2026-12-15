@@ -2228,6 +2228,8 @@ public sealed class AffiliateOffer : AuditableEntity
 
 public sealed class SeoArticleDraft : AuditableEntity
 {
+    public Guid? SeriesId { get; set; }
+    public int? SeriesOrder { get; set; }
     public required string Topic { get; set; }
     public required string TargetAudience { get; set; }
     public string PrimaryKeyword { get; set; } = string.Empty;
@@ -2262,6 +2264,14 @@ public sealed class SeoArticleDraft : AuditableEntity
     public ICollection<SeoArticleAffiliatePlacement> AffiliatePlacements { get; set; } = new List<SeoArticleAffiliatePlacement>();
     public ICollection<SeoArticleWorkflowEvent> WorkflowEvents { get; set; } = new List<SeoArticleWorkflowEvent>();
     public ICollection<SeoArticleDraftRevision> Revisions { get; set; } = new List<SeoArticleDraftRevision>();
+    public SeoArticleSeries? Series { get; set; }
+}
+
+public sealed class SeoArticleSeries : AuditableEntity
+{
+    public required string Title { get; set; }
+    public required string Premise { get; set; }
+    public ICollection<SeoArticleDraft> Drafts { get; set; } = new List<SeoArticleDraft>();
 }
 
 public sealed class SeoArticleDraftRevision : AuditableEntity

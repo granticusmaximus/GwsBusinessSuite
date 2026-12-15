@@ -21,7 +21,8 @@ public sealed class ContentStudioService(
     ISiteSettingsService siteSettingsService,
     IOptions<ContentStudioOptions> options,
     ILogger<ContentStudioService> logger,
-    IOptions<ServerAiOptions>? serverAi = null) : IContentStudioService
+    IOptions<ServerAiOptions>? serverAi = null,
+    IArticleFactCheckService? factChecker = null) : IContentStudioService
 {
     private const string GenerationFeature = "Article generation on the server";
     private const string GenerationAlternative =
@@ -39,6 +40,9 @@ public sealed class ContentStudioService(
                 Topic = x.Topic,
                 Title = x.Title,
                 Status = x.Status,
+                SeriesId = x.SeriesId,
+                SeriesTitle = x.Series == null ? string.Empty : x.Series.Title,
+                SeriesOrder = x.SeriesOrder,
                 RevisionNumber = x.RevisionNumber,
                 CreatedAt = x.CreatedAt,
                 UpdatedAt = x.UpdatedAt
@@ -53,6 +57,52 @@ public sealed class ContentStudioService(
             .Take(20)
             .ToList();
     }
+
+    public async Task<IReadOnlyList<ContentStudioSeriesView>> ListSeriesAsync(CancellationToken cancellationToken = default)
+    {
+        var series = await db.SeoArticleSeries
+            .AsNoTracking()
+            .Include(x => x.Drafts)
+            .OrderBy(x => x.Title)
+            .ToListAsync(cancellationToken);
+        return series.Select(MapSeries).ToList();
+    }
+
+    public async Task<ContentStudioSeriesView> CreateSeriesAsync(CreateArticleSeriesRequest request, CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(request.Title);
+        ArgumentException.ThrowIfNullOrWhiteSpace(request.Premise);
+        var series = new SeoArticleSeries
+        {
+            Title = request.Title.Trim(),
+            Premise = request.Premise.Trim(),
+            CreatedBy = request.PerformedBy
+        };
+        db.SeoArticleSeries.Add(series);
+        await db.SaveChangesAsync(cancellationToken);
+        return MapSeries(series);
+    }
+
+    private static ContentStudioSeriesView MapSeries(SeoArticleSeries series) => new()
+    {
+        SeriesId = series.Id,
+        Title = series.Title,
+        Premise = series.Premise,
+        ArticleCount = series.Drafts.Count,
+        Articles = series.Drafts.OrderBy(x => x.SeriesOrder).Select(x => new ContentStudioDraftSummary
+        {
+            DraftId = x.Id,
+            Topic = x.Topic,
+            Title = x.Title,
+            Status = x.Status,
+            RevisionNumber = x.RevisionNumber,
+            CreatedAt = x.CreatedAt,
+            UpdatedAt = x.UpdatedAt,
+            SeriesId = series.Id,
+            SeriesTitle = series.Title,
+            SeriesOrder = x.SeriesOrder
+        }).ToList()
+    };
 
     public Task<int> CountPendingReviewAsync(CancellationToken cancellationToken = default) =>
         db.SeoArticleDrafts.CountAsync(x => x.Status == SeoArticleDraftStatuses.PendingReview, cancellationToken);
@@ -188,7 +238,7 @@ public sealed class ContentStudioService(
 
         var scoredOffers = await offerScoringService.ScoreOffersAsync(request, maxOffers: AffiliateSlotTokens.Length, cancellationToken);
         var existingArticles = await GetExistingArticleLinksAsync(cancellationToken);
-        var prompt = BuildPrompt(request, scoredOffers, existingArticles);
+        var prompt = BuildPrompt(request, scoredOffers, existingArticles, await BuildSeriesPromptContextAsync(request.SeriesId, cancellationToken));
         var model = await GetEffectiveModelAsync(cancellationToken);
         var timeout = await GetEffectiveTimeoutAsync(cancellationToken);
 
@@ -244,7 +294,7 @@ public sealed class ContentStudioService(
     {
         var scoredOffers = await offerScoringService.ScoreOffersAsync(request, maxOffers: AffiliateSlotTokens.Length, cancellationToken);
         var existingArticles = await GetExistingArticleLinksAsync(cancellationToken);
-        var prompt = BuildPrompt(request, scoredOffers, existingArticles);
+        var prompt = BuildPrompt(request, scoredOffers, existingArticles, await BuildSeriesPromptContextAsync(request.SeriesId, cancellationToken));
         var model = string.IsNullOrWhiteSpace(modelOverride)
             ? await GetEffectiveModelAsync(cancellationToken)
             : modelOverride.Trim();
@@ -331,6 +381,35 @@ public sealed class ContentStudioService(
             sourceNotes = $"{codeNote}\n\n{sourceNotes}";
         }
 
+        if (factChecker is not null)
+        {
+            try
+            {
+                var check = await factChecker.CheckAsync(markdownWithAffiliateSlots, "content-studio", cancellationToken);
+                var review = check.NeedsReview;
+                var checkNote = $"Evidence check: {check.Findings.Count} factual claim(s) checked against retrieved sources; "
+                    + $"{check.SupportedCount} supported and {review.Count} need review.";
+                if (check.BudgetExhausted)
+                    checkNote += $" Efficiency budget reached: the {check.Budget} highest-risk claims were checked from {check.CandidateCount} candidates; the rest remain reviewer-owned.";
+                if (review.Count > 0)
+                {
+                    checkNote += "\n" + string.Join("\n", review.Select(finding =>
+                    {
+                        var sources = finding.SourceUrls.Count == 0
+                            ? "No supporting source was retrieved."
+                            : "Sources: " + string.Join(", ", finding.SourceUrls);
+                        return $"- [{finding.Verdict}, {finding.Confidence}%] {finding.Claim} — {finding.Reason} {sources}";
+                    }));
+                }
+                sourceNotes = $"{checkNote}\n\n{sourceNotes}";
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+            {
+                logger.LogWarning(ex, "Content Studio evidence check failed for topic '{Topic}'.", request.Topic);
+                sourceNotes = "Evidence check could not finish. Treat every factual claim as unverified until a reviewer checks it.\n\n" + sourceNotes;
+            }
+        }
+
         var draft = new SeoArticleDraft
         {
             Topic = request.Topic.Trim(),
@@ -350,6 +429,17 @@ public sealed class ContentStudioService(
         };
 
         await using var freshContext = await dbContextFactory.CreateDbContextAsync(cancellationToken);
+
+        if (request.SeriesId is { } seriesId)
+        {
+            var seriesExists = await freshContext.SeoArticleSeries.AnyAsync(x => x.Id == seriesId, cancellationToken);
+            if (!seriesExists) throw new InvalidOperationException("The selected article series no longer exists.");
+            draft.SeriesId = seriesId;
+            draft.SeriesOrder = (await freshContext.SeoArticleDrafts
+                .Where(x => x.SeriesId == seriesId)
+                .Select(x => x.SeriesOrder ?? 0)
+                .ToListAsync(cancellationToken)).DefaultIfEmpty().Max() + 1;
+        }
 
         freshContext.SeoArticleDrafts.Add(draft);
         foreach (var placement in BuildAffiliatePlacements(draft.Id, scoredOffers))
@@ -437,6 +527,7 @@ public sealed class ContentStudioService(
 
         var baseRequest = new ArticleGenerationRequest
         {
+            SeriesId = draft.SeriesId,
             Topic = draft.Topic,
             TargetAudience = draft.TargetAudience,
             PrimaryKeyword = draft.PrimaryKeyword,
@@ -445,7 +536,8 @@ public sealed class ContentStudioService(
 
         var scoredOffers = await offerScoringService.ScoreOffersAsync(baseRequest, maxOffers: AffiliateSlotTokens.Length, cancellationToken);
         var existingArticles = await GetExistingArticleLinksAsync(cancellationToken);
-        var prompt = BuildPrompt(baseRequest, scoredOffers, existingArticles) + $"\n\nRequested revisions:\n- {revisionNotes}";
+        var prompt = BuildPrompt(baseRequest, scoredOffers, existingArticles,
+            await BuildSeriesPromptContextAsync(draft.SeriesId, cancellationToken)) + $"\n\nRequested revisions:\n- {revisionNotes}";
 
         var configuredModel = string.IsNullOrWhiteSpace(modelOverride)
             ? await GetEffectiveModelAsync(cancellationToken)
@@ -1086,7 +1178,8 @@ public sealed class ContentStudioService(
     public static string BuildPrompt(
         ArticleGenerationRequest request,
         IReadOnlyCollection<ScoredAffiliateOfferView>? scoredOffers = null,
-        IReadOnlyCollection<ExistingArticleLink>? existingArticles = null)
+        IReadOnlyCollection<ExistingArticleLink>? existingArticles = null,
+        string? seriesContext = null)
     {
         var affiliatePromptBlock = BuildAffiliateOfferPromptContext(scoredOffers ?? Array.Empty<ScoredAffiliateOfferView>());
         var internalLinkPromptBlock = BuildInternalLinkPromptContext(existingArticles ?? Array.Empty<ExistingArticleLink>());
@@ -1103,6 +1196,33 @@ public sealed class ContentStudioService(
 
         {{affiliatePromptBlock}}
         {{internalLinkPromptBlock}}
+        {{seriesContext}}
+        """;
+    }
+
+    private async Task<string> BuildSeriesPromptContextAsync(Guid? seriesId, CancellationToken cancellationToken)
+    {
+        if (seriesId is null) return string.Empty;
+        var series = await db.SeoArticleSeries.AsNoTracking().FirstOrDefaultAsync(x => x.Id == seriesId, cancellationToken);
+        if (series is null) throw new InvalidOperationException("The selected article series no longer exists.");
+        var prior = await db.SeoArticleDrafts.AsNoTracking()
+            .Where(x => x.SeriesId == seriesId)
+            .OrderBy(x => x.SeriesOrder)
+            .Select(x => new { x.SeriesOrder, x.Title, x.ArticleMarkdown })
+            .ToListAsync(cancellationToken);
+        var installments = prior.Count == 0
+            ? "This is the first installment. Establish the foundation and leave a natural path for a follow-up."
+            : "Earlier installments:\n" + string.Join("\n\n", prior.Select(x =>
+                $"Part {x.SeriesOrder}: {x.Title}\n{x.ArticleMarkdown[..Math.Min(x.ArticleMarkdown.Length, 1800)]}"));
+        return $"""
+
+        This article belongs to the ordered series "{series.Title}".
+        Series promise: {series.Premise}
+        {installments}
+
+        Build on the earlier installments instead of repeating them. Briefly orient a new reader,
+        then advance the series with new depth. Refer back to relevant earlier parts by title and
+        end with a clear bridge to what the next installment could cover.
         """;
     }
 
@@ -1353,6 +1473,9 @@ public sealed class ContentStudioService(
         return new ArticleGenerationResult
         {
             DraftId = draft.Id,
+            SeriesId = draft.SeriesId,
+            SeriesTitle = draft.Series?.Title ?? string.Empty,
+            SeriesOrder = draft.SeriesOrder,
             Topic = draft.Topic,
             TargetAudience = draft.TargetAudience,
             PrimaryKeyword = draft.PrimaryKeyword,
@@ -1408,6 +1531,7 @@ public sealed class ContentStudioService(
         var draft = await db.SeoArticleDrafts
             .Include(x => x.AffiliatePlacements)
             .Include(x => x.WorkflowEvents)
+            .Include(x => x.Series)
             .FirstOrDefaultAsync(x => x.Id == draftId, cancellationToken);
 
         if (draft is null) return false;

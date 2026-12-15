@@ -1479,6 +1479,18 @@ app.MapDelete("/admin/api/mobile/devices/{pushToken}", async (
 // X-GWS-Native header is an extra guard on top of the session cookie's SameSite=Lax: a page on
 // another site can't add a custom header to a cross-site request without a CORS preflight this
 // app never answers.
+app.MapGet("/admin/api/native/session", (HttpContext httpContext) =>
+{
+    if (!httpContext.Request.Headers.TryGetValue("X-GWS-Native", out var marker) || marker != "1")
+        return Results.BadRequest(new { error = "Missing X-GWS-Native header." });
+    return Results.Json(new
+    {
+        nativeContentStudio = httpContext.User.HasClaim("amr", "device-secret")
+    });
+})
+    .RequireAuthorization()
+    .RequireRateLimiting("admin-read");
+
 app.MapPost("/admin/api/native/quick-notes", async (
     NativeQuickNoteRequest request,
     HttpContext httpContext,

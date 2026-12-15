@@ -8,6 +8,8 @@ using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using System.Reflection;
+using GwsBusinessSuite.Infrastructure.Services;
 
 namespace GwsBusinessSuite.Tests;
 
@@ -65,6 +67,52 @@ public sealed class ContentStudioServiceTests
         Assert.Contains("Getting Started with EF Core — /blog/getting-started-with-ef-core", prompt);
         Assert.Contains("ASP.NET Core Middleware Explained — /blog/aspnet-core-middleware-explained", prompt);
         Assert.Contains("never invent a slug", prompt);
+    }
+
+    [Fact]
+    public void BuildPrompt_ShouldTellSeriesInstallmentToAdvanceEarlierArticles()
+    {
+        var prompt = ContentStudioService.BuildPrompt(
+            new ArticleGenerationRequest { Topic = "Add observability" },
+            seriesContext: "Series promise: build a production app\nPart 1: Start the architecture");
+
+        Assert.Contains("Series promise: build a production app", prompt);
+        Assert.Contains("Part 1: Start the architecture", prompt);
+    }
+
+    [Fact]
+    public async Task Series_ShouldAssignSequentialOrderAndGroundTheNextPrompt()
+    {
+        var (db, factory) = await CreateDbAsync();
+        var ollama = new FakeOllamaService { GenerateTextResult = "# Article\n\nGenerated body" };
+        var service = CreateService(db, factory, ollama);
+        var series = await service.CreateSeriesAsync(new CreateArticleSeriesRequest(
+            "Production Blazor", "Build a production-ready Blazor application step by step.", "author"));
+
+        var first = await service.GenerateArticleAsync(new ArticleGenerationRequest { Topic = "Architecture", SeriesId = series.SeriesId });
+        var second = await service.GenerateArticleAsync(new ArticleGenerationRequest { Topic = "Observability", SeriesId = series.SeriesId });
+
+        Assert.Equal(1, first.SeriesOrder);
+        Assert.Equal(2, second.SeriesOrder);
+        Assert.Contains("Earlier installments", ollama.LastUserPrompt);
+        Assert.Contains("Part 1: Architecture", ollama.LastUserPrompt);
+        var listed = Assert.Single(await service.ListSeriesAsync());
+        Assert.Equal(2, listed.ArticleCount);
+        Assert.Equal(new int?[] { 1, 2 }, listed.Articles.Select(x => x.SeriesOrder));
+    }
+
+    [Fact]
+    public void EfficientFactCheck_ShouldSelectOnlyRiskBearingClaimsBeforeApplyingHardBudget()
+    {
+        var method = typeof(ContentStudioArticleFactCheckService).GetMethod(
+            "SelectRiskyClaims", BindingFlags.NonPublic | BindingFlags.Static);
+        var claims = Assert.IsAssignableFrom<IReadOnlyList<string>>(method!.Invoke(null,
+            ["A calm introduction. .NET 10 requires a supported runtime. This is always 50% faster. Use dependency injection for services."]));
+
+        Assert.Equal(3, ContentStudioArticleFactCheckService.ClaimBudget);
+        Assert.Contains(claims, claim => claim.Contains(".NET 10", StringComparison.Ordinal));
+        Assert.Contains(claims, claim => claim.Contains("50%", StringComparison.Ordinal));
+        Assert.DoesNotContain(claims, claim => claim.Contains("calm introduction", StringComparison.Ordinal));
     }
 
     [Fact]
