@@ -179,3 +179,45 @@ public static class SentinelTabs
     private static JsonArray WriteTabs(IReadOnlyList<SentinelTab> tabs) =>
         new(tabs.Select(tab => (JsonNode?)new JsonObject { ["id"] = tab.Id.ToString(), ["db"] = tab.IsDatabase }).ToArray());
 }
+
+// F-573 metadata visibility and F-571 optional automatic widgets (15-12-26): per-person toggles
+// controlling whether page metadata chrome and automatic context widgets (Backlinks, Connections,
+// Dependencies) are shown on Sentinel pages.
+public sealed record SentinelPageWidgetSettings(
+    bool ShowMetadata = true,
+    bool ShowAutomaticWidgets = true,
+    bool ShowBacklinks = true,
+    bool ShowConnections = true,
+    bool ShowDependencies = true)
+{
+    public static SentinelPageWidgetSettings Default { get; } = new();
+
+    public static SentinelPageWidgetSettings Parse(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json)) return Default;
+        try
+        {
+            if (JsonNode.Parse(json) is not JsonObject root) return Default;
+            bool Read(string key, bool fallback) =>
+                root[key]?.GetValueKind() is JsonValueKind.True or JsonValueKind.False
+                    ? root[key]!.GetValue<bool>()
+                    : fallback;
+            return new SentinelPageWidgetSettings(
+                Read("showMetadata", true),
+                Read("showAutomaticWidgets", true),
+                Read("showBacklinks", true),
+                Read("showConnections", true),
+                Read("showDependencies", true));
+        }
+        catch (JsonException) { return Default; }
+    }
+
+    public static string Serialize(SentinelPageWidgetSettings settings) => new JsonObject
+    {
+        ["showMetadata"] = settings.ShowMetadata,
+        ["showAutomaticWidgets"] = settings.ShowAutomaticWidgets,
+        ["showBacklinks"] = settings.ShowBacklinks,
+        ["showConnections"] = settings.ShowConnections,
+        ["showDependencies"] = settings.ShowDependencies
+    }.ToJsonString();
+}

@@ -42,7 +42,13 @@ public sealed record WikiDatabasePropertyConfiguration(
     string? NumberFormat = null,
     // F-297 column permissions (03-12-26): when set, only these people (and the database's owner)
     // see or change this property's values. Empty means everyone who can open the database.
-    IReadOnlyList<string>? VisibleTo = null)
+    IReadOnlyList<string>? VisibleTo = null,
+    // F-053 property defaults (15-12-26): initial value applied automatically when a new row is
+    // created without an explicit value (supports "today", "+Nd"/"-Nd" for Date and "@me" for Person).
+    string? DefaultValue = null,
+    // F-517 formula-based assignee (15-12-26): Person properties only - a formula expression whose
+    // evaluated username(s) assign the row automatically when not manually overridden.
+    string? AssigneeFormula = null)
 {
     public static WikiDatabasePropertyConfiguration Empty { get; } = new([], null, null, null, null, null, null);
 }
@@ -179,7 +185,13 @@ public sealed record WikiDatabaseViewConfig(
     IReadOnlyList<WikiDashboardWidget>? DashboardWidgets = null,
     // F-403 (03-12-26): a locked view's set-up (filters, sorts, grouping, style) changes only by
     // the database's owner; everyone can still narrow it for themselves.
-    bool IsLocked = false)
+    bool IsLocked = false,
+    // F-057 manual collections (15-12-26): when set, the view shows only these curated row ids in
+    // this exact order rather than a purely query-driven list.
+    IReadOnlyList<Guid>? ManualRowIds = null,
+    // F-573 / F-571 (15-12-26): hide metadata chrome or optional automatic dashboard/context widgets.
+    bool HideMetadata = false,
+    bool HideAutomaticWidgets = false)
 {
     public static WikiDatabaseViewConfig Empty { get; } = new([], [], null, null, [], [], new Dictionary<string, string>(), null, null, null, null);
 }
@@ -345,7 +357,10 @@ public static class WikiDatabaseViewConfigJson
                     parsed.ChartPaletteName,
                     parsed.ChartSort,
                     parsed.DashboardWidgets,
-                    parsed.IsLocked);
+                    parsed.IsLocked,
+                    parsed.ManualRowIds,
+                    parsed.HideMetadata,
+                    parsed.HideAutomaticWidgets);
         }
         catch (JsonException) { return WikiDatabaseViewConfig.Empty; }
     }
@@ -380,6 +395,8 @@ public sealed class WikiDatabasePropertyEditor
     public string? ValidationPattern { get; set; }
     public string? NumberFormat { get; set; }
     public IReadOnlyList<string>? VisibleTo { get; set; }
+    public string? DefaultValue { get; set; }
+    public string? AssigneeFormula { get; set; }
 }
 
 public sealed class WikiDatabaseRowEditor
@@ -585,7 +602,8 @@ public static class WikiDatabasePropertyConfig
                     parsed.RollupPropertyId, parsed.RollupAggregation,
                     parsed.AutomationWorkflowId, parsed.ButtonLabel, parsed.UniqueIdPrefix,
                     parsed.AiPromptTemplate, parsed.AiModel,
-                    parsed.IsRequired, parsed.MinValue, parsed.MaxValue, parsed.ValidationPattern, parsed.NumberFormat, parsed.VisibleTo);
+                    parsed.IsRequired, parsed.MinValue, parsed.MaxValue, parsed.ValidationPattern, parsed.NumberFormat, parsed.VisibleTo,
+                    parsed.DefaultValue, parsed.AssigneeFormula);
         }
         catch (JsonException) { return WikiDatabasePropertyConfiguration.Empty; }
     }
@@ -615,7 +633,9 @@ public static class WikiDatabasePropertyConfig
             configuration.MaxValue,
             configuration.ValidationPattern,
             configuration.NumberFormat,
-            configuration.VisibleTo is { Count: > 0 } visibleTo ? visibleTo : null), WikiPropertyValues.Options);
+            configuration.VisibleTo is { Count: > 0 } visibleTo ? visibleTo : null,
+            string.IsNullOrWhiteSpace(configuration.DefaultValue) ? null : configuration.DefaultValue.Trim(),
+            string.IsNullOrWhiteSpace(configuration.AssigneeFormula) ? null : configuration.AssigneeFormula.Trim()), WikiPropertyValues.Options);
 
     private sealed record PropertyConfigDto(
         IReadOnlyList<WikiDatabasePropertyOption>? Options,
@@ -635,7 +655,162 @@ public static class WikiDatabasePropertyConfig
         decimal? MaxValue = null,
         string? ValidationPattern = null,
         string? NumberFormat = null,
-        IReadOnlyList<string>? VisibleTo = null);
+        IReadOnlyList<string>? VisibleTo = null,
+        string? DefaultValue = null,
+        string? AssigneeFormula = null);
+}
+
+// F-053 property defaults (15-12-26): fills blank writable properties on new rows from each
+// property's DefaultValue configuration before validation runs.
+public static class WikiDatabasePropertyDefaults
+{
+    public static readonly HashSet<string> EligibleTypes =
+    [
+        WikiDatabasePropertyTypes.Text, WikiDatabasePropertyTypes.Number, WikiDatabasePropertyTypes.Checkbox,
+        WikiDatabasePropertyTypes.Select, WikiDatabasePropertyTypes.Status, WikiDatabasePropertyTypes.MultiSelect,
+        WikiDatabasePropertyTypes.Date, WikiDatabasePropertyTypes.Url, WikiDatabasePropertyTypes.Email,
+        WikiDatabasePropertyTypes.Phone, WikiDatabasePropertyTypes.Person
+    ];
+
+    public static void ApplyDefaults(
+        IReadOnlyList<WikiDatabaseProperty> properties,
+        JsonObject values,
+        string performedBy,
+        DateTimeOffset now)
+    {
+        foreach (var property in properties)
+        {
+            if (!EligibleTypes.Contains(property.Type)) continue;
+            var config = WikiDatabasePropertyConfig.Parse(property);
+            if (string.IsNullOrWhiteSpace(config.DefaultValue)) continue;
+            if (!IsBlank(values, property.Id)) continue;
+
+            var raw = config.DefaultValue.Trim();
+            switch (property.Type)
+            {
+                case WikiDatabasePropertyTypes.Text:
+                case WikiDatabasePropertyTypes.Url:
+                case WikiDatabasePropertyTypes.Email:
+                case WikiDatabasePropertyTypes.Phone:
+                    WikiPropertyValues.SetText(values, property.Id, raw);
+                    break;
+                case WikiDatabasePropertyTypes.Number:
+                    if (decimal.TryParse(raw, System.Globalization.NumberStyles.Number, System.Globalization.CultureInfo.InvariantCulture, out var num))
+                        WikiPropertyValues.SetNumber(values, property.Id, num);
+                    break;
+                case WikiDatabasePropertyTypes.Checkbox:
+                    if (bool.TryParse(raw, out var flag))
+                        WikiPropertyValues.SetCheckbox(values, property.Id, flag);
+                    break;
+                case WikiDatabasePropertyTypes.Select:
+                case WikiDatabasePropertyTypes.Status:
+                {
+                    var match = config.Options.FirstOrDefault(o =>
+                        string.Equals(o.Id, raw, StringComparison.OrdinalIgnoreCase)
+                        || string.Equals(o.Label, raw, StringComparison.OrdinalIgnoreCase));
+                    WikiPropertyValues.SetText(values, property.Id, match?.Id ?? raw);
+                    break;
+                }
+                case WikiDatabasePropertyTypes.MultiSelect:
+                {
+                    var picks = raw.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                        .Select(token => config.Options.FirstOrDefault(o =>
+                            string.Equals(o.Id, token, StringComparison.OrdinalIgnoreCase)
+                            || string.Equals(o.Label, token, StringComparison.OrdinalIgnoreCase))?.Id ?? token)
+                        .Distinct(StringComparer.OrdinalIgnoreCase)
+                        .ToList();
+                    if (picks.Count > 0) WikiPropertyValues.SetMultiSelect(values, property.Id, picks);
+                    break;
+                }
+                case WikiDatabasePropertyTypes.Person:
+                {
+                    var people = raw.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                        .Select(token => token.Equals("@me", StringComparison.OrdinalIgnoreCase) ? performedBy : token)
+                        .Where(name => !string.IsNullOrWhiteSpace(name))
+                        .Distinct(StringComparer.OrdinalIgnoreCase)
+                        .ToList();
+                    if (people.Count > 0) WikiPropertyValues.SetMultiSelect(values, property.Id, people);
+                    break;
+                }
+                case WikiDatabasePropertyTypes.Date:
+                {
+                    var resolved = ResolveDateDefault(raw, now);
+                    if (resolved is not null) WikiPropertyValues.SetText(values, property.Id, resolved);
+                    break;
+                }
+            }
+        }
+    }
+
+    private static string? ResolveDateDefault(string raw, DateTimeOffset now)
+    {
+        if (raw.Equals("today", StringComparison.OrdinalIgnoreCase) || raw.Equals("now", StringComparison.OrdinalIgnoreCase))
+            return now.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+
+        if ((raw.StartsWith('+') || raw.StartsWith('-')) && raw.EndsWith("d", StringComparison.OrdinalIgnoreCase)
+            && int.TryParse(raw[..^1], System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var deltaDays))
+        {
+            return now.AddDays(deltaDays).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+        }
+
+        if (DateOnly.TryParse(raw, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var date))
+            return date.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+
+        return null;
+    }
+
+    private static bool IsBlank(JsonObject values, Guid propertyId)
+    {
+        if (!values.TryGetPropertyValue(propertyId.ToString(), out var node) || node is null) return true;
+        if (node is JsonArray array) return array.Count == 0;
+        if (node is JsonValue value && value.TryGetValue<string>(out var text)) return string.IsNullOrWhiteSpace(text);
+        return false;
+    }
+}
+
+// F-057 manual collections (15-12-26): explicit curated row lists in user-chosen order.
+public static class WikiDatabaseManualCollections
+{
+    public static IReadOnlyList<WikiDatabaseRow> Apply(
+        IReadOnlyList<WikiDatabaseRow> rows,
+        WikiDatabaseViewConfig config)
+    {
+        if (config.ManualRowIds is not { Count: > 0 } manualIds)
+            return rows;
+
+        var byId = rows.ToDictionary(row => row.Id);
+        var curated = new List<WikiDatabaseRow>(manualIds.Count);
+        var seen = new HashSet<Guid>();
+        foreach (var id in manualIds)
+        {
+            if (seen.Add(id) && byId.TryGetValue(id, out var row))
+                curated.Add(row);
+        }
+        return curated;
+    }
+
+    public static WikiDatabaseViewConfig AddRow(WikiDatabaseViewConfig config, Guid rowId)
+    {
+        var list = (config.ManualRowIds ?? []).ToList();
+        if (!list.Contains(rowId)) list.Add(rowId);
+        return config with { ManualRowIds = list };
+    }
+
+    public static WikiDatabaseViewConfig RemoveRow(WikiDatabaseViewConfig config, Guid rowId)
+    {
+        var list = (config.ManualRowIds ?? []).Where(id => id != rowId).ToList();
+        return config with { ManualRowIds = list.Count == 0 ? null : list };
+    }
+
+    public static WikiDatabaseViewConfig MoveRow(WikiDatabaseViewConfig config, Guid rowId, int offset)
+    {
+        var list = (config.ManualRowIds ?? []).ToList();
+        var index = list.IndexOf(rowId);
+        var target = index + offset;
+        if (index < 0 || target < 0 || target >= list.Count) return config;
+        (list[index], list[target]) = (list[target], list[index]);
+        return config with { ManualRowIds = list };
+    }
 }
 
 // F-297 column permissions (03-12-26): what a person may see of a database. Restricted properties

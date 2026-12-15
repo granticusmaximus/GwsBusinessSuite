@@ -6,6 +6,109 @@ namespace GwsBusinessSuite.Application.Wiki;
 
 public static class WikiDatabaseComputation
 {
+    public sealed record FormulaFunctionHint(string Name, string Signature, string Example, string Description);
+
+    // F-516 formula builder catalog (15-12-26): quick-insert functions with syntax & examples.
+    public static IReadOnlyList<FormulaFunctionHint> FunctionCatalog { get; } =
+    [
+        new("if", "if(condition, whenTrue, whenFalse)", "if([Status] == \"Done\", \"Closed\", \"Open\")", "Choose between two values"),
+        new("concat", "concat(a, b, ...)", "concat([Title], \" - \", [Status])", "Join text values"),
+        new("sum", "sum(a, b, ...)", "sum([Hours], [Bonus])", "Add numbers or a list"),
+        new("round", "round(value, digits)", "round([Score], 1)", "Round a number"),
+        new("dateAdd", "dateAdd(date, amount, unit)", "dateAdd([Due], 7, \"days\")", "Shift a date forward or back"),
+        new("dateBetween", "dateBetween(end, start, unit)", "dateBetween([Due], now(), \"days\")", "Time between two dates"),
+        new("formatDate", "formatDate(date, format)", "formatDate([Due], \"DD-MM-YY\")", "Format a date as text"),
+        new("contains", "contains(text, needle)", "contains([Tags], \"urgent\")", "Check if text or list includes a value"),
+        new("empty", "empty(value)", "if(empty([Owner]), \"Unassigned\", [Owner])", "True when a value is blank"),
+        new("length", "length(value)", "length([Title])", "Character or list count"),
+        new("prop", "prop(relation, \"Name\")", "prop([Project], \"Status\")", "Read a field from a related row"),
+        new("join", "join(list, separator)", "join([Tags], \", \")", "Join list items into text")
+    ];
+
+    // F-512 / F-514 / F-515 / F-516: evaluate any Sentinel formula against an arbitrary context
+    // resolver (page metadata, button inputs, automation payloads, or live builder preview).
+    public static string EvaluateExpression(string expression, Func<string, object?>? resolver = null)
+    {
+        if (string.IsNullOrWhiteSpace(expression)) return string.Empty;
+        try
+        {
+            var computed = new FormulaParser(expression, name =>
+            {
+                var raw = resolver?.Invoke(name);
+                return raw switch
+                {
+                    null => WikiComputedValue.Empty,
+                    WikiComputedValue cv => cv,
+                    decimal d => WikiComputedValue.Number(d),
+                    int i => WikiComputedValue.Number(i),
+                    long l => WikiComputedValue.Number(l),
+                    double dbl => WikiComputedValue.Number((decimal)dbl),
+                    bool b => WikiComputedValue.Boolean(b),
+                    DateTimeOffset dto => WikiComputedValue.Date(dto),
+                    IEnumerable<string> list => WikiComputedValue.Array(list.Select(WikiComputedValue.Text).ToList()),
+                    _ => WikiComputedValue.Text(raw.ToString() ?? string.Empty)
+                };
+            }).Parse();
+            return computed.ToDisplayText();
+        }
+        catch (FormulaEvaluationException ex)
+        {
+            return ex.Message;
+        }
+    }
+
+    // F-515 / F-517: evaluate a formula directly against a database row's properties (plus
+    // [CurrentUser] -> performedBy) for automation rules and formula-based assignees.
+    public static string EvaluateForRow(
+        string expression,
+        IReadOnlyList<WikiDatabaseProperty> properties,
+        JsonObject values,
+        string? performedBy = null)
+    {
+        if (string.IsNullOrWhiteSpace(expression)) return string.Empty;
+        return EvaluateExpression(expression, name =>
+        {
+            if (name.Equals("CurrentUser", StringComparison.OrdinalIgnoreCase))
+                return performedBy ?? string.Empty;
+
+            var prop = properties.FirstOrDefault(p => string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase));
+            if (prop is null) return null;
+
+            return prop.Type switch
+            {
+                WikiDatabasePropertyTypes.Number => WikiPropertyValues.GetNumber(values, prop.Id),
+                WikiDatabasePropertyTypes.Checkbox => WikiPropertyValues.GetCheckbox(values, prop.Id),
+                WikiDatabasePropertyTypes.MultiSelect or WikiDatabasePropertyTypes.Person => WikiPropertyValues.GetMultiSelect(values, prop.Id),
+                WikiDatabasePropertyTypes.Select or WikiDatabasePropertyTypes.Status => ResolveOptionLabel(prop, WikiPropertyValues.GetText(values, prop.Id)),
+                _ => WikiPropertyValues.GetText(values, prop.Id)
+            };
+        });
+    }
+
+    // F-539 formula references (15-12-26): every [Property] or prop("Property") referenced by a formula.
+    public static IReadOnlyList<string> ExtractPropertyReferences(string? expression)
+    {
+        if (string.IsNullOrWhiteSpace(expression)) return [];
+        var refs = new List<string>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (System.Text.RegularExpressions.Match match in System.Text.RegularExpressions.Regex.Matches(
+            expression, @"\[([^\[\]]+)\]|prop\(\s*""([^""]+)""\s*\)"))
+        {
+            var name = (match.Groups[1].Success ? match.Groups[1].Value : match.Groups[2].Value).Trim();
+            if (name.Length > 0 && seen.Add(name)) refs.Add(name);
+        }
+        return refs;
+    }
+
+    private static string? ResolveOptionLabel(WikiDatabaseProperty property, string? stored)
+    {
+        if (string.IsNullOrWhiteSpace(stored)) return stored;
+        var option = WikiDatabasePropertyConfig.GetOptions(property)
+            .FirstOrDefault(o => string.Equals(o.Id, stored, StringComparison.OrdinalIgnoreCase));
+        return option?.Label ?? stored;
+    }
+
     public static void ValidateFormula(string expression, IReadOnlyCollection<string>? availablePropertyNames = null)
     {
         if (string.IsNullOrWhiteSpace(expression))

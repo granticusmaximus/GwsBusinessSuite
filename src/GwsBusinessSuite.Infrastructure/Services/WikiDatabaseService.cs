@@ -923,7 +923,13 @@ public sealed class WikiDatabaseService(
             WikiDatabasePropertyValidation.PatternEligibleTypes.Contains(editor.Type) && !string.IsNullOrWhiteSpace(editor.ValidationPattern) ? editor.ValidationPattern.Trim() : null,
             editor.Type == WikiDatabasePropertyTypes.Number && WikiNumberFormats.IsKnown(editor.NumberFormat) && editor.NumberFormat != WikiNumberFormats.Plain ? editor.NumberFormat : null,
             editor.Type == WikiDatabasePropertyTypes.Title ? null
-                : (editor.VisibleTo ?? []).Select(name => name.Trim()).Where(name => name.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).Take(50).ToList());
+                : (editor.VisibleTo ?? []).Select(name => name.Trim()).Where(name => name.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).Take(50).ToList(),
+            WikiDatabasePropertyDefaults.EligibleTypes.Contains(editor.Type) && !string.IsNullOrWhiteSpace(editor.DefaultValue)
+                ? editor.DefaultValue.Trim()
+                : null,
+            editor.Type == WikiDatabasePropertyTypes.Person && !string.IsNullOrWhiteSpace(editor.AssigneeFormula)
+                ? editor.AssigneeFormula.Trim()
+                : null);
         // F-297: a restricted property is changed only by someone who can see it, and who sees it is
         // changed only by the database's owner or someone already allowed.
         var previousVisibleTo = isNew ? [] : previousConfiguration.VisibleTo ?? [];
@@ -1400,6 +1406,13 @@ public sealed class WikiDatabaseService(
             var properties = await dbContext.WikiDatabaseProperties
                 .Where(property => property.WikiDatabaseId == wikiDatabaseId)
                 .ToListAsync(cancellationToken);
+            if (isNew)
+            {
+                // F-053 property defaults: fill blank eligible properties before validation.
+                WikiDatabasePropertyDefaults.ApplyDefaults(properties, values, performedBy, now);
+            }
+            // F-517 formula-based assignee: evaluate AssigneeFormula for blank Person properties.
+            ApplyFormulaAssignees(properties, values, performedBy);
             var validationErrors = WikiDatabasePropertyValidation.Validate(properties, values);
             if (validationErrors.Count > 0)
             {
@@ -2408,6 +2421,17 @@ public sealed class WikiDatabaseService(
             return;
         }
 
+        if (propertyType == WikiDatabasePropertyTypes.Person && !string.IsNullOrWhiteSpace(configuration.AssigneeFormula))
+        {
+            var availablePropertyNames = await dbContext.WikiDatabaseProperties.AsNoTracking()
+                .Where(property => property.WikiDatabaseId == wikiDatabaseId && property.Id != propertyId)
+                .Select(property => property.Name)
+                .ToListAsync(cancellationToken);
+            availablePropertyNames.Add("CurrentUser");
+            WikiDatabaseComputation.ValidateFormula(configuration.AssigneeFormula, availablePropertyNames);
+            return;
+        }
+
         if (propertyType == WikiDatabasePropertyTypes.Relation)
         {
             if (configuration.RelatedDatabaseId is not { } relatedDatabaseId
@@ -2460,6 +2484,34 @@ public sealed class WikiDatabaseService(
         if (relationProperty.Id == propertyId)
         {
             throw new ArgumentException("A rollup cannot use itself as its relation.");
+        }
+    }
+
+    // F-517 formula-based assignee: evaluates AssigneeFormula on blank Person properties.
+    private static void ApplyFormulaAssignees(
+        IReadOnlyList<WikiDatabaseProperty> properties,
+        System.Text.Json.Nodes.JsonObject values,
+        string performedBy)
+    {
+        foreach (var property in properties.Where(p => p.Type == WikiDatabasePropertyTypes.Person))
+        {
+            if (WikiPropertyValues.GetMultiSelect(values, property.Id).Count > 0) continue;
+            var formula = WikiDatabasePropertyConfig.Parse(property).AssigneeFormula;
+            if (string.IsNullOrWhiteSpace(formula)) continue;
+
+            var evaluated = WikiDatabaseComputation.EvaluateForRow(formula, properties, values, performedBy);
+            if (string.IsNullOrWhiteSpace(evaluated) || evaluated.StartsWith('#')) continue;
+
+            var assignees = evaluated
+                .Split([',', ';'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Select(token => token.Equals("@me", StringComparison.OrdinalIgnoreCase) ? performedBy : token)
+                .Where(name => !string.IsNullOrWhiteSpace(name))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+            if (assignees.Count > 0)
+            {
+                WikiPropertyValues.SetMultiSelect(values, property.Id, assignees);
+            }
         }
     }
 
