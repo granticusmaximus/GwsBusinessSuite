@@ -20,7 +20,9 @@ public sealed record WikiDatabaseFormSettings(
     IReadOnlyList<WikiDatabaseFormCondition>? Conditions = null,
     // F-311 (03-12-26): a cover picture (https) and an emoji above the form's title.
     string? CoverImageUrl = null,
-    string? Icon = null);
+    string? Icon = null,
+    // F-138 form alerts (15-12-26): notify the database owner immediately on each public submission.
+    bool NotifyOwnerOnSubmit = false);
 
 // Ask PropertyId only when WhenPropertyId's answer matches (see WikiDatabaseFormOperators).
 public sealed record WikiDatabaseFormCondition(string PropertyId, string WhenPropertyId, string Operator, string? Value = null);

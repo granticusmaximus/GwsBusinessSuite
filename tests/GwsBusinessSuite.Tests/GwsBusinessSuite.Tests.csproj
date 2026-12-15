@@ -32,6 +32,8 @@
     <Compile Include="..\..\src\GwsBusinessSuite.App\SentinelWindowNavigation.cs" Link="Native\SentinelWindowNavigation.cs" />
     <Compile Include="..\..\src\GwsBusinessSuite.App\MacWorkspaceNavigation.cs" Link="Native\MacWorkspaceNavigation.cs" />
     <Compile Include="..\..\src\GwsBusinessSuite.App\WorkspaceSingleInstance.cs" Link="Native\WorkspaceSingleInstance.cs" />
+    <Compile Include="..\..\src\GwsBusinessSuite.App\WindowsHelloUnlock.cs" Link="Native\WindowsHelloUnlock.cs" />
+    <Compile Include="..\..\src\GwsBusinessSuite.App\WindowsAutoUpdater.cs" Link="Native\WindowsAutoUpdater.cs" />
   </ItemGroup>
 
   <ItemGroup>

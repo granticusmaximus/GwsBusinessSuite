@@ -467,6 +467,7 @@ public static class DependencyInjection
         services.AddSingleton<AccountNotificationService>();
         services.AddSingleton<IAccountNotifications>(sp => sp.GetRequiredService<AccountNotificationService>());
         services.AddScoped<IUserManagementService, UserManagementService>();
+        services.AddScoped<ISentinelOwnershipTransferService, SentinelOwnershipTransferService>();
         services.AddScoped<ISecurityAuditService, SecurityAuditService>();
         services.AddScoped<IPrivacyOperationsService, PrivacyOperationsService>();
         services.AddHostedService<PrivacyRetentionPurgeBackgroundService>();

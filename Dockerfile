@@ -28,9 +28,14 @@ COPY src/GwsBusinessSuite.WorldNewsKit/ src/GwsBusinessSuite.WorldNewsKit/
 COPY src/GwsBusinessSuite.Web/ src/GwsBusinessSuite.Web/
 # The deploy passes the commit it builds (the image has no .git to read it from), so the logs'
 # Release property and the shell's status strip name it. Empty for a local build.
+# Cap MSBuild/Roslyn memory and parallelism (15-12-26): deploys pre-build on the live droplet
+# alongside gwssuite, libretranslate, and cloudflared, so unbounded parallel compilation caused
+# 502/530 outages during Pre-build. Only set in the build stage, never in the final runtime image.
 ARG SOURCE_COMMIT=
+ENV DOTNET_GCHeapHardLimit=0x40000000
 RUN dotnet publish src/GwsBusinessSuite.Web/GwsBusinessSuite.Web.csproj \
-    -c Release -o /app/publish --no-restore -p:SourceRevisionId="$SOURCE_COMMIT" \
+    -c Release -o /app/publish --no-restore --disable-build-servers -m:1 \
+    -p:UseSharedCompilation=false -p:SourceRevisionId="$SOURCE_COMMIT" \
     && grep -q '"_framework/blazor.web' /app/publish/GwsBusinessSuite.Web.staticwebassets.endpoints.json \
     || { echo "Publish has no _framework/blazor.web.js - every button would be dead. See RequiresAspNetWebAssets in GwsBusinessSuite.Web.csproj." >&2; exit 1; }
 

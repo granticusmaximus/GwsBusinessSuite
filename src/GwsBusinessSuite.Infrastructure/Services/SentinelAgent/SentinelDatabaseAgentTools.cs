@@ -10,7 +10,7 @@ namespace GwsBusinessSuite.Infrastructure.Services.SentinelAgent;
 public sealed class SentinelDatabaseAgentTools(IWikiDatabaseService databases, ISentinelAccessService access, IAppDbContext db, ISentinelAccessLog? accessLog = null) : ISentinelAgentToolset
 {
     private static readonly string[] Roles = [AppRoles.Admin, AppRoles.Author, AppRoles.Contributor];
-    public SentinelAgentArea Area { get; } = new("databases", "Sentinel databases, rows and properties", ["database", "table", "row", "property", "record"]);
+    public SentinelAgentArea Area { get; } = new("databases", "Sentinel databases, rows and properties", ["database", "table", "row", "property", "record", "workload", "capacity"]);
 
     public IEnumerable<ISentinelAgentTool> Tools =>
     [
@@ -38,7 +38,15 @@ public sealed class SentinelDatabaseAgentTools(IWikiDatabaseService databases, I
         new SentinelAgentTool("trash_sentinel_database", "Move a Sentinel database to trash. Nothing happens until Confirm.",
             SentinelAgentJson.Schema(("databaseId", "string", "The database id", true)), SentinelAgentRisk.Confirm, Roles,
             _ => "Proposing to trash a database", TrashAsync, UndoTrashAsync,
-            preview: async (args, context, ct) => $"Move the Sentinel database '{(await DatabaseAsync(args.Id("databaseId"), context, SentinelAccessLevels.Edit, ct)).Title}' to the trash")
+            preview: async (args, context, ct) => $"Move the Sentinel database '{(await DatabaseAsync(args.Id("databaseId"), context, SentinelAccessLevels.Edit, ct)).Title}' to the trash"),
+        new SentinelAgentTool("analyze_workload", "Analyze team capacity and overbooked days across a Sentinel database with Person and Date properties.",
+            SentinelAgentJson.Schema(
+                ("databaseId", "string", "The database id", true),
+                ("fromDate", "string", "Optional ISO start date yyyy-MM-dd (defaults to today)", false),
+                ("days", "string", "Optional number of days to inspect (1-62, defaults to 14)", false),
+                ("dailyCapacity", "string", "Optional daily points/items capacity threshold", false)),
+            SentinelAgentRisk.Read, Roles,
+            _ => "Analyzing database team workload", AnalyzeWorkloadAsync)
     ];
 
     private async Task<SentinelAgentToolResult> ListAsync(JsonObject args, SentinelAgentToolContext context, CancellationToken ct)
@@ -148,6 +156,58 @@ public sealed class SentinelDatabaseAgentTools(IWikiDatabaseService databases, I
     {
         var id = SentinelAgentJson.Deserialize<IdUndo>(json).Id; await RequireAsync(id, context, SentinelAccessLevels.Edit, ct);
         await databases.RestoreDatabaseAsync(id, context.User.Username, ct);
+    }
+
+    private async Task<SentinelAgentToolResult> AnalyzeWorkloadAsync(JsonObject args, SentinelAgentToolContext context, CancellationToken ct)
+    {
+        var database = await DatabaseAsync(args.Id("databaseId"), context, SentinelAccessLevels.View, ct);
+        var snapshot = await databases.RedactSnapshotAsync(await databases.GetInlineDatabaseAsync(database.Id, ct), context.User.Username, ct)
+            ?? throw new SentinelAgentToolException("That database is unavailable.");
+
+        var visibleIds = snapshot.Properties.Select(p => p.Id).ToHashSet();
+        var visibleProps = database.Properties.Where(p => visibleIds.Contains(p.Id)).OrderBy(p => p.SortOrder).ToList();
+        var personProperty = visibleProps.FirstOrDefault(p => p.Type == WikiDatabasePropertyTypes.Person)
+            ?? throw new SentinelAgentToolException("This database has no Person property to measure workload by.");
+        var dateProperties = visibleProps.Where(p => p.Type == WikiDatabasePropertyTypes.Date).ToList();
+        var startProperty = dateProperties.FirstOrDefault()
+            ?? throw new SentinelAgentToolException("This database has no Date property to measure workload by.");
+        var endProperty = dateProperties.Count > 1 ? dateProperties[1] : null;
+        var estimateProperty = visibleProps.FirstOrDefault(p => p.Type == WikiDatabasePropertyTypes.Number);
+
+        var fromDate = DateOnly.TryParse(args.OptionalText("fromDate"), out var parsedFrom)
+            ? parsedFrom
+            : DateOnly.FromDateTime(DateTime.UtcNow);
+        var days = int.TryParse(args.OptionalText("days"), out var parsedDays) ? Math.Clamp(parsedDays, 1, 62) : 14;
+        decimal? capacity = decimal.TryParse(args.OptionalText("dailyCapacity"), out var parsedCap) && parsedCap > 0 ? parsedCap : 3m;
+
+        var rows = await db.WikiDatabaseRows.AsNoTracking()
+            .Where(row => row.WikiDatabaseId == database.Id && row.TrashedAt == null)
+            .ToListAsync(ct);
+
+        var workload = WikiDatabaseViewLogic.BuildWorkload(rows, personProperty, startProperty, endProperty, estimateProperty, fromDate, days, capacity);
+        var summary = workload.People.Select(person =>
+        {
+            var overloaded = person.Days.Where(cell => cell.OverCapacity).ToList();
+            var peak = person.Days.OrderByDescending(cell => cell.Points).FirstOrDefault();
+            return new
+            {
+                username = person.Username,
+                totalPoints = Math.Round(person.Days.Sum(cell => cell.Points), 2),
+                activeDays = person.Days.Count(cell => cell.Count > 0),
+                overloadedDays = overloaded.Select(cell => new { day = cell.Day.ToString("yyyy-MM-dd"), cell.Points, cell.Count }),
+                peakDay = peak is { Count: > 0 } ? new { day = peak.Day.ToString("yyyy-MM-dd"), peak.Points, peak.Count } : null
+            };
+        }).ToList();
+
+        return SentinelAgentToolResult.Of(new
+        {
+            database = new { database.Id, database.Title },
+            from = fromDate.ToString("yyyy-MM-dd"),
+            days,
+            dailyCapacity = capacity,
+            unassignedItems = workload.UnassignedItems,
+            people = summary
+        });
     }
 
     private async Task<WikiDatabase> DatabaseAsync(Guid id, SentinelAgentToolContext context, string level, CancellationToken ct)

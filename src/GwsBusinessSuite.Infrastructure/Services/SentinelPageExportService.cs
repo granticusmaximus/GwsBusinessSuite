@@ -34,10 +34,59 @@ public sealed partial class SentinelPageExportService(
         if (document is null) return null;
         var root = await dbContext.WikiPages.AsNoTracking().Where(p => p.Id == pageId).Select(p => p.Slug).FirstOrDefaultAsync(cancellationToken);
         var name = SafeFileName(string.IsNullOrWhiteSpace(root) ? document.Title : root);
-        return format == SentinelExportFormat.Pdf
-            ? new SentinelExportFile(SentinelExportWriters.RenderPdf(document), "application/pdf", $"{name}.pdf")
-            : new SentinelExportFile(SentinelExportWriters.RenderDocx(document),
-                "application/vnd.openxmlformats-officedocument.wordprocessingml.document", $"{name}.docx");
+        return format switch
+        {
+            SentinelExportFormat.Pdf => new SentinelExportFile(SentinelExportWriters.RenderPdf(document), "application/pdf", $"{name}.pdf"),
+            SentinelExportFormat.Html => new SentinelExportFile(SentinelHtmlExporter.RenderHtml(document), "text/html; charset=utf-8", $"{name}.html"),
+            _ => new SentinelExportFile(SentinelExportWriters.RenderDocx(document),
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.document", $"{name}.docx")
+        };
+    }
+
+    // F-355: Exports every non-trashed Sentinel page and database the user can view as a portable ZIP.
+    public async Task<SentinelExportFile> ExportWorkspaceZipAsync(string username, CancellationToken cancellationToken = default)
+    {
+        var allPages = await dbContext.WikiPages.AsNoTracking()
+            .Where(p => p.TrashedAt == null)
+            .OrderBy(p => p.Id)
+            .ToListAsync(cancellationToken);
+        var allDatabases = await dbContext.WikiDatabases.AsNoTracking()
+            .Include(d => d.Properties)
+            .Include(d => d.Rows)
+            .AsSplitQuery()
+            .Where(d => d.TrashedAt == null)
+            .OrderBy(d => d.Id)
+            .ToListAsync(cancellationToken);
+
+        List<WikiPage> pages;
+        List<WikiDatabase> databases;
+        if (accessService is not null)
+        {
+            var targets = allPages.Select(p => new SentinelAccessTarget(p.Id, false))
+                .Concat(allDatabases.Select(d => new SentinelAccessTarget(d.Id, true)))
+                .ToList();
+            var visible = await accessService.GetAccessibleTargetsAsync(targets, username, SentinelAccessLevels.View, cancellationToken);
+            pages = allPages.Where(p => visible.Contains(new SentinelAccessTarget(p.Id, false))).ToList();
+            databases = allDatabases.Where(d => visible.Contains(new SentinelAccessTarget(d.Id, true))).ToList();
+        }
+        else
+        {
+            pages = allPages;
+            databases = allDatabases;
+        }
+
+        if (accessLog is not null && (pages.Count > 0 || databases.Count > 0))
+        {
+            var logTargets = pages.Select(p => new SentinelAccessTarget(p.Id, false))
+                .Concat(databases.Select(d => new SentinelAccessTarget(d.Id, true)))
+                .ToList();
+            await accessLog.RecordAsync(username, logTargets, SentinelAccessLogActions.Exported, cancellationToken);
+        }
+
+        var now = timeProvider.GetUtcNow();
+        var bytes = SentinelWorkspaceExporter.BuildZip("Sentinel", pages, databases, username, now);
+        var stamp = now.ToLocalTime().ToString("dd-MM-yy", System.Globalization.CultureInfo.InvariantCulture);
+        return new SentinelExportFile(bytes, "application/zip", $"sentinel-workspace-{stamp}.zip");
     }
 
     public async Task<SentinelExportDocument?> BuildAsync(Guid pageId, string username, bool includeSubPages, CancellationToken cancellationToken = default)

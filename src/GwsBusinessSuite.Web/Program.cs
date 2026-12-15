@@ -1192,10 +1192,10 @@ app.MapGet("/admin/sentinel/pages/{wikiPageId:guid}/export.md", async (
     .RequireAuthorization("ContentAccess")
     .RequireRateLimiting("public-read");
 
-// PDF and Word exports (Sentinel item 20): the page, plus its sub-pages with ?subpages=true.
+// PDF, Word, and HTML exports (Sentinel item 20 + F-357): the page, plus its sub-pages with ?subpages=true.
 // ContentAccess like Sentinel itself (authors too); the service applies the same View check as
 // opening the page and skips sub-pages the user can't see.
-foreach (var (extension, format) in new[] { ("pdf", SentinelExportFormat.Pdf), ("docx", SentinelExportFormat.Docx) })
+foreach (var (extension, format) in new[] { ("pdf", SentinelExportFormat.Pdf), ("docx", SentinelExportFormat.Docx), ("html", SentinelExportFormat.Html) })
 {
     app.MapGet($"/admin/sentinel/pages/{{wikiPageId:guid}}/export.{extension}", async (
         Guid wikiPageId,
@@ -1210,6 +1210,18 @@ foreach (var (extension, format) in new[] { ("pdf", SentinelExportFormat.Pdf), (
         .RequireAuthorization("ContentAccess")
         .RequireRateLimiting("public-read");
 }
+
+// F-355: Portable ZIP export of all Sentinel pages and databases accessible to the signed-in user.
+app.MapGet("/admin/sentinel/export.zip", async (
+    HttpContext httpContext,
+    ISentinelPageExportService exports,
+    CancellationToken cancellationToken) =>
+{
+    var file = await exports.ExportWorkspaceZipAsync(httpContext.User.Identity?.Name ?? string.Empty, cancellationToken);
+    return Results.File(file.Content, file.ContentType, file.FileName);
+})
+    .RequireAuthorization("ContentAccess")
+    .RequireRateLimiting("public-read");
 
 app.MapGet("/admin/sentinel/databases/{wikiDatabaseId:guid}/export.csv", async (
     Guid wikiDatabaseId,
@@ -2257,9 +2269,36 @@ app.MapPost("/auth/login", async (
 
     var user = attempt.User;
 
-    await SignInPortalAsync(httpContext, user, amr: "password");
+    // F-370 / F-364 (15-12-26): opt-in two-step verification. Accounts without MFA keep
+    // password-only sign-in unchanged; accounts with MFA enabled verify their 6-digit TOTP code.
+    var signInAmr = "password";
+    if (user.MfaEnabled)
+    {
+        var totpCode = form["totpCode"].ToString().Trim();
+        if (string.IsNullOrWhiteSpace(totpCode))
+        {
+            return Results.LocalRedirect(
+                $"/admin/login?error=mfa_required&username={Uri.EscapeDataString(user.Username)}&returnUrl={Uri.EscapeDataString(safeReturn)}");
+        }
+
+        var mfaResult = await userManagementService.VerifyMfaAsync(user.Id, totpCode);
+        if (!mfaResult.Succeeded)
+        {
+            await securityAudit.RecordAsync(new SecurityAuditInput(
+                SecurityAuditCategories.Authentication, "MfaLogin", SecurityAuditOutcomes.Failed,
+                SecurityAuditSeverities.Warning, "AppUser", user.Id.ToString(),
+                new Dictionary<string, string?> { ["reason"] = mfaResult.FailureReason ?? "InvalidTotpCode" },
+                httpContext.Connection.RemoteIpAddress?.ToString(), user.Username));
+            return Results.LocalRedirect(
+                $"/admin/login?error=mfa_invalid&username={Uri.EscapeDataString(user.Username)}&returnUrl={Uri.EscapeDataString(safeReturn)}");
+        }
+
+        signInAmr = "mfa";
+    }
+
+    await SignInPortalAsync(httpContext, user, amr: signInAmr);
     await securityAudit.RecordAsync(new SecurityAuditInput(
-        SecurityAuditCategories.Authentication, "PasswordLogin", SecurityAuditOutcomes.Succeeded,
+        SecurityAuditCategories.Authentication, user.MfaEnabled ? "MfaLogin" : "PasswordLogin", SecurityAuditOutcomes.Succeeded,
         TargetType: "AppUser", TargetId: user.Id.ToString(),
         NetworkAddress: httpContext.Connection.RemoteIpAddress?.ToString(), ActorUsername: user.Username));
     var postLoginReturn = PortalNavigation.ResolvePostLoginPath(

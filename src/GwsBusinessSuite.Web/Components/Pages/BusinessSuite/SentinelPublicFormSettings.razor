@@ -33,6 +33,12 @@
                 <label class="form-label small mb-1" for="@($"form-cover-{View.Id}")">Cover picture (https address)</label>
                 <input id="@($"form-cover-{View.Id}")" class="form-control form-control-sm" type="url" @bind="_cover" @bind:event="oninput" maxlength="500" placeholder="https://…" />
             </div>
+            <div class="col-12">
+                <div class="form-check form-switch">
+                    <input id="@($"form-notify-{View.Id}")" class="form-check-input" type="checkbox" role="switch" @bind="_notifyOwnerOnSubmit" />
+                    <label class="form-check-label small" for="@($"form-notify-{View.Id}")">Notify me immediately on each submission</label>
+                </div>
+            </div>
         </div>
 
         <table class="table table-sm sentinel-form-questions mt-2">
@@ -157,6 +163,7 @@
     private IReadOnlyList<SentinelShareView> _shares = [];
     private DateTime? _expiresAt;
     private string? _newUrl;
+    private bool _notifyOwnerOnSubmit;
     private Guid _loadedFor;
 
     protected override async Task OnParametersSetAsync()
@@ -169,6 +176,7 @@
         _icon = settings.Icon ?? string.Empty;
         _cover = settings.CoverImageUrl ?? string.Empty;
         _thankYou = settings.ThankYouMessage ?? string.Empty;
+        _notifyOwnerOnSubmit = settings.NotifyOwnerOnSubmit;
         _hidden = (settings.HiddenPropertyIds ?? []).ToHashSet(StringComparer.OrdinalIgnoreCase);
         _required = (settings.RequiredPropertyIds ?? []).ToHashSet(StringComparer.OrdinalIgnoreCase);
         _conditions = (settings.Conditions ?? []).ToDictionary(condition => condition.PropertyId, StringComparer.OrdinalIgnoreCase);
@@ -209,7 +217,8 @@
                 _hidden.ToList(), _required.ToList(),
                 _conditions.Values.Where(condition => !WikiDatabaseFormOperators.NeedsValue(condition.Operator) || !string.IsNullOrWhiteSpace(condition.Value)).ToList(),
                 Uri.TryCreate(_cover.Trim(), UriKind.Absolute, out var coverUri) && coverUri.Scheme == Uri.UriSchemeHttps ? coverUri.ToString() : null,
-                NullIfBlank(_icon));
+                NullIfBlank(_icon),
+                _notifyOwnerOnSubmit);
             var config = WikiDatabaseViewConfigJson.Parse(View.ConfigJson) with { FormSettings = settings };
             var saved = await WikiDatabaseService.SaveViewAsync(Database.Id, View.Id, View.Name, View.Type, config,
                 await CurrentUserAccessor.GetCurrentUsernameAsync());

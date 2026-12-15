@@ -48,7 +48,12 @@ public sealed record WikiDatabasePropertyConfiguration(
     string? DefaultValue = null,
     // F-517 formula-based assignee (15-12-26): Person properties only - a formula expression whose
     // evaluated username(s) assign the row automatically when not manually overridden.
-    string? AssigneeFormula = null)
+    string? AssigneeFormula = null,
+    // F-612 map done state to field & F-611 done time metadata (15-12-26).
+    Guid? DoneStatusPropertyId = null,
+    Guid? DoneAtPropertyId = null,
+    // F-613 derived node title (15-12-26): Title property formula computing blank row titles.
+    string? TitleFormula = null)
 {
     public static WikiDatabasePropertyConfiguration Empty { get; } = new([], null, null, null, null, null, null);
 }
@@ -191,7 +196,12 @@ public sealed record WikiDatabaseViewConfig(
     IReadOnlyList<Guid>? ManualRowIds = null,
     // F-573 / F-571 (15-12-26): hide metadata chrome or optional automatic dashboard/context widgets.
     bool HideMetadata = false,
-    bool HideAutomaticWidgets = false)
+    bool HideAutomaticWidgets = false,
+    // F-043 card styling, F-055 multi-source database, F-086 Gantt baseline (15-12-26).
+    SentinelCardStyle? CardStyle = null,
+    IReadOnlyList<Guid>? AdditionalDatabaseIds = null,
+    string? BaselineStartPropertyId = null,
+    string? BaselineEndPropertyId = null)
 {
     public static WikiDatabaseViewConfig Empty { get; } = new([], [], null, null, [], [], new Dictionary<string, string>(), null, null, null, null);
 }
@@ -360,7 +370,11 @@ public static class WikiDatabaseViewConfigJson
                     parsed.IsLocked,
                     parsed.ManualRowIds,
                     parsed.HideMetadata,
-                    parsed.HideAutomaticWidgets);
+                    parsed.HideAutomaticWidgets,
+                    parsed.CardStyle,
+                    parsed.AdditionalDatabaseIds,
+                    parsed.BaselineStartPropertyId,
+                    parsed.BaselineEndPropertyId);
         }
         catch (JsonException) { return WikiDatabaseViewConfig.Empty; }
     }
@@ -397,6 +411,9 @@ public sealed class WikiDatabasePropertyEditor
     public IReadOnlyList<string>? VisibleTo { get; set; }
     public string? DefaultValue { get; set; }
     public string? AssigneeFormula { get; set; }
+    public Guid? DoneStatusPropertyId { get; set; }
+    public Guid? DoneAtPropertyId { get; set; }
+    public string? TitleFormula { get; set; }
 }
 
 public sealed class WikiDatabaseRowEditor
@@ -603,7 +620,8 @@ public static class WikiDatabasePropertyConfig
                     parsed.AutomationWorkflowId, parsed.ButtonLabel, parsed.UniqueIdPrefix,
                     parsed.AiPromptTemplate, parsed.AiModel,
                     parsed.IsRequired, parsed.MinValue, parsed.MaxValue, parsed.ValidationPattern, parsed.NumberFormat, parsed.VisibleTo,
-                    parsed.DefaultValue, parsed.AssigneeFormula);
+                    parsed.DefaultValue, parsed.AssigneeFormula,
+                    parsed.DoneStatusPropertyId, parsed.DoneAtPropertyId, parsed.TitleFormula);
         }
         catch (JsonException) { return WikiDatabasePropertyConfiguration.Empty; }
     }
@@ -635,7 +653,10 @@ public static class WikiDatabasePropertyConfig
             configuration.NumberFormat,
             configuration.VisibleTo is { Count: > 0 } visibleTo ? visibleTo : null,
             string.IsNullOrWhiteSpace(configuration.DefaultValue) ? null : configuration.DefaultValue.Trim(),
-            string.IsNullOrWhiteSpace(configuration.AssigneeFormula) ? null : configuration.AssigneeFormula.Trim()), WikiPropertyValues.Options);
+            string.IsNullOrWhiteSpace(configuration.AssigneeFormula) ? null : configuration.AssigneeFormula.Trim(),
+            configuration.DoneStatusPropertyId,
+            configuration.DoneAtPropertyId,
+            string.IsNullOrWhiteSpace(configuration.TitleFormula) ? null : configuration.TitleFormula.Trim()), WikiPropertyValues.Options);
 
     private sealed record PropertyConfigDto(
         IReadOnlyList<WikiDatabasePropertyOption>? Options,
@@ -657,7 +678,10 @@ public static class WikiDatabasePropertyConfig
         string? NumberFormat = null,
         IReadOnlyList<string>? VisibleTo = null,
         string? DefaultValue = null,
-        string? AssigneeFormula = null);
+        string? AssigneeFormula = null,
+        Guid? DoneStatusPropertyId = null,
+        Guid? DoneAtPropertyId = null,
+        string? TitleFormula = null);
 }
 
 // F-053 property defaults (15-12-26): fills blank writable properties on new rows from each

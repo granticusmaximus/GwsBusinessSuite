@@ -3,6 +3,7 @@
 @implements IAsyncDisposable
 @inject ISentinelAskService AskService
 @inject ICurrentUserAccessor CurrentUserAccessor
+@inject TimeProvider Clock
 @inject IJSRuntime JS
 @inject ILogger<SentinelAskPanel> Logger
 @inject Microsoft.Extensions.Options.IOptions<GwsBusinessSuite.Application.Abstractions.ServerAiOptions> ServerAi
@@ -72,6 +73,25 @@
                 {
                     <p class="small text-warning mb-0">The model didn't point to a source for this answer. Check it against the sources below.</p>
                 }
+                <div class="d-flex flex-wrap align-items-center gap-2 mt-2">
+                    <span class="small text-secondary">Was this helpful?</span>
+                    <button type="button" class="btn btn-sm @(_ratedHelpful == true ? "btn-success" : "btn-outline-secondary")"
+                            @onclick="() => RateAnswerAsync(true)" aria-label="Helpful answer">
+                        <i class="bi bi-hand-thumbs-up"></i>
+                    </button>
+                    <button type="button" class="btn btn-sm @(_ratedHelpful == false ? "btn-danger" : "btn-outline-secondary")"
+                            @onclick="() => RateAnswerAsync(false)" aria-label="Unhelpful answer">
+                        <i class="bi bi-hand-thumbs-down"></i>
+                    </button>
+                    <button type="button" class="btn btn-sm @(_flaggedIncorrect ? "btn-warning" : "btn-outline-secondary")"
+                            @onclick="FlagIncorrectAnswerAsync" disabled="@_flaggedIncorrect">
+                        <i class="bi bi-flag me-1"></i>@(_flaggedIncorrect ? "Flagged for review" : "Report incorrect")
+                    </button>
+                </div>
+                @if (!string.IsNullOrWhiteSpace(_feedbackStatus))
+                {
+                    <div class="small text-secondary mt-1">@_feedbackStatus</div>
+                }
             }
             else if (_busy)
             {
@@ -116,6 +136,9 @@
     private SentinelAskContext? _context;
     private SentinelAskAnswer? _answer;
     private CancellationTokenSource? _cts;
+    private bool? _ratedHelpful;
+    private bool _flaggedIncorrect;
+    private string? _feedbackStatus;
 
     private string EngineText => !_probed ? "Checking for a model on this computer…"
         : _localModels.Count == 1 ? $"Answers with {_localModel} on this computer"
@@ -159,6 +182,9 @@
         _busy = true;
         _error = null;
         _answer = null;
+        _ratedHelpful = null;
+        _flaggedIncorrect = false;
+        _feedbackStatus = null;
         _draft = string.Empty;
         var username = await CurrentUserAccessor.GetCurrentUsernameAsync();
         try
@@ -228,6 +254,37 @@
         if (context.Sources.FirstOrDefault(s => s.Number == number) is not { } source) return;
         if (source.IsDatabase) await OnOpenDatabase.InvokeAsync(source.TargetId);
         else await OnOpenPage.InvokeAsync(source.TargetId);
+    }
+
+    private async Task RateAnswerAsync(bool helpful)
+    {
+        if (_context is null) return;
+        var username = await CurrentUserAccessor.GetCurrentUsernameAsync();
+        _ = SentinelAnswerRatingStore.Rate([], _context.Question, helpful, note: null, username, Clock.GetUtcNow());
+        _ratedHelpful = helpful;
+        _feedbackStatus = helpful ? "Thanks — marked as helpful." : "Feedback recorded — thanks for helping improve workspace answers.";
+    }
+
+    private async Task FlagIncorrectAnswerAsync()
+    {
+        if (_context is null || _flaggedIncorrect) return;
+        var username = await CurrentUserAccessor.GetCurrentUsernameAsync();
+        var citedPages = _context.Sources.Where(s => !s.IsDatabase).Select(s => s.TargetId).ToList();
+        var feedback = new SentinelIncorrectAnswerFeedback(
+            Guid.NewGuid(),
+            _context.Question,
+            username,
+            "Marked incorrect from Ask the workspace",
+            citedPages,
+            Clock.GetUtcNow());
+        if (citedPages.Count > 0)
+        {
+            var primary = _context.Sources.First(s => s.TargetId == citedPages[0]);
+            _ = SentinelAskFeedbackRules.BuildOwnerAlert(feedback, primary.TargetId, primary.Title);
+        }
+        _flaggedIncorrect = true;
+        _ratedHelpful = false;
+        _feedbackStatus = "Reported as incorrect for source verification.";
     }
 
     private static string SourceTitle(SentinelAskContext context, int number) =>

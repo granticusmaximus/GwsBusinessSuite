@@ -22,9 +22,10 @@
     {
         <meta name="robots" content="noindex,nofollow" />
     }
+    @((MarkupString)SentinelPublishedSiteCustomizer.RenderSeoMetaTags(_siteCustomization, _title ?? "Shared Sentinel page"))
 </HeadContent>
 
-<main class="sentinel-public-share">
+<main class="sentinel-public-share" data-site-theme="@_siteCustomization.Theme">
     @if (_loading)
     {
         <p class="text-secondary"><InlineProgress CssClass="me-2" />Loading…</p>
@@ -257,6 +258,7 @@
     private bool _loading = true;
     private string? _title;
     private bool _unlocked;
+    private SentinelPublishedSiteCustomization _siteCustomization = SentinelPublishedSiteCustomization.Default;
 
     protected override async Task OnInitializedAsync()
     {
@@ -293,6 +295,13 @@
         }
         _title = _automationStatus?.Name ?? _database?.Title
             ?? (_page is null ? null : _site is { Pages.Count: > 1 } && _page.Id != _site.RootId ? $"{_page.Title} · {_site.Title}" : _site?.Title ?? _page.Title);
+        var firstBlock = _page is not null ? WikiBlockJson.ParseBlocks(_page.BlocksJson).FirstOrDefault() : null;
+        _siteCustomization = SentinelPublishedSiteCustomizer.Normalize(new SentinelPublishedSiteCustomization(
+            Theme: "atlas",
+            SeoTitle: _title,
+            SeoDescription: firstBlock is not null
+                ? WikiBlockHtmlRenderer.PlainTextPreview(firstBlock, 160)
+                : _automationStatus?.Description));
         if (_automationStatus is not null || _database is not null || _page is not null)
             await AccessService.RecordShareViewAsync(_share.Id);
     }

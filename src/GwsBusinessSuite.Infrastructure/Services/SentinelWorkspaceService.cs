@@ -345,25 +345,37 @@ public sealed class SentinelWorkspaceService(
             }
         }
 
-        // Currently-verified pages win near-ties (SentinelPageVerificationRules.SearchBoost).
+        // Currently-verified pages win near-ties (SentinelPageVerificationRules.SearchBoost),
+        // while expired verifications are deprioritized (F-633).
         var pageResultIds = results.Where(result => !result.IsDatabase).Select(result => result.Id).Distinct().ToList();
         if (pageResultIds.Count > 0)
         {
             var nowUnix = timeProvider.GetUtcNow().ToUnixTimeSeconds();
-            var verifiedIds = (await dbContext.WikiPages.AsNoTracking()
-                    .Where(page => pageResultIds.Contains(page.Id) && page.VerifiedUntilUnix != null && page.VerifiedUntilUnix > nowUnix)
-                    .Select(page => page.Id)
+            var verificationStates = (await dbContext.WikiPages.AsNoTracking()
+                    .Where(page => pageResultIds.Contains(page.Id) && page.VerifiedUntilUnix != null)
+                    .Select(page => new { page.Id, page.VerifiedUntilUnix })
                     .ToListAsync(cancellationToken))
-                .ToHashSet();
+                .ToDictionary(page => page.Id, page => page.VerifiedUntilUnix!.Value);
             for (var index = 0; index < results.Count; index++)
             {
                 var result = results[index];
-                if (result.IsDatabase || !verifiedIds.Contains(result.Id)) continue;
-                results[index] = result with
+                if (result.IsDatabase || !verificationStates.TryGetValue(result.Id, out var verifiedUntil)) continue;
+                if (verifiedUntil > nowUnix)
                 {
-                    Score = result.Score + SentinelPageVerificationRules.SearchBoost,
-                    MatchKind = $"{result.MatchKind} · verified"
-                };
+                    results[index] = result with
+                    {
+                        Score = result.Score + SentinelPageVerificationRules.SearchBoost,
+                        MatchKind = $"{result.MatchKind} · verified"
+                    };
+                }
+                else
+                {
+                    results[index] = result with
+                    {
+                        Score = Math.Max(1, result.Score - SentinelPageVerificationRules.ExpiredSearchPenalty),
+                        MatchKind = $"{result.MatchKind} · expired"
+                    };
+                }
             }
         }
 

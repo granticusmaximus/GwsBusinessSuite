@@ -44,6 +44,9 @@ public static class SentinelPageVerificationRules
     // Added to a currently-verified page's search score: enough to win a near-tie against an
     // unverified page, not enough to outrank a clearly better match (a title hit is worth 120+).
     public const int SearchBoost = 40;
+    // F-633 (15-12-26): subtracted from an expired page's search score so lapsed verification
+    // explicitly ranks below unverified pages on near-ties.
+    public const int ExpiredSearchPenalty = 25;
 
     public static string State(long? verifiedUntilUnix, DateTimeOffset now) => verifiedUntilUnix switch
     {
@@ -74,4 +77,32 @@ public interface ISentinelPageVerificationService
     // Sends the one-time "verification expired" bell for every page that has lapsed since the
     // last sweep. Returns how many were sent.
     Task<int> NotifyLapsedAsync(CancellationToken cancellationToken = default);
+
+    // F-636 Health state filters (verified / expired / unverified / neverRead / owner).
+    Task<IReadOnlyList<SentinelKnowledgeHealthItem>> ListHealthAsync(
+        string username,
+        string? stateFilter = null,
+        string? ownerFilter = null,
+        int maxResults = 100,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyList<SentinelKnowledgeHealthItem>>([]);
+
+    // F-637 Bulk verification, F-638 Bulk owner reassignment, F-639 Bulk archive.
+    Task<int> BulkVerifyAsync(IReadOnlyCollection<Guid> pageIds, int days, string username, CancellationToken cancellationToken = default) =>
+        Task.FromResult(0);
+
+    Task<int> BulkSetOwnerAsync(IReadOnlyCollection<Guid> pageIds, string? ownerUsername, string username, CancellationToken cancellationToken = default) =>
+        Task.FromResult(0);
+
+    Task<int> BulkArchiveAsync(IReadOnlyCollection<Guid> pageIds, string username, CancellationToken cancellationToken = default) =>
+        Task.FromResult(0);
 }
+
+public sealed record SentinelKnowledgeHealthItem(
+    Guid PageId,
+    string Title,
+    string State,
+    string? OwnerUsername,
+    DateTimeOffset? VerifiedUntil,
+    DateTimeOffset UpdatedAt,
+    bool NeverRead);

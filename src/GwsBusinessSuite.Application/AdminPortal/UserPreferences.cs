@@ -59,13 +59,26 @@ public static class UserPreferenceRules
     public const string SentinelTabs = "sentinel:tabs";
     public const string SentinelLayouts = "sentinel:layouts";
     public const string SentinelPageWidgets = "sentinel:page-widgets";
+    public const string SentinelCustomEmojis = "sentinel:custom-emojis";
+    public const string SentinelWidgetLibrary = "sentinel:widget-library";
+    public const string SentinelSmartFolders = "sentinel:smart-folders";
+    public const string SentinelSchemaTrash = "sentinel:schema-trash";
+    public const string SentinelGovernance = "sentinel:governance";
+    public const string SentinelArtifacts = "sentinel:artifacts";
+    public const string SentinelPlanner = "sentinel:planner";
     // F-410 (03-12-26): the notification kinds a person turned off, {"muted":[...]}.
     public const string Notifications = "notifications";
     // The alert digest email (11-12-26): AlertDigest's {"every","to","sentAt"}.
     public const string AlertDigest = "notifications:digest";
     // Email notifications (12-12-26): NotificationEmails' {"now","privacy","looks","looksSentAt"}.
     public const string NotificationEmail = "notifications:email";
-    private static readonly HashSet<string> SentinelJsonKeys = [SentinelSidebar, SentinelTabs, SentinelLayouts, SentinelPageWidgets, Notifications, AlertDigest, NotificationEmail];
+    private static readonly HashSet<string> SentinelJsonKeys =
+    [
+        SentinelSidebar, SentinelTabs, SentinelLayouts, SentinelPageWidgets,
+        SentinelCustomEmojis, SentinelWidgetLibrary, SentinelSmartFolders,
+        SentinelSchemaTrash, SentinelGovernance, SentinelArtifacts, SentinelPlanner,
+        Notifications, AlertDigest, NotificationEmail
+    ];
     private const int MaxSentinelJsonLength = 16000;
 
     private static bool IsJsonKey(string key) => key.StartsWith(BoardFiltersPrefix, StringComparison.Ordinal) || SentinelJsonKeys.Contains(key);

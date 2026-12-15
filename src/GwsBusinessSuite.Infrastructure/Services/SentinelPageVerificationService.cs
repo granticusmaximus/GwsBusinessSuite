@@ -171,6 +171,211 @@ public sealed class SentinelPageVerificationService(
         return sent;
     }
 
+    public async Task<IReadOnlyList<SentinelKnowledgeHealthItem>> ListHealthAsync(
+        string username,
+        string? stateFilter = null,
+        string? ownerFilter = null,
+        int maxResults = 100,
+        CancellationToken cancellationToken = default)
+    {
+        if (maxResults <= 0) return [];
+        var now = timeProvider.GetUtcNow();
+        var readCutoff = now.AddDays(-SentinelGaps.NeverReadAfterDays);
+
+        var pages = await dbContext.WikiPages.AsNoTracking()
+            .Where(page => page.TrashedAt == null && page.ArchivedAt == null && page.NotionArchivedAt == null && page.SystemKey == null)
+            .Select(page => new
+            {
+                page.Id,
+                page.Title,
+                page.OwnerUsername,
+                page.VerifiedUntilUnix,
+                page.CreatedAt,
+                page.UpdatedAt
+            })
+            .ToListAsync(cancellationToken);
+
+        if (accessService is not null && pages.Count > 0)
+        {
+            var accessible = await accessService.GetAccessibleTargetsAsync(
+                pages.Select(page => new SentinelAccessTarget(page.Id, IsDatabase: false)).ToList(),
+                username,
+                SentinelAccessLevels.View,
+                cancellationToken);
+            pages = pages.Where(page => accessible.Contains(new SentinelAccessTarget(page.Id, IsDatabase: false))).ToList();
+        }
+
+        if (pages.Count == 0) return [];
+
+        var viewed = (await dbContext.PageViews.AsNoTracking()
+                .Select(view => view.WikiPageId)
+                .Distinct()
+                .ToListAsync(cancellationToken))
+            .ToHashSet();
+
+        var normalizedState = string.IsNullOrWhiteSpace(stateFilter) ? null : stateFilter.Trim();
+        var normalizedOwner = string.IsNullOrWhiteSpace(ownerFilter) ? null : Normalize(ownerFilter);
+
+        var items = pages
+            .Select(page => new SentinelKnowledgeHealthItem(
+                page.Id,
+                page.Title,
+                SentinelPageVerificationRules.State(page.VerifiedUntilUnix, now),
+                page.OwnerUsername,
+                SentinelPageVerificationRules.FromUnix(page.VerifiedUntilUnix),
+                page.UpdatedAt ?? page.CreatedAt,
+                page.CreatedAt < readCutoff && !viewed.Contains(page.Id)))
+            .Where(item => normalizedState is null
+                || (string.Equals(normalizedState, SentinelNeedsReviewReasons.NeverRead, StringComparison.OrdinalIgnoreCase)
+                    ? item.NeverRead
+                    : string.Equals(item.State, normalizedState, StringComparison.OrdinalIgnoreCase)))
+            .Where(item => normalizedOwner is null
+                || (normalizedOwner == "unowned"
+                    ? string.IsNullOrWhiteSpace(item.OwnerUsername)
+                    : string.Equals(item.OwnerUsername, normalizedOwner, StringComparison.OrdinalIgnoreCase)))
+            .OrderBy(item => item.State switch
+            {
+                SentinelVerificationStates.Expired => 0,
+                SentinelVerificationStates.Unverified => 1,
+                _ => 2
+            })
+            .ThenBy(item => item.UpdatedAt)
+            .Take(maxResults)
+            .ToList();
+
+        return items;
+    }
+
+    public async Task<int> BulkVerifyAsync(
+        IReadOnlyCollection<Guid> pageIds,
+        int days,
+        string username,
+        CancellationToken cancellationToken = default)
+    {
+        if (!SentinelPageVerificationRules.PeriodDays.Contains(days))
+        {
+            throw new ArgumentOutOfRangeException(nameof(days), days, "Choose one of the offered verification periods.");
+        }
+
+        var distinctIds = pageIds.Where(id => id != Guid.Empty).Distinct().ToList();
+        if (distinctIds.Count == 0) return 0;
+
+        var pages = await dbContext.WikiPages
+            .Where(page => distinctIds.Contains(page.Id) && page.TrashedAt == null)
+            .ToListAsync(cancellationToken);
+
+        var now = timeProvider.GetUtcNow();
+        var actor = Normalize(username);
+        var updated = 0;
+        foreach (var page in pages)
+        {
+            if (accessService is not null
+                && !await accessService.CanAccessAsync(page.Id, isDatabase: false, username, SentinelAccessLevels.Edit, cancellationToken))
+            {
+                continue;
+            }
+
+            page.VerifiedBy = actor;
+            page.VerifiedAtUnix = now.ToUnixTimeSeconds();
+            page.VerifiedUntilUnix = now.AddDays(days).ToUnixTimeSeconds();
+            page.VerificationLapseNotifiedUnix = null;
+            page.OwnerUsername ??= actor;
+            updated++;
+        }
+
+        if (updated > 0)
+        {
+            await dbContext.SaveChangesAsync(cancellationToken);
+        }
+
+        return updated;
+    }
+
+    public async Task<int> BulkSetOwnerAsync(
+        IReadOnlyCollection<Guid> pageIds,
+        string? ownerUsername,
+        string username,
+        CancellationToken cancellationToken = default)
+    {
+        var distinctIds = pageIds.Where(id => id != Guid.Empty).Distinct().ToList();
+        if (distinctIds.Count == 0) return 0;
+
+        string? normalizedOwner = null;
+        if (!string.IsNullOrWhiteSpace(ownerUsername))
+        {
+            normalizedOwner = Normalize(ownerUsername);
+            var activeUsers = await dbContext.AppUsers.AsNoTracking()
+                .Where(user => user.IsActive)
+                .Select(user => user.Username)
+                .ToListAsync(cancellationToken);
+            if (!activeUsers.Any(user => Normalize(user) == normalizedOwner))
+            {
+                throw new InvalidOperationException($"\"{ownerUsername}\" isn't an active user.");
+            }
+        }
+
+        var pages = await dbContext.WikiPages
+            .Where(page => distinctIds.Contains(page.Id) && page.TrashedAt == null)
+            .ToListAsync(cancellationToken);
+
+        var updated = 0;
+        foreach (var page in pages)
+        {
+            if (accessService is not null
+                && !await accessService.CanAccessAsync(page.Id, isDatabase: false, username, SentinelAccessLevels.Edit, cancellationToken))
+            {
+                continue;
+            }
+
+            page.OwnerUsername = normalizedOwner;
+            updated++;
+        }
+
+        if (updated > 0)
+        {
+            await dbContext.SaveChangesAsync(cancellationToken);
+        }
+
+        return updated;
+    }
+
+    public async Task<int> BulkArchiveAsync(
+        IReadOnlyCollection<Guid> pageIds,
+        string username,
+        CancellationToken cancellationToken = default)
+    {
+        var distinctIds = pageIds.Where(id => id != Guid.Empty).Distinct().ToList();
+        if (distinctIds.Count == 0) return 0;
+
+        var pages = await dbContext.WikiPages
+            .Where(page => distinctIds.Contains(page.Id) && page.TrashedAt == null && page.ArchivedAt == null)
+            .ToListAsync(cancellationToken);
+
+        var now = timeProvider.GetUtcNow();
+        var actor = Normalize(username);
+        var updated = 0;
+        foreach (var page in pages)
+        {
+            if (accessService is not null
+                && !await accessService.CanAccessAsync(page.Id, isDatabase: false, username, SentinelAccessLevels.Edit, cancellationToken))
+            {
+                continue;
+            }
+
+            page.ArchivedAt = now;
+            page.UpdatedAt = now;
+            page.UpdatedBy = actor;
+            updated++;
+        }
+
+        if (updated > 0)
+        {
+            await dbContext.SaveChangesAsync(cancellationToken);
+        }
+
+        return updated;
+    }
+
     // Loads a page for a change, which needs edit access to it.
     private async Task<WikiPage> LoadForEditAsync(Guid pageId, string username, CancellationToken cancellationToken)
     {

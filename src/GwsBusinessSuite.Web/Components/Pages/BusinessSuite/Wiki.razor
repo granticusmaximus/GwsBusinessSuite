@@ -1086,6 +1086,9 @@
                                 <a class="dropdown-item d-flex align-items-center gap-2" href="@($"admin/sentinel/pages/{selectedPageId}/export.md")" download>
                                     <i class="bi bi-markdown"></i>Markdown
                                 </a>
+                                <a class="dropdown-item d-flex align-items-center gap-2" href="@($"admin/sentinel/pages/{selectedPageId}/export.html")" download>
+                                    <i class="bi bi-filetype-html"></i>HTML
+                                </a>
                                 @if (WikiPages.Any(page => page.ParentWikiPageId == selectedPageId && page.TrashedAt == null))
                                 {
                                     <div class="dropdown-divider"></div>
@@ -1097,6 +1100,11 @@
                                         <i class="bi bi-file-earmark-word"></i>Word (.docx)
                                     </a>
                                 }
+                                <div class="dropdown-divider"></div>
+                                <div class="sentinel-style-menu-heading">Workspace</div>
+                                <a class="dropdown-item d-flex align-items-center gap-2" href="admin/sentinel/export.zip" download>
+                                    <i class="bi bi-file-earmark-zip"></i>Export workspace (.zip)
+                                </a>
                             </div>
                         </div>
                         <button type="button" class="btn btn-sm sentinel-tool-btn sentinel-tool-btn-danger" @onclick="DeleteSelectedPageAsync"
@@ -1132,6 +1140,22 @@
                                 <button type="button" class="dropdown-item d-flex align-items-center gap-2" @onclick="SavePageAsync" disabled="@IsBusy">
                                     <i class="bi bi-clock-history"></i>
                                     <span>Save a version<small class="d-block text-secondary">Adds a restore point to page history</small></span>
+                                </button>
+                                <button type="button" class="dropdown-item d-flex align-items-center gap-2" @onclick="ToggleDocumentCanvasModeAsync" disabled="@(IsBusy || EditLocked || !_canEditPage)">
+                                    <i class="bi @(IsCanvasPage ? "bi-file-earmark-text" : "bi-easel")"></i>
+                                    <span>@(IsCanvasPage ? "Switch to document mode" : "Switch to canvas mode")<small class="d-block text-secondary">Toggle between structured blocks and freeform board</small></span>
+                                </button>
+                                <button type="button" class="dropdown-item d-flex align-items-center gap-2" @onclick="OpenRandomNoteAsync" disabled="@(IsBusy || WikiPages.Count < 2)">
+                                    <i class="bi bi-shuffle"></i>
+                                    <span>Open random note<small class="d-block text-secondary">Serendipitously resurface another page</small></span>
+                                </button>
+                                <button type="button" class="dropdown-item d-flex align-items-center gap-2" @onclick="CreateUniqueNoteAsync" disabled="@IsBusy">
+                                    <i class="bi bi-calendar2-plus"></i>
+                                    <span>New unique note<small class="d-block text-secondary">Creates a timestamped Zettelkasten note</small></span>
+                                </button>
+                                <button type="button" class="dropdown-item d-flex align-items-center gap-2" @onclick="FlagCurrentPageOutdatedAsync" disabled="@IsBusy">
+                                    <i class="bi bi-flag"></i>
+                                    <span>Flag as outdated<small class="d-block text-secondary">Notify the page owner to review accuracy</small></span>
                                 </button>
                                 <div class="dropdown-divider"></div>
                                 <div class="sentinel-style-menu-heading">Style</div>
@@ -1472,6 +1496,11 @@
             @if (_widgetSettings.ShowBacklinks)
             {
             var visibleBacklinks = SentinelBacklinkFilter.Apply(Backlinks, _backlinkFilter);
+            var currentBlocksForPanels = WikiBlockJson.ParseBlocks(Editor.BlocksJson);
+            var outgoingLinks = SentinelOutgoingLinks.Extract(
+                currentBlocksForPanels,
+                WikiPages.ToDictionary(page => page.Id, page => page.Title));
+            var pageFootnotes = SentinelFootnotes.Extract(currentBlocksForPanels);
             <div class="card border-0 shadow-sm mt-4 sentinel-support-panel">
                 <div class="card-header bg-white border-bottom py-3 d-flex justify-content-between align-items-center gap-3">
                     <div>
@@ -1515,6 +1544,53 @@
                     }
                 </div>
             </div>
+            @if (outgoingLinks.Count > 0)
+            {
+                <div class="card border-0 shadow-sm mt-4 sentinel-support-panel">
+                    <div class="card-header bg-white border-bottom py-3 d-flex justify-content-between align-items-center gap-3">
+                        <div>
+                            <div class="fw-semibold"><i class="bi bi-box-arrow-up-right me-1"></i>Outgoing links</div>
+                            <div class="small text-secondary">Sentinel pages referenced from this page.</div>
+                        </div>
+                        <span class="badge text-bg-secondary">@outgoingLinks.Count</span>
+                    </div>
+                    <div class="card-body p-0">
+                        <div class="list-group list-group-flush">
+                            @foreach (var link in outgoingLinks)
+                            {
+                                <button type="button" class="list-group-item list-group-item-action text-start"
+                                        @onclick="() => OpenPageAsync(link.TargetPageId)" disabled="@IsBusy">
+                                    <div class="fw-semibold small">@link.TargetTitle</div>
+                                    @if (!string.IsNullOrWhiteSpace(link.ContextPreview))
+                                    {
+                                        <div class="small text-secondary text-truncate mt-1">@link.ContextPreview</div>
+                                    }
+                                </button>
+                            }
+                        </div>
+                    </div>
+                </div>
+            }
+            @if (pageFootnotes.Count > 0)
+            {
+                <div class="card border-0 shadow-sm mt-4 sentinel-support-panel">
+                    <div class="card-header bg-white border-bottom py-3 d-flex justify-content-between align-items-center gap-3">
+                        <div>
+                            <div class="fw-semibold"><i class="bi bi-journal-bookmark me-1"></i>Footnotes</div>
+                            <div class="small text-secondary">Collected from inline <code>[^id]</code> footnote references on this page.</div>
+                        </div>
+                        <span class="badge text-bg-secondary">@pageFootnotes.Count</span>
+                    </div>
+                    <div class="card-body py-2">
+                        <ol class="small mb-0 ps-3">
+                            @foreach (var fn in pageFootnotes)
+                            {
+                                <li class="mb-1"><strong>[^@fn.Key]</strong> @(string.IsNullOrWhiteSpace(fn.Text) ? "(no definition yet)" : fn.Text)</li>
+                            }
+                        </ol>
+                    </div>
+                </div>
+            }
             }
             @if (_widgetSettings.ShowConnections && SelectedPageId is { } connectionsPageId)
             {
@@ -4812,6 +4888,58 @@
             }
             _focusTitleAfterRender = true;
         }
+    }
+
+    private async Task OpenRandomNoteAsync()
+    {
+        var ids = WikiPages.Where(page => page.TrashedAt == null && page.ArchivedAt == null).Select(page => page.Id).ToList();
+        var picked = SentinelRandomNote.Pick(ids, SelectedPageId);
+        if (picked is { } targetId)
+        {
+            await OpenPageAsync(targetId, recordHistory: true);
+        }
+    }
+
+    private Task CreateUniqueNoteAsync() =>
+        CreateAndOpenPageAsync(
+            SentinelUniqueNote.CreateTitle(now: Clock.GetUtcNow()),
+            blocksJson: null,
+            icon: "🗂️",
+            failureMessage: "Unable to create unique note.");
+
+    private async Task ToggleDocumentCanvasModeAsync()
+    {
+        if (!_canEditPage || EditLocked || SelectedPageId is null) return;
+        var current = WikiBlockJson.ParseBlocks(Editor.BlocksJson);
+        var switched = SentinelDocumentCanvasMode.IsCanvasMode(current)
+            ? SentinelDocumentCanvasMode.SwitchToDocumentMode(current)
+            : SentinelDocumentCanvasMode.SwitchToCanvasMode(current);
+        Editor.BlocksJson = WikiBlockJson.Serialize(switched);
+        await SavePageAsync();
+    }
+
+    private async Task FlagCurrentPageOutdatedAsync()
+    {
+        if (SelectedPageId is not { } pageId) return;
+        var page = WikiPages.FirstOrDefault(item => item.Id == pageId);
+        if (page is null) return;
+        var reporter = await CurrentUserNameAsync();
+        var notice = SentinelOutdatedFlagRules.BuildNotification(
+            page.Id,
+            page.Title,
+            page.OwnerUsername,
+            page.CreatedBy,
+            reporter,
+            reason: null,
+            now: Clock.GetUtcNow());
+        if (notice is null)
+        {
+            StatusMessage = "This page has no assigned owner to notify yet.";
+            return;
+        }
+        CircuitDb.SentinelNotifications.Add(notice);
+        await CircuitDb.SaveChangesAsync();
+        StatusMessage = $"Flagged \"{page.Title}\" as outdated and notified its owner.";
     }
 
     // Starter gallery (Phase 5.3) - offered alongside the plain "Blank page" entry from the

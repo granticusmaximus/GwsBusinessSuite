@@ -62,4 +62,22 @@ public sealed class DeployDiskCleanupTests
             .And.NotContain("--rebase")
             .And.NotContain("--delete-branch");
     }
+
+    // 15-12-26: pre-building on the live droplet alongside gwssuite, libretranslate, and cloudflared
+    // starved RAM/CPU under unbounded parallel compilation (502/530 during Pre-build). Keep the
+    // build stage capped to a single MSBuild node and bounded GC heap without affecting the final runtime stage.
+    [Fact]
+    public void Dockerfile_ShouldBoundBuildStageResources_WithoutCappingRuntimeStage()
+    {
+        var dockerfile = Read("Dockerfile");
+        var split = dockerfile.IndexOf("FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS final", StringComparison.Ordinal);
+        split.Should().BeGreaterThan(0);
+        var buildStage = dockerfile[..split];
+        var finalStage = dockerfile[split..];
+
+        buildStage.Should().Contain("DOTNET_GCHeapHardLimit=0x40000000")
+            .And.Contain("--disable-build-servers -m:1")
+            .And.Contain("-p:UseSharedCompilation=false");
+        finalStage.Should().NotContain("DOTNET_GCHeapHardLimit");
+    }
 }
