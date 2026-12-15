@@ -65,7 +65,8 @@ public sealed class DeployDiskCleanupTests
 
     // 15-12-26: pre-building on the live droplet alongside gwssuite, libretranslate, and cloudflared
     // starved RAM/CPU under unbounded parallel compilation (502/530 during Pre-build). Keep the
-    // build stage capped to a single MSBuild node and bounded GC heap without affecting the final runtime stage.
+    // build stage at Workstation GC, single MSBuild node without persistent build servers, low CPU
+    // priority, and without an artificial GC heap hard limit (which OOMed Roslyn on Infrastructure).
     [Fact]
     public void Dockerfile_ShouldBoundBuildStageResources_WithoutCappingRuntimeStage()
     {
@@ -75,9 +76,13 @@ public sealed class DeployDiskCleanupTests
         var buildStage = dockerfile[..split];
         var finalStage = dockerfile[split..];
 
-        buildStage.Should().Contain("DOTNET_GCHeapHardLimit=0x40000000")
+        buildStage.Should().Contain("DOTNET_GCServer=0")
+            .And.Contain("nice -n 15 dotnet publish")
             .And.Contain("--disable-build-servers -m:1")
-            .And.Contain("-p:UseSharedCompilation=false");
-        finalStage.Should().NotContain("DOTNET_GCHeapHardLimit");
+            .And.Contain("-p:UseSharedCompilation=false")
+            .And.Contain("-p:RunAnalyzers=false")
+            .And.NotContain("ENV DOTNET_GCHeapHardLimit");
+        finalStage.Should().NotContain("ENV DOTNET_GCServer")
+            .And.NotContain("ENV DOTNET_GCHeapHardLimit");
     }
 }

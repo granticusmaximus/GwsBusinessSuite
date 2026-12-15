@@ -46,6 +46,10 @@ jobs:
 
           compare_json="$(gh api "repos/${REPO}/compare/main...${HEAD_SHA}")"
           ahead_by="$(jq -r '.ahead_by' <<<"$compare_json")"
+          behind_by="$(jq -r '.behind_by' <<<"$compare_json")"
+          if [ "$behind_by" -gt 0 ]; then
+            echo "::warning::dev is ${behind_by} commit(s) behind main. Run 'git fetch && git merge origin/main' on dev so auto-merge can promote cleanly."
+          fi
           if [ "$ahead_by" -eq 0 ]; then
             echo "dev has no new commits ahead of main; skipping PR creation." | tee -a "$GITHUB_STEP_SUMMARY"
             exit 0

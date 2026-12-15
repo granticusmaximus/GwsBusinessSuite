@@ -26,28 +26,39 @@ public sealed class CameraSourceReviewTests
     [Fact]
     public async Task Confirming_AndSwitchingOff_ShouldBeStored_AndASwitchedOffSourceSkipped()
     {
-        await using var connection = new SqliteConnection("Data Source=:memory:");
-        await connection.OpenAsync();
-        var factory = new Factory(connection);
-        await using (var db = factory.CreateDbContext()) await db.Database.EnsureCreatedAsync();
-        var reviews = new CameraSourceReviewService(factory, NullLogger<CameraSourceReviewService>.Instance);
+        var dbPath = Path.Combine(Path.GetTempPath(), $"gws-cam-review-{Guid.NewGuid():N}.db");
+        try
+        {
+            var factory = new Factory($"Data Source={dbPath}");
+            await using (var db = factory.CreateDbContext()) await db.Database.EnsureCreatedAsync();
+            var reviews = new CameraSourceReviewService(factory, NullLogger<CameraSourceReviewService>.Instance);
 
-        await reviews.ConfirmAsync("WSDOT", "grant");
-        await reviews.SetOffAsync("Madrid Traffic", true, "grant");
+            await reviews.ConfirmAsync("WSDOT", "grant");
+            await reviews.SetOffAsync("Madrid Traffic", true, "grant");
 
-        var rows = await reviews.ListAsync(["WSDOT", "Madrid Traffic", "CDOT"]);
-        rows.Select(r => r.SourceName).Should().Equal("CDOT", "Madrid Traffic", "WSDOT");
-        rows.Single(r => r.SourceName == "WSDOT").ConfirmedBy.Should().Be("grant");
-        rows.Single(r => r.SourceName == "Madrid Traffic").IsOff.Should().BeTrue();
-        reviews.IsOff("Madrid Traffic").Should().BeTrue();
+            var rows = await reviews.ListAsync(["WSDOT", "Madrid Traffic", "CDOT"]);
+            rows.Select(r => r.SourceName).Should().Equal("CDOT", "Madrid Traffic", "WSDOT");
+            rows.Single(r => r.SourceName == "WSDOT").ConfirmedBy.Should().Be("grant");
+            rows.Single(r => r.SourceName == "Madrid Traffic").IsOff.Should().BeTrue();
+            reviews.IsOff("Madrid Traffic").Should().BeTrue();
 
-        var directory = new CameraDirectoryService(
-            [new Provider("Madrid Traffic", [Camera("m", "Madrid Traffic")]), new Provider("WSDOT", [Camera("w", "WSDOT")])],
-            NullLogger<CameraDirectoryService>.Instance, sourceSwitch: reviews);
-        (await directory.GetCamerasInBoundingBoxAsync(AnyBbox)).Select(c => c.Id).Should().Equal("w");
+            var directory = new CameraDirectoryService(
+                [new Provider("Madrid Traffic", [Camera("m", "Madrid Traffic")]), new Provider("WSDOT", [Camera("w", "WSDOT")])],
+                NullLogger<CameraDirectoryService>.Instance, sourceSwitch: reviews);
+            (await directory.GetCamerasInBoundingBoxAsync(AnyBbox)).Select(c => c.Id).Should().Equal("w");
 
-        await reviews.SetOffAsync("Madrid Traffic", false, "grant");
-        reviews.IsOff("Madrid Traffic").Should().BeFalse();
+            await reviews.SetOffAsync("Madrid Traffic", false, "grant");
+            reviews.IsOff("Madrid Traffic").Should().BeFalse();
+        }
+        finally
+        {
+            SqliteConnection.ClearAllPools();
+            foreach (var suffix in new[] { "", "-wal", "-shm" })
+            {
+                var file = dbPath + suffix;
+                if (File.Exists(file)) File.Delete(file);
+            }
+        }
     }
 
     private static CameraFeed Camera(string id, string source) =>
@@ -59,10 +70,10 @@ public sealed class CameraSourceReviewTests
         public Task<IReadOnlyList<CameraFeed>> GetCamerasAsync(BoundingBox bbox, CancellationToken cancellationToken = default) => Task.FromResult(cameras);
     }
 
-    private sealed class Factory(SqliteConnection connection) : IDbContextFactory<ApplicationDbContext>
+    private sealed class Factory(string connectionString) : IDbContextFactory<ApplicationDbContext>
     {
         public ApplicationDbContext CreateDbContext() =>
-            new(new DbContextOptionsBuilder<ApplicationDbContext>().UseSqlite(connection).Options);
+            new(new DbContextOptionsBuilder<ApplicationDbContext>().UseSqlite(connectionString).Options);
 
         public Task<ApplicationDbContext> CreateDbContextAsync(CancellationToken cancellationToken = default) =>
             Task.FromResult(CreateDbContext());
