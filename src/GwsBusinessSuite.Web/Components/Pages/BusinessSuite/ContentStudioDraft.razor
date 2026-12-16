@@ -66,10 +66,16 @@ else
                     <StatusPill Tone="StatusTones.ForArticleDraft(CurrentDraft.Status)">Status: @CurrentDraft.Status</StatusPill>
                     <span class="badge text-bg-light">Revision: @CurrentDraft.RevisionNumber</span>
                     <span class="badge text-bg-light">Created: @FormatDate(CurrentDraft.CreatedAt)</span>
+                    @if (CurrentDraft.ScheduledPublishAt is { } scheduledAt)
+                    {
+                        <span class="badge text-bg-primary">
+                            <i class="bi bi-calendar-event me-1"></i>Scheduled: @FormatDate(scheduledAt)
+                        </span>
+                    }
                     @if (!string.IsNullOrWhiteSpace(CurrentDraft.SeriesTitle))
                     {
                         <span class="badge text-bg-secondary">
-                            <i class="bi bi-collection me-1" aria-hidden="true"></i>@CurrentDraft.SeriesTitle@(CurrentDraft.SeriesOrder is { } order ? $" · Article {order}" : string.Empty)
+                            <i class="bi bi-collection me-1" aria-hidden="true"></i>@CurrentDraft.SeriesTitle@(CurrentDraft.SeriesOrder is { } order ? $" · Part {order}" : string.Empty)
                         </span>
                     }
                 </div>
@@ -78,19 +84,259 @@ else
                     <a class="btn btn-sm btn-outline-primary d-inline-flex align-items-center gap-1"
                        href="/admin/content-studio?seriesId=@seriesId">
                         <i class="bi bi-plus-circle" aria-hidden="true"></i>
-                        <span>Create next article in series</span>
+                        <span>Manage Series</span>
                     </a>
                 }
             </div>
 
-            @if (!string.IsNullOrWhiteSpace(CurrentDraft.SourceNotes))
-            {
-                <div class="border rounded-3 p-3 mb-4 @(SourceNotesNeedAttention(CurrentDraft.SourceNotes) ? "border-warning" : "")"
-                     role="region" aria-label="Sources and verification">
-                    <div class="d-flex align-items-center gap-2 fw-semibold small mb-2">
-                        <i class="bi @(SourceNotesNeedAttention(CurrentDraft.SourceNotes) ? "bi-exclamation-triangle text-warning" : "bi-shield-check text-success")" aria-hidden="true"></i>
-                        <span>Sources and Verification</span>
+            <div class="border rounded-3 p-3 mb-4" role="region" aria-label="Original prompt and research basis">
+                <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+                    <div class="fw-semibold small d-flex align-items-center gap-2">
+                        <i class="bi bi-journal-text text-primary" aria-hidden="true"></i>
+                        <span>Original Prompt &amp; Research Basis</span>
                     </div>
+                    <div class="form-check form-switch mb-0">
+                        <input class="form-check-input" type="checkbox" id="draftIncludeBasisToggle"
+                               checked="@IncludeSourceBasisOnPublish"
+                               @onchange="ToggleIncludeSourceBasisAsync" disabled="@IsBusy" />
+                        <label class="form-check-label small text-secondary" for="draftIncludeBasisToggle">
+                            Include Technical Basis &amp; References on published post
+                        </label>
+                    </div>
+                </div>
+                <div class="row g-2 small mb-2">
+                    <div class="col-md-4"><span class="text-secondary">Topic:</span> <span class="fw-semibold">@CurrentDraft.Topic</span></div>
+                    <div class="col-md-4"><span class="text-secondary">Audience:</span> @(string.IsNullOrWhiteSpace(CurrentDraft.TargetAudience) ? "Mid-to-senior developers" : CurrentDraft.TargetAudience)</div>
+                    <div class="col-md-4"><span class="text-secondary">Primary SEO:</span> @(string.IsNullOrWhiteSpace(CurrentDraft.PrimaryKeyword) ? "—" : CurrentDraft.PrimaryKeyword)</div>
+                </div>
+                @if (CurrentDraft.ResearchContext is { } basis)
+                {
+                    @if (!string.IsNullOrWhiteSpace(basis.SearchQuery))
+                    {
+                        <div class="small mb-1"><span class="fw-semibold">Original Search Phrase:</span> @basis.SearchQuery</div>
+                    }
+                    @if (!string.IsNullOrWhiteSpace(basis.SelectedGapAddressed))
+                    {
+                        <div class="small mb-2"><span class="fw-semibold text-primary">Coverage Gap Targeted:</span> @basis.SelectedGapAddressed</div>
+                    }
+                    @if (basis.WhatsBeingSaid.Count > 0 || basis.WhatsBeingMissed.Count > 0)
+                    {
+                        <div class="row g-2 small mb-2">
+                            <div class="col-md-6">
+                                <div class="text-secondary fw-semibold">What Existing Articles Said</div>
+                                <ul class="mb-0 ps-3">
+                                    @foreach (var point in basis.WhatsBeingSaid.Take(3))
+                                    {
+                                        <li>@point</li>
+                                    }
+                                </ul>
+                            </div>
+                            <div class="col-md-6">
+                                <div class="text-primary fw-semibold">What They Missed</div>
+                                <ul class="mb-0 ps-3">
+                                    @foreach (var gap in basis.WhatsBeingMissed.Take(3))
+                                    {
+                                        <li>@gap</li>
+                                    }
+                                </ul>
+                            </div>
+                        </div>
+                    }
+                    @if (basis.Sources.Count > 0)
+                    {
+                        <details class="small">
+                            <summary class="text-secondary">Compared Sources (@basis.Sources.Count)</summary>
+                            <ul class="mt-1 mb-0 ps-3">
+                                @foreach (var src in basis.Sources)
+                                {
+                                    <li>
+                                        <span class="badge text-bg-light border text-secondary me-1">@src.Tier</span>
+                                        <a href="@src.Url" target="_blank" rel="noopener noreferrer">@src.Title</a>
+                                        <span class="text-secondary">(@src.Source)</span>
+                                    </li>
+                                }
+                            </ul>
+                        </details>
+                    }
+                }
+                else
+                {
+                    <div class="small text-secondary">Created from a direct article brief (no external Trend Radar search attached).</div>
+                }
+            </div>
+
+            <div class="border rounded-3 p-3 mb-4 @(VerificationNeedsAttention ? "border-warning" : "border-success")"
+                 role="region" aria-label="4-layer fact-check and verification workspace">
+                <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+                    <div class="d-flex flex-wrap align-items-center gap-2">
+                        <i class="bi @(VerificationNeedsAttention ? "bi-exclamation-triangle-fill text-warning" : "bi-shield-check text-success")" aria-hidden="true"></i>
+                        <span class="fw-semibold">Sources and Verification · 4-Layer Fact-Check Workspace</span>
+                        @if (VerificationReport is { } vr)
+                        {
+                            <span class="badge @(vr.ReadyToPublish ? "text-bg-success" : "text-bg-warning")">
+                                @(vr.ReadyToPublish ? "Ready to Publish" : $"{vr.BlockingIssues.Count} Blocker(s)")
+                            </span>
+                            @if (vr.Scorecard is { } sc)
+                            {
+                                <span class="badge text-bg-primary">SEO Reference Score: @sc.OverallScore/100</span>
+                            }
+                            <span class="badge text-bg-light border text-secondary">
+                                Code: @vr.CodeBlocksPassed/@vr.CodeBlocksChecked C# compile
+                            </span>
+                        }
+                    </div>
+                    <button class="btn btn-sm btn-primary d-inline-flex align-items-center gap-1"
+                            @onclick="RunFullVerificationAsync" disabled="@IsBusy">
+                        <i class="bi bi-shield-check"></i>
+                        <span>Run 4-Layer Fact-Check on Mac</span>
+                    </button>
+                </div>
+
+                @if (VerificationReport is { BlockingIssues.Count: > 0 } blockingReport)
+                {
+                    <div class="alert alert-warning py-2 px-3 small mb-3">
+                        <div class="fw-semibold mb-1">Resolve Before Publishing:</div>
+                        <ul class="mb-0 ps-3">
+                            @foreach (var issue in blockingReport.BlockingIssues)
+                            {
+                                <li>@issue</li>
+                            }
+                        </ul>
+                    </div>
+                }
+
+                <ul class="nav nav-tabs nav-tabs-sm mb-3">
+                    <li class="nav-item">
+                        <button type="button" class="nav-link @(VerificationTab == "code" ? "active" : "")"
+                                @onclick='() => VerificationTab = "code"'>
+                            Code &amp; Diagrams (@(VerificationReport?.CodeBlocksChecked ?? 0))
+                        </button>
+                    </li>
+                    <li class="nav-item">
+                        <button type="button" class="nav-link @(VerificationTab == "claims" ? "active" : "")"
+                                @onclick='() => VerificationTab = "claims"'>
+                            Claim Ledger (@(VerificationReport?.Claims.Count ?? 0))
+                        </button>
+                    </li>
+                    <li class="nav-item">
+                        <button type="button" class="nav-link @(VerificationTab == "seo" ? "active" : "")"
+                                @onclick='() => VerificationTab = "seo"'>
+                            Links &amp; SEO Scorecard
+                        </button>
+                    </li>
+                    <li class="nav-item">
+                        <button type="button" class="nav-link @(VerificationTab == "notes" ? "active" : "")"
+                                @onclick='() => VerificationTab = "notes"'>
+                            Raw Verification Notes
+                        </button>
+                    </li>
+                </ul>
+
+                @if (VerificationTab == "code")
+                {
+                    @if (VerificationReport is null || VerificationReport.CodeBlocks.Count == 0)
+                    {
+                        <p class="small text-secondary mb-0">No C# code blocks evaluated yet. Click "Run 4-Layer Fact-Check on Mac" to compile every snippet with Roslyn.</p>
+                    }
+                    else
+                    {
+                        <div class="d-flex flex-column gap-2">
+                            @foreach (var block in VerificationReport.CodeBlocks)
+                            {
+                                <div class="border rounded-2 p-2 small">
+                                    <div class="d-flex align-items-center justify-content-between gap-2">
+                                        <span class="fw-semibold">Block #@block.BlockNumber (@block.Language)</span>
+                                        <span class="badge @(block.Passed ? "text-bg-success" : "text-bg-danger")">
+                                            @(block.Passed ? "Compiles Cleanly" : $"{block.Diagnostics.Count} Error(s)")
+                                        </span>
+                                    </div>
+                                    @foreach (var err in block.Diagnostics)
+                                    {
+                                        <div class="text-danger font-monospace mt-1">@err</div>
+                                    }
+                                    @foreach (var warn in block.Warnings)
+                                    {
+                                        <div class="text-warning font-monospace mt-1">@warn</div>
+                                    }
+                                </div>
+                            }
+                        </div>
+                    }
+                }
+                else if (VerificationTab == "claims")
+                {
+                    @if (VerificationReport is null || VerificationReport.Claims.Count == 0)
+                    {
+                        <p class="small text-secondary mb-0">No claims in the ledger yet. Click "Run 4-Layer Fact-Check on Mac" to cross-check technical assertions against official docs.</p>
+                    }
+                    else
+                    {
+                        <div class="d-flex flex-column gap-2">
+                            @foreach (var claim in VerificationReport.Claims)
+                            {
+                                <div class="border rounded-2 p-2 small">
+                                    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-1">
+                                        <div class="d-flex align-items-center gap-2">
+                                            <span class="badge @GetClaimVerdictBadgeClass(claim.Verdict)">@claim.Verdict (@claim.Confidence%)</span>
+                                        </div>
+                                        @if (!string.Equals(claim.Verdict, "Supported", StringComparison.OrdinalIgnoreCase))
+                                        {
+                                            <button type="button" class="btn btn-sm btn-outline-primary"
+                                                    @onclick="() => FixClaimFromSourceAsync(claim)" disabled="@IsBusy">
+                                                <i class="bi bi-wrench-adjustable me-1"></i>Fix Claim From Source
+                                            </button>
+                                        }
+                                    </div>
+                                    <div class="fw-semibold mb-1">@claim.Claim</div>
+                                    <div class="text-secondary mb-1">@claim.Reason</div>
+                                    @if (claim.SourceUrls.Count > 0)
+                                    {
+                                        <div class="d-flex flex-wrap gap-2">
+                                            @foreach (var url in claim.SourceUrls)
+                                            {
+                                                <a href="@url" target="_blank" rel="noopener noreferrer">@url</a>
+                                            }
+                                        </div>
+                                    }
+                                </div>
+                            }
+                        </div>
+                    }
+                }
+                else if (VerificationTab == "seo")
+                {
+                    @if (VerificationReport?.Scorecard is { } scorecard)
+                    {
+                        <div class="row g-2 small mb-3">
+                            <div class="col-6 col-md-3"><div class="border rounded-2 p-2"><div class="text-secondary">Words</div><div class="fw-semibold">@scorecard.WordCount (~@scorecard.EstimatedMinutes min)</div></div></div>
+                            <div class="col-6 col-md-3"><div class="border rounded-2 p-2"><div class="text-secondary">Code Blocks</div><div class="fw-semibold">@scorecard.CodeBlockCount (max @scorecard.MaxCodeLineLength chars/line)</div></div></div>
+                            <div class="col-6 col-md-3"><div class="border rounded-2 p-2"><div class="text-secondary">Internal Links</div><div class="fw-semibold">@scorecard.InternalLinkCount</div></div></div>
+                            <div class="col-6 col-md-3"><div class="border rounded-2 p-2"><div class="text-secondary">[VERIFY] Flags</div><div class="fw-semibold @(scorecard.VerifyPlaceholderCount > 0 ? "text-danger" : "text-success")">@scorecard.VerifyPlaceholderCount</div></div></div>
+                        </div>
+                        <ul class="small mb-3 ps-3">
+                            @foreach (var check in scorecard.Checks)
+                            {
+                                <li>@check</li>
+                            }
+                        </ul>
+                    }
+                    @if (VerificationReport is { Links.Count: > 0 } linkReport)
+                    {
+                        <div class="fw-semibold small mb-1">Link Verification (@linkReport.Links.Count)</div>
+                        <ul class="small mb-0 ps-3">
+                            @foreach (var link in linkReport.Links)
+                            {
+                                <li>
+                                    <span class="badge @(link.IsValid ? "text-bg-success" : "text-bg-danger") me-1">@(link.IsValid ? "OK" : "BROKEN")</span>
+                                    <span class="font-monospace">@link.Url</span>
+                                    <span class="text-secondary"> — @link.Note</span>
+                                </li>
+                            }
+                        </ul>
+                    }
+                }
+                else if (!string.IsNullOrWhiteSpace(CurrentDraft.SourceNotes))
+                {
                     <div class="small content-studio-source-notes">
                         @foreach (var line in SplitSourceNoteLines(CurrentDraft.SourceNotes))
                         {
@@ -116,8 +362,8 @@ else
                             }
                         }
                     </div>
-                </div>
-            }
+                }
+            </div>
 
             <div class="mb-4">
                 <div class="d-flex align-items-center justify-content-between mb-1">
@@ -167,28 +413,118 @@ else
                     <div class="text-danger small mt-1">@HeroUploadError</div>
                 }
 
-                @if (!ServerAi.Value.UsesLocalCompute)
-                {
-                <div class="mt-3">
-                    <label class="form-label small text-secondary">Or generate with SentinelGPT</label>
-                    <ProfessionalWysiwygEditor @bind-Value="HeroImagePromptInput" Compact="true" MinHeight="90px" CssClass="mb-2"
-                                               Placeholder="@($"Prompt (leave blank to use the title: \"{CurrentDraft.Title}\")")"
-                                               AriaLabel="Hero image prompt" />
-                    <button class="btn btn-sm btn-outline-primary d-inline-flex align-items-center gap-2"
-                            @onclick="GenerateHeroImage" disabled="@(IsBusy || !HeroImageGenerationConfigured)">
-                        <i class="bi bi-stars"></i>
-                        <span>Generate with SentinelGPT</span>
-                    </button>
-                    <div class="form-text">
-                        Experimental and currently macOS-only - requires an installed model with
-                        image-generation capability, configured in Settings &gt; SentinelGPT.
+                <div class="mt-3 p-3 border rounded-3">
+                    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+                        <div class="fw-semibold small">
+                            <i class="bi bi-palette me-1 text-primary"></i>Local Mac Visual Studio (Branded with grantwatson.dev Badge)
+                        </div>
+                        <div class="d-flex align-items-center gap-2">
+                            <label class="small text-secondary mb-0" for="draftImageModelSelect">Image Model:</label>
+                            <select id="draftImageModelSelect" class="form-select form-select-sm" style="width:auto;"
+                                    @bind="SelectedImageModel" disabled="@(LocalImageModels.Count == 0 && !HeroImageGenerationConfigured)">
+                                @if (LocalImageModels.Count == 0)
+                                {
+                                    <option value="">@(HeroImageGenerationConfigured ? "Server / Settings Override" : "Install x/z-image-turbo")</option>
+                                }
+                                else
+                                {
+                                    @foreach (var imageModel in LocalImageModels)
+                                    {
+                                        <option value="@imageModel">@imageModel</option>
+                                    }
+                                }
+                            </select>
+                        </div>
                     </div>
-                    @if (!HeroImageGenerationConfigured)
+                    <ProfessionalWysiwygEditor @bind-Value="HeroImagePromptInput" Compact="true" MinHeight="84px" CssClass="mb-2"
+                                               Placeholder="@($"Hero prompt (leave blank for automatic architectural illustration of \"{CurrentDraft.Title}\")")"
+                                               AriaLabel="Hero image prompt" />
+                    <div class="d-flex flex-wrap gap-2 mb-2">
+                        <button class="btn btn-sm btn-primary d-inline-flex align-items-center gap-2"
+                                @onclick="GenerateHeroImage" disabled="@(IsBusy || !CanGenerateLocalOrServerImage)">
+                            <i class="bi bi-stars"></i>
+                            <span>Generate Branded Hero Image</span>
+                        </button>
+                        <button class="btn btn-sm btn-outline-primary d-inline-flex align-items-center gap-2"
+                                @onclick="GenerateHeroVariantsAsync" disabled="@(IsBusy || LocalImageModels.Count == 0)">
+                            <i class="bi bi-grid-1x2"></i>
+                            <span>Generate 2 Hero Variants</span>
+                        </button>
+                    </div>
+                    <div class="form-text mb-3">
+                        Runs directly on your Mac's installed Ollama image model (e.g. <code>x/z-image-turbo:latest</code>) and stamps the official <code>grantwatson.dev</code> corner mark via SkiaSharp.
+                    </div>
+
+                    @if (HeroVariantDataUris.Count > 0)
                     {
-                        <div class="form-text text-warning">Configure a hero image model in Settings &gt; SentinelGPT to enable generation.</div>
+                        <div class="mb-3">
+                            <div class="fw-semibold small mb-2">Pick Your Favorite Hero Variant</div>
+                            <div class="row g-2">
+                                @for (var i = 0; i < HeroVariantDataUris.Count; i++)
+                                {
+                                    var variantUri = HeroVariantDataUris[i];
+                                    var variantIndex = i + 1;
+                                    <div class="col-md-6">
+                                        <div class="border rounded-3 p-2 text-center">
+                                            <img src="@variantUri" alt="Hero variant @variantIndex" class="hero-preview-image mb-2" />
+                                            <button type="button" class="btn btn-sm btn-outline-primary"
+                                                    @onclick="() => SelectHeroVariantAsync(variantUri)" disabled="@IsBusy">
+                                                Use Variant @variantIndex
+                                            </button>
+                                        </div>
+                                    </div>
+                                }
+                            </div>
+                        </div>
+                    }
+
+                    <hr class="my-3" />
+                    <div class="fw-semibold small mb-2">
+                        <i class="bi bi-image me-1 text-primary"></i>Generate Inline Article Illustration (Saved to Media Library)
+                    </div>
+                    <div class="row g-2 align-items-end">
+                        <div class="col-md-6">
+                            <label class="form-label small text-secondary mb-1" for="inlinePromptInput">Illustration Prompt</label>
+                            <input id="inlinePromptInput" class="form-control form-control-sm" @bind="InlineImagePrompt" @bind:event="oninput"
+                                   placeholder="e.g. Clean isometric request pipeline showing YARP gateway routing to microservices, no text" />
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label small text-secondary mb-1" for="inlineAltInput">Alt Text</label>
+                            <input id="inlineAltInput" class="form-control form-control-sm" @bind="InlineImageAltText" @bind:event="oninput"
+                                   placeholder="Architecture diagram" />
+                        </div>
+                        <div class="col-md-3">
+                            <button type="button" class="btn btn-sm btn-outline-primary w-100"
+                                    @onclick="GenerateInlineImageAsync"
+                                    disabled="@(IsBusy || LocalImageModels.Count == 0 || string.IsNullOrWhiteSpace(InlineImagePrompt))">
+                                <i class="bi bi-plus-circle me-1"></i>Generate &amp; Insert
+                            </button>
+                        </div>
+                    </div>
+
+                    @if (CurrentDraft.VisualAssets.Count > 0)
+                    {
+                        <div class="mt-3">
+                            <div class="small fw-semibold text-secondary mb-1">Draft Visual Assets (@CurrentDraft.VisualAssets.Count)</div>
+                            <div class="d-flex flex-wrap gap-2">
+                                @foreach (var asset in CurrentDraft.VisualAssets.Take(6))
+                                {
+                                    <div class="border rounded-2 p-2 small d-flex align-items-center gap-2">
+                                        <span class="badge text-bg-light border text-secondary">@asset.Kind</span>
+                                        <span class="text-truncate" style="max-width:160px;">@asset.AltText</span>
+                                        @if (asset.Kind == "Inline")
+                                        {
+                                            <button type="button" class="btn btn-sm btn-outline-secondary py-0 px-2"
+                                                    @onclick="() => InsertAssetMarkdown(asset)" disabled="@IsBusy">
+                                                Insert
+                                            </button>
+                                        }
+                                    </div>
+                                }
+                            </div>
+                        </div>
                     }
                 </div>
-                }
             </div>
 
                     <div class="row g-3 mb-4">
@@ -210,27 +546,48 @@ else
                         </div>
                     </div>
 
-                    <div class="d-flex flex-wrap gap-2 mb-4">
-                        <button class="btn btn-success d-inline-flex align-items-center gap-2" @onclick="ApproveDraft"
-                                disabled="@IsBusy">
-                            <i class="bi bi-check-circle-fill"></i>
-                            <span>Approve Draft</span>
-                        </button>
-                        <button class="btn btn-primary d-inline-flex align-items-center gap-2" @onclick="PublishLive"
-                                disabled="@(IsBusy || !IsApproved)">
-                            <i class="bi bi-send-check-fill"></i>
-                            <span>Publish</span>
-                        </button>
-                        <button class="btn btn-outline-secondary d-inline-flex align-items-center gap-2" @onclick="RequestRevision"
-                                disabled="@IsBusy">
-                            <i class="bi bi-arrow-clockwise"></i>
-                            <span>Request Revision</span>
-                        </button>
-                        <button class="btn btn-outline-danger d-inline-flex align-items-center gap-2" @onclick="RejectDraft"
-                                disabled="@IsBusy">
-                            <i class="bi bi-x-circle"></i>
-                            <span>Reject Draft</span>
-                        </button>
+                    <div class="border rounded-3 p-3 mb-4">
+                        <div class="fw-semibold small mb-2">
+                            <i class="bi bi-calendar2-check me-1 text-primary"></i>Publishing &amp; Scheduling Controls
+                        </div>
+                        <div class="row g-3 align-items-end mb-3">
+                            <div class="col-md-5">
+                                <label class="form-label small text-secondary mb-1" for="draftScheduleInput">Schedule Release Date/Time (optional — leave blank to publish now)</label>
+                                <input id="draftScheduleInput" type="datetime-local" class="form-control form-control-sm"
+                                       @bind="ScheduledPublishLocal" />
+                            </div>
+                            <div class="col-md-7">
+                                <div class="form-check">
+                                    <input class="form-check-input" type="checkbox" id="queueSocialLaunchToggle" @bind="QueueSocialLaunchDrafts" />
+                                    <label class="form-check-label small" for="queueSocialLaunchToggle">
+                                        Queue Growth Studio social launch drafts (scheduled 30 min after release with UTM links &amp; hero image)
+                                    </label>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="d-flex flex-wrap gap-2">
+                            <button class="btn btn-success d-inline-flex align-items-center gap-2" @onclick="ApproveDraft"
+                                    disabled="@IsBusy">
+                                <i class="bi bi-check-circle-fill"></i>
+                                <span>Approve Draft</span>
+                            </button>
+                            <button class="btn btn-primary d-inline-flex align-items-center gap-2" @onclick="PublishLive"
+                                    disabled="@(IsBusy || !IsApproved)">
+                                <i class="bi @(ScheduledPublishLocal.HasValue ? "bi-calendar-event-fill" : "bi-send-check-fill")"></i>
+                                <span>@(ScheduledPublishLocal.HasValue ? "Schedule Release" : "Publish Live Now")</span>
+                            </button>
+                            <button class="btn btn-outline-secondary d-inline-flex align-items-center gap-2" @onclick="RequestRevision"
+                                    disabled="@IsBusy">
+                                <i class="bi bi-arrow-clockwise"></i>
+                                <span>Request Revision</span>
+                            </button>
+                            <button class="btn btn-outline-danger d-inline-flex align-items-center gap-2" @onclick="RejectDraft"
+                                    disabled="@IsBusy">
+                                <i class="bi bi-x-circle"></i>
+                                <span>Reject Draft</span>
+                            </button>
+                        </div>
                     </div>
 
                     <h5 class="mb-3">Affiliate Placements</h5>
@@ -351,10 +708,25 @@ else
     private string RevisionNotes { get; set; } = string.Empty;
     private string HeroUploadError { get; set; } = string.Empty;
     private string HeroImagePromptInput { get; set; } = string.Empty;
+    private string InlineImagePrompt { get; set; } = string.Empty;
+    private string InlineImageAltText { get; set; } = string.Empty;
+    private List<string> HeroVariantDataUris { get; set; } = new();
     private string EditableMarkdown { get; set; } = string.Empty;
     private List<string> LocalModels { get; set; } = new();
+    private List<string> LocalImageModels { get; set; } = new();
     private string SelectedRevisionModel { get; set; } = string.Empty;
+    private string SelectedImageModel { get; set; } = string.Empty;
+    private ContentStudioModelPlan? _modelPlan;
     private bool HeroImageGenerationConfigured { get; set; }
+    private bool IncludeSourceBasisOnPublish { get; set; } = true;
+    private DateTime? ScheduledPublishLocal { get; set; }
+    private bool QueueSocialLaunchDrafts { get; set; }
+    private string VerificationTab { get; set; } = "code";
+    private ArticleVerificationReport? VerificationReport => CurrentDraft?.VerificationReport;
+    private bool CanGenerateLocalOrServerImage => !string.IsNullOrWhiteSpace(SelectedImageModel) || HeroImageGenerationConfigured;
+    private bool VerificationNeedsAttention => VerificationReport is not null
+        ? !VerificationReport.ReadyToPublish
+        : CurrentDraft is not null && SourceNotesNeedAttention(CurrentDraft.SourceNotes);
     private List<ContentStudioRevisionView> RevisionHistory { get; set; } = new();
     private ContentStudioRevisionDiff? RevisionDiff { get; set; }
     private Guid? DiffRevisionId { get; set; }
@@ -390,12 +762,19 @@ else
             var status = await _localModels.ProbeAsync();
             if (status.IsReachable)
             {
-                LocalModels = status.Models.Order(StringComparer.OrdinalIgnoreCase).ToList();
-                SelectedRevisionModel = LocalModels.FirstOrDefault(model =>
-                    string.Equals(model, ContentStudioOptions.DefaultModel, StringComparison.OrdinalIgnoreCase)
-                    || model.StartsWith($"{ContentStudioOptions.DefaultModel}:", StringComparison.OrdinalIgnoreCase))
-                    ?? LocalModels.FirstOrDefault()
-                    ?? string.Empty;
+                _modelPlan = _localModels.ResolveModelPlan(
+                    string.IsNullOrWhiteSpace(SelectedRevisionModel) ? null : SelectedRevisionModel,
+                    string.IsNullOrWhiteSpace(SelectedImageModel) ? null : SelectedImageModel);
+
+                LocalModels = _modelPlan.TextModels.Count > 0
+                    ? _modelPlan.TextModels.ToList()
+                    : status.Models.Order(StringComparer.OrdinalIgnoreCase).ToList();
+                LocalImageModels = _modelPlan.ImageModels.ToList();
+
+                SelectedRevisionModel = !string.IsNullOrWhiteSpace(_modelPlan.WriterModel)
+                    ? _modelPlan.WriterModel
+                    : LocalModels.FirstOrDefault() ?? string.Empty;
+                SelectedImageModel = _modelPlan.ImageModel ?? string.Empty;
                 await InvokeAsync(StateHasChanged);
             }
         }
@@ -425,6 +804,8 @@ else
             IsApproved = string.Equals(CurrentDraft.Status, "Approved", StringComparison.OrdinalIgnoreCase);
             RevisionNotes = CurrentDraft.RequestedModifications;
             EditableMarkdown = CurrentDraft.Markdown;
+            IncludeSourceBasisOnPublish = CurrentDraft.IncludeSourceBasisOnPublish;
+            ScheduledPublishLocal = CurrentDraft.ScheduledPublishAt?.ToLocalTime().DateTime;
             await LoadRevisionHistory();
             StatusMessage = $"Loaded draft '{CurrentDraft.Title}'.";
         }
@@ -508,19 +889,30 @@ else
         }
 
         var user = await CurrentUserNameAsync();
+        DateTimeOffset? publishAt = ScheduledPublishLocal.HasValue
+            ? new DateTimeOffset(DateTime.SpecifyKind(ScheduledPublishLocal.Value, DateTimeKind.Local)).ToUniversalTime()
+            : null;
+        var isScheduled = publishAt.HasValue && publishAt.Value > DateTimeOffset.UtcNow.AddMinutes(1);
+
         await RunWorkflowAction(
             async () => await ContentStudioService.PublishDraftToSiteAsync(new DraftPublishRequest
             {
                 DraftId = CurrentDraft.DraftId,
                 Notes = RevisionNotes,
-                PerformedBy = user
+                PerformedBy = user,
+                PublishAt = publishAt,
+                QueueSocialPosts = QueueSocialLaunchDrafts,
+                IncludeSourceBasisOnPublish = IncludeSourceBasisOnPublish
             }),
-            "Publishing the approved article live to the site blog.",
-            updated => $"Draft published live and can be shared at /blog/{updated.Slug}.");
+            isScheduled
+                ? "Scheduling approved article on the blog content calendar…"
+                : "Publishing the approved article live to the site blog.",
+            updated => isScheduled
+                ? $"Draft scheduled for {FormatDate(publishAt!.Value)} on /admin/content-calendar."
+                : $"Draft published live and can be shared at /blog/{updated.Slug}.");
 
-        // Hand off into Article Editor - once a draft is live, day-to-day editing
-        // (typos, ad placements, hero image) happens there, not on this screen.
-        if (string.IsNullOrWhiteSpace(ErrorMessage) && CurrentDraft is not null)
+        // Hand off into Article Editor only when publishing immediately.
+        if (!isScheduled && string.IsNullOrWhiteSpace(ErrorMessage) && CurrentDraft is not null)
         {
             await using var db = await DbFactory.CreateDbContextAsync();
             var article = await db.Articles.FirstOrDefaultAsync(a => a.Slug == CurrentDraft.Slug);
@@ -615,16 +1007,263 @@ else
         }
 
         var user = await CurrentUserNameAsync();
+        HeroVariantDataUris.Clear();
+        var useLocal = !string.IsNullOrWhiteSpace(SelectedImageModel);
         await RunWorkflowAction(
-            async () => await ContentStudioService.GenerateHeroImageAsync(new DraftHeroImageGenerationRequest
+            async () =>
+            {
+                var request = new DraftHeroImageGenerationRequest
+                {
+                    DraftId = CurrentDraft.DraftId,
+                    Prompt = HeroImagePromptInput,
+                    PerformedBy = user,
+                    Model = useLocal ? SelectedImageModel : null,
+                    BrandStamp = true
+                };
+                if (useLocal)
+                {
+                    _localModels ??= BrowserLocalOllamaService.ForNativeMacStudio(JS, ServerModel);
+                    await _localModels.EnsureReachableAsync();
+                    return await ContentStudioService.GenerateHeroImageAsync(request, _localModels);
+                }
+                return await ContentStudioService.GenerateHeroImageAsync(request);
+            },
+            useLocal
+                ? $"Generating branded hero image on this Mac ({SelectedImageModel})…"
+                : "Generating branded hero image with SentinelGPT…",
+            _ => "Branded hero image generated and saved.");
+    }
+
+    private async Task GenerateHeroVariantsAsync()
+    {
+        if (CurrentDraft is null || string.IsNullOrWhiteSpace(SelectedImageModel))
+        {
+            return;
+        }
+
+        ErrorMessage = string.Empty;
+        StatusMessage = string.Empty;
+        HeroVariantDataUris.Clear();
+        BeginBusy($"Generating 2 branded hero variants on this Mac ({SelectedImageModel})…");
+
+        try
+        {
+            _localModels ??= BrowserLocalOllamaService.ForNativeMacStudio(JS, ServerModel);
+            await _localModels.EnsureReachableAsync();
+
+            var basePrompt = string.IsNullOrWhiteSpace(HeroImagePromptInput)
+                ? GwsBusinessSuite.Application.ContentStudio.ContentStudioService.BuildDefaultHeroImagePrompt(CurrentDraft.Title, CurrentDraft.PrimaryKeyword)
+                : HeroImagePromptInput.Trim();
+
+            var prompts = new[]
+            {
+                basePrompt,
+                $"{basePrompt}, alternative wide architectural camera angle with crisp geometric lighting"
+            };
+
+            foreach (var variantPrompt in prompts)
+            {
+                var rawBase64 = await _localModels.GenerateImageAsync(SelectedImageModel, variantPrompt);
+                var (stampedBase64, _) = ArticleImageBrandingService.StampBrandBadgeBase64(rawBase64);
+                HeroVariantDataUris.Add($"data:image/png;base64,{stampedBase64}");
+                await InvokeAsync(StateHasChanged);
+            }
+
+            StatusMessage = "Generated 2 branded hero variants. Pick your favorite below.";
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Hero variant generation failed for draft {DraftId}.", CurrentDraft.DraftId);
+            ErrorMessage = $"Unable to generate hero variants. {ex.Message}";
+        }
+        finally
+        {
+            EndBusy();
+            StateHasChanged();
+        }
+    }
+
+    private async Task SelectHeroVariantAsync(string dataUri)
+    {
+        if (CurrentDraft is null) return;
+        var user = await CurrentUserNameAsync();
+        await RunWorkflowAction(
+            async () => await ContentStudioService.UploadHeroImageAsync(new DraftHeroImageUploadRequest
             {
                 DraftId = CurrentDraft.DraftId,
-                Prompt = HeroImagePromptInput,
+                DataUri = dataUri,
                 PerformedBy = user
             }),
-            "Generating hero image with SentinelGPT. This can take a while depending on the model and hardware.",
-            _ => "Hero image generated.");
+            "Applying selected branded hero image…",
+            _ =>
+            {
+                HeroVariantDataUris.Clear();
+                return "Selected hero image applied to draft.";
+            });
     }
+
+    private async Task GenerateInlineImageAsync()
+    {
+        if (CurrentDraft is null || string.IsNullOrWhiteSpace(InlineImagePrompt) || string.IsNullOrWhiteSpace(SelectedImageModel))
+        {
+            return;
+        }
+
+        ErrorMessage = string.Empty;
+        BeginBusy($"Generating branded inline illustration on this Mac ({SelectedImageModel})…");
+
+        try
+        {
+            _localModels ??= BrowserLocalOllamaService.ForNativeMacStudio(JS, ServerModel);
+            await _localModels.EnsureReachableAsync();
+            var user = await CurrentUserNameAsync();
+
+            var result = await ContentStudioService.GenerateInlineImageAsync(
+                new DraftInlineImageGenerationRequest
+                {
+                    DraftId = CurrentDraft.DraftId,
+                    Prompt = InlineImagePrompt,
+                    AltText = InlineImageAltText,
+                    Model = SelectedImageModel,
+                    BrandStamp = true,
+                    PerformedBy = user
+                },
+                _localModels);
+
+            if (result is null)
+            {
+                ErrorMessage = "Draft could not be found.";
+                return;
+            }
+
+            CurrentDraft = result.Draft;
+            EditableMarkdown = EditableMarkdown.TrimEnd() + "\n\n" + result.MarkdownSnippet + "\n";
+            InlineImagePrompt = string.Empty;
+            InlineImageAltText = string.Empty;
+            StatusMessage = $"Inline illustration saved ({result.Asset.UrlOrDataUri}) and inserted into the editor. Click 'Save article edits' to persist.";
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Inline illustration generation failed for draft {DraftId}.", CurrentDraft.DraftId);
+            ErrorMessage = $"Unable to generate inline illustration. {ex.Message}";
+        }
+        finally
+        {
+            EndBusy();
+            StateHasChanged();
+        }
+    }
+
+    private void InsertAssetMarkdown(ArticleVisualAsset asset)
+    {
+        var snippet = $"![{asset.AltText}]({asset.UrlOrDataUri})";
+        EditableMarkdown = EditableMarkdown.TrimEnd() + "\n\n" + snippet + "\n";
+        StatusMessage = $"Inserted '{asset.AltText}' into the article editor. Click 'Save article edits' to persist.";
+    }
+
+    private async Task RunFullVerificationAsync()
+    {
+        if (CurrentDraft is null) return;
+
+        ErrorMessage = string.Empty;
+        BeginBusy("Running 4-layer verification (Roslyn C#, official-doc claims on Mac, links, and SEO scorecard)…");
+
+        try
+        {
+            if (IsMarkdownDirty)
+            {
+                var user = await CurrentUserNameAsync();
+                await ContentStudioService.UpdateDraftMarkdownAsync(new DraftMarkdownUpdateRequest
+                {
+                    DraftId = CurrentDraft.DraftId,
+                    Markdown = EditableMarkdown,
+                    PerformedBy = user
+                });
+            }
+
+            _localModels ??= BrowserLocalOllamaService.ForNativeMacStudio(JS, ServerModel);
+            var probe = await _localModels.ProbeAsync();
+            var verifyModel = _modelPlan?.FastModel ?? SelectedRevisionModel;
+
+            var report = await ContentStudioService.VerifyDraftAsync(
+                CurrentDraft.DraftId,
+                probe.IsReachable ? _localModels : null,
+                verifyModel);
+
+            var refreshed = await ContentStudioService.GetDraftAsync(CurrentDraft.DraftId);
+            if (refreshed is not null)
+            {
+                CurrentDraft = refreshed;
+                EditableMarkdown = refreshed.Markdown;
+            }
+
+            if (report is not null)
+            {
+                StatusMessage = report.ReadyToPublish
+                    ? $"4-layer fact-check passed! SEO Reference Score: {report.Scorecard?.OverallScore ?? 0}/100."
+                    : $"4-layer fact-check finished with {report.BlockingIssues.Count} blocking issue(s) to resolve before publishing.";
+            }
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "4-layer fact-check failed for draft {DraftId}.", CurrentDraft.DraftId);
+            ErrorMessage = $"Fact-check failed. {ex.Message}";
+        }
+        finally
+        {
+            EndBusy();
+            StateHasChanged();
+        }
+    }
+
+    private async Task FixClaimFromSourceAsync(ArticleFactCheckFinding finding)
+    {
+        if (CurrentDraft is null) return;
+        var user = await CurrentUserNameAsync();
+        var sourceGuidance = finding.Reason + (finding.SourceUrls.Count > 0 ? " Sources: " + string.Join(", ", finding.SourceUrls) : string.Empty);
+
+        await RunWorkflowAction(
+            async () =>
+            {
+                _localModels ??= BrowserLocalOllamaService.ForNativeMacStudio(JS, ServerModel);
+                await _localModels.EnsureReachableAsync();
+                return await ContentStudioService.FixClaimFromSourceAsync(
+                    CurrentDraft.DraftId,
+                    finding.Claim,
+                    sourceGuidance,
+                    _localModels,
+                    SelectedRevisionModel,
+                    user);
+            },
+            "Surgically revising flagged claim on this Mac's Ollama…",
+            _ => "Flagged claim revised. Re-run 4-Layer Fact-Check to confirm clearance.");
+    }
+
+    private async Task ToggleIncludeSourceBasisAsync(ChangeEventArgs e)
+    {
+        if (CurrentDraft is null) return;
+        var enabled = e.Value is bool b && b;
+        IncludeSourceBasisOnPublish = enabled;
+        try
+        {
+            var refreshed = await ContentStudioService.UpdateSourceBasisOptionAsync(
+                CurrentDraft.DraftId, enabled, await CurrentUserNameAsync());
+            if (refreshed is not null) CurrentDraft = refreshed;
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "Unable to update IncludeSourceBasisOnPublish for draft {DraftId}.", CurrentDraft.DraftId);
+            ErrorMessage = $"Unable to save reference-block setting. {ex.Message}";
+        }
+    }
+
+    private static string GetClaimVerdictBadgeClass(string verdict) => verdict switch
+    {
+        "Supported" => "text-bg-success",
+        "Contradicted" => "text-bg-danger",
+        "NeedsRevision" => "text-bg-warning",
+        _ => "text-bg-secondary"
+    };
 
     private async Task RunWorkflowAction(
         Func<Task<ArticleGenerationResult?>> action,

@@ -4,6 +4,8 @@ using System.Text.RegularExpressions;
 using GwsBusinessSuite.Application.Abstractions;
 using GwsBusinessSuite.Application.AffiliateSuggestions;
 using GwsBusinessSuite.Application.Articles;
+using GwsBusinessSuite.Application.CmsBuilder;
+using GwsBusinessSuite.Application.Growth;
 using GwsBusinessSuite.Application.Settings;
 using GwsBusinessSuite.Domain.Entities;
 using Microsoft.EntityFrameworkCore;
@@ -12,7 +14,7 @@ using Microsoft.Extensions.Options;
 
 namespace GwsBusinessSuite.Application.ContentStudio;
 
-public sealed class ContentStudioService(
+public sealed partial class ContentStudioService(
     IAppDbContext db,
     IAppDbContextFactory dbContextFactory,
     IOllamaService ollama,
@@ -22,7 +24,11 @@ public sealed class ContentStudioService(
     IOptions<ContentStudioOptions> options,
     ILogger<ContentStudioService> logger,
     IOptions<ServerAiOptions>? serverAi = null,
-    IArticleFactCheckService? factChecker = null) : IContentStudioService
+    IArticleFactCheckService? factChecker = null,
+    IMediaLibraryService? mediaLibrary = null,
+    IOllamaWebSearchService? webSearch = null,
+    HttpClient? linkCheckHttp = null,
+    ISocialPublishingService? socialPublishingService = null) : IContentStudioService
 {
     private const string GenerationFeature = "Article generation on the server";
     private const string GenerationAlternative =
@@ -47,6 +53,7 @@ public sealed class ContentStudioService(
                 SeriesId = x.SeriesId,
                 SeriesTitle = x.Series == null ? string.Empty : x.Series.Title,
                 SeriesOrder = x.SeriesOrder,
+                ScheduledPublishAt = x.ScheduledPublishAt,
                 RevisionNumber = x.RevisionNumber,
                 CreatedAt = x.CreatedAt,
                 UpdatedAt = x.UpdatedAt
@@ -99,6 +106,8 @@ public sealed class ContentStudioService(
             SeriesId = series.Id,
             Title = series.Title,
             Premise = series.Premise,
+            DefaultCadenceDays = series.DefaultCadenceDays > 0 ? series.DefaultCadenceDays : 3,
+            Plan = ContentStudioJson.Deserialize<SeriesPlan>(series.SeriesBibleJson),
             ArticleCount = ordered.Count,
             NextArticleOrder = ordered.Select(x => x.SeriesOrder ?? 0).DefaultIfEmpty().Max() + 1,
             Articles = ordered.Select(x => new ContentStudioDraftSummary
@@ -112,7 +121,8 @@ public sealed class ContentStudioService(
                 UpdatedAt = x.UpdatedAt,
                 SeriesId = series.Id,
                 SeriesTitle = series.Title,
-                SeriesOrder = x.SeriesOrder
+                SeriesOrder = x.SeriesOrder,
+                ScheduledPublishAt = x.ScheduledPublishAt
             }).ToList()
         };
     }
@@ -274,9 +284,9 @@ public sealed class ContentStudioService(
             throw new InvalidOperationException("SentinelGPT returned an empty draft. Try again or switch models.");
         }
 
-        markdown = await CompileAndRepairAsync(ollama, model, markdown, timeoutCts.Token);
+        markdown = await CompileAndRepairAsync(ollama, request.CoderModel ?? model, markdown, timeoutCts.Token);
 
-        var (saved, _) = await PersistGeneratedDraftAsync(request, markdown, scoredOffers, cancellationToken);
+        var (saved, _) = await PersistGeneratedDraftAsync(request, markdown, scoredOffers, existingArticles, cancellationToken);
         return saved;
     }
 
@@ -342,9 +352,10 @@ public sealed class ContentStudioService(
         var verified = GeneratedCodeVerifier.Verify(markdown);
         if (!verified.IsClean)
         {
+            var repairModel = !string.IsNullOrWhiteSpace(request.CoderModel) ? request.CoderModel.Trim() : model;
             yield return new ContentStudioGenerationChunk(
-                $"\n\n_Checking code… {verified.Problems.Count} compile error(s) found, fixing._\n", null);
-            markdown = await CompileAndRepairAsync(modelRuntime, model, markdown, timeoutCts.Token);
+                $"\n\n_Checking code… {verified.Problems.Count} compile error(s) found, running surgical repair on {repairModel}._\n", null);
+            markdown = await CompileAndRepairAsync(modelRuntime, repairModel, markdown, timeoutCts.Token);
         }
 
         if (factChecker is not null)
@@ -353,7 +364,7 @@ public sealed class ContentStudioService(
                 "\n\n_Checking factual claims against retrieved sources…_\n", null);
         }
 
-        var (saved, flaggedClaimCount) = await PersistGeneratedDraftAsync(request, markdown, scoredOffers, cancellationToken);
+        var (saved, flaggedClaimCount) = await PersistGeneratedDraftAsync(request, markdown, scoredOffers, existingArticles, cancellationToken);
         yield return new ContentStudioGenerationChunk(null, saved, flaggedClaimCount);
     }
 
@@ -364,14 +375,50 @@ public sealed class ContentStudioService(
         ArticleGenerationRequest request,
         string markdown,
         IReadOnlyList<ScoredAffiliateOfferView> scoredOffers,
+        IReadOnlyList<ExistingArticleLink> existingArticles,
         CancellationToken cancellationToken)
     {
         var markdownWithAffiliateSlots = EnsureAffiliatePlaceholders(markdown);
         var slug = CreateSlug(request.Topic);
         var title = request.Topic.Trim();
 
-        var (sourceNotes, flaggedClaimCount) = await BuildSourceNotesAsync(
+        var (sourceNotes, flaggedClaimCount, initialClaims) = await BuildSourceNotesWithFindingsAsync(
             markdownWithAffiliateSlots, request.Topic, cancellationToken);
+
+        var publishedSlugs = existingArticles
+            .Select(a => a.Slug)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var initialCodeReport = GeneratedCodeVerifier.Verify(markdownWithAffiliateSlots);
+        var initialScorecard = ContentStudioVerificationEngine.BuildScorecard(
+            title, request.PrimaryKeyword, markdownWithAffiliateSlots, initialCodeReport);
+        var initialVerification = await ContentStudioVerificationEngine.VerifyAsync(
+            title,
+            request.PrimaryKeyword,
+            markdownWithAffiliateSlots,
+            publishedSlugs,
+            localModelRuntime: null,
+            modelName: null,
+            webSearch: null,
+            fallbackFactChecker: null,
+            linkHttpClient: null,
+            cancellationToken);
+        if (initialClaims.Count > 0)
+        {
+            initialVerification = new ArticleVerificationReport
+            {
+                VerifiedAt = initialVerification.VerifiedAt,
+                CodeBlocksChecked = initialVerification.CodeBlocksChecked,
+                CodeBlocksPassed = initialVerification.CodeBlocksPassed,
+                CodeBlocks = initialVerification.CodeBlocks,
+                Claims = initialClaims,
+                Links = initialVerification.Links,
+                Scorecard = initialVerification.Scorecard,
+                ReadyToPublish = initialVerification.ReadyToPublish &&
+                    !initialClaims.Any(c => c.Verdict is "Contradicted" or "NeedsRevision"),
+                BlockingIssues = initialVerification.BlockingIssues,
+                Warnings = initialVerification.Warnings
+            };
+        }
 
         var draft = new SeoArticleDraft
         {
@@ -383,11 +430,14 @@ public sealed class ContentStudioService(
             Title = title,
             MetaDescription = BuildMetaDescription(request),
             Slug = slug,
-            EstimatedReadingTime = "8-10 minutes",
+            EstimatedReadingTime = $"{initialScorecard.EstimatedMinutes} min",
             OutlineMarkdown = ExtractSection(markdownWithAffiliateSlots, "## Outline"),
             ArticleMarkdown = markdownWithAffiliateSlots,
             SeoChecklistMarkdown = BuildDefaultChecklist(request.PrimaryKeyword, request.SecondaryKeywords),
             SourceNotesMarkdown = sourceNotes,
+            ResearchContextJson = request.ResearchContext is null ? string.Empty : ContentStudioJson.Serialize(request.ResearchContext),
+            VerificationReportJson = ContentStudioJson.Serialize(initialVerification),
+            IncludeSourceBasisOnPublish = request.IncludeSourceBasisOnPublish,
             RevisionNumber = 0
         };
 
@@ -448,6 +498,16 @@ public sealed class ContentStudioService(
         string topic,
         CancellationToken cancellationToken)
     {
+        var (notes, count, _) = await BuildSourceNotesWithFindingsAsync(markdownWithAffiliateSlots, topic, cancellationToken);
+        return (notes, count);
+    }
+
+    private async Task<(string SourceNotes, int ReviewItemCount, IReadOnlyList<ArticleFactCheckFinding> Findings)> BuildSourceNotesWithFindingsAsync(
+        string markdownWithAffiliateSlots,
+        string topic,
+        CancellationToken cancellationToken)
+    {
+        var findings = new List<ArticleFactCheckFinding>();
         // BuildSystemPrompt instructs the model to insert a literal [VERIFY: ...] placeholder
         // instead of guessing at anything it isn't sure of - surfacing the count/list here turns
         // "hopefully someone spots it" into an explicit checklist a reviewer can't accidentally skip.
@@ -483,6 +543,7 @@ public sealed class ContentStudioService(
             try
             {
                 var check = await factChecker.CheckAsync(markdownWithAffiliateSlots, "content-studio", checkTimeout.Token);
+                findings.AddRange(check.Findings);
                 var review = check.NeedsReview;
                 reviewItemCount += review.Count;
                 var checkNote = $"Evidence check: {check.Findings.Count} factual claim(s) checked against retrieved sources; "
@@ -508,7 +569,7 @@ public sealed class ContentStudioService(
             }
         }
 
-        return (sourceNotes, reviewItemCount);
+        return (sourceNotes, reviewItemCount, findings);
     }
 
     private static readonly Regex VerifyFlagPattern = new(@"\[VERIFY:\s*([^\]]*)\]", RegexOptions.Compiled | RegexOptions.IgnoreCase);
@@ -544,7 +605,7 @@ public sealed class ContentStudioService(
         string? modelOverride,
         CancellationToken cancellationToken)
     {
-        var draft = await db.SeoArticleDrafts.FirstOrDefaultAsync(x => x.Id == request.DraftId, cancellationToken);
+        var draft = await db.SeoArticleDrafts.AsNoTracking().FirstOrDefaultAsync(x => x.Id == request.DraftId, cancellationToken);
         if (draft is null)
         {
             return null;
@@ -653,40 +714,63 @@ public sealed class ContentStudioService(
         DraftHeroImageGenerationRequest request,
         CancellationToken cancellationToken = default)
     {
-        var draft = await db.SeoArticleDrafts.FirstOrDefaultAsync(x => x.Id == request.DraftId, cancellationToken);
+        serverAi.EnsureHeavyAiAllowed(
+            "Hero image generation",
+            "Generate hero images directly on your Mac in the GWS Suite Mac app, or upload an image.");
+
+        return await GenerateHeroImageCoreAsync(request, ollama, allowCallerModel: false, cancellationToken);
+    }
+
+    public Task<ArticleGenerationResult?> GenerateHeroImageAsync(
+        DraftHeroImageGenerationRequest request,
+        IOllamaService modelRuntime,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(modelRuntime);
+        return GenerateHeroImageCoreAsync(request, modelRuntime, allowCallerModel: true, cancellationToken);
+    }
+
+    private async Task<ArticleGenerationResult?> GenerateHeroImageCoreAsync(
+        DraftHeroImageGenerationRequest request,
+        IOllamaService modelRuntime,
+        bool allowCallerModel,
+        CancellationToken cancellationToken)
+    {
+        var draft = await db.SeoArticleDrafts.AsNoTracking().FirstOrDefaultAsync(x => x.Id == request.DraftId, cancellationToken);
         if (draft is null)
         {
             return null;
         }
 
-        var prompt = string.IsNullOrWhiteSpace(request.Prompt) ? draft.Title : request.Prompt.Trim();
+        var prompt = string.IsNullOrWhiteSpace(request.Prompt)
+            ? (allowCallerModel ? BuildDefaultHeroImagePrompt(draft.Title, draft.PrimaryKeyword) : draft.Title)
+            : request.Prompt.Trim();
         if (string.IsNullOrWhiteSpace(prompt))
         {
             throw new ArgumentException("A prompt (or a draft title to fall back to) is required to generate a hero image.", nameof(request));
         }
 
-        serverAi.EnsureHeavyAiAllowed(
-            "Hero image generation",
-            "Upload a hero image instead, or generate one locally and upload it.");
-
-        var configuredModel = await GetEffectiveImageModelAsync(cancellationToken);
+        var configuredModel = allowCallerModel && !string.IsNullOrWhiteSpace(request.Model)
+            ? request.Model.Trim()
+            : await GetEffectiveImageModelAsync(cancellationToken);
         if (string.IsNullOrWhiteSpace(configuredModel))
         {
-            throw new InvalidOperationException("No hero image model is configured. Set one in Settings > SentinelGPT.");
+            throw new InvalidOperationException("No hero image model is selected or configured. Select a local Mac image model (e.g. x/z-image-turbo:latest) or set one in Settings > SentinelGPT.");
         }
 
         var timeout = await GetEffectiveTimeoutAsync(cancellationToken);
 
-        // Same reasoning as RequestRevisionAsync above: generation can take a while, so
-        // reload on a freshly created context rather than reusing the one the Blazor
-        // Server circuit may have disconnected during the wait.
         using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeoutCts.CancelAfter(timeout);
-        var imageBase64 = await ollama.GenerateImageAsync(configuredModel, prompt, timeoutCts.Token);
+        var imageBase64 = await modelRuntime.GenerateImageAsync(configuredModel, prompt, timeoutCts.Token);
         if (string.IsNullOrWhiteSpace(imageBase64))
         {
             throw new InvalidOperationException("SentinelGPT returned no image data.");
         }
+
+        var (finalBase64, brandStamped) = request.BrandStamp
+            ? ArticleImageBrandingService.StampBrandBadgeBase64(imageBase64)
+            : (imageBase64, false);
 
         await using var freshContext = await dbContextFactory.CreateDbContextAsync(cancellationToken);
 
@@ -696,12 +780,120 @@ public sealed class ContentStudioService(
             return null;
         }
 
-        freshDraft.HeroImageDataUri = $"data:image/png;base64,{imageBase64}";
+        var dataUri = $"data:image/png;base64,{finalBase64}";
+        freshDraft.HeroImageDataUri = dataUri;
         freshDraft.HeroImagePrompt = prompt;
         freshDraft.HeroImageAltText = freshDraft.Title;
-        freshDraft.HeroImageProvider = "SentinelGPT";
+        freshDraft.HeroImageProvider = allowCallerModel ? "LocalMacOllama" : "SentinelGPT";
         freshDraft.HeroImageConfiguredModel = configuredModel;
         freshDraft.IsHeroImageGeneratedByOllama = true;
+        freshDraft.UpdatedAt = DateTimeOffset.UtcNow;
+        freshDraft.UpdatedBy = request.PerformedBy;
+
+        var assets = ContentStudioJson.Deserialize<List<ArticleVisualAsset>>(freshDraft.VisualAssetsJson) ?? [];
+        assets.Insert(0, new ArticleVisualAsset
+        {
+            Kind = "Hero",
+            Prompt = prompt,
+            UrlOrDataUri = dataUri,
+            AltText = freshDraft.Title,
+            Model = configuredModel,
+            BrandStamped = brandStamped,
+            CreatedAt = DateTimeOffset.UtcNow
+        });
+        freshDraft.VisualAssetsJson = ContentStudioJson.Serialize(assets.Take(12).ToList());
+
+        freshContext.SeoArticleWorkflowEvents.Add(new SeoArticleWorkflowEvent
+        {
+            SeoArticleDraftId = freshDraft.Id,
+            EventType = SeoArticleWorkflowEventTypes.HeroImageRegenerated,
+            Notes = $"Generated via {configuredModel}{(brandStamped ? " (brand badge stamped)" : "")}. Prompt: {prompt}",
+            CreatedBy = request.PerformedBy
+        });
+
+        await freshContext.SaveChangesAsync(cancellationToken);
+
+        return await GetDraftCoreAsync(freshContext, freshDraft.Id, cancellationToken);
+    }
+
+    public async Task<InlineImageGenerationResult?> GenerateInlineImageAsync(
+        DraftInlineImageGenerationRequest request,
+        IOllamaService modelRuntime,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(modelRuntime);
+        ArgumentException.ThrowIfNullOrWhiteSpace(request.Prompt);
+
+        var draft = await db.SeoArticleDrafts.AsNoTracking().FirstOrDefaultAsync(x => x.Id == request.DraftId, cancellationToken);
+        if (draft is null)
+        {
+            return null;
+        }
+
+        var model = !string.IsNullOrWhiteSpace(request.Model)
+            ? request.Model.Trim()
+            : await GetEffectiveImageModelAsync(cancellationToken);
+        if (string.IsNullOrWhiteSpace(model))
+        {
+            throw new InvalidOperationException("Select a local Mac image model (such as x/z-image-turbo:latest) before generating an inline illustration.");
+        }
+
+        var timeout = await GetEffectiveTimeoutAsync(cancellationToken);
+        using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeoutCts.CancelAfter(timeout);
+
+        var rawBase64 = await modelRuntime.GenerateImageAsync(model, request.Prompt.Trim(), timeoutCts.Token);
+        if (string.IsNullOrWhiteSpace(rawBase64))
+        {
+            throw new InvalidOperationException("Image model returned no image data.");
+        }
+
+        var (finalBase64, brandStamped) = request.BrandStamp
+            ? ArticleImageBrandingService.StampBrandBadgeBase64(rawBase64)
+            : (rawBase64, false);
+
+        var altText = string.IsNullOrWhiteSpace(request.AltText)
+            ? $"{draft.Title} illustration"
+            : request.AltText.Trim();
+
+        var urlOrDataUri = $"data:image/png;base64,{finalBase64}";
+        if (mediaLibrary is not null)
+        {
+            try
+            {
+                var bytes = Convert.FromBase64String(finalBase64);
+                var safeSlug = string.IsNullOrWhiteSpace(draft.Slug) ? "article" : draft.Slug;
+                var fileName = $"{safeSlug}-inline-{DateTimeOffset.UtcNow:yyyyMMddHHmmss}.png";
+                var uploaded = await mediaLibrary.UploadAsync(fileName, bytes, altText, cancellationToken);
+                urlOrDataUri = $"/media/{uploaded.Id}";
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                logger.LogWarning(ex, "Inline image media library upload failed for draft {DraftId}; falling back to data URI.", draft.Id);
+            }
+        }
+
+        var asset = new ArticleVisualAsset
+        {
+            Kind = "Inline",
+            Prompt = request.Prompt.Trim(),
+            UrlOrDataUri = urlOrDataUri,
+            AltText = altText,
+            Model = model,
+            BrandStamped = brandStamped,
+            CreatedAt = DateTimeOffset.UtcNow
+        };
+
+        await using var freshContext = await dbContextFactory.CreateDbContextAsync(cancellationToken);
+        var freshDraft = await freshContext.SeoArticleDrafts.FirstOrDefaultAsync(x => x.Id == draft.Id, cancellationToken);
+        if (freshDraft is null)
+        {
+            return null;
+        }
+
+        var existingAssets = ContentStudioJson.Deserialize<List<ArticleVisualAsset>>(freshDraft.VisualAssetsJson) ?? [];
+        existingAssets.Add(asset);
+        freshDraft.VisualAssetsJson = ContentStudioJson.Serialize(existingAssets.TakeLast(16).ToList());
         freshDraft.UpdatedAt = DateTimeOffset.UtcNow;
         freshDraft.UpdatedBy = request.PerformedBy;
 
@@ -709,13 +901,189 @@ public sealed class ContentStudioService(
         {
             SeoArticleDraftId = freshDraft.Id,
             EventType = SeoArticleWorkflowEventTypes.HeroImageRegenerated,
-            Notes = $"Generated via SentinelGPT ({configuredModel}). Prompt: {prompt}",
+            Notes = $"Generated inline illustration via {model} ({urlOrDataUri}).",
             CreatedBy = request.PerformedBy
         });
 
         await freshContext.SaveChangesAsync(cancellationToken);
+        var refreshed = await GetDraftCoreAsync(freshContext, freshDraft.Id, cancellationToken);
+        var snippet = $"![{altText}]({urlOrDataUri})";
+        return refreshed is null ? null : new InlineImageGenerationResult(asset, snippet, refreshed);
+    }
 
+    public async Task<ArticleVerificationReport?> VerifyDraftAsync(
+        Guid draftId,
+        IOllamaService? modelRuntime = null,
+        string? modelOverride = null,
+        CancellationToken cancellationToken = default)
+    {
+        await using var freshContext = await dbContextFactory.CreateDbContextAsync(cancellationToken);
+        var draft = await freshContext.SeoArticleDrafts.FirstOrDefaultAsync(x => x.Id == draftId, cancellationToken);
+        if (draft is null)
+        {
+            return null;
+        }
+
+        var slugs = (await freshContext.Articles
+            .AsNoTracking()
+            .Where(a => a.PublishedAt != null && a.TrashedAt == null)
+            .Select(a => a.Slug)
+            .ToListAsync(cancellationToken))
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        var effectiveModel = !string.IsNullOrWhiteSpace(modelOverride)
+            ? modelOverride.Trim()
+            : await GetEffectiveModelAsync(cancellationToken);
+
+        var linkClient = linkCheckHttp;
+
+        var report = await ContentStudioVerificationEngine.VerifyAsync(
+            draft.Title,
+            draft.PrimaryKeyword,
+            draft.ArticleMarkdown,
+            slugs,
+            modelRuntime,
+            effectiveModel,
+            webSearch,
+            factChecker,
+            linkClient,
+            cancellationToken);
+
+        draft.VerificationReportJson = ContentStudioJson.Serialize(report);
+        if (report.Scorecard is { } sc)
+        {
+            draft.EstimatedReadingTime = $"{sc.EstimatedMinutes} min";
+        }
+
+        var summaryLines = new List<string>
+        {
+            $"4-Layer Verification ({report.VerifiedAt.ToLocalTime():dd-MM-yy HH:mm}): {(report.ReadyToPublish ? "Ready to publish" : $"{report.BlockingIssues.Count} blocking issue(s)")} · SEO Reference Score {report.Scorecard?.OverallScore ?? 0}/100.",
+            $"Code check: {report.CodeBlocksPassed}/{report.CodeBlocksChecked} C# block(s) compile cleanly."
+        };
+        if (report.Claims.Count > 0)
+        {
+            var supported = report.Claims.Count(c => string.Equals(c.Verdict, "Supported", StringComparison.OrdinalIgnoreCase));
+            var review = report.Claims.Count - supported;
+            summaryLines.Add($"Evidence check: {report.Claims.Count} claim(s) checked ({supported} supported, {review} need review).");
+        }
+        foreach (var blocker in report.BlockingIssues)
+        {
+            summaryLines.Add($"- BLOCKER: {blocker}");
+        }
+        draft.SourceNotesMarkdown = string.Join('\n', summaryLines);
+        draft.UpdatedAt = DateTimeOffset.UtcNow;
+
+        freshContext.SeoArticleWorkflowEvents.Add(new SeoArticleWorkflowEvent
+        {
+            SeoArticleDraftId = draft.Id,
+            EventType = SeoArticleWorkflowEventTypes.ManuallyEdited,
+            Notes = report.ReadyToPublish
+                ? $"4-layer fact-check passed (Score {report.Scorecard?.OverallScore ?? 0}/100)."
+                : $"4-layer fact-check found {report.BlockingIssues.Count} blocking issue(s).",
+            CreatedBy = "content-studio-verifier"
+        });
+
+        await freshContext.SaveChangesAsync(cancellationToken);
+        return report;
+    }
+
+    public async Task<ArticleGenerationResult?> FixClaimFromSourceAsync(
+        Guid draftId,
+        string claim,
+        string sourceSummary,
+        IOllamaService modelRuntime,
+        string? modelOverride = null,
+        string performedBy = "content-studio",
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(modelRuntime);
+        ArgumentException.ThrowIfNullOrWhiteSpace(claim);
+
+        var draft = await db.SeoArticleDrafts.AsNoTracking().FirstOrDefaultAsync(x => x.Id == draftId, cancellationToken);
+        if (draft is null)
+        {
+            return null;
+        }
+
+        var model = !string.IsNullOrWhiteSpace(modelOverride)
+            ? modelOverride.Trim()
+            : await GetEffectiveModelAsync(cancellationToken);
+
+        var systemPrompt = """
+            You are a senior .NET technical editor making a surgical factual correction inside an existing Markdown article.
+            Modify ONLY the sentence or paragraph containing the flagged claim so it aligns strictly with the verified evidence.
+            Preserve every heading, every code block, every link, and every {{CJ_AD_SLOT_*}} token verbatim.
+            Remove any resolved [VERIFY: ...] placeholder once corrected. Return ONLY the updated complete Markdown article.
+            """;
+
+        var userPrompt = $"""
+            Flagged claim to fix:
+            {claim.Trim()}
+
+            Verified evidence / guidance:
+            {sourceSummary.Trim()}
+
+            Article Markdown:
+            {draft.ArticleMarkdown}
+            """;
+
+        var timeout = await GetEffectiveTimeoutAsync(cancellationToken);
+        using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeoutCts.CancelAfter(timeout);
+
+        var updatedMarkdown = (await modelRuntime.GenerateAsync(model, systemPrompt, userPrompt, timeoutCts.Token)).Trim();
+        if (string.IsNullOrWhiteSpace(updatedMarkdown) || updatedMarkdown.Length < draft.ArticleMarkdown.Length / 2)
+        {
+            throw new InvalidOperationException("The model did not return a complete revised article for the claim fix.");
+        }
+
+        updatedMarkdown = EnsureAffiliatePlaceholders(updatedMarkdown);
+
+        await using var freshContext = await dbContextFactory.CreateDbContextAsync(cancellationToken);
+        var freshDraft = await freshContext.SeoArticleDrafts.FirstOrDefaultAsync(x => x.Id == draftId, cancellationToken);
+        if (freshDraft is null)
+        {
+            return null;
+        }
+
+        var nextVersionNumber = await PrepareNextRevisionNumberAsync(freshContext, freshDraft, cancellationToken);
+        freshDraft.ArticleMarkdown = updatedMarkdown;
+        freshDraft.OutlineMarkdown = ExtractSection(updatedMarkdown, "## Outline");
+        freshDraft.RevisionNumber += 1;
+        freshDraft.UpdatedAt = DateTimeOffset.UtcNow;
+        freshDraft.UpdatedBy = performedBy;
+
+        var note = $"Surgically corrected flagged claim: {claim.Trim()[..Math.Min(claim.Trim().Length, 120)]}";
+        freshContext.SeoArticleWorkflowEvents.Add(new SeoArticleWorkflowEvent
+        {
+            SeoArticleDraftId = freshDraft.Id,
+            EventType = SeoArticleWorkflowEventTypes.Revised,
+            Notes = note,
+            CreatedBy = performedBy
+        });
+        AddRevisionSnapshot(freshContext, freshDraft, nextVersionNumber, SeoArticleWorkflowEventTypes.Revised, note, performedBy);
+
+        await freshContext.SaveChangesAsync(cancellationToken);
         return await GetDraftCoreAsync(freshContext, freshDraft.Id, cancellationToken);
+    }
+
+    public async Task<ArticleGenerationResult?> UpdateSourceBasisOptionAsync(
+        Guid draftId,
+        bool includeSourceBasisOnPublish,
+        string performedBy = "content-studio",
+        CancellationToken cancellationToken = default)
+    {
+        var draft = await db.SeoArticleDrafts.FirstOrDefaultAsync(x => x.Id == draftId, cancellationToken);
+        if (draft is null)
+        {
+            return null;
+        }
+
+        draft.IncludeSourceBasisOnPublish = includeSourceBasisOnPublish;
+        draft.UpdatedAt = DateTimeOffset.UtcNow;
+        draft.UpdatedBy = performedBy;
+        await db.SaveChangesAsync(cancellationToken);
+        return await GetDraftAsync(draft.Id, cancellationToken);
     }
 
     public async Task<ArticleGenerationResult?> UploadHeroImageAsync(
@@ -936,6 +1304,17 @@ public sealed class ContentStudioService(
         // rather than baking resolved ad HTML in here. Tokens are resolved dynamically at
         // serve time from ArticleAffiliatePlacement rows, so ads can be edited, moved, or
         // added on the published article afterward without needing to republish.
+        var includeBasis = request.IncludeSourceBasisOnPublish ?? draft.IncludeSourceBasisOnPublish;
+        var researchContext = ContentStudioJson.Deserialize<ArticleResearchContext>(draft.ResearchContextJson);
+        var bodyMarkdown = AppendTechnicalBasisSectionIfEnabled(draft.ArticleMarkdown, researchContext, includeBasis);
+        var publishTimestamp = request.PublishAt ?? DateTimeOffset.UtcNow;
+        var isScheduledFuture = publishTimestamp > DateTimeOffset.UtcNow.AddMinutes(1);
+        draft.ScheduledPublishAt = request.PublishAt;
+        if (request.IncludeSourceBasisOnPublish.HasValue)
+        {
+            draft.IncludeSourceBasisOnPublish = request.IncludeSourceBasisOnPublish.Value;
+        }
+
         var existing = await db.Articles
             .FirstOrDefaultAsync(article => article.Slug == draft.Slug, cancellationToken);
 
@@ -949,7 +1328,7 @@ public sealed class ContentStudioService(
                 Slug = draft.Slug,
                 Title = draft.Title,
                 Topic = draft.Topic,
-                BodyMarkdown = draft.ArticleMarkdown,
+                BodyMarkdown = bodyMarkdown,
                 MetaDescription = draft.MetaDescription,
                 PrimaryKeyword = draft.PrimaryKeyword,
                 SecondaryKeywords = draft.SecondaryKeywords,
@@ -963,7 +1342,7 @@ public sealed class ContentStudioService(
                 HeroImageCaption = draft.HeroImageCaption,
                 Status = ArticleStatuses.Published,
                 Source = ArticleSource.OllamaGenerated,
-                PublishedAt = DateTimeOffset.UtcNow,
+                PublishedAt = publishTimestamp,
                 SourceDraftId = draft.Id,
                 CreatedBy = request.PerformedBy
             };
@@ -974,7 +1353,7 @@ public sealed class ContentStudioService(
             article = existing;
             existing.Title = draft.Title;
             existing.Topic = draft.Topic;
-            existing.BodyMarkdown = draft.ArticleMarkdown;
+            existing.BodyMarkdown = bodyMarkdown;
             existing.MetaDescription = draft.MetaDescription;
             existing.PrimaryKeyword = draft.PrimaryKeyword;
             existing.SecondaryKeywords = draft.SecondaryKeywords;
@@ -989,7 +1368,7 @@ public sealed class ContentStudioService(
             existing.Status = ArticleStatuses.Published;
             existing.Source = ArticleSource.OllamaGenerated;
             existing.SourceDraftId = draft.Id;
-            existing.PublishedAt ??= DateTimeOffset.UtcNow;
+            existing.PublishedAt = request.PublishAt ?? existing.PublishedAt ?? DateTimeOffset.UtcNow;
             existing.UpdatedAt = DateTimeOffset.UtcNow;
             existing.UpdatedBy = request.PerformedBy;
         }
@@ -1023,7 +1402,9 @@ public sealed class ContentStudioService(
             SeoArticleDraftId = draft.Id,
             EventType = SeoArticleWorkflowEventTypes.PublishedToSite,
             Notes = string.IsNullOrWhiteSpace(request.Notes)
-                ? $"Published '{draft.Title}' live to the site blog."
+                ? isScheduledFuture
+                    ? $"Scheduled '{draft.Title}' for release on {publishTimestamp.ToLocalTime():dd-MM-yy HH:mm}."
+                    : $"Published '{draft.Title}' live to the site blog."
                 : request.Notes.Trim(),
             CreatedBy = request.PerformedBy
         });
@@ -1031,9 +1412,15 @@ public sealed class ContentStudioService(
         await db.SaveChangesAsync(cancellationToken);
 
         logger.LogInformation(
-            "Published Content Studio draft {DraftId} live to the site blog at slug {Slug}.",
+            "Published Content Studio draft {DraftId} to the site blog at slug {Slug} (PublishedAt: {PublishedAt}).",
             draft.Id,
-            draft.Slug);
+            draft.Slug,
+            article.PublishedAt);
+
+        if (request.QueueSocialPosts)
+        {
+            await TryQueueSocialLaunchDraftAsync(article, publishTimestamp, cancellationToken);
+        }
 
         // Best-effort: only worth suggesting on the article's first publish (isNewArticle) -
         // a republish of an already-live article shouldn't churn its existing suggestions/ad
@@ -1091,64 +1478,206 @@ public sealed class ContentStudioService(
             }
 
             logger.LogInformation(
-                "Content Studio: {Problems} compile error(s) across {Blocks} block(s); asking {Model} to fix them (attempt {Attempt}/{Max}).",
+                "Content Studio: {Problems} compile error(s) across {Blocks} block(s); running surgical repair with {Model} (attempt {Attempt}/{Max}).",
                 report.Problems.Count, report.BlocksChecked, model, attempt, MaxRepairAttempts);
 
-            string repaired;
-            try
+            var failingGroups = report.Problems
+                .GroupBy(p => p.BlockNumber)
+                .OrderByDescending(g => g.Key)
+                .ToList();
+
+            var anyChanged = false;
+            foreach (var group in failingGroups)
             {
-                repaired = (await modelRuntime.GenerateAsync(
-                    model, BuildSystemPrompt(), BuildRepairPrompt(markdown, report), cancellationToken)).Trim();
-            }
-            catch (OperationCanceledException)
-            {
-                // Out of time. The draft still saves with its problems listed for review - that
-                // is strictly better than failing the whole generation.
-                logger.LogWarning("Content Studio: repair pass timed out; saving the draft with its errors flagged.");
-                return markdown;
+                var blockNumber = group.Key;
+                var originalCode = group.First().Code;
+                var blockErrors = group.Select(p => p.Diagnostic).ToList();
+
+                string reply;
+                try
+                {
+                    reply = (await modelRuntime.GenerateAsync(
+                        model,
+                        BuildSurgicalRepairSystemPrompt(),
+                        BuildSurgicalBlockRepairPrompt(blockNumber, originalCode, blockErrors),
+                        cancellationToken)).Trim();
+                }
+                catch (OperationCanceledException)
+                {
+                    logger.LogWarning("Content Studio: surgical repair pass timed out; saving the draft with remaining errors flagged.");
+                    return markdown;
+                }
+
+                if (string.IsNullOrWhiteSpace(reply))
+                {
+                    continue;
+                }
+
+                // Backwards-compatible handling if a model or test returns a full rewritten article
+                // instead of an isolated C# snippet.
+                if (LooksLikeFullMarkdownArticle(reply, markdown.Length))
+                {
+                    markdown = reply;
+                    anyChanged = true;
+                    break;
+                }
+
+                var fixedCode = ExtractRepairedCodeSnippet(reply);
+                if (string.IsNullOrWhiteSpace(fixedCode) || string.Equals(fixedCode.Trim(), originalCode.Trim(), StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                markdown = GeneratedCodeVerifier.ReplaceCSharpBlock(markdown, blockNumber, fixedCode);
+                anyChanged = true;
             }
 
-            // A repair that comes back empty or drops the article is worse than the original.
-            if (string.IsNullOrWhiteSpace(repaired) || repaired.Length < markdown.Length / 2)
+            if (!anyChanged)
             {
-                logger.LogWarning("Content Studio: repair pass returned an unusable draft; keeping the original.");
                 return markdown;
             }
-
-            markdown = repaired;
         }
 
         return markdown;
     }
 
-    // Deliberately specific. "Check your work" produces confident agreement; a compiler error
-    // with a line number and the offending name produces a fix.
-    private static string BuildRepairPrompt(string markdown, CodeVerificationReport report)
+    private static string BuildSurgicalRepairSystemPrompt() => """
+        You are a senior C#/.NET compiler repair assistant. Fix ONLY the provided C# snippet so it compiles
+        against real .NET APIs without inventing methods or types. Return ONLY the repaired C# code inside a
+        single ```csharp code block with no commentary.
+        """;
+
+    private static string BuildSurgicalBlockRepairPrompt(int blockNumber, string code, IReadOnlyList<string> diagnostics)
     {
-        var errors = string.Join('\n', report.Problems.Select(problem =>
-            $"- Code block {problem.BlockNumber}: {problem.Diagnostic}"));
-
+        var errors = string.Join('\n', diagnostics.Select(d => $"- {d}"));
         return $"""
-            The article below was written by you. Its C# code was then compiled, and the compiler
-            reported these errors. These are facts from a compiler, not opinions: the APIs named
-            do not exist, or are not being called correctly.
-
+            Code block {blockNumber} failed Roslyn compilation with these real compiler errors:
             {errors}
 
-            Rewrite the article so every code block compiles. Rules:
-            - Fix only what is required to make the code correct. Leave the prose, structure and
-              headings alone unless an error forces a change.
-            - Replace invented APIs with real ones that achieve the same thing. Do not invent a
-              different API to replace an invented one.
-            - If you genuinely do not know the correct API, remove that example and mark the gap
-              with [VERIFY: ...] rather than guessing again.
-            - Return the complete article as Markdown, not a diff and not a description of your
-              changes.
+            Rules:
+            - Replace invented APIs or wrong overloads with real .NET standard library APIs.
+            - Keep the snippet concise, idiomatic C#, and under 80 characters per line where possible.
+            - Return ONLY the fixed C# code inside one ```csharp fence.
 
-            ---
-
-            {markdown}
+            Original C# block:
+            ```csharp
+            {code.TrimEnd()}
+            ```
             """;
+    }
+
+    private static bool LooksLikeFullMarkdownArticle(string reply, int originalMarkdownLength)
+    {
+        var hasHeading = reply.StartsWith("# ", StringComparison.Ordinal) || reply.Contains("\n## ", StringComparison.Ordinal);
+        return hasHeading && reply.Length >= Math.Max(120, originalMarkdownLength / 2);
+    }
+
+    internal static string ExtractRepairedCodeSnippet(string reply)
+    {
+        var match = Regex.Match(reply, @"```(?:csharp|cs|c#)?\s*\n(?<code>.*?)```", RegexOptions.Singleline | RegexOptions.IgnoreCase);
+        return match.Success ? match.Groups["code"].Value : reply.Trim();
+    }
+
+    internal static string AppendTechnicalBasisSectionIfEnabled(
+        string markdown,
+        ArticleResearchContext? research,
+        bool includeSourceBasis)
+    {
+        if (!includeSourceBasis || research is null || research.Sources.Count == 0)
+        {
+            return markdown;
+        }
+
+        if (markdown.Contains("## Technical Basis & References", StringComparison.OrdinalIgnoreCase))
+        {
+            return markdown;
+        }
+
+        var sb = new StringBuilder(markdown.TrimEnd());
+        sb.AppendLine();
+        sb.AppendLine();
+        sb.AppendLine("## Technical Basis & References");
+        sb.AppendLine();
+        if (!string.IsNullOrWhiteSpace(research.SearchQuery))
+        {
+            sb.AppendLine($"This reference guide was researched around **{research.SearchQuery}** to address gaps commonly skipped in introductory coverage.");
+            sb.AppendLine();
+        }
+        if (!string.IsNullOrWhiteSpace(research.SelectedGapAddressed))
+        {
+            sb.AppendLine($"**Key engineering gap addressed:** {research.SelectedGapAddressed}");
+            sb.AppendLine();
+        }
+        sb.AppendLine("### Sources Compared");
+        foreach (var source in research.Sources.Where(s => !string.IsNullOrWhiteSpace(s.Url)).Take(6))
+        {
+            sb.AppendLine($"- [{source.Title}]({source.Url}) ({source.Source})");
+        }
+
+        return sb.ToString().TrimEnd();
+    }
+
+    private async Task<int> TryQueueSocialLaunchDraftAsync(
+        Article article,
+        DateTimeOffset articlePublishAt,
+        CancellationToken cancellationToken)
+    {
+        if (socialPublishingService is null)
+        {
+            return 0;
+        }
+
+        try
+        {
+            var accounts = await socialPublishingService.GetAccountsAsync(cancellationToken);
+            var enabledAccounts = accounts.Where(a => a.IsEnabled).ToList();
+            if (enabledAccounts.Count == 0)
+            {
+                return 0;
+            }
+
+            var siteBase = GetSiteBaseUrl();
+            var articleUrl = $"{siteBase}/blog/{article.Slug}";
+            var campaign = CreateSlug(article.PrimaryKeyword is { Length: > 0 } kw ? kw : article.Title);
+            var launchAt = articlePublishAt.AddMinutes(30);
+            var heroMediaUrl = string.IsNullOrWhiteSpace(article.HeroImageUrl)
+                ? null
+                : article.HeroImageUrl.StartsWith("http", StringComparison.OrdinalIgnoreCase)
+                    ? article.HeroImageUrl
+                    : $"{siteBase}{article.HeroImageUrl}";
+
+            var targets = enabledAccounts.Select(account =>
+            {
+                var trackedUrl = SocialUtmBuilder.BuildUrl(
+                    articleUrl,
+                    source: account.Network.ToLowerInvariant(),
+                    medium: "social",
+                    campaign: campaign);
+                var body = $"New .NET engineering guide: {article.Title}\n\n{article.MetaDescription}\n\nRead the full reference guide: {trackedUrl}";
+                return new SocialTargetDraft(account.Id, body);
+            }).ToList();
+
+            var options = new SocialPostOptions(
+                MediaUrl: heroMediaUrl,
+                MediaAltText: string.IsNullOrWhiteSpace(article.HeroImageAltText) ? article.Title : article.HeroImageAltText,
+                UtmSource: "social",
+                UtmMedium: "social",
+                UtmCampaign: campaign);
+
+            await socialPublishingService.SaveDraftAsync(
+                title: $"Launch: {article.Title}",
+                sourceUrl: articleUrl,
+                targets: targets,
+                scheduledFor: launchAt,
+                options: options,
+                cancellationToken: cancellationToken);
+            return 1;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogWarning(ex, "Unable to queue Growth Studio social launch draft for article {Slug}.", article.Slug);
+            return 0;
+        }
     }
 
     public static string BuildSystemPrompt() => """
@@ -1208,6 +1737,174 @@ public sealed class ContentStudioService(
         Output format: GitHub-flavored Markdown. Do not include fake links.
         """;
 
+    public async Task<ArticleBlueprint> GenerateBlueprintAsync(
+        ArticleGenerationRequest request,
+        IOllamaService modelRuntime,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(request.Topic);
+        ArgumentNullException.ThrowIfNull(modelRuntime);
+
+        var model = !string.IsNullOrWhiteSpace(request.FastModel)
+            ? request.FastModel.Trim()
+            : !string.IsNullOrWhiteSpace(request.Model)
+                ? request.Model.Trim()
+                : await GetEffectiveModelAsync(cancellationToken);
+
+        var researchBlock = BuildResearchPromptContext(request.ResearchContext);
+        var systemPrompt = """
+            You are a principal .NET software architect designing the structural blueprint for a
+            mid-to-senior developer reference guide on grantwatson.dev.
+            Return ONLY valid JSON matching the exact requested schema (no prose, no markdown fences).
+            Every section must plan concrete, verifiable C#/.NET code examples and architectural tradeoffs.
+            """;
+
+        var userPrompt = $$"""
+            Create a tight architectural blueprint for this reference guide:
+            - Topic: {{request.Topic.Trim()}}
+            - Target audience: {{(string.IsNullOrWhiteSpace(request.TargetAudience) ? "Mid-to-senior C# and .NET developers" : request.TargetAudience.Trim())}}
+            - Primary SEO keyword: {{request.PrimaryKeyword.Trim()}}
+            - Secondary keywords: {{request.SecondaryKeywords.Trim()}}
+            {{researchBlock}}
+
+            Respond with ONE valid JSON object:
+            {
+              "title": "Refined sentence-case technical title",
+              "targetDotNetVersion": ".NET 10 / C# 14",
+              "targetAudience": "Mid-to-senior C# and .NET developers",
+              "primaryKeyword": "primary SEO keyword",
+              "secondaryKeywords": "comma, separated, secondary keywords",
+              "plannedHeroImagePrompt": "Clean, editorial architectural illustration prompt with zero text in image",
+              "sections": [
+                {
+                  "heading": "Section heading in sentence case",
+                  "keyPoints": "Key engineering concepts, invariants, or tradeoffs covered",
+                  "plannedCodeExample": "Exact C# class/method/pattern to demonstrate",
+                  "plannedVisualKind": "None | Mermaid | Illustration"
+                }
+              ]
+            }
+            Include 5 to 7 sections covering: architectural problem, prerequisites/baseline, core C# implementation steps, failure modes & tradeoffs, testing/observability, and quick-reference recap.
+            """;
+
+        using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeoutCts.CancelAfter(TimeSpan.FromSeconds(90));
+
+        string raw;
+        try
+        {
+            raw = (await modelRuntime.GenerateAsync(model, systemPrompt, userPrompt, timeoutCts.Token)).Trim();
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            logger.LogWarning(ex, "Blueprint generation fell back to deterministic outline for topic '{Topic}'.", request.Topic);
+            return BuildFallbackBlueprint(request);
+        }
+
+        return ParseBlueprint(raw, request);
+    }
+
+    internal static ArticleBlueprint ParseBlueprint(string raw, ArticleGenerationRequest request)
+    {
+        var json = ExtractJsonObject(raw);
+        if (!string.IsNullOrWhiteSpace(json))
+        {
+            var parsed = ContentStudioJson.Deserialize<ArticleBlueprint>(json);
+            if (parsed is not null && parsed.Sections.Count > 0)
+            {
+                if (string.IsNullOrWhiteSpace(parsed.Title)) parsed.Title = request.Topic.Trim();
+                if (string.IsNullOrWhiteSpace(parsed.TargetAudience)) parsed.TargetAudience = request.TargetAudience.Trim();
+                if (string.IsNullOrWhiteSpace(parsed.PrimaryKeyword)) parsed.PrimaryKeyword = request.PrimaryKeyword.Trim();
+                if (string.IsNullOrWhiteSpace(parsed.SecondaryKeywords)) parsed.SecondaryKeywords = request.SecondaryKeywords.Trim();
+                if (string.IsNullOrWhiteSpace(parsed.PlannedHeroImagePrompt))
+                {
+                    parsed.PlannedHeroImagePrompt = BuildDefaultHeroImagePrompt(parsed.Title, parsed.PrimaryKeyword);
+                }
+                return parsed;
+            }
+        }
+
+        return BuildFallbackBlueprint(request);
+    }
+
+    private static ArticleBlueprint BuildFallbackBlueprint(ArticleGenerationRequest request)
+    {
+        var title = request.Topic.Trim();
+        return new ArticleBlueprint
+        {
+            Title = title,
+            TargetDotNetVersion = ".NET 10 / C# 14",
+            TargetAudience = string.IsNullOrWhiteSpace(request.TargetAudience)
+                ? "Mid-to-senior C# and .NET developers"
+                : request.TargetAudience.Trim(),
+            PrimaryKeyword = request.PrimaryKeyword.Trim(),
+            SecondaryKeywords = request.SecondaryKeywords.Trim(),
+            PlannedHeroImagePrompt = BuildDefaultHeroImagePrompt(title, request.PrimaryKeyword),
+            Sections =
+            [
+                new ArticleBlueprintSection
+                {
+                    Heading = "Architectural context and problem statement",
+                    KeyPoints = "Define the production constraint, who this guide is for, and when NOT to use this pattern.",
+                    PlannedCodeExample = "None (architecture overview)",
+                    PlannedVisualKind = "Mermaid"
+                },
+                new ArticleBlueprintSection
+                {
+                    Heading = "Prerequisites and baseline boundaries",
+                    KeyPoints = "Exact .NET version assumptions, project boundaries, and service contracts.",
+                    PlannedCodeExample = "Core domain/application interface and record contracts",
+                    PlannedVisualKind = "None"
+                },
+                new ArticleBlueprintSection
+                {
+                    Heading = "Core implementation pattern in C#",
+                    KeyPoints = "Step-by-step clean implementation with real cancellation, error handling, and DI registration.",
+                    PlannedCodeExample = "Runnable C# service implementation and DI wiring",
+                    PlannedVisualKind = "None"
+                },
+                new ArticleBlueprintSection
+                {
+                    Heading = "Production pitfalls, failure modes, and tradeoffs",
+                    KeyPoints = "Before vs. after contrast showing real failure cases and diagnostic guardrails.",
+                    PlannedCodeExample = "Contrasting broken vs. resilient C# pattern",
+                    PlannedVisualKind = "Illustration"
+                },
+                new ArticleBlueprintSection
+                {
+                    Heading = "Testing, observability, and quick reference",
+                    KeyPoints = "Integration testing strategy, structured telemetry signals, and concise adoption checklist.",
+                    PlannedCodeExample = "xUnit verification test for the core invariant",
+                    PlannedVisualKind = "None"
+                }
+            ]
+        };
+    }
+
+    public static string BuildDefaultHeroImagePrompt(string title, string primaryKeyword)
+    {
+        var subject = string.IsNullOrWhiteSpace(primaryKeyword) ? title : $"{title} ({primaryKeyword})";
+        return $"Clean editorial isometric software architecture illustration representing {subject}, " +
+               "deep slate-navy (#17243A) and cool steel-blue (#4F72A8) geometric data-flow nodes with subtle warm amber (#F59E0B) signal accents, " +
+               "modern technical engineering diagram aesthetic, crisp lighting, generous negative space in bottom-right corner, strictly no text, no letters, no watermarks.";
+    }
+
+    private static string ExtractJsonObject(string raw)
+    {
+        var trimmed = raw.Trim();
+        if (trimmed.StartsWith("```", StringComparison.Ordinal))
+        {
+            var nl = trimmed.IndexOf('\n');
+            if (nl >= 0) trimmed = trimmed[(nl + 1)..];
+            var close = trimmed.LastIndexOf("```", StringComparison.Ordinal);
+            if (close >= 0) trimmed = trimmed[..close];
+            trimmed = trimmed.Trim();
+        }
+        var start = trimmed.IndexOf('{');
+        var end = trimmed.LastIndexOf('}');
+        return start >= 0 && end > start ? trimmed[start..(end + 1)] : string.Empty;
+    }
+
     public static string BuildPrompt(
         ArticleGenerationRequest request,
         IReadOnlyCollection<ScoredAffiliateOfferView>? scoredOffers = null,
@@ -1216,6 +1913,8 @@ public sealed class ContentStudioService(
     {
         var affiliatePromptBlock = BuildAffiliateOfferPromptContext(scoredOffers ?? Array.Empty<ScoredAffiliateOfferView>());
         var internalLinkPromptBlock = BuildInternalLinkPromptContext(existingArticles ?? Array.Empty<ExistingArticleLink>());
+        var researchPromptBlock = BuildResearchPromptContext(request.ResearchContext);
+        var blueprintPromptBlock = BuildBlueprintPromptContext(request.Blueprint);
 
         return $$"""
         Write the how-to guide described below, following all rules already given.
@@ -1225,12 +1924,81 @@ public sealed class ContentStudioService(
         - Primary SEO keyword: {{request.PrimaryKeyword}}
         - Secondary keywords: {{request.SecondaryKeywords}}
         - Primary language/framework for code examples: C#, .NET, ASP.NET Core, or Blazor as the topic requires
+        - Write as an authoritative mid-to-senior engineering reference guide: include concrete architectural tradeoffs, failure modes, and a concise "Quick Reference" summary.
         - If affiliate placeholders are provided below, preserve them exactly (do not rename tokens)
 
+        {{researchPromptBlock}}
+        {{blueprintPromptBlock}}
         {{affiliatePromptBlock}}
         {{internalLinkPromptBlock}}
         {{seriesContext}}
         """;
+    }
+
+    private static string BuildResearchPromptContext(ArticleResearchContext? research)
+    {
+        if (research is null) return string.Empty;
+
+        var sb = new StringBuilder();
+        sb.AppendLine("Original Research & Prompt Basis (ground the article in these real findings and close the coverage gaps):");
+        if (!string.IsNullOrWhiteSpace(research.SearchQuery))
+        {
+            sb.AppendLine($"- Search query investigated: {research.SearchQuery}");
+        }
+        if (!string.IsNullOrWhiteSpace(research.SelectedGapAddressed))
+        {
+            sb.AppendLine($"- Coverage gap this guide must close: {research.SelectedGapAddressed}");
+        }
+        if (!string.IsNullOrWhiteSpace(research.SelectedRationale))
+        {
+            sb.AppendLine($"- Angle rationale: {research.SelectedRationale}");
+        }
+        if (research.WhatsBeingSaid.Count > 0)
+        {
+            sb.AppendLine("- What existing articles already say (do not merely repeat surface points):");
+            foreach (var point in research.WhatsBeingSaid.Take(4)) sb.AppendLine($"  * {point}");
+        }
+        if (research.WhatsBeingMissed.Count > 0)
+        {
+            sb.AppendLine("- What existing articles are missing (deliver concrete depth here):");
+            foreach (var gap in research.WhatsBeingMissed.Take(4)) sb.AppendLine($"  * {gap}");
+        }
+        if (research.Controversies.Count > 0)
+        {
+            sb.AppendLine("- Active engineering tradeoffs/debates to address directly:");
+            foreach (var debate in research.Controversies.Take(3)) sb.AppendLine($"  * {debate}");
+        }
+        if (research.Sources.Count > 0)
+        {
+            sb.AppendLine("- Verified source URLs discovered during research (only link to URLs listed verbatim here, never invent URLs):");
+            foreach (var source in research.Sources.Take(6))
+            {
+                sb.AppendLine($"  * [{source.Tier} / {source.Source}] {source.Title} — {source.Url}");
+            }
+        }
+
+        return sb.ToString().TrimEnd();
+    }
+
+    private static string BuildBlueprintPromptContext(ArticleBlueprint? blueprint)
+    {
+        if (blueprint is null || blueprint.Sections.Count == 0) return string.Empty;
+
+        var sb = new StringBuilder();
+        sb.AppendLine("Approved Architectural Blueprint (follow this section order and include each planned code/visual element):");
+        sb.AppendLine($"- Target runtime: {blueprint.TargetDotNetVersion}");
+        for (var i = 0; i < blueprint.Sections.Count; i++)
+        {
+            var s = blueprint.Sections[i];
+            sb.AppendLine($"{i + 1}. ## {s.Heading}");
+            if (!string.IsNullOrWhiteSpace(s.KeyPoints)) sb.AppendLine($"   - Key points: {s.KeyPoints}");
+            if (!string.IsNullOrWhiteSpace(s.PlannedCodeExample)) sb.AppendLine($"   - Code example: {s.PlannedCodeExample}");
+            if (!string.IsNullOrWhiteSpace(s.PlannedVisualKind) && !string.Equals(s.PlannedVisualKind, "None", StringComparison.OrdinalIgnoreCase))
+            {
+                sb.AppendLine($"   - Visual: Include a valid ```mermaid``` diagram if Mermaid is requested ({s.PlannedVisualKind})");
+            }
+        }
+        return sb.ToString().TrimEnd();
     }
 
     private async Task<string> BuildSeriesPromptContextAsync(
@@ -1256,6 +2024,21 @@ public sealed class ContentStudioService(
             .OrderBy(x => x.SeriesOrder)
             .Select(x => new { x.SeriesOrder, x.Title, x.ArticleMarkdown })
             .ToListAsync(cancellationToken);
+
+        var seriesPlan = ContentStudioJson.Deserialize<SeriesPlan>(series.SeriesBibleJson);
+        var sharedDomainBlock = seriesPlan is not null && !string.IsNullOrWhiteSpace(seriesPlan.SharedSampleDomain)
+            ? $"Shared sample project/domain across all parts: {seriesPlan.SharedSampleDomain}\n"
+            : string.Empty;
+
+        var priorTypes = prior
+            .SelectMany(x => GeneratedCodeVerifier.ExtractDeclaredTypeSignatures(x.ArticleMarkdown))
+            .Distinct(StringComparer.Ordinal)
+            .Take(20)
+            .ToList();
+        var typeSignatureBlock = priorTypes.Count > 0
+            ? $"C# types introduced in earlier installments (reuse these exact names rather than reinventing them): {string.Join(", ", priorTypes)}\n"
+            : string.Empty;
+
         var installments = prior.Count == 0
             ? "This is the first installment. Establish the foundation and leave a natural path for a follow-up."
             : "Earlier installments:\n" + string.Join("\n\n", prior.Select(x =>
@@ -1264,7 +2047,7 @@ public sealed class ContentStudioService(
 
         This article belongs to the ordered series "{series.Title}".
         Series promise: {series.Premise}
-        {installments}
+        {sharedDomainBlock}{typeSignatureBlock}{installments}
 
         Build on the earlier installments instead of repeating them. Briefly orient a new reader,
         then advance the series with new depth. Refer back to relevant earlier parts by title and
@@ -1550,6 +2333,11 @@ public sealed class ContentStudioService(
             UpdatedAt = draft.UpdatedAt,
             ApprovedAt = draft.ApprovedAt,
             RejectedAt = draft.RejectedAt,
+            ScheduledPublishAt = draft.ScheduledPublishAt,
+            IncludeSourceBasisOnPublish = draft.IncludeSourceBasisOnPublish,
+            ResearchContext = ContentStudioJson.Deserialize<ArticleResearchContext>(draft.ResearchContextJson),
+            VerificationReport = ContentStudioJson.Deserialize<ArticleVerificationReport>(draft.VerificationReportJson),
+            VisualAssets = ContentStudioJson.Deserialize<List<ArticleVisualAsset>>(draft.VisualAssetsJson) ?? [],
             AffiliatePlacements = placements,
             HeroImage = new ArticleHeroImagePreview
             {

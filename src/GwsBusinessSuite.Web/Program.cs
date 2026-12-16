@@ -3398,6 +3398,58 @@ app.MapGet("/blog/{slug}", async (
         var replyToCommentId = Guid.TryParse(request.Query["replyTo"], out var parsedReplyToId) ? parsedReplyToId : (Guid?)null;
         var replyComment = replyToCommentId.HasValue ? FindCommentById(approvedComments, replyToCommentId.Value) : null;
         var relatedArticles = await relatedArticlesService.GetRelatedArticlesAsync(a);
+        ArticleSeriesNavigationView? seriesNavigation = null;
+        if (a.SourceDraftId is { } sourceDraftId)
+        {
+            var draftSeries = await db.SeoArticleDrafts
+                .AsNoTracking()
+                .Where(d => d.Id == sourceDraftId && d.SeriesId != null)
+                .Select(d => new { SeriesId = d.SeriesId!.Value, d.SeriesOrder, SeriesTitle = d.Series!.Title })
+                .FirstOrDefaultAsync();
+
+            if (draftSeries is not null)
+            {
+                var nowUtc = DateTimeOffset.UtcNow;
+                var seriesDrafts = await db.SeoArticleDrafts
+                    .AsNoTracking()
+                    .Where(d => d.SeriesId == draftSeries.SeriesId)
+                    .OrderBy(d => d.SeriesOrder)
+                    .Select(d => new { d.Id, d.SeriesOrder })
+                    .ToListAsync();
+                var draftOrderMap = seriesDrafts.ToDictionary(d => d.Id, d => d.SeriesOrder ?? 0);
+                var seriesDraftIds = seriesDrafts.Select(d => d.Id).ToList();
+
+                var candidateArticles = await db.Articles
+                    .AsNoTracking()
+                    .Where(x => x.SourceDraftId != null && seriesDraftIds.Contains(x.SourceDraftId.Value) && x.TrashedAt == null)
+                    .OrderBy(x => x.Id)
+                    .Select(x => new { x.Title, x.Slug, x.Status, x.PublishedAt, x.TrashedAt, SourceDraftId = x.SourceDraftId!.Value })
+                    .ToListAsync();
+
+                var liveParts = candidateArticles
+                    .Where(x => string.Equals(x.Status, ArticleStatuses.Published, StringComparison.OrdinalIgnoreCase) &&
+                                x.PublishedAt.HasValue && x.PublishedAt.Value <= nowUtc)
+                    .Select(x => new ArticleSeriesNavigationItem(
+                        draftOrderMap.TryGetValue(x.SourceDraftId, out var ord) && ord > 0 ? ord : 1,
+                        x.Title,
+                        x.Slug))
+                    .OrderBy(x => x.PartOrder)
+                    .ToList();
+
+                var currentIdx = liveParts.FindIndex(p => string.Equals(p.Slug, a.Slug, StringComparison.OrdinalIgnoreCase));
+                if (currentIdx >= 0)
+                {
+                    seriesNavigation = new ArticleSeriesNavigationView(
+                        SeriesTitle: draftSeries.SeriesTitle,
+                        CurrentPart: liveParts[currentIdx].PartOrder,
+                        TotalPublishedParts: liveParts.Count,
+                        TotalPlannedParts: Math.Max(liveParts.Count, seriesDrafts.Count),
+                        Previous: currentIdx > 0 ? liveParts[currentIdx - 1] : null,
+                        Next: currentIdx + 1 < liveParts.Count ? liveParts[currentIdx + 1] : null,
+                        PublishedParts: liveParts);
+                }
+            }
+        }
 
         request.HttpContext.Response.Headers["Cache-Control"] = "no-store";
         IReadOnlyList<ArticleCorrectionView> corrections;
@@ -3420,7 +3472,8 @@ app.MapGet("/blog/{slug}", async (
             replyToAuthorName: replyComment?.AuthorName,
             relatedArticles: relatedArticles,
             corrections: corrections,
-            correctionsArticleId: a.Id);
+            correctionsArticleId: a.Id,
+            seriesNavigation: seriesNavigation);
 
         if (request.Query["comment"] == "1")
         {

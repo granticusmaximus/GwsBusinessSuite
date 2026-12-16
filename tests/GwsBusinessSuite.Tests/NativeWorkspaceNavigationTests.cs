@@ -112,12 +112,16 @@ public sealed class NativeWorkspaceNavigationTests
         draft.Should().Contain("BrowserLocalOllamaService.ForNativeMacStudio(JS, ServerModel)");
         draft.Should().NotContain("BrowserLocalOllamaService.For(JS, ServerAi.Value");
 
-        // Step 1 (Research Current Trends) must flow straight into Step 2 (Article Brief), with
-        // optional Article Series below rather than wedged between Step 1 and Step 2.
-        var step1 = studio.IndexOf("Research Current Trends", StringComparison.Ordinal);
+        // Step 1 (Technical Trend & Gap Radar) must flow straight into Step 2 (Article Brief),
+        // with Series Architect and Persisted Drafts below rather than wedged between Step 1 and Step 2.
+        var step1 = studio.IndexOf("Technical Trend &amp; Gap Radar", StringComparison.Ordinal);
         var step2 = studio.IndexOf("Article Brief", StringComparison.Ordinal);
-        var series = studio.IndexOf("Article Series (optional)", StringComparison.Ordinal);
+        var series = studio.IndexOf("Series Architect", StringComparison.Ordinal);
         var step3 = studio.IndexOf("Persisted Drafts", StringComparison.Ordinal);
+        step1.Should().BeGreaterThanOrEqualTo(0);
+        step2.Should().BeGreaterThanOrEqualTo(0);
+        series.Should().BeGreaterThanOrEqualTo(0);
+        step3.Should().BeGreaterThanOrEqualTo(0);
         step1.Should().BeLessThan(step2);
         step2.Should().BeLessThan(series);
         series.Should().BeLessThan(step3);
