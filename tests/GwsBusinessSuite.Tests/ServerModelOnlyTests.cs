@@ -150,6 +150,27 @@ public sealed class ServerModelOnlyTests
         await FluentActions.Awaiting(() => local.ProbeAsync()).Should().ThrowAsync<InvalidOperationException>("it asks the browser, as before");
     }
 
+    [Fact]
+    public async Task NativeMacStudio_ShouldTryLocalMacFirst_AndFallBackToServerWhenLocalUnavailable()
+    {
+        var server = new ServerModel();
+        var studio = BrowserLocalOllamaService.ForNativeMacStudio(new NoBrowser(), server);
+
+        studio.Off.Should().BeFalse();
+        studio.PreferLocalWithFallback.Should().BeTrue();
+
+        // When the local JS bridge cannot answer, it falls back cleanly to the server router.
+        var status = await studio.ProbeAsync();
+        status.IsReachable.Should().BeTrue();
+        status.Models.Should().Equal("sentinelgpt:latest", "embeddinggemma:latest");
+        studio.UsingFallbackServer.Should().BeTrue();
+
+        (await studio.GenerateAsync("sentinelgpt", "system", "trends")).Should().Be("server: trends");
+        var streamed = new List<string>();
+        await foreach (var piece in studio.GenerateStreamAsync("sentinelgpt", "system", "article")) streamed.Add(piece);
+        streamed.Should().Equal("server: article");
+    }
+
     private sealed class NoBrowser : IJSRuntime
     {
         public ValueTask<TValue> InvokeAsync<TValue>(string identifier, object?[]? args) => throw new InvalidOperationException("The browser was asked.");

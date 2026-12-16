@@ -65,7 +65,7 @@ public sealed class LocalOllamaBridgeBrowserTests(PlaywrightBrowserFixture fixtu
             }
             """);
         outcome.Should().Contain("\"text\":\"Café au lait!\"").And.Contain("\"last\":\"OnCompleted\"")
-            .And.Contain("\"model\":\"gemma4\"").And.Contain("\"stream\":true");
+            .And.Contain("\"model\":\"gemma4\"").And.Contain("\"stream\":true").And.Contain("\"think\":false");
         (await page.EvaluateAsync<string>("() => window.sent[0].path + ' ' + window.sent[0].method")).Should().Be("/api/generate POST");
     }
 

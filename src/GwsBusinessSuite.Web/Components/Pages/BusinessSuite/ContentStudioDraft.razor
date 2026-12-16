@@ -386,7 +386,7 @@ else
 
         try
         {
-            _localModels ??= BrowserLocalOllamaService.For(JS, ServerAi.Value, ServerModel);
+            _localModels ??= BrowserLocalOllamaService.ForNativeMacStudio(JS, ServerModel);
             var status = await _localModels.ProbeAsync();
             if (status.IsReachable)
             {
@@ -561,7 +561,7 @@ else
         await RunWorkflowAction(
             async () =>
             {
-                _localModels ??= BrowserLocalOllamaService.For(JS, ServerAi.Value, ServerModel);
+                _localModels ??= BrowserLocalOllamaService.ForNativeMacStudio(JS, ServerModel);
                 await _localModels.EnsureReachableAsync();
                 return await ContentStudioService.RequestRevisionAsync(request, _localModels);
             },

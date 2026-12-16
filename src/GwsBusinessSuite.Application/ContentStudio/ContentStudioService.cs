@@ -28,6 +28,10 @@ public sealed class ContentStudioService(
     private const string GenerationAlternative =
         "Drafts and revisions are written in the GWS Suite Mac app, on that Mac's own Ollama - open Content Studio there.";
 
+    // Bound post-generation evidence checking so a busy or offline server model can never block
+    // persisting an article the Mac has already finished writing.
+    public TimeSpan EvidenceCheckTimeout { get; set; } = TimeSpan.FromSeconds(45);
+
     private static readonly string[] AffiliateSlotTokens = ["{{CJ_AD_SLOT_1}}", "{{CJ_AD_SLOT_2}}", "{{CJ_AD_SLOT_3}}"];
 
     public async Task<IReadOnlyList<ContentStudioDraftSummary>> ListDraftsAsync(CancellationToken cancellationToken = default)
@@ -474,9 +478,11 @@ public sealed class ContentStudioService(
         var reviewItemCount = flaggedClaims.Count;
         if (factChecker is not null)
         {
+            using var checkTimeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            checkTimeout.CancelAfter(EvidenceCheckTimeout);
             try
             {
-                var check = await factChecker.CheckAsync(markdownWithAffiliateSlots, "content-studio", cancellationToken);
+                var check = await factChecker.CheckAsync(markdownWithAffiliateSlots, "content-studio", checkTimeout.Token);
                 var review = check.NeedsReview;
                 reviewItemCount += review.Count;
                 var checkNote = $"Evidence check: {check.Findings.Count} factual claim(s) checked against retrieved sources; "

@@ -35,9 +35,21 @@ public sealed class BrowserLocalOllamaService(IJSRuntime js) : IOllamaService, I
 
     public IOllamaService? Server { get; init; }
 
-    // Every panel makes its local client here, so one setting decides whether local models are used.
+    // Mac-only Content Studio (16-12-26): always try this Mac's own Ollama through the Mac app's
+    // LocalOllamaBridge (127.0.0.1:11434) FIRST, even when ServerAi:SingleSource is enabled on the
+    // server, and only fall back to the server router if local Ollama isn't reachable. That way
+    // Content Studio runs at full Apple Silicon speed with all Mac models even if Tailscale is down.
+    public bool PreferLocalWithFallback { get; init; }
+
+    public bool UsingFallbackServer { get; private set; }
+
+    // Every browser-accessible panel makes its local client here, so one setting decides whether local models are used.
     public static BrowserLocalOllamaService For(IJSRuntime js, ServerAiOptions serverAi, IOllamaService? server = null) =>
         new(js) { Off = serverAi.ServerModelOnly, Server = serverAi.ServerModelOnly ? server : null };
+
+    // Native Mac-only Content Studio (NativeContentStudioAccess): direct Mac Ollama first, server router backup.
+    public static BrowserLocalOllamaService ForNativeMacStudio(IJSRuntime js, IOllamaService? fallbackServer = null) =>
+        new(js) { Off = false, PreferLocalWithFallback = true, Server = fallbackServer };
 
     private IOllamaService ServerModel => Server ?? throw new InvalidOperationException(ServerModelOnlyMessage);
 
@@ -49,6 +61,7 @@ public sealed class BrowserLocalOllamaService(IJSRuntime js) : IOllamaService, I
             try
             {
                 var models = await Server.ListModelsAsync(ct);
+                UsingFallbackServer = true;
                 return new LocalOllamaStatus(true, models.ToList(), null);
             }
             catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or TaskCanceledException && !ct.IsCancellationRequested)
@@ -56,9 +69,43 @@ public sealed class BrowserLocalOllamaService(IJSRuntime js) : IOllamaService, I
                 return new LocalOllamaStatus(false, [], $"The server's model couldn't be reached: {ex.Message}");
             }
         }
-        var module = await GetModuleAsync();
-        var result = await module.InvokeAsync<ProbeResult>("probe", ct, BaseUrl);
-        return new LocalOllamaStatus(result.Ok, result.Models ?? [], result.Error);
+
+        LocalOllamaStatus localStatus;
+        try
+        {
+            var module = await GetModuleAsync();
+            var result = await module.InvokeAsync<ProbeResult>("probe", ct, BaseUrl);
+            localStatus = new LocalOllamaStatus(result.Ok, result.Models ?? [], result.Error);
+        }
+        catch (Exception ex) when (PreferLocalWithFallback && ex is JSException or InvalidOperationException or TaskCanceledException && !ct.IsCancellationRequested)
+        {
+            localStatus = new LocalOllamaStatus(false, [], ex.Message);
+        }
+
+        if (localStatus.IsReachable)
+        {
+            UsingFallbackServer = false;
+            return localStatus;
+        }
+
+        if (PreferLocalWithFallback && Server is not null)
+        {
+            try
+            {
+                var models = await Server.ListModelsAsync(ct);
+                UsingFallbackServer = true;
+                return new LocalOllamaStatus(true, models.ToList(), null);
+            }
+            catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or TaskCanceledException && !ct.IsCancellationRequested)
+            {
+                UsingFallbackServer = false;
+                return new LocalOllamaStatus(false, [],
+                    $"{localStatus.Error ?? $"Local Ollama at {BaseUrl} is not reachable."} Backup server also failed: {ex.Message}");
+            }
+        }
+
+        UsingFallbackServer = false;
+        return localStatus;
     }
 
     // Called before starting a generation so an unreachable Ollama fails in seconds with a fix,
@@ -74,28 +121,50 @@ public sealed class BrowserLocalOllamaService(IJSRuntime js) : IOllamaService, I
 
     public async Task<string> GenerateAsync(string model, string systemPrompt, string userPrompt, CancellationToken ct = default)
     {
-        if (Off) return await ServerModel.GenerateAsync(model, systemPrompt, userPrompt, ct);
-        var builder = new System.Text.StringBuilder();
-        await foreach (var fragment in StreamCoreAsync(model, systemPrompt, userPrompt, null, ct))
-        {
-            builder.Append(fragment);
-        }
+        if (Off || (PreferLocalWithFallback && UsingFallbackServer && Server is not null))
+            return await ServerModel.GenerateAsync(model, systemPrompt, userPrompt, ct);
 
-        return builder.ToString();
+        try
+        {
+            var builder = new System.Text.StringBuilder();
+            await foreach (var fragment in StreamCoreAsync(model, systemPrompt, userPrompt, null, ct))
+            {
+                builder.Append(fragment);
+            }
+
+            UsingFallbackServer = false;
+            return builder.ToString();
+        }
+        catch (Exception ex) when (PreferLocalWithFallback && Server is not null && !ct.IsCancellationRequested && ex is InvalidOperationException or JSException)
+        {
+            UsingFallbackServer = true;
+            return await Server.GenerateAsync(model, systemPrompt, userPrompt, ct);
+        }
     }
 
     // Ollama's JSON-only mode (its "format" option), for answers that get parsed rather than read.
     public async Task<string> GenerateJsonAsync(string model, string systemPrompt, string userPrompt, CancellationToken ct = default)
     {
         // The server client has no JSON mode, so the instruction goes in the prompt; callers parse leniently.
-        if (Off) return await ServerModel.GenerateAsync(model, systemPrompt + "\n\nAnswer with JSON only: no prose, no code fences.", userPrompt, ct);
-        var builder = new System.Text.StringBuilder();
-        await foreach (var fragment in StreamCoreAsync(model, systemPrompt, userPrompt, null, ct, null, "json"))
-        {
-            builder.Append(fragment);
-        }
+        if (Off || (PreferLocalWithFallback && UsingFallbackServer && Server is not null))
+            return await ServerModel.GenerateAsync(model, systemPrompt + "\n\nAnswer with JSON only: no prose, no code fences.", userPrompt, ct);
 
-        return builder.ToString();
+        try
+        {
+            var builder = new System.Text.StringBuilder();
+            await foreach (var fragment in StreamCoreAsync(model, systemPrompt, userPrompt, null, ct, null, "json"))
+            {
+                builder.Append(fragment);
+            }
+
+            UsingFallbackServer = false;
+            return builder.ToString();
+        }
+        catch (Exception ex) when (PreferLocalWithFallback && Server is not null && !ct.IsCancellationRequested && ex is InvalidOperationException or JSException)
+        {
+            UsingFallbackServer = true;
+            return await Server.GenerateAsync(model, systemPrompt + "\n\nAnswer with JSON only: no prose, no code fences.", userPrompt, ct);
+        }
     }
 
     // A vision call: the images (base64, no data: prefix) go with the prompt, and json=true asks
@@ -114,7 +183,9 @@ public sealed class BrowserLocalOllamaService(IJSRuntime js) : IOllamaService, I
     }
 
     public IAsyncEnumerable<string> GenerateStreamAsync(string model, string systemPrompt, string userPrompt, CancellationToken ct = default) =>
-        Off ? ServerModel.GenerateStreamAsync(model, systemPrompt, userPrompt, ct) : StreamCoreAsync(model, systemPrompt, userPrompt, null, ct);
+        Off ? ServerModel.GenerateStreamAsync(model, systemPrompt, userPrompt, ct)
+        : PreferLocalWithFallback ? StreamWithFallbackAsync(model, systemPrompt, userPrompt, null, ct)
+        : StreamCoreAsync(model, systemPrompt, userPrompt, null, ct);
 
     public IAsyncEnumerable<string> GenerateStreamAsync(
         string model,
@@ -122,7 +193,56 @@ public sealed class BrowserLocalOllamaService(IJSRuntime js) : IOllamaService, I
         string userPrompt,
         int maxOutputTokens,
         CancellationToken ct = default) =>
-        Off ? ServerModel.GenerateStreamAsync(model, systemPrompt, userPrompt, maxOutputTokens, ct) : StreamCoreAsync(model, systemPrompt, userPrompt, maxOutputTokens, ct);
+        Off ? ServerModel.GenerateStreamAsync(model, systemPrompt, userPrompt, maxOutputTokens, ct)
+        : PreferLocalWithFallback ? StreamWithFallbackAsync(model, systemPrompt, userPrompt, maxOutputTokens, ct)
+        : StreamCoreAsync(model, systemPrompt, userPrompt, maxOutputTokens, ct);
+
+    private async IAsyncEnumerable<string> StreamWithFallbackAsync(
+        string model,
+        string systemPrompt,
+        string userPrompt,
+        int? maxOutputTokens,
+        [EnumeratorCancellation] CancellationToken ct)
+    {
+        if (UsingFallbackServer && Server is not null)
+        {
+            var backup = maxOutputTokens is { } limit
+                ? Server.GenerateStreamAsync(model, systemPrompt, userPrompt, limit, ct)
+                : Server.GenerateStreamAsync(model, systemPrompt, userPrompt, ct);
+            await foreach (var chunk in backup.WithCancellation(ct)) yield return chunk;
+            yield break;
+        }
+
+        var yielded = false;
+        var fellBack = false;
+        await using var enumerator = StreamCoreAsync(model, systemPrompt, userPrompt, maxOutputTokens, ct).GetAsyncEnumerator(ct);
+        while (true)
+        {
+            bool hasNext;
+            try
+            {
+                hasNext = await enumerator.MoveNextAsync();
+            }
+            catch (Exception ex) when (!yielded && Server is not null && !ct.IsCancellationRequested && ex is InvalidOperationException or JSException)
+            {
+                UsingFallbackServer = true;
+                fellBack = true;
+                break;
+            }
+            if (!hasNext) break;
+            yielded = true;
+            UsingFallbackServer = false;
+            yield return enumerator.Current;
+        }
+
+        if (fellBack && Server is not null)
+        {
+            var backup = maxOutputTokens is { } limit
+                ? Server.GenerateStreamAsync(model, systemPrompt, userPrompt, limit, ct)
+                : Server.GenerateStreamAsync(model, systemPrompt, userPrompt, ct);
+            await foreach (var chunk in backup.WithCancellation(ct)) yield return chunk;
+        }
+    }
 
     public async Task<IReadOnlyCollection<string>> ListModelsAsync(CancellationToken ct = default)
     {
