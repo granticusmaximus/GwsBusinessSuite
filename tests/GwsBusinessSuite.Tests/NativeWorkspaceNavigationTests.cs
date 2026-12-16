@@ -70,6 +70,20 @@ public sealed class NativeWorkspaceNavigationTests
         // Main Mac WebView should identify itself with GWSBusinessSuite-Mac UA.
         var handler = File.ReadAllText(Path.Combine(RepoRoot, "src/GwsBusinessSuite.App/Platforms/MacCatalyst/StandaloneWorkspaceWebViewHandler.cs"));
         handler.Should().Contain("GWSBusinessSuite-Mac");
+
+        // Registered Mac Touch ID / device keys automatically attest an already-authenticated
+        // password/MFA session both on startup and right after login so Mac-only AI Studio unlocks
+        // without requiring a manually pasted shared secret, and the toolbar exposes Mac Access.
+        startup.Should().Contain("_touchIdLock.AttestMacAccessAsync()");
+        navigated.Should().Contain("_touchIdLock.AttestMacAccessAsync(");
+        configure.Should().Contain("Verify This Mac with Touch ID");
+        program.Should().Contain("app.MapPost(\"/admin/api/native/device-attest/challenge\"")
+            .And.Contain("app.MapPost(\"/admin/api/native/device-attest/verify\"")
+            .And.Contain("\"DeviceKeyAttestation\"");
+        var toolbar = File.ReadAllText(Path.Combine(RepoRoot, "src/GwsBusinessSuite.App/Platforms/MacCatalyst/MacWindowToolbar.cs"));
+        Slice(toolbar, "AllowedItemIdentifiers", "DefaultItemIdentifiers").Should().Contain("DeviceLoginId");
+        var appDelegate = File.ReadAllText(Path.Combine(RepoRoot, "src/GwsBusinessSuite.App/Platforms/MacCatalyst/AppDelegate.cs"));
+        appDelegate.Should().Contain("Configure Mac Access").And.Contain("gwsConfigureDeviceLogin:");
     }
 
     [Fact]

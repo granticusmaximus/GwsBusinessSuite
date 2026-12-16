@@ -30,6 +30,11 @@ public interface ISentinelDeviceKeyService
     // a challenge, so the endpoint doesn't reveal which keys exist.
     Task<string> CreateSignInChallengeAsync(Guid keyId, CancellationToken cancellationToken = default);
     Task<string?> CompleteSignInAsync(Guid keyId, string signatureBase64, CancellationToken cancellationToken = default);
+    // Mac-only attestation for an ALREADY password-authenticated session (15-12-26): proves the
+    // signed-in session is running inside this user's registered native Mac app so Mac-only tools
+    // like Content Studio (AI Studio) unlock without needing a manually copied shared secret.
+    Task<string> CreateAttestationChallengeAsync(string username, Guid keyId, CancellationToken cancellationToken = default);
+    Task<bool> VerifyAttestationAsync(string username, Guid keyId, string signatureBase64, CancellationToken cancellationToken = default);
     // Needs this session unlocked (RequireCanRemoveMethodAsync).
     Task RevokeAsync(Guid keyId, string username, string? sessionId, CancellationToken cancellationToken = default);
 }

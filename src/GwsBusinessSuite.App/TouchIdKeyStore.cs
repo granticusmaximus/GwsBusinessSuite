@@ -92,6 +92,23 @@ public sealed class TouchIdKeyStore(string folder)
     public Task<(byte[]? Signature, string? Error)> SignAsync(byte[] challenge, string reason) =>
         Info is { } info ? SignAsync(info, challenge, reason) : Task.FromResult<(byte[]?, string?)>((null, "Touch ID isn't set up on this Mac yet."));
 
+    // Signs a Mac-device attestation challenge for an ALREADY password/MFA-authenticated session.
+    // File-backed keys inside the app's sandboxed container sign silently (proving this is the
+    // native Mac app without interrupting launch); Secure Enclave keys use SignAsync (which reuses
+    // the 5-minute Touch ID window).
+    public Task<(byte[]? Signature, string? Error)> SignAttestationAsync(byte[] challenge, string reason)
+    {
+        if (Info is not { } info)
+            return Task.FromResult<(byte[]?, string?)>((null, "Touch ID isn't set up on this Mac yet."));
+        if (info.Storage == "secure-enclave")
+            return SignAsync(info, challenge, reason);
+        if (!File.Exists(KeyFilePath(info)))
+            return Task.FromResult<(byte[]?, string?)>((null, "This Mac's Touch ID key is missing - set Touch ID up again."));
+        using var fileKey = ECDsa.Create();
+        fileKey.ImportPkcs8PrivateKey(File.ReadAllBytes(KeyFilePath(info)), out _);
+        return Task.FromResult<(byte[]?, string?)>((fileKey.SignData(challenge, HashAlgorithmName.SHA256, DSASignatureFormat.Rfc3279DerSequence), null));
+    }
+
     // Signs the challenge with the key after Touch ID (DER ECDSA over SHA-256). Null with a message
     // when the person cancels or Touch ID isn't available.
     public async Task<(byte[]? Signature, string? Error)> SignAsync(TouchIdKeyInfo info, byte[] challenge, string reason)
