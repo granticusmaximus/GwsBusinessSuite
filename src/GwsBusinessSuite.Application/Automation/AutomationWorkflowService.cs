@@ -49,6 +49,8 @@ public sealed class AutomationWorkflowService(
                 workflow.Description,
                 workflow.Status,
                 workflow.TagsCsv,
+                workflow.ProjectName,
+                workflow.MaxConcurrentRuns,
                 workflow.CurrentVersion,
                 workflow.LastExecutedAt,
                 workflow.CreatedAt,
@@ -66,7 +68,9 @@ public sealed class AutomationWorkflowService(
             workflow.CurrentVersion,
             workflow.NodeCount,
             workflow.LastExecutedAt,
-            workflow.UpdatedAt ?? workflow.CreatedAt)).ToList();
+            workflow.UpdatedAt ?? workflow.CreatedAt,
+            workflow.ProjectName,
+            workflow.MaxConcurrentRuns)).ToList();
     }
 
     public async Task<AutomationWorkflowView?> GetAsync(Guid workflowId, CancellationToken cancellationToken = default)
@@ -171,6 +175,35 @@ public sealed class AutomationWorkflowService(
         await db.SaveChangesAsync(cancellationToken);
     }
 
+    public async Task UpdateGovernanceAsync(
+        Guid workflowId,
+        string projectName,
+        int maxConcurrentRuns,
+        string concurrencyKey,
+        int retentionDays,
+        CancellationToken cancellationToken = default)
+    {
+        var workflow = await GetWorkflowAsync(workflowId, cancellationToken);
+        workflow.ProjectName = (projectName ?? string.Empty).Trim();
+        workflow.MaxConcurrentRuns = Math.Clamp(maxConcurrentRuns, 0, 100);
+        workflow.ConcurrencyKey = (concurrencyKey ?? string.Empty).Trim();
+        workflow.RetentionDays = Math.Clamp(retentionDays, 0, 1095);
+        Touch(workflow);
+        await db.SaveChangesAsync(cancellationToken);
+        if (securityAudit is not null)
+        {
+            await securityAudit.RecordAsync(new SecurityAuditInput(
+                SecurityAuditCategories.DataLifecycle, "AutomationWorkflowGovernanceUpdated", SecurityAuditOutcomes.Succeeded,
+                TargetType: "AutomationWorkflow", TargetId: workflow.Id.ToString(),
+                Details: new Dictionary<string, string?>
+                {
+                    ["project"] = workflow.ProjectName,
+                    ["maxConcurrentRuns"] = workflow.MaxConcurrentRuns.ToString(),
+                    ["retentionDays"] = workflow.RetentionDays.ToString()
+                }), cancellationToken);
+        }
+    }
+
     public async Task<AutomationNodeView> SaveNodeAsync(
         Guid workflowId,
         AutomationNodeEditor editor,
@@ -213,6 +246,15 @@ public sealed class AutomationWorkflowService(
         node.WaitBetweenTriesMs = Math.Clamp(editor.WaitBetweenTriesMs, 0, 60_000);
         node.TimeoutMs = Math.Clamp(editor.TimeoutMs, 0, 600_000);
         node.Notes = editor.Notes?.Trim() ?? string.Empty;
+        if (!string.IsNullOrWhiteSpace(editor.PinnedOutputJson))
+        {
+            EnsureValidJson(editor.PinnedOutputJson, "Pinned node output");
+            node.PinnedOutputJson = editor.PinnedOutputJson.Trim();
+        }
+        else
+        {
+            node.PinnedOutputJson = null;
+        }
         node.UpdatedAt = timeProvider.GetUtcNow();
         node.UpdatedBy = "user";
         await db.SaveChangesAsync(cancellationToken);
@@ -468,6 +510,7 @@ public sealed class AutomationWorkflowService(
         workflow.TriggerNewsArticlesFound = workflow.Nodes.Any(node => node.TypeKey == "news.articlesFoundTrigger" && !node.IsDisabled);
         workflow.TriggerBiGoalCrossed = workflow.Nodes.Any(node => node.TypeKey == "bi.goalCrossedTrigger" && !node.IsDisabled);
         workflow.TriggerCivicBillStatusChanged = workflow.Nodes.Any(node => node.TypeKey == "civic.billStatusChangedTrigger" && !node.IsDisabled);
+        workflow.TriggerSocialPostPublished = workflow.Nodes.Any(node => node.TypeKey == "growth.socialPostPublishedTrigger" && !node.IsDisabled);
         var wikiPageTriggerNode = workflow.Nodes.FirstOrDefault(node => node.TypeKey == "wiki.pageChangedTrigger" && !node.IsDisabled);
         workflow.TriggerWikiPageId = wikiPageTriggerNode is not null
             && Guid.TryParse(ReadStringParameter(wikiPageTriggerNode.ParametersJson, "wikiPageId"), out var wikiPageId)
@@ -810,6 +853,7 @@ public sealed class AutomationWorkflowService(
                 WaitBetweenTriesMs = Math.Clamp(node.WaitBetweenTriesMs, 0, 60_000),
                 TimeoutMs = Math.Clamp(node.TimeoutMs, 0, 600_000),
                 Notes = node.Notes,
+                PinnedOutputJson = node.PinnedOutputJson,
                 CreatedBy = performedBy
             });
         }
@@ -893,7 +937,7 @@ public sealed class AutomationWorkflowService(
         Version = version,
         Nodes = workflow.Nodes.Select(node => new AutomationNodeSnapshot(
             node.Id, node.Name, node.TypeKey, node.TypeVersion, node.ParametersJson, node.CredentialId,
-            node.IsDisabled, node.ContinueOnFail, node.RetryOnFail, node.MaxTries, node.WaitBetweenTriesMs, node.TimeoutMs)).ToList(),
+            node.IsDisabled, node.ContinueOnFail, node.RetryOnFail, node.MaxTries, node.WaitBetweenTriesMs, node.TimeoutMs, node.PinnedOutputJson)).ToList(),
         Connections = workflow.Connections.Select(connection => new AutomationConnectionSnapshot(
             connection.SourceNodeId, connection.SourceOutput, connection.TargetNodeId, connection.TargetInput)).ToList()
     };
@@ -904,7 +948,11 @@ public sealed class AutomationWorkflowService(
         Name = workflow.Name,
         Description = workflow.Description,
         Status = workflow.Status,
+        ProjectName = workflow.ProjectName,
         TagsCsv = workflow.TagsCsv,
+        MaxConcurrentRuns = workflow.MaxConcurrentRuns,
+        ConcurrencyKey = workflow.ConcurrencyKey,
+        RetentionDays = workflow.RetentionDays,
         AllowDownstreamAutomationTriggers = workflow.AllowDownstreamAutomationTriggers,
         CurrentVersion = workflow.CurrentVersion,
         PublishedAt = workflow.PublishedAt,
@@ -917,7 +965,7 @@ public sealed class AutomationWorkflowService(
     private static AutomationNodeView ToNodeView(AutomationNode node) => new(
         node.Id, node.Name, node.TypeKey, node.TypeVersion, node.PositionX, node.PositionY,
         node.ParametersJson, node.CredentialId, node.IsDisabled, node.ContinueOnFail,
-        node.RetryOnFail, node.MaxTries, node.WaitBetweenTriesMs, node.TimeoutMs, node.Notes);
+        node.RetryOnFail, node.MaxTries, node.WaitBetweenTriesMs, node.TimeoutMs, node.Notes, node.PinnedOutputJson);
 
     private static AutomationConnectionView ToConnectionView(AutomationConnection connection) => new(
         connection.Id, connection.SourceNodeId, connection.SourceOutput, connection.TargetNodeId, connection.TargetInput);
@@ -930,5 +978,5 @@ public sealed class AutomationWorkflowService(
             : null,
         execution.NodeExecutions.OrderBy(node => node.StartedAtUnixSeconds).Select(node => new AutomationNodeExecutionView(
             node.Id, node.NodeId, node.NodeName, node.NodeTypeKey, node.Status, node.Attempt,
-            node.InputJson, node.OutputJson, node.ErrorMessage, node.StartedAt, node.FinishedAt, node.IsSimulated)).ToList());
+            node.InputJson, node.OutputJson, node.ErrorMessage, node.StartedAt, node.FinishedAt, node.IsSimulated, node.IsPinnedOutput)).ToList());
 }

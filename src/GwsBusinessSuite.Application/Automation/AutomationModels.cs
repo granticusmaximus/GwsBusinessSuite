@@ -11,7 +11,9 @@ public sealed record AutomationWorkflowSummary(
     int CurrentVersion,
     int NodeCount,
     DateTimeOffset? LastExecutedAt,
-    DateTimeOffset UpdatedAt);
+    DateTimeOffset UpdatedAt,
+    string ProjectName = "",
+    int MaxConcurrentRuns = 0);
 
 // Deliberately sanitized for anonymous public viewing (Part 4.10 client-facing automation
 // embeds, served through SentinelPublicShare/SentinelPublicShare.razor) - no node graph,
@@ -32,7 +34,11 @@ public sealed class AutomationWorkflowView
     public string Name { get; init; } = string.Empty;
     public string Description { get; init; } = string.Empty;
     public string Status { get; init; } = string.Empty;
+    public string ProjectName { get; init; } = string.Empty;
     public string TagsCsv { get; init; } = string.Empty;
+    public int MaxConcurrentRuns { get; init; }
+    public string ConcurrencyKey { get; init; } = string.Empty;
+    public int RetentionDays { get; init; }
     public bool AllowDownstreamAutomationTriggers { get; init; }
     public int CurrentVersion { get; init; }
     public DateTimeOffset? PublishedAt { get; init; }
@@ -56,7 +62,8 @@ public sealed record AutomationNodeView(
     int MaxTries,
     int WaitBetweenTriesMs,
     int TimeoutMs,
-    string Notes);
+    string Notes,
+    string? PinnedOutputJson = null);
 
 public sealed record AutomationConnectionView(
     Guid Id,
@@ -128,7 +135,8 @@ public sealed record AutomationNodeExecutionView(
     string ErrorMessage,
     DateTimeOffset StartedAt,
     DateTimeOffset? FinishedAt,
-    bool IsSimulated);
+    bool IsSimulated,
+    bool IsPinnedOutput = false);
 
 public sealed record AutomationNodeDefinition(
     string TypeKey,
@@ -165,6 +173,7 @@ public sealed class AutomationNodeEditor
     public int WaitBetweenTriesMs { get; init; }
     public int TimeoutMs { get; init; }
     public string Notes { get; init; } = string.Empty;
+    public string? PinnedOutputJson { get; init; }
 }
 
 public sealed record AutomationValidationResult(bool IsValid, IReadOnlyList<string> Errors);
@@ -190,7 +199,8 @@ public sealed record AutomationNodeSnapshot(
     bool RetryOnFail,
     int MaxTries,
     int WaitBetweenTriesMs,
-    int TimeoutMs);
+    int TimeoutMs,
+    string? PinnedOutputJson = null);
 
 public sealed record AutomationConnectionSnapshot(
     Guid SourceNodeId,

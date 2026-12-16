@@ -1560,6 +1560,11 @@ public static class DependencyInjection
             client.Timeout = TimeSpan.FromSeconds(30);
             client.DefaultRequestHeaders.UserAgent.ParseAdd("GwsBusinessSuite-SocialPublisher/1.0");
         });
+        services.AddHttpClient<ISocialOAuthService, SocialOAuthService>(client =>
+        {
+            client.Timeout = TimeSpan.FromSeconds(30);
+            client.DefaultRequestHeaders.UserAgent.ParseAdd("GwsBusinessSuite-SocialOAuth/1.0");
+        });
         services.AddSingleton<SocialPublishingNotifier>();
         services.AddHostedService<SocialPublishingBackgroundService>();
         services.AddScoped<IAffiliateRotationService, AffiliateRotationService>();
@@ -1667,6 +1672,10 @@ public static class DependencyInjection
         services.AddSingleton<GwsBusinessSuite.Application.Diagnostics.ILogIssueService, Diagnostics.LogIssueService>();
         services.AddScoped<GwsBusinessSuite.Application.SentinelAgent.ISentinelAgentToolset, Services.SentinelAgent.OperationsAgentTools>();
         services.AddScoped<GwsBusinessSuite.Application.SentinelAgent.ISentinelAgentToolset, Services.SentinelAgent.OperatorAgentTools>();
+        // GWS 1.0 P1: sanitized incremental repository index + versioned evaluation suite.
+        services.AddScoped<GwsBusinessSuite.Application.SentinelAgent.ISentinelRepositoryIndexService, GwsBusinessSuite.Application.SentinelAgent.SentinelRepositoryIndexService>();
+        services.AddScoped<GwsBusinessSuite.Application.SentinelAgent.ISentinelEvaluationService, GwsBusinessSuite.Application.SentinelAgent.SentinelEvaluationService>();
+        services.AddScoped<GwsBusinessSuite.Application.SentinelAgent.ISentinelAgentToolset, Services.SentinelAgent.RepositoryAgentTools>();
         // 30-11-26: "tell me when ..." standing questions (checked by SentinelRoutineRunner).
         services.AddScoped<GwsBusinessSuite.Application.SentinelAgent.ISentinelAgentToolset, Services.SentinelAgent.StandingQuestionAgentTools>();
         services.AddScoped<GwsBusinessSuite.Application.SentinelAgent.SentinelCommandLibrary>();

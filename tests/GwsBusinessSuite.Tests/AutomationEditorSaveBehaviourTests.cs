@@ -23,11 +23,12 @@ public sealed class AutomationEditorSaveBehaviourTests
         source.Should().Contain("ReloadAsync(includeAccess: true)",
             "initial load and the sharing operations still need it");
 
-        // Exactly three callers should ask for access: initial load, creating a share, removing
-        // a permission. More than that means a graph edit started paying for it again.
+        // Only initial load and sharing operations (create/revoke public share, grant/revoke
+        // workflow access) should ask for access - 5 callers total. More than that means a
+        // graph edit started paying for it again.
         var withAccess = System.Text.RegularExpressions.Regex
             .Matches(source, @"ReloadAsync\(includeAccess: true\)").Count;
-        withAccess.Should().Be(3);
+        withAccess.Should().Be(5);
     }
 
     [Fact]

@@ -17,6 +17,9 @@ public sealed class SocialPublishingBackgroundService(
             try
             {
                 using var scope = scopeFactory.CreateScope();
+                var oauth = scope.ServiceProvider.GetService<ISocialOAuthService>();
+                if (oauth is not null)
+                    await oauth.RefreshExpiringTokensAsync(stoppingToken);
                 await scope.ServiceProvider.GetRequiredService<ISocialPublishingService>()
                     .PublishDueAsync(stoppingToken);
             }

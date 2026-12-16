@@ -2,6 +2,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using GwsBusinessSuite.Application.Abstractions;
+using GwsBusinessSuite.Application.SecurityAudit;
 using GwsBusinessSuite.Domain.Entities;
 using Microsoft.EntityFrameworkCore;
 
@@ -15,7 +16,8 @@ public sealed class AutomationCredentialService(
     // RefreshOAuthCredentialAsync/RefreshExpiringOAuthCredentialsAsync need it, and every
     // existing call site (production DI and tests) predates OAuth2 refresh and passes just the
     // first three arguments.
-    IAutomationHttpClient? httpClient = null) : IAutomationCredentialService
+    IAutomationHttpClient? httpClient = null,
+    ISecurityAuditService? securityAudit = null) : IAutomationCredentialService
 {
     public const string OAuth2TypeKey = "oauth2";
 
@@ -113,6 +115,17 @@ public sealed class AutomationCredentialService(
         credential.UpdatedAt = timeProvider.GetUtcNow();
         credential.UpdatedBy = owner ?? "user";
         await db.SaveChangesAsync(cancellationToken);
+        if (securityAudit is not null)
+        {
+            await securityAudit.RecordAsync(new SecurityAuditInput(
+                SecurityAuditCategories.DataLifecycle,
+                id.HasValue ? "AutomationCredentialRotated" : "AutomationCredentialCreated",
+                SecurityAuditOutcomes.Succeeded,
+                TargetType: "AutomationCredential",
+                TargetId: credential.Id.ToString(),
+                Details: new Dictionary<string, string?> { ["typeKey"] = credential.TypeKey, ["name"] = credential.Name },
+                ActorUsername: owner), cancellationToken);
+        }
         return credential.Id;
     }
 
@@ -173,6 +186,17 @@ public sealed class AutomationCredentialService(
         credential.UpdatedAt = credential.LastUsedAt;
         credential.UpdatedBy = "automation-oauth-refresh";
         await db.SaveChangesAsync(cancellationToken);
+        if (securityAudit is not null)
+        {
+            await securityAudit.RecordAsync(new SecurityAuditInput(
+                SecurityAuditCategories.DataLifecycle,
+                "AutomationCredentialOAuthRefreshed",
+                SecurityAuditOutcomes.Succeeded,
+                TargetType: "AutomationCredential",
+                TargetId: credential.Id.ToString(),
+                Details: new Dictionary<string, string?> { ["typeKey"] = credential.TypeKey, ["name"] = credential.Name }),
+                cancellationToken);
+        }
         return true;
     }
 

@@ -57,7 +57,7 @@
     let engagementSent = false;
     const query = new URLSearchParams(window.location.search);
 
-    const payload = (eventName, engagementSeconds = 0) => JSON.stringify({
+    const payload = (eventName, engagementSeconds = 0, extra = null) => JSON.stringify({
         eventName,
         visitorKey,
         sessionKey: visitKey,
@@ -67,11 +67,12 @@
         source: query.get("utm_source") || "",
         medium: query.get("utm_medium") || "",
         campaign: query.get("utm_campaign") || "",
-        engagementSeconds
+        engagementSeconds,
+        ...(extra || {})
     });
 
-    const send = (eventName, engagementSeconds = 0, beacon = false) => {
-        const body = payload(eventName, engagementSeconds);
+    const send = (eventName, engagementSeconds = 0, beacon = false, extra = null) => {
+        const body = payload(eventName, engagementSeconds, extra);
         if (beacon && navigator.sendBeacon) {
             navigator.sendBeacon("/api/analytics/events", new Blob([body], { type: "application/json" }));
             return;
@@ -105,6 +106,15 @@
     window.gwsAnalytics = {
         track(name) {
             if (typeof name === "string" && name.length <= 64) send(name);
+        },
+        trackPurchase(revenueAmount, conversionId, currencyCode = "USD") {
+            const amount = Number(revenueAmount);
+            if (!Number.isFinite(amount) || amount <= 0) return;
+            send("purchase", 0, false, {
+                revenueAmount: amount,
+                currencyCode: typeof currencyCode === "string" ? currencyCode.slice(0, 8) : "USD",
+                conversionId: typeof conversionId === "string" ? conversionId.slice(0, 120) : ""
+            });
         }
     };
     }

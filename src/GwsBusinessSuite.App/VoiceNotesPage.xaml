@@ -2,67 +2,67 @@
 <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
              x:Class="GwsBusinessSuite.App.VoiceNotesPage"
-             BackgroundColor="#141210"
+             BackgroundColor="{AppThemeBinding Light={StaticResource GwsCanvasLight}, Dark={StaticResource GwsCanvasDark}}"
              Shell.NavBarIsVisible="False">
 
     <Grid RowDefinitions="Auto,*" Padding="0">
 
-        <Grid Grid.Row="0" Padding="16,12" ColumnDefinitions="*,Auto" ColumnSpacing="10" BackgroundColor="#1C1917">
+        <Grid Grid.Row="0" Padding="16,12" ColumnDefinitions="*,Auto" ColumnSpacing="10" BackgroundColor="{AppThemeBinding Light={StaticResource GwsSurfaceLight}, Dark={StaticResource GwsSurfaceDark}}">
             <VerticalStackLayout Grid.Column="0" Spacing="2" VerticalOptions="Center">
-                <Label Text="Voice notes (on this Mac)" TextColor="#FAFAF9" FontAttributes="Bold" FontSize="16" />
+                <Label Text="Voice notes (on this Mac)" TextColor="{AppThemeBinding Light={StaticResource GwsTextStrongLight}, Dark={StaticResource GwsTextStrongDark}}" FontAttributes="Bold" FontSize="16" />
                 <Label x:Name="StatusLabel" Text="Record a meeting or dictate a note. Speech is transcribed on this Mac and summarised by your local model."
-                       TextColor="#A8A29E" FontSize="12" LineBreakMode="WordWrap" />
+                       TextColor="{AppThemeBinding Light={StaticResource GwsTextSoftLight}, Dark={StaticResource GwsTextSoftDark}}" FontSize="12" LineBreakMode="WordWrap" />
             </VerticalStackLayout>
-            <Picker x:Name="ModelPicker" Grid.Column="1" Title="Local model" TextColor="#FAFAF9" VerticalOptions="Center" MinimumWidthRequest="140" MaximumWidthRequest="200" />
+            <Picker x:Name="ModelPicker" Grid.Column="1" Title="Local model" TextColor="{AppThemeBinding Light={StaticResource GwsTextStrongLight}, Dark={StaticResource GwsTextStrongDark}}" VerticalOptions="Center" MinimumWidthRequest="140" MaximumWidthRequest="200" />
         </Grid>
 
         <ScrollView Grid.Row="1">
             <Grid RowDefinitions="Auto,Auto,*,Auto" Padding="0">
 
                 <FlexLayout Grid.Row="0" Padding="16,10" Wrap="Wrap" AlignItems="Center" Direction="Row">
-                    <Button x:Name="RecordButton" Text="&#x25CF; Record" BackgroundColor="#DC2626" TextColor="#FAFAF9" FontAttributes="Bold"
+                    <Button x:Name="RecordButton" Text="&#x25CF; Record" BackgroundColor="{AppThemeBinding Light={StaticResource GwsDangerLight}, Dark={StaticResource GwsDangerDark}}" TextColor="{AppThemeBinding Light={StaticResource GwsTextStrongLight}, Dark={StaticResource GwsTextStrongDark}}" FontAttributes="Bold"
                             CornerRadius="8" Margin="0,0,10,6" Clicked="OnRecordClicked" />
-                    <Button x:Name="TranscribeFileButton" Text="Transcribe a recording..." BackgroundColor="#292524" TextColor="#E7E5E4"
+                    <Button x:Name="TranscribeFileButton" Text="Transcribe a recording..." BackgroundColor="{AppThemeBinding Light={StaticResource GwsBorderLight}, Dark={StaticResource GwsBorderDark}}" TextColor="{AppThemeBinding Light={StaticResource GwsTextBodyLight}, Dark={StaticResource GwsTextBodyDark}}"
                             CornerRadius="8" Margin="0,0,10,6" Clicked="OnTranscribeFileClicked" />
-                    <Label x:Name="ElapsedLabel" TextColor="#A8A29E" FontSize="13" VerticalOptions="Center" Margin="0,0,0,6" />
+                    <Label x:Name="ElapsedLabel" TextColor="{AppThemeBinding Light={StaticResource GwsTextSoftLight}, Dark={StaticResource GwsTextSoftDark}}" FontSize="13" VerticalOptions="Center" Margin="0,0,0,6" />
                 </FlexLayout>
 
-                <Entry Grid.Row="1" x:Name="TitleEntry" Margin="16,0,16,8" Placeholder="Title" PlaceholderColor="#78716C"
-                       TextColor="#FAFAF9" BackgroundColor="#1C1917" MaxLength="200" />
+                <Entry Grid.Row="1" x:Name="TitleEntry" Margin="16,0,16,8" Placeholder="Title" PlaceholderColor="{AppThemeBinding Light={StaticResource GwsTextMutedLight}, Dark={StaticResource GwsTextMutedDark}}"
+                       TextColor="{AppThemeBinding Light={StaticResource GwsTextStrongLight}, Dark={StaticResource GwsTextStrongDark}}" BackgroundColor="{AppThemeBinding Light={StaticResource GwsSurfaceLight}, Dark={StaticResource GwsSurfaceDark}}" MaxLength="200" />
 
                 <Grid x:Name="EditorsGrid" Grid.Row="2" ColumnDefinitions="*,*" ColumnSpacing="12" RowSpacing="12" Padding="16,0">
                     <Grid x:Name="TranscriptPanel" Grid.Column="0" RowDefinitions="Auto,*" MinimumHeightRequest="200">
-                        <Label Text="Transcript" TextColor="#D6D3D1" FontSize="12" FontAttributes="Bold" Margin="0,0,0,4" />
-                        <Editor Grid.Row="1" x:Name="TranscriptEditor" TextColor="#FAFAF9" BackgroundColor="#1C1917" FontSize="14"
+                        <Label Text="Transcript" TextColor="{AppThemeBinding Light={StaticResource GwsTextSecondaryLight}, Dark={StaticResource GwsTextSecondaryDark}}" FontSize="12" FontAttributes="Bold" Margin="0,0,0,4" />
+                        <Editor Grid.Row="1" x:Name="TranscriptEditor" TextColor="{AppThemeBinding Light={StaticResource GwsTextStrongLight}, Dark={StaticResource GwsTextStrongDark}}" BackgroundColor="{AppThemeBinding Light={StaticResource GwsSurfaceLight}, Dark={StaticResource GwsSurfaceDark}}" FontSize="14"
                                 MinimumHeightRequest="180"
-                                Placeholder="The transcript appears here as you speak - you can edit it." PlaceholderColor="#78716C"
+                                Placeholder="The transcript appears here as you speak - you can edit it." PlaceholderColor="{AppThemeBinding Light={StaticResource GwsTextMutedLight}, Dark={StaticResource GwsTextMutedDark}}"
                                 AutoSize="Disabled" />
                     </Grid>
                     <Grid x:Name="NotesPanel" Grid.Column="1" RowDefinitions="Auto,*" MinimumHeightRequest="200">
                         <FlexLayout Wrap="Wrap" AlignItems="Center" Direction="Row" Margin="0,0,0,4">
-                            <Label Text="Notes" TextColor="#D6D3D1" FontSize="12" FontAttributes="Bold" VerticalOptions="Center" Margin="0,0,8,4" />
+                            <Label Text="Notes" TextColor="{AppThemeBinding Light={StaticResource GwsTextSecondaryLight}, Dark={StaticResource GwsTextSecondaryDark}}" FontSize="12" FontAttributes="Bold" VerticalOptions="Center" Margin="0,0,8,4" />
                             <Button x:Name="SummarizeButton" Text="Summarize with local model" FontSize="12" Padding="10,2"
-                                    BackgroundColor="#7FA3D9" TextColor="#1C1917" CornerRadius="6" Margin="0,0,0,4" Clicked="OnSummarizeClicked" />
+                                    BackgroundColor="{AppThemeBinding Light={StaticResource GwsAccentLight}, Dark={StaticResource GwsAccentDark}}" TextColor="{AppThemeBinding Light={StaticResource GwsAccentContrastLight}, Dark={StaticResource GwsAccentContrastDark}}" CornerRadius="6" Margin="0,0,0,4" Clicked="OnSummarizeClicked" />
                         </FlexLayout>
-                        <Editor Grid.Row="1" x:Name="SummaryEditor" TextColor="#FAFAF9" BackgroundColor="#1C1917" FontSize="14"
+                        <Editor Grid.Row="1" x:Name="SummaryEditor" TextColor="{AppThemeBinding Light={StaticResource GwsTextStrongLight}, Dark={StaticResource GwsTextStrongDark}}" BackgroundColor="{AppThemeBinding Light={StaticResource GwsSurfaceLight}, Dark={StaticResource GwsSurfaceDark}}" FontSize="14"
                                 MinimumHeightRequest="180"
-                                Placeholder="Summary, decisions and action items appear here - edit before saving." PlaceholderColor="#78716C"
+                                Placeholder="Summary, decisions and action items appear here - edit before saving." PlaceholderColor="{AppThemeBinding Light={StaticResource GwsTextMutedLight}, Dark={StaticResource GwsTextMutedDark}}"
                                 AutoSize="Disabled" />
                     </Grid>
                 </Grid>
 
                 <FlexLayout Grid.Row="3" Padding="16,12" Wrap="Wrap" AlignItems="Center" Direction="Row">
-                    <Button x:Name="SaveButton" Text="Save to Sentinel" BackgroundColor="#7FA3D9" TextColor="#0F1720" FontAttributes="Bold"
+                    <Button x:Name="SaveButton" Text="Save to Sentinel" BackgroundColor="{AppThemeBinding Light={StaticResource GwsAccentLight}, Dark={StaticResource GwsAccentDark}}" TextColor="{AppThemeBinding Light={StaticResource GwsAccentContrastLight}, Dark={StaticResource GwsAccentContrastDark}}" FontAttributes="Bold"
                             CornerRadius="8" Margin="0,0,10,8" Clicked="OnSaveClicked" />
-                    <Button x:Name="OpenSavedButton" Text="Open in Workspace" BackgroundColor="#292524" TextColor="#E7E5E4"
+                    <Button x:Name="OpenSavedButton" Text="Open in Workspace" BackgroundColor="{AppThemeBinding Light={StaticResource GwsBorderLight}, Dark={StaticResource GwsBorderDark}}" TextColor="{AppThemeBinding Light={StaticResource GwsTextBodyLight}, Dark={StaticResource GwsTextBodyDark}}"
                             CornerRadius="8" IsVisible="False" Margin="0,0,10,8" Clicked="OnOpenSavedClicked" />
-                    <Picker x:Name="LinkPicker" Title="Link to a meeting or contact" TextColor="#FAFAF9" VerticalOptions="Center"
+                    <Picker x:Name="LinkPicker" Title="Link to a meeting or contact" TextColor="{AppThemeBinding Light={StaticResource GwsTextStrongLight}, Dark={StaticResource GwsTextStrongDark}}" VerticalOptions="Center"
                             MinimumWidthRequest="160" MaximumWidthRequest="260" FlexLayout.Grow="1" Margin="0,0,10,8" />
                     <HorizontalStackLayout Spacing="4" VerticalOptions="Center" Margin="0,0,10,8">
-                        <CheckBox x:Name="DailyNoteCheckBox" Color="#7FA3D9" VerticalOptions="Center" />
-                        <Label Text="Add to today's daily note" TextColor="#E7E5E4" FontSize="12" VerticalOptions="Center" />
+                        <CheckBox x:Name="DailyNoteCheckBox" Color="{AppThemeBinding Light={StaticResource GwsAccentLight}, Dark={StaticResource GwsAccentDark}}" VerticalOptions="Center" />
+                        <Label Text="Add to today's daily note" TextColor="{AppThemeBinding Light={StaticResource GwsTextBodyLight}, Dark={StaticResource GwsTextBodyDark}}" FontSize="12" VerticalOptions="Center" />
                     </HorizontalStackLayout>
-                    <Label x:Name="SaveStatusLabel" TextColor="#A8A29E" FontSize="12" VerticalOptions="Center" LineBreakMode="WordWrap" Margin="0,0,0,8" />
+                    <Label x:Name="SaveStatusLabel" TextColor="{AppThemeBinding Light={StaticResource GwsTextSoftLight}, Dark={StaticResource GwsTextSoftDark}}" FontSize="12" VerticalOptions="Center" LineBreakMode="WordWrap" Margin="0,0,0,8" />
                 </FlexLayout>
             </Grid>
         </ScrollView>

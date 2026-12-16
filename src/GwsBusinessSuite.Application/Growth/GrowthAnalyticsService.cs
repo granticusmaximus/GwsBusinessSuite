@@ -9,7 +9,7 @@ public sealed class GrowthAnalyticsService(
     IAnalyticsGeoLocationResolver? geoLocationResolver = null) : IGrowthAnalyticsService
 {
     private static readonly HashSet<string> ReservedEvents =
-        new([WebAnalyticsEventNames.PageView, WebAnalyticsEventNames.Engagement], StringComparer.OrdinalIgnoreCase);
+        new([WebAnalyticsEventNames.PageView, WebAnalyticsEventNames.Engagement, WebAnalyticsEventNames.Purchase], StringComparer.OrdinalIgnoreCase);
 
     // Every reporting query below pulls the full matching WebAnalyticsEvents range into memory
     // (Trend/Breakdown/Funnel/Goal aggregation all run in-process over the materialized list) -
@@ -56,6 +56,49 @@ public sealed class GrowthAnalyticsService(
             referrerHost = Clean(referrer.Host, 160);
         }
 
+        // Auditable bot & referrer-spam exclusion rules (GWS 1.0 Analytics Phase 3).
+        // Zero raw IP or raw user-agent is persisted in the exclusion log.
+        var enabledRules = await db.AnalyticsExclusionRules
+            .Where(r => r.IsEnabled)
+            .OrderBy(r => r.Id)
+            .ToListAsync(cancellationToken);
+        var matchedRule = enabledRules.FirstOrDefault(rule => MatchesExclusionRule(rule, userAgent, referrerHost, path));
+        if (matchedRule is not null)
+        {
+            var excludedAt = DateTimeOffset.UtcNow;
+            matchedRule.HitCount++;
+            matchedRule.UpdatedAt = excludedAt;
+            await db.AnalyticsExclusionLogs.AddAsync(new AnalyticsExclusionLog
+            {
+                RuleId = matchedRule.Id,
+                RuleType = matchedRule.RuleType,
+                MatchedPattern = matchedRule.Pattern,
+                EventName = eventName,
+                Path = path,
+                ReferrerHost = referrerHost,
+                CreatedAt = excludedAt,
+                OccurredAtUnixSeconds = excludedAt.ToUnixTimeSeconds(),
+                CreatedBy = "public-analytics"
+            }, cancellationToken);
+            await db.SaveChangesAsync(cancellationToken);
+            return;
+        }
+
+        var conversionId = Clean(input.ConversionId, 120);
+        if (conversionId.Length > 0)
+        {
+            var duplicate = await db.WebAnalyticsEvents.AsNoTracking()
+                .AnyAsync(item => item.ConversionId == conversionId, cancellationToken);
+            if (duplicate) return;
+        }
+
+        decimal? revenueAmount = input.RevenueAmount is { } rawAmount && rawAmount > 0
+            ? Math.Round(Math.Clamp(rawAmount, 0m, 10_000_000m), 2)
+            : null;
+        var currencyCode = revenueAmount.HasValue
+            ? NormalizeCurrency(input.CurrencyCode)
+            : string.Empty;
+
         var (device, browser) = Classify(userAgent);
         // Geography is a page-view dimension. Avoid repeating the transient lookup for
         // engagement pings and custom events that never participate in the geo reports.
@@ -81,6 +124,9 @@ public sealed class GrowthAnalyticsService(
             RegionCode = Clean(location?.RegionCode, 16).ToUpperInvariant(),
             RegionName = Clean(location?.RegionName, 120),
             EngagementSeconds = Math.Clamp(input.EngagementSeconds, 0, 86_400),
+            RevenueAmount = revenueAmount,
+            CurrencyCode = currencyCode,
+            ConversionId = conversionId,
             CreatedAt = now,
             OccurredAtUnixSeconds = now.ToUnixTimeSeconds(),
             CreatedBy = "public-analytics"
@@ -152,6 +198,29 @@ public sealed class GrowthAnalyticsService(
                 item.Note))
             .ToList();
         var retention = await BuildRetentionAsync(pageViews, from, to, cancellationToken);
+        var revenueEvents = events.Where(item => item.RevenueAmount is > 0m).ToList();
+        var totalRevenue = revenueEvents.Sum(item => item.RevenueAmount ?? 0m);
+        var orderCount = revenueEvents.Count;
+        var averageOrderValue = orderCount == 0 ? 0m : Math.Round(totalRevenue / orderCount, 2);
+        var revenueBySource = revenueEvents
+            .GroupBy(item => !string.IsNullOrWhiteSpace(item.Source)
+                ? item.Source
+                : string.IsNullOrWhiteSpace(item.ReferrerHost) ? "Direct" : item.ReferrerHost,
+                StringComparer.OrdinalIgnoreCase)
+            .Select(group =>
+            {
+                var sum = group.Sum(x => x.RevenueAmount ?? 0m);
+                var count = group.Count();
+                return new AnalyticsRevenueRow(group.Key, sum, count, count == 0 ? 0m : Math.Round(sum / count, 2));
+            })
+            .OrderByDescending(row => row.Revenue)
+            .ThenBy(row => row.Label, StringComparer.OrdinalIgnoreCase)
+            .Take(breakdownLimit)
+            .ToList();
+        var excludedEventsCount = await db.AnalyticsExclusionLogs.AsNoTracking()
+            .CountAsync(item => item.OccurredAtUnixSeconds >= fromUnix && item.OccurredAtUnixSeconds < toUnix, cancellationToken);
+        var attributionSummary = await BuildAttributionSummaryAsync(annotationFrom, annotationThrough, pageViews, revenueEvents, cancellationToken);
+        var retentionDays = await GetRetentionDaysAsync(cancellationToken);
 
         return new GrowthAnalyticsDashboard
         {
@@ -210,7 +279,14 @@ public sealed class GrowthAnalyticsService(
             Journeys = journeyReport.Journeys,
             Annotations = annotations,
             Goals = goalReport.Goals,
-            Funnels = BuildFunnelReport(funnelDefinitions, events)
+            Funnels = BuildFunnelReport(funnelDefinitions, events),
+            TotalRevenue = totalRevenue,
+            Orders = orderCount,
+            AverageOrderValue = averageOrderValue,
+            RevenueBySource = revenueBySource,
+            AttributionSummary = attributionSummary,
+            ExcludedEventsCount = excludedEventsCount,
+            RetentionDays = retentionDays
         };
     }
 
@@ -971,6 +1047,338 @@ public sealed class GrowthAnalyticsService(
     // safety net is "never render one of these fields via MarkupString" - stripping control
     // characters here is real hardening that doesn't conflict with that; it's not a substitute
     // for it.
+    public async Task<IReadOnlyList<AnalyticsExclusionRuleView>> GetExclusionRulesAsync(CancellationToken cancellationToken = default) =>
+        await db.AnalyticsExclusionRules.AsNoTracking()
+            .OrderBy(item => item.RuleType)
+            .ThenBy(item => item.Pattern)
+            .Select(item => new AnalyticsExclusionRuleView(item.Id, item.RuleType, item.Pattern, item.Reason, item.IsEnabled, item.HitCount))
+            .ToListAsync(cancellationToken);
+
+    public async Task<Guid> SaveExclusionRuleAsync(AnalyticsExclusionRuleInput input, CancellationToken cancellationToken = default)
+    {
+        if (!AnalyticsExclusionRuleTypes.All.Contains(input.RuleType, StringComparer.Ordinal))
+            throw new ArgumentException("Choose UserAgentSubstring, ReferrerHost, or PathPrefix.", nameof(input));
+        var pattern = Clean(input.Pattern, 240);
+        if (pattern.Length < 2)
+            throw new ArgumentException("Exclusion pattern must be at least 2 characters.", nameof(input));
+
+        var rule = input.Id is { } id
+            ? await db.AnalyticsExclusionRules.OrderBy(x => x.Id).FirstOrDefaultAsync(x => x.Id == id, cancellationToken)
+                ?? throw new InvalidOperationException("Exclusion rule no longer exists.")
+            : new AnalyticsExclusionRule { RuleType = input.RuleType, Pattern = pattern };
+
+        rule.RuleType = input.RuleType;
+        rule.Pattern = pattern;
+        rule.Reason = Clean(input.Reason, 300);
+        rule.IsEnabled = input.IsEnabled;
+        rule.UpdatedAt = DateTimeOffset.UtcNow;
+        if (input.Id is null) await db.AnalyticsExclusionRules.AddAsync(rule, cancellationToken);
+        await db.SaveChangesAsync(cancellationToken);
+        return rule.Id;
+    }
+
+    public async Task DeleteExclusionRuleAsync(Guid ruleId, CancellationToken cancellationToken = default)
+    {
+        var rule = await db.AnalyticsExclusionRules.OrderBy(x => x.Id).FirstOrDefaultAsync(x => x.Id == ruleId, cancellationToken);
+        if (rule is null) return;
+        db.AnalyticsExclusionRules.Remove(rule);
+        await db.SaveChangesAsync(cancellationToken);
+    }
+
+    public async Task<IReadOnlyList<AnalyticsExclusionLogView>> GetExclusionLogsAsync(int take = 50, CancellationToken cancellationToken = default)
+    {
+        var rows = await db.AnalyticsExclusionLogs.AsNoTracking()
+            .OrderByDescending(item => item.OccurredAtUnixSeconds)
+            .ThenByDescending(item => item.Id)
+            .Take(Math.Clamp(take, 1, 200))
+            .ToListAsync(cancellationToken);
+        return rows.Select(item => new AnalyticsExclusionLogView(
+            item.Id,
+            item.RuleId,
+            item.RuleType,
+            item.MatchedPattern,
+            item.EventName,
+            item.Path,
+            item.ReferrerHost,
+            DateTimeOffset.FromUnixTimeSeconds(item.OccurredAtUnixSeconds))).ToList();
+    }
+
+    public async Task<int> ImportAttributionAsync(IReadOnlyCollection<AnalyticsAttributionInput> records, CancellationToken cancellationToken = default)
+    {
+        if (records.Count == 0) return 0;
+        var imported = 0;
+        foreach (var item in records)
+        {
+            if (!AnalyticsAttributionPlatforms.All.Contains(item.SourcePlatform, StringComparer.Ordinal))
+                throw new ArgumentException($"Unsupported attribution platform '{item.SourcePlatform}'.", nameof(records));
+            var campaign = Clean(item.CampaignOrQuery, 240);
+            if (campaign.Length == 0) continue;
+            var landing = string.IsNullOrWhiteSpace(item.LandingPath) ? "/" : NormalizePath(item.LandingPath);
+
+            var existing = await db.AnalyticsAttributionRecords
+                .OrderBy(x => x.Id)
+                .FirstOrDefaultAsync(x =>
+                    x.SourcePlatform == item.SourcePlatform
+                    && x.Date == item.Date
+                    && x.CampaignOrQuery == campaign
+                    && x.LandingPath == landing, cancellationToken);
+            if (existing is not null)
+            {
+                existing.Impressions = Math.Max(0, item.Impressions);
+                existing.Clicks = Math.Max(0, item.Clicks);
+                existing.Spend = Math.Round(Math.Max(0m, item.Spend), 2);
+                existing.ReportedConversions = Math.Max(0, item.ReportedConversions);
+                existing.UpdatedAt = DateTimeOffset.UtcNow;
+            }
+            else
+            {
+                await db.AnalyticsAttributionRecords.AddAsync(new AnalyticsAttributionRecord
+                {
+                    SourcePlatform = item.SourcePlatform,
+                    Date = item.Date,
+                    CampaignOrQuery = campaign,
+                    LandingPath = landing,
+                    Impressions = Math.Max(0, item.Impressions),
+                    Clicks = Math.Max(0, item.Clicks),
+                    Spend = Math.Round(Math.Max(0m, item.Spend), 2),
+                    ReportedConversions = Math.Max(0, item.ReportedConversions)
+                }, cancellationToken);
+            }
+            imported++;
+        }
+        await db.SaveChangesAsync(cancellationToken);
+        return imported;
+    }
+
+    public async Task<int> ImportAttributionCsvAsync(string sourcePlatform, string csv, CancellationToken cancellationToken = default)
+    {
+        if (!AnalyticsAttributionPlatforms.All.Contains(sourcePlatform, StringComparer.Ordinal))
+            throw new ArgumentException("Choose SearchConsole, GoogleAds, MetaAds, LinkedInAds, or Custom.", nameof(sourcePlatform));
+        if (string.IsNullOrWhiteSpace(csv)) return 0;
+
+        var records = new List<AnalyticsAttributionInput>();
+        var lines = csv.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        foreach (var rawLine in lines)
+        {
+            var line = rawLine.TrimEnd('\r');
+            if (line.Length == 0 || line.StartsWith("date,", StringComparison.OrdinalIgnoreCase)) continue;
+            var parts = line.Split(',');
+            if (parts.Length < 5) continue;
+            if (!DateOnly.TryParse(parts[0].Trim(), System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var date))
+                continue;
+            var campaign = parts[1].Trim().Trim('"');
+            var landingPath = parts[2].Trim().Trim('"');
+            _ = int.TryParse(parts[3].Trim(), System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var impressions);
+            _ = int.TryParse(parts[4].Trim(), System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var clicks);
+            decimal spend = 0m;
+            if (parts.Length > 5) _ = decimal.TryParse(parts[5].Trim(), System.Globalization.NumberStyles.Number, System.Globalization.CultureInfo.InvariantCulture, out spend);
+            int conversions = 0;
+            if (parts.Length > 6) _ = int.TryParse(parts[6].Trim(), System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out conversions);
+            records.Add(new AnalyticsAttributionInput(sourcePlatform, date, campaign, landingPath, impressions, clicks, spend, conversions));
+        }
+        return await ImportAttributionAsync(records, cancellationToken);
+    }
+
+    public async Task<IReadOnlyList<AnalyticsAttributionSummaryRow>> GetAttributionSummaryAsync(
+        DateTimeOffset from,
+        DateTimeOffset to,
+        CancellationToken cancellationToken = default)
+    {
+        var (fromUnix, toUnix) = ClampRange(from, to);
+        var events = await db.WebAnalyticsEvents.AsNoTracking()
+            .Where(item => item.OccurredAtUnixSeconds >= fromUnix && item.OccurredAtUnixSeconds < toUnix)
+            .ToListAsync(cancellationToken);
+        var pageViews = events.Where(item => item.EventName == WebAnalyticsEventNames.PageView).ToList();
+        var revenueEvents = events.Where(item => item.RevenueAmount is > 0m).ToList();
+        return await BuildAttributionSummaryAsync(
+            DateOnly.FromDateTime(from.UtcDateTime),
+            DateOnly.FromDateTime(to.AddTicks(-1).UtcDateTime),
+            pageViews,
+            revenueEvents,
+            cancellationToken);
+    }
+
+    public async Task<int> GetRetentionDaysAsync(CancellationToken cancellationToken = default)
+    {
+        var days = await db.SiteSettings.AsNoTracking()
+            .OrderBy(x => x.Id)
+            .Where(x => x.Id == SiteSettings.WellKnownId)
+            .Select(x => x.AnalyticsRetentionDays)
+            .FirstOrDefaultAsync(cancellationToken);
+        return days <= 0 ? 365 : Math.Clamp(days, 7, 1095);
+    }
+
+    public async Task SetRetentionDaysAsync(int retentionDays, CancellationToken cancellationToken = default)
+    {
+        var clamped = Math.Clamp(retentionDays, 7, 1095);
+        var settings = await db.SiteSettings.OrderBy(x => x.Id)
+            .FirstOrDefaultAsync(x => x.Id == SiteSettings.WellKnownId, cancellationToken);
+        if (settings is null)
+        {
+            settings = new SiteSettings { Id = SiteSettings.WellKnownId, AnalyticsRetentionDays = clamped };
+            await db.SiteSettings.AddAsync(settings, cancellationToken);
+        }
+        else
+        {
+            settings.AnalyticsRetentionDays = clamped;
+            settings.UpdatedAt = DateTimeOffset.UtcNow;
+        }
+        await db.SaveChangesAsync(cancellationToken);
+    }
+
+    public async Task<AnalyticsRollupResult> RollupAndPruneAsync(int? retentionDaysOverride = null, CancellationToken cancellationToken = default)
+    {
+        var retentionDays = retentionDaysOverride is { } ov ? Math.Clamp(ov, 7, 1095) : await GetRetentionDaysAsync(cancellationToken);
+        var cutoffUnix = DateTimeOffset.UtcNow.AddDays(-retentionDays).ToUnixTimeSeconds();
+
+        var expiredEvents = await db.WebAnalyticsEvents
+            .Where(item => item.OccurredAtUnixSeconds < cutoffUnix)
+            .OrderBy(item => item.OccurredAtUnixSeconds)
+            .ToListAsync(cancellationToken);
+
+        var rolledDays = new HashSet<DateOnly>();
+        if (expiredEvents.Count > 0)
+        {
+            var groups = expiredEvents.GroupBy(item => (
+                Date: DateOnly.FromDateTime(DateTimeOffset.FromUnixTimeSeconds(item.OccurredAtUnixSeconds).UtcDateTime),
+                item.Path,
+                Source: !string.IsNullOrWhiteSpace(item.Source)
+                    ? item.Source
+                    : string.IsNullOrWhiteSpace(item.ReferrerHost) ? "Direct" : item.ReferrerHost));
+
+            foreach (var group in groups)
+            {
+                rolledDays.Add(group.Key.Date);
+                var pageViews = group.Where(x => x.EventName == WebAnalyticsEventNames.PageView).ToList();
+                var visitors = pageViews.Select(x => x.VisitorKey).Distinct(StringComparer.Ordinal).Count();
+                var sessions = pageViews.Select(x => x.SessionKey).Distinct(StringComparer.Ordinal).Count();
+                var engagementSec = group.Where(x => x.EventName == WebAnalyticsEventNames.Engagement).Sum(x => x.EngagementSeconds);
+                var revenueEvents = group.Where(x => x.RevenueAmount is > 0m).ToList();
+                var revenueSum = revenueEvents.Sum(x => x.RevenueAmount ?? 0m);
+
+                var existing = await db.AnalyticsDailyRollups
+                    .OrderBy(x => x.Id)
+                    .FirstOrDefaultAsync(x =>
+                        x.Date == group.Key.Date
+                        && x.Path == group.Key.Path
+                        && x.Source == group.Key.Source, cancellationToken);
+                if (existing is not null)
+                {
+                    existing.Visitors += visitors;
+                    existing.PageViews += pageViews.Count;
+                    existing.Sessions += sessions;
+                    existing.EngagementSeconds += engagementSec;
+                    existing.RevenueAmount += revenueSum;
+                    existing.Orders += revenueEvents.Count;
+                    existing.UpdatedAt = DateTimeOffset.UtcNow;
+                }
+                else
+                {
+                    await db.AnalyticsDailyRollups.AddAsync(new AnalyticsDailyRollup
+                    {
+                        Date = group.Key.Date,
+                        Path = group.Key.Path,
+                        Source = group.Key.Source,
+                        Visitors = visitors,
+                        PageViews = pageViews.Count,
+                        Sessions = sessions,
+                        EngagementSeconds = engagementSec,
+                        RevenueAmount = revenueSum,
+                        Orders = revenueEvents.Count
+                    }, cancellationToken);
+                }
+            }
+
+            db.WebAnalyticsEvents.RemoveRange(expiredEvents);
+        }
+
+        var expiredLogs = await db.AnalyticsExclusionLogs
+            .Where(item => item.OccurredAtUnixSeconds < cutoffUnix)
+            .OrderBy(item => item.OccurredAtUnixSeconds)
+            .ToListAsync(cancellationToken);
+        if (expiredLogs.Count > 0)
+            db.AnalyticsExclusionLogs.RemoveRange(expiredLogs);
+
+        if (expiredEvents.Count > 0 || expiredLogs.Count > 0)
+            await db.SaveChangesAsync(cancellationToken);
+
+        return new AnalyticsRollupResult(rolledDays.Count, expiredEvents.Count, expiredLogs.Count, retentionDays);
+    }
+
+    private async Task<IReadOnlyList<AnalyticsAttributionSummaryRow>> BuildAttributionSummaryAsync(
+        DateOnly from,
+        DateOnly through,
+        List<WebAnalyticsEvent> pageViews,
+        List<WebAnalyticsEvent> revenueEvents,
+        CancellationToken cancellationToken)
+    {
+        var records = await db.AnalyticsAttributionRecords.AsNoTracking()
+            .Where(item => item.Date >= from && item.Date <= through)
+            .OrderBy(item => item.Date)
+            .ToListAsync(cancellationToken);
+        if (records.Count == 0) return [];
+
+        return records
+            .GroupBy(item => item.SourcePlatform, StringComparer.Ordinal)
+            .Select(group =>
+            {
+                var campaigns = group.Select(x => x.CampaignOrQuery).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                var landingPaths = group.Select(x => x.LandingPath).Where(p => p.Length > 1).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                var matchedVisits = pageViews.Count(v =>
+                    (!string.IsNullOrWhiteSpace(v.Campaign) && campaigns.Contains(v.Campaign))
+                    || MatchesPlatformSource(group.Key, v.Source, v.ReferrerHost)
+                    || landingPaths.Contains(v.Path));
+                var matchedRevenue = revenueEvents
+                    .Where(v =>
+                        (!string.IsNullOrWhiteSpace(v.Campaign) && campaigns.Contains(v.Campaign))
+                        || MatchesPlatformSource(group.Key, v.Source, v.ReferrerHost)
+                        || landingPaths.Contains(v.Path))
+                    .Sum(v => v.RevenueAmount ?? 0m);
+
+                return new AnalyticsAttributionSummaryRow(
+                    group.Key,
+                    group.Sum(x => x.Impressions),
+                    group.Sum(x => x.Clicks),
+                    group.Sum(x => x.Spend),
+                    group.Sum(x => x.ReportedConversions),
+                    matchedVisits,
+                    matchedRevenue);
+            })
+            .OrderByDescending(row => row.Clicks)
+            .ThenBy(row => row.SourcePlatform, StringComparer.Ordinal)
+            .ToList();
+    }
+
+    private static bool MatchesPlatformSource(string platform, string source, string referrerHost) =>
+        platform switch
+        {
+            AnalyticsAttributionPlatforms.SearchConsole => source.Contains("google", StringComparison.OrdinalIgnoreCase) || referrerHost.Contains("google.", StringComparison.OrdinalIgnoreCase),
+            AnalyticsAttributionPlatforms.GoogleAds => source.Contains("google", StringComparison.OrdinalIgnoreCase),
+            AnalyticsAttributionPlatforms.MetaAds => source.Contains("facebook", StringComparison.OrdinalIgnoreCase) || source.Contains("meta", StringComparison.OrdinalIgnoreCase) || referrerHost.Contains("facebook.com", StringComparison.OrdinalIgnoreCase),
+            AnalyticsAttributionPlatforms.LinkedInAds => source.Contains("linkedin", StringComparison.OrdinalIgnoreCase) || referrerHost.Contains("linkedin.com", StringComparison.OrdinalIgnoreCase),
+            _ => false
+        };
+
+    private static bool MatchesExclusionRule(AnalyticsExclusionRule rule, string? userAgent, string referrerHost, string path) =>
+        rule.RuleType switch
+        {
+            AnalyticsExclusionRuleTypes.UserAgentSubstring =>
+                !string.IsNullOrEmpty(userAgent) && userAgent.Contains(rule.Pattern, StringComparison.OrdinalIgnoreCase),
+            AnalyticsExclusionRuleTypes.ReferrerHost =>
+                !string.IsNullOrEmpty(referrerHost)
+                && (referrerHost.Equals(rule.Pattern, StringComparison.OrdinalIgnoreCase)
+                    || referrerHost.EndsWith("." + rule.Pattern, StringComparison.OrdinalIgnoreCase)),
+            AnalyticsExclusionRuleTypes.PathPrefix =>
+                path.StartsWith(rule.Pattern, StringComparison.OrdinalIgnoreCase),
+            _ => false
+        };
+
+    private static string NormalizeCurrency(string? currency)
+    {
+        var cleaned = Clean(currency, 8).ToUpperInvariant();
+        return cleaned.Length == 3 && cleaned.All(char.IsLetter) ? cleaned : "USD";
+    }
+
     private static string Clean(string? value, int maxLength)
     {
         var withoutControlCharacters = new string((value ?? string.Empty)

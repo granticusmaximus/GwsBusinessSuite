@@ -10,7 +10,58 @@ public sealed record WebAnalyticsEventInput(
     string? Source,
     string? Medium,
     string? Campaign,
-    int EngagementSeconds);
+    int EngagementSeconds,
+    decimal? RevenueAmount = null,
+    string? CurrencyCode = null,
+    string? ConversionId = null);
+
+public sealed record AnalyticsRevenueRow(string Label, decimal Revenue, int Orders, decimal AverageOrderValue);
+
+public sealed record AnalyticsExclusionRuleInput(
+    Guid? Id,
+    string RuleType,
+    string Pattern,
+    string Reason,
+    bool IsEnabled);
+
+public sealed record AnalyticsExclusionRuleView(
+    Guid Id,
+    string RuleType,
+    string Pattern,
+    string Reason,
+    bool IsEnabled,
+    int HitCount);
+
+public sealed record AnalyticsExclusionLogView(
+    Guid Id,
+    Guid? RuleId,
+    string RuleType,
+    string MatchedPattern,
+    string EventName,
+    string Path,
+    string ReferrerHost,
+    DateTimeOffset OccurredAt);
+
+public sealed record AnalyticsAttributionInput(
+    string SourcePlatform,
+    DateOnly Date,
+    string CampaignOrQuery,
+    string LandingPath,
+    int Impressions,
+    int Clicks,
+    decimal Spend,
+    int ReportedConversions);
+
+public sealed record AnalyticsAttributionSummaryRow(
+    string SourcePlatform,
+    int Impressions,
+    int Clicks,
+    decimal Spend,
+    int ReportedConversions,
+    int FirstPartyVisits,
+    decimal FirstPartyRevenue);
+
+public sealed record AnalyticsRollupResult(int RolledUpDays, int PrunedEvents, int PrunedExclusionLogs, int RetentionDays);
 
 public sealed record AnalyticsMetric(string Label, int Value, decimal ChangePercent = 0);
 public sealed record AnalyticsPoint(DateOnly Date, int Visitors, int PageViews);
@@ -180,6 +231,13 @@ public sealed class GrowthAnalyticsDashboard
     public IReadOnlyList<AnalyticsAnnotationView> Annotations { get; init; } = [];
     public IReadOnlyList<AnalyticsGoalView> Goals { get; init; } = [];
     public IReadOnlyList<AnalyticsFunnelView> Funnels { get; init; } = [];
+    public decimal TotalRevenue { get; init; }
+    public int Orders { get; init; }
+    public decimal AverageOrderValue { get; init; }
+    public IReadOnlyList<AnalyticsRevenueRow> RevenueBySource { get; init; } = [];
+    public IReadOnlyList<AnalyticsAttributionSummaryRow> AttributionSummary { get; init; } = [];
+    public int ExcludedEventsCount { get; init; }
+    public int RetentionDays { get; init; } = 365;
 }
 
 public sealed record SocialAccountView(
@@ -189,7 +247,9 @@ public sealed record SocialAccountView(
     string ExternalAccountId,
     bool IsEnabled,
     bool HasCredential,
-    DateTimeOffset? LastPublishedAt);
+    DateTimeOffset? LastPublishedAt,
+    string AuthMode = "ManualToken",
+    DateTimeOffset? TokenExpiresAt = null);
 
 public sealed record SocialAccountInput(
     Guid? Id,
@@ -208,7 +268,17 @@ public sealed record SocialPostView(
     string Status,
     DateTimeOffset? ScheduledFor,
     DateTimeOffset? PublishedAt,
-    IReadOnlyList<SocialPostTargetView> Targets);
+    IReadOnlyList<SocialPostTargetView> Targets,
+    string MediaUrl = "",
+    string MediaAltText = "",
+    string MediaType = "",
+    string ApprovalRequestedBy = "",
+    string ApprovedBy = "",
+    DateTimeOffset? ApprovedAt = null,
+    string ApprovalNotes = "",
+    string UtmSource = "",
+    string UtmMedium = "",
+    string UtmCampaign = "");
 
 public sealed record SocialPostTargetView(
     Guid Id,
@@ -220,7 +290,13 @@ public sealed record SocialPostTargetView(
     string ExternalPostId,
     string ErrorMessage,
     int RetryCount,
-    DateTimeOffset? NextRetryAt);
+    DateTimeOffset? NextRetryAt,
+    int LikesCount = 0,
+    int CommentsCount = 0,
+    int SharesCount = 0,
+    int ImpressionsCount = 0,
+    int ClicksCount = 0,
+    DateTimeOffset? EngagementSyncedAt = null);
 
 public sealed record SocialPublishResult(bool IsSuccess, string Message);
 

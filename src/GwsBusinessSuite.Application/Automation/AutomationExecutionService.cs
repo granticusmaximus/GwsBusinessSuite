@@ -1,6 +1,8 @@
+using System.Diagnostics;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using GwsBusinessSuite.Application.Abstractions;
+using GwsBusinessSuite.Application.Diagnostics;
 using GwsBusinessSuite.Application.SecurityAudit;
 using GwsBusinessSuite.Domain.Entities;
 using Microsoft.EntityFrameworkCore;
@@ -44,6 +46,41 @@ public sealed class AutomationExecutionService(
 
         var snapshot = await workflowService.GetPublishedSnapshotAsync(workflowId, cancellationToken)
             ?? throw new InvalidOperationException("Publish the workflow before running it.");
+
+        if (!isDryRun)
+        {
+            var limits = await db.AutomationWorkflows.AsNoTracking()
+                .OrderBy(w => w.Id)
+                .Where(w => w.Id == workflowId)
+                .Select(w => new { w.MaxConcurrentRuns, w.ConcurrencyKey })
+                .FirstOrDefaultAsync(cancellationToken);
+            if (limits is { MaxConcurrentRuns: > 0 })
+            {
+                int activeCount;
+                if (!string.IsNullOrWhiteSpace(limits.ConcurrencyKey))
+                {
+                    var keyWorkflowIds = await db.AutomationWorkflows.AsNoTracking()
+                        .Where(w => w.ConcurrencyKey == limits.ConcurrencyKey)
+                        .Select(w => w.Id)
+                        .ToListAsync(cancellationToken);
+                    activeCount = await db.AutomationExecutions.AsNoTracking()
+                        .CountAsync(e => keyWorkflowIds.Contains(e.WorkflowId) && e.Status == AutomationExecutionStatuses.Running, cancellationToken);
+                }
+                else
+                {
+                    activeCount = await db.AutomationExecutions.AsNoTracking()
+                        .CountAsync(e => e.WorkflowId == workflowId && e.Status == AutomationExecutionStatuses.Running, cancellationToken);
+                }
+                if (activeCount >= limits.MaxConcurrentRuns)
+                    throw new InvalidOperationException($"Workflow concurrency limit ({limits.MaxConcurrentRuns}) reached.");
+            }
+        }
+
+        using var runActivity = GwsTelemetry.ActivitySource.StartActivity("automation.workflow.execute");
+        runActivity?.SetTag("gws.workflow.id", workflowId.ToString());
+        runActivity?.SetTag("gws.workflow.mode", mode);
+        GwsTelemetry.AutomationRunsStarted.Add(1, new KeyValuePair<string, object?>("mode", mode));
+
         var now = timeProvider.GetUtcNow();
         var execution = new AutomationExecution
         {
@@ -78,6 +115,8 @@ public sealed class AutomationExecutionService(
                 AutomationExecutionModes.NewsArticlesFound => "news.articlesFoundTrigger",
                 AutomationExecutionModes.BiGoalCrossed => "bi.goalCrossedTrigger",
                 AutomationExecutionModes.CivicBillStatusChanged => "civic.billStatusChangedTrigger",
+                AutomationExecutionModes.WikiPageChanged => "wiki.pageChangedTrigger",
+                AutomationExecutionModes.SocialPostPublished => "growth.socialPostPublishedTrigger",
                 _ => "core.manualTrigger"
             };
             var startNodes = snapshot.Nodes.Where(node => node.TypeKey == triggerType && !node.IsDisabled).ToList();
@@ -318,6 +357,7 @@ public sealed class AutomationExecutionService(
             }
         }
         await db.SaveChangesAsync(CancellationToken.None);
+        GwsTelemetry.AutomationRunsCompleted.Add(1, new KeyValuePair<string, object?>("status", execution.Status));
 
         return await LoadExecutionAsync(execution.Id, CancellationToken.None);
     }
@@ -518,11 +558,16 @@ public sealed class AutomationExecutionService(
         IReadOnlyDictionary<Guid, string>? historicalOutputByNodeId,
         CancellationToken cancellationToken)
     {
-        var isSimulated = isDryRun && nodeRegistry.HasRealSideEffect(node.TypeKey, node.TypeVersion);
-        var maxAttempts = node.RetryOnFail ? Math.Clamp(node.MaxTries, 1, 10) : 1;
+        var isPinned = !string.IsNullOrWhiteSpace(node.PinnedOutputJson);
+        var isSimulated = !isPinned && isDryRun && nodeRegistry.HasRealSideEffect(node.TypeKey, node.TypeVersion);
+        var maxAttempts = isPinned ? 1 : (node.RetryOnFail ? Math.Clamp(node.MaxTries, 1, 10) : 1);
         for (var attempt = 1; attempt <= maxAttempts; attempt++)
         {
             var startedAt = timeProvider.GetUtcNow();
+            var sw = Stopwatch.StartNew();
+            using var nodeActivity = GwsTelemetry.ActivitySource.StartActivity("automation.node.execute");
+            nodeActivity?.SetTag("gws.node.type", node.TypeKey);
+            nodeActivity?.SetTag("gws.node.pinned", isPinned);
             var evidence = new AutomationNodeExecution
             {
                 ExecutionId = execution.Id,
@@ -535,6 +580,7 @@ public sealed class AutomationExecutionService(
                 StartedAt = startedAt,
                 StartedAtUnixSeconds = startedAt.ToUnixTimeSeconds(),
                 IsSimulated = isSimulated,
+                IsPinnedOutput = isPinned,
                 CreatedBy = "automation-engine"
             };
             db.AutomationNodeExecutions.Add(evidence);
@@ -542,22 +588,44 @@ public sealed class AutomationExecutionService(
 
             try
             {
-                var credentialJson = node.CredentialId.HasValue
-                    ? await credentialService.GetDecryptedDataForOwnerAsync(node.CredentialId.Value, workflowOwnerUsername, cancellationToken)
-                    : null;
-                var result = node.TimeoutMs > 0
-                    ? await ExecuteWithTimeoutAsync(node, input, credentialJson, workflowOwnerUsername, subWorkflowChain, nodeOutputsByName, allowDownstreamTriggers, isDryRun, historicalOutputByNodeId, cancellationToken)
-                    : await nodeRegistry.ExecuteAsync(node, input, credentialJson, workflowOwnerUsername, subWorkflowChain, nodeOutputsByName, allowDownstreamTriggers, isDryRun, historicalOutputByNodeId, cancellationToken);
+                AutomationNodeRunResult result;
+                if (isPinned)
+                {
+                    result = BuildPinnedResult(node.PinnedOutputJson!);
+                }
+                else
+                {
+                    var credentialJson = node.CredentialId.HasValue
+                        ? await credentialService.GetDecryptedDataForOwnerAsync(node.CredentialId.Value, workflowOwnerUsername, cancellationToken)
+                        : null;
+                    result = node.TimeoutMs > 0
+                        ? await ExecuteWithTimeoutAsync(node, input, credentialJson, workflowOwnerUsername, subWorkflowChain, nodeOutputsByName, allowDownstreamTriggers, isDryRun, historicalOutputByNodeId, cancellationToken)
+                        : await nodeRegistry.ExecuteAsync(node, input, credentialJson, workflowOwnerUsername, subWorkflowChain, nodeOutputsByName, allowDownstreamTriggers, isDryRun, historicalOutputByNodeId, cancellationToken);
+                }
+                sw.Stop();
                 var finishedAt = timeProvider.GetUtcNow();
                 evidence.Status = AutomationExecutionStatuses.Succeeded;
                 evidence.OutputJson = result.DisplayOutputJson;
                 evidence.FinishedAt = finishedAt;
                 evidence.FinishedAtUnixSeconds = finishedAt.ToUnixTimeSeconds();
                 await db.SaveChangesAsync(cancellationToken);
+                GwsTelemetry.AutomationNodeExecutions.Add(1,
+                    new KeyValuePair<string, object?>("type", node.TypeKey),
+                    new KeyValuePair<string, object?>("status", "Succeeded"),
+                    new KeyValuePair<string, object?>("pinned", isPinned));
+                GwsTelemetry.AutomationNodeDurationMs.Record(sw.Elapsed.TotalMilliseconds,
+                    new KeyValuePair<string, object?>("type", node.TypeKey));
                 return result;
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
+                sw.Stop();
+                GwsTelemetry.AutomationNodeExecutions.Add(1,
+                    new KeyValuePair<string, object?>("type", node.TypeKey),
+                    new KeyValuePair<string, object?>("status", "Failed"),
+                    new KeyValuePair<string, object?>("pinned", isPinned));
+                GwsTelemetry.AutomationNodeDurationMs.Record(sw.Elapsed.TotalMilliseconds,
+                    new KeyValuePair<string, object?>("type", node.TypeKey));
                 var finishedAt = timeProvider.GetUtcNow();
                 evidence.Status = AutomationExecutionStatuses.Failed;
                 evidence.ErrorMessage = ex.Message;
@@ -578,6 +646,20 @@ public sealed class AutomationExecutionService(
             }
         }
         throw new InvalidOperationException("Node execution ended without a result.");
+    }
+
+    private static AutomationNodeRunResult BuildPinnedResult(string pinnedJson)
+    {
+        using var doc = JsonDocument.Parse(pinnedJson);
+        var root = doc.RootElement;
+        if (root.ValueKind == JsonValueKind.Array)
+        {
+            var items = root.EnumerateArray().Select(el => el.Clone()).ToList();
+            return new AutomationNodeRunResult(
+                new Dictionary<string, IReadOnlyList<JsonElement>>(StringComparer.OrdinalIgnoreCase) { ["main"] = items },
+                root.GetRawText());
+        }
+        return SingleItemResult("main", root.Clone());
     }
 
     private async Task<AutomationNodeRunResult> ExecuteWithTimeoutAsync(

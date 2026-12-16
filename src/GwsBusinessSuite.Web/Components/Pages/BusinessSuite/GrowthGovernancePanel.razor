@@ -1,0 +1,281 @@
+@using GwsBusinessSuite.Application.Growth
+@using GwsBusinessSuite.Domain.Entities
+@inject IGrowthAnalyticsService AnalyticsService
+
+<RecordSection Title="Revenue, attribution, bot exclusions & retention">
+    <div class="row g-3 mb-3">
+        <div class="col-12 col-sm-6 col-lg-3">
+            <KpiCard Label="Revenue" Value="@GwsMoney.Usd(Dashboard.TotalRevenue)" Subtext="@($"{Dashboard.Orders:N0} orders")" />
+        </div>
+        <div class="col-12 col-sm-6 col-lg-3">
+            <KpiCard Label="Average order" Value="@GwsMoney.Usd(Dashboard.AverageOrderValue)" Subtext="First-party purchase events" />
+        </div>
+        <div class="col-12 col-sm-6 col-lg-3">
+            <KpiCard Label="Excluded events" Value="@Dashboard.ExcludedEventsCount.ToString("N0")" Subtext="Bot & referrer spam blocked" />
+        </div>
+        <div class="col-12 col-sm-6 col-lg-3">
+            <KpiCard Label="Raw retention" Value="@($"{Dashboard.RetentionDays} days")" Subtext="Auto-rolled up daily" />
+        </div>
+    </div>
+
+    @if (!string.IsNullOrWhiteSpace(_statusMessage))
+    {
+        <div class="alert alert-info py-2 small" role="status">@_statusMessage</div>
+    }
+    @if (!string.IsNullOrWhiteSpace(_errorMessage))
+    {
+        <div class="alert alert-danger py-2 small" role="alert">@_errorMessage</div>
+    }
+
+    @if (Dashboard.RevenueBySource.Count > 0)
+    {
+        <h3 class="h6 mt-2">Revenue by source</h3>
+        <div class="table-responsive mb-3">
+            <table class="table table-sm align-middle">
+                <thead>
+                    <tr>
+                        <th scope="col">Source</th>
+                        <th scope="col" class="text-end">Orders</th>
+                        <th scope="col" class="text-end">Revenue</th>
+                        <th scope="col" class="text-end">AOV</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var row in Dashboard.RevenueBySource)
+                    {
+                        <tr>
+                            <td>@row.Label</td>
+                            <td class="text-end gws-num">@row.Orders.ToString("N0")</td>
+                            <td class="text-end gws-num">@GwsMoney.Usd(row.Revenue)</td>
+                            <td class="text-end gws-num">@GwsMoney.Usd(row.AverageOrderValue)</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+
+    @if (Dashboard.AttributionSummary.Count > 0)
+    {
+        <h3 class="h6 mt-2">Imported Search Console & ad attribution</h3>
+        <div class="table-responsive mb-3">
+            <table class="table table-sm align-middle">
+                <thead>
+                    <tr>
+                        <th scope="col">Platform</th>
+                        <th scope="col" class="text-end">Impressions</th>
+                        <th scope="col" class="text-end">Clicks</th>
+                        <th scope="col" class="text-end">Spend</th>
+                        <th scope="col" class="text-end">Reported conv.</th>
+                        <th scope="col" class="text-end">First-party visits</th>
+                        <th scope="col" class="text-end">First-party revenue</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var row in Dashboard.AttributionSummary)
+                    {
+                        <tr>
+                            <td>@row.SourcePlatform</td>
+                            <td class="text-end gws-num">@row.Impressions.ToString("N0")</td>
+                            <td class="text-end gws-num">@row.Clicks.ToString("N0")</td>
+                            <td class="text-end gws-num">@GwsMoney.Usd(row.Spend)</td>
+                            <td class="text-end gws-num">@row.ReportedConversions.ToString("N0")</td>
+                            <td class="text-end gws-num">@row.FirstPartyVisits.ToString("N0")</td>
+                            <td class="text-end gws-num">@GwsMoney.Usd(row.FirstPartyRevenue)</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+
+    <div class="row g-3">
+        <div class="col-12 col-lg-6">
+            <h3 class="h6">Bot & referrer-spam exclusion rules</h3>
+            <div class="d-flex flex-wrap gap-2 mb-2">
+                <select class="form-select form-select-sm w-auto" @bind="_newRuleType" aria-label="Exclusion rule type">
+                    @foreach (var type in AnalyticsExclusionRuleTypes.All)
+                    {
+                        <option value="@type">@type</option>
+                    }
+                </select>
+                <input class="form-control form-control-sm flex-grow-1" @bind="_newRulePattern" @bind:event="oninput" placeholder="spam-referrer.example or BadBot" aria-label="Exclusion pattern" />
+                <input class="form-control form-control-sm flex-grow-1" @bind="_newRuleReason" @bind:event="oninput" placeholder="Reason (optional)" aria-label="Exclusion reason" />
+                <button type="button" class="btn btn-sm btn-primary" disabled="@(_busy || string.IsNullOrWhiteSpace(_newRulePattern))" @onclick="AddRuleAsync">Add rule</button>
+            </div>
+            @if (_rules.Count > 0)
+            {
+                <div class="table-responsive mb-2">
+                    <table class="table table-sm align-middle">
+                        <thead><tr><th scope="col">Type</th><th scope="col">Pattern</th><th scope="col" class="text-end">Blocked</th><th scope="col"></th></tr></thead>
+                        <tbody>
+                            @foreach (var rule in _rules)
+                            {
+                                <tr>
+                                    <td>@rule.RuleType</td>
+                                    <td><code>@rule.Pattern</code></td>
+                                    <td class="text-end gws-num">@rule.HitCount.ToString("N0")</td>
+                                    <td class="text-end">
+                                        <button type="button" class="btn btn-sm btn-link text-danger p-0" aria-label="@($"Remove rule {rule.Pattern}")" @onclick="() => DeleteRuleAsync(rule.Id)">
+                                            <i class="bi bi-trash3" aria-hidden="true"></i>
+                                        </button>
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+            @if (_logs.Count > 0)
+            {
+                <details class="small">
+                    <summary>Recent auditable exclusions (@_logs.Count)</summary>
+                    <div class="table-responsive mt-1">
+                        <table class="table table-sm align-middle mb-0">
+                            <thead><tr><th scope="col">When</th><th scope="col">Rule</th><th scope="col">Path</th><th scope="col">Referrer host</th></tr></thead>
+                            <tbody>
+                                @foreach (var item in _logs.Take(15))
+                                {
+                                    <tr>
+                                        <td>@item.OccurredAt.ToLocalTime().ToString("dd-MM-yy HH:mm")</td>
+                                        <td>@item.RuleType: <code>@item.MatchedPattern</code></td>
+                                        <td>@item.Path</td>
+                                        <td>@(string.IsNullOrWhiteSpace(item.ReferrerHost) ? "—" : item.ReferrerHost)</td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                </details>
+            }
+        </div>
+
+        <div class="col-12 col-lg-6">
+            <h3 class="h6">Import attribution CSV</h3>
+            <div class="d-flex flex-wrap gap-2 mb-2">
+                <select class="form-select form-select-sm w-auto" @bind="_attributionPlatform" aria-label="Attribution platform">
+                    @foreach (var platform in AnalyticsAttributionPlatforms.All)
+                    {
+                        <option value="@platform">@platform</option>
+                    }
+                </select>
+                <button type="button" class="btn btn-sm btn-outline-primary" disabled="@(_busy || string.IsNullOrWhiteSpace(_attributionCsv))" @onclick="ImportAttributionAsync">Import CSV</button>
+            </div>
+            <textarea class="form-control form-control-sm mb-3" rows="3" @bind="_attributionCsv" @bind:event="oninput"
+                      aria-label="Attribution CSV rows"
+                      placeholder="date,campaign,landing_path,impressions,clicks,spend,conversions&#10;2026-12-15,launch-q4,/blog/gws-1-0,1200,85,42.50,3"></textarea>
+
+            <h3 class="h6">Data retention & daily rollups</h3>
+            <div class="d-flex flex-wrap align-items-center gap-2">
+                <label class="small mb-0" for="gws-retention-days">Keep raw events (days)</label>
+                <input id="gws-retention-days" type="number" min="7" max="1095" class="form-control form-control-sm w-auto" @bind="_retentionDays" />
+                <button type="button" class="btn btn-sm btn-outline-secondary" disabled="@_busy" @onclick="SaveRetentionAsync">Save retention</button>
+                <button type="button" class="btn btn-sm btn-outline-primary" disabled="@_busy" @onclick="RunRollupAsync">Roll up & prune now</button>
+            </div>
+        </div>
+    </div>
+</RecordSection>
+
+@code {
+    [Parameter, EditorRequired] public GrowthAnalyticsDashboard Dashboard { get; set; } = new();
+    [Parameter] public EventCallback OnChanged { get; set; }
+
+    private IReadOnlyList<AnalyticsExclusionRuleView> _rules = [];
+    private IReadOnlyList<AnalyticsExclusionLogView> _logs = [];
+    private string _newRuleType = AnalyticsExclusionRuleTypes.ReferrerHost;
+    private string _newRulePattern = string.Empty;
+    private string _newRuleReason = string.Empty;
+    private string _attributionPlatform = AnalyticsAttributionPlatforms.SearchConsole;
+    private string _attributionCsv = string.Empty;
+    private int _retentionDays = 365;
+    private bool _busy;
+    private string _statusMessage = string.Empty;
+    private string _errorMessage = string.Empty;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await RefreshGovernanceAsync();
+    }
+
+    private async Task RefreshGovernanceAsync()
+    {
+        _rules = await AnalyticsService.GetExclusionRulesAsync();
+        _logs = await AnalyticsService.GetExclusionLogsAsync(30);
+        _retentionDays = await AnalyticsService.GetRetentionDaysAsync();
+    }
+
+    private async Task AddRuleAsync()
+    {
+        await RunActionAsync(async () =>
+        {
+            await AnalyticsService.SaveExclusionRuleAsync(new AnalyticsExclusionRuleInput(
+                null, _newRuleType, _newRulePattern, _newRuleReason, true));
+            _newRulePattern = string.Empty;
+            _newRuleReason = string.Empty;
+            _statusMessage = "Exclusion rule saved.";
+            await RefreshGovernanceAsync();
+        });
+    }
+
+    private async Task DeleteRuleAsync(Guid id)
+    {
+        await RunActionAsync(async () =>
+        {
+            await AnalyticsService.DeleteExclusionRuleAsync(id);
+            _statusMessage = "Exclusion rule removed.";
+            await RefreshGovernanceAsync();
+        });
+    }
+
+    private async Task ImportAttributionAsync()
+    {
+        await RunActionAsync(async () =>
+        {
+            var count = await AnalyticsService.ImportAttributionCsvAsync(_attributionPlatform, _attributionCsv);
+            _attributionCsv = string.Empty;
+            _statusMessage = $"Imported {count} attribution row(s) for {_attributionPlatform}.";
+            await OnChanged.InvokeAsync();
+        });
+    }
+
+    private async Task SaveRetentionAsync()
+    {
+        await RunActionAsync(async () =>
+        {
+            await AnalyticsService.SetRetentionDaysAsync(_retentionDays);
+            _statusMessage = $"Raw analytics retention updated to {_retentionDays} days.";
+            await OnChanged.InvokeAsync();
+        });
+    }
+
+    private async Task RunRollupAsync()
+    {
+        await RunActionAsync(async () =>
+        {
+            var result = await AnalyticsService.RollupAndPruneAsync();
+            _statusMessage = $"Rolled up {result.RolledUpDays} day(s) and pruned {result.PrunedEvents} raw event(s) and {result.PrunedExclusionLogs} exclusion log(s).";
+            await RefreshGovernanceAsync();
+            await OnChanged.InvokeAsync();
+        });
+    }
+
+    private async Task RunActionAsync(Func<Task> action)
+    {
+        if (_busy) return;
+        _busy = true;
+        _errorMessage = string.Empty;
+        _statusMessage = string.Empty;
+        try
+        {
+            await action();
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
+        {
+            _errorMessage = ex.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+}

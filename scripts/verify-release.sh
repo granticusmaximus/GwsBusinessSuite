@@ -52,6 +52,8 @@ deployed_only=false
 server_only=false
 full=false
 with_app=false
+fast=false
+test_filter=""
 
 usage() {
   sed -n '2,80p' "$0" | sed -n '/^# Usage:/,/^$/p' | sed 's/^# \{0,1\}//'
@@ -61,7 +63,13 @@ usage() {
 #   ./scripts/verify-release.sh [--base-url https://admin.example.com]
 #       [--public-base-url https://example.com] [--output artifacts/release-readiness/report.md]
 #       [--require-clean] [--install-playwright-deps] [--skip-tests] [--deployed-only]
-#       [--server-only] [--full] [--with-app]
+#       [--server-only] [--full] [--with-app] [--fast] [--filter <dotnet-test-filter>]
+#
+# --fast (16-12-26, Grant): local pre-push gate for `dev`. Runs every static/build check
+# (breakpoint lint, whitespace, compose, restore, vulnerability audit, Release build, and Mac
+# Release build when the branch touches the Mac app) plus the repo-wide guard tests and any
+# --filter tests for the area changed, instead of duplicating the 10-minute full 6,100+ test
+# suite that CI (`ci.yml`) runs once on `dev` before promoting to `main`.
 #
 # Default (since 12-11-26, also what --server-only means): restore, audit and build the test
 # project, which references every server and shared project, then run the full suite - exactly
@@ -137,6 +145,14 @@ while (($# > 0)); do
     --with-app)
       with_app=true
       shift
+      ;;
+    --fast)
+      fast=true
+      shift
+      ;;
+    --filter)
+      test_filter="${2:-}"
+      shift 2
       ;;
     --help|-h)
       usage
@@ -386,6 +402,17 @@ fi
 
 if [[ "$skip_tests" == true ]]; then
   printf '| Full automated suite | NOT RUN | 0s |\n' >>"$rows_file"
+elif [[ "$fast" == true ]]; then
+  guard_filter="FullyQualifiedName~DesignSystemGuardTests|FullyQualifiedName~DesignSystemDocsTests|FullyQualifiedName~RazorTemplateGuardTests|FullyQualifiedName~DockerfileProjectsTests|FullyQualifiedName~CssClassReferenceTests|FullyQualifiedName~MigrationTests"
+  combined_filter="$guard_filter"
+  if [[ -n "$test_filter" ]]; then
+    combined_filter="${guard_filter}|${test_filter}"
+  fi
+  run_check "Fast guard and targeted suite" \
+    dotnet test tests/GwsBusinessSuite.Tests/GwsBusinessSuite.Tests.csproj \
+      -c Release --no-build --disable-build-servers -m:1 \
+      --filter "$combined_filter" \
+      --blame-hang --blame-hang-timeout 5m --blame-hang-dump-type none
 else
   # Supplying a running audit target opts into real responsive gates, not report-only checks.
   # --blame-hang-timeout: a single stuck test (seen 2026-10-18: a run sat 70+ minutes on one
@@ -398,10 +425,15 @@ else
     # 20 minutes at the default parallelism), so 5 minutes killed it every time (04-12-26).
     hang_timeout=45m
   fi
-  run_check "Full automated suite" \
-    dotnet test tests/GwsBusinessSuite.Tests/GwsBusinessSuite.Tests.csproj \
-      -c Release --no-build --disable-build-servers -m:1 \
-      --blame-hang --blame-hang-timeout "$hang_timeout" --blame-hang-dump-type none
+  test_args=(
+    test tests/GwsBusinessSuite.Tests/GwsBusinessSuite.Tests.csproj
+    -c Release --no-build --disable-build-servers -m:1
+    --blame-hang --blame-hang-timeout "$hang_timeout" --blame-hang-dump-type none
+  )
+  if [[ -n "$test_filter" ]]; then
+    test_args+=(--filter "$test_filter")
+  fi
+  run_check "Full automated suite" dotnet "${test_args[@]}"
 fi
 
 if [[ -n "${GWS_AUDIT_ADMIN_BASE:-}" && "$skip_tests" != true ]]; then
@@ -444,7 +476,7 @@ if ((failed != 0)); then
 elif [[ "$deployed_only" == true ]]; then
   # Only deployed checks were in scope, and they all passed.
   overall="PASS (deployed checks only)"
-elif [[ "$skip_tests" == true || -z "$base_url" || -z "$public_base_url" ]]; then
+elif [[ "$skip_tests" == true || "$fast" == true || -z "$base_url" || -z "$public_base_url" ]]; then
   overall="PARTIAL"
 fi
 

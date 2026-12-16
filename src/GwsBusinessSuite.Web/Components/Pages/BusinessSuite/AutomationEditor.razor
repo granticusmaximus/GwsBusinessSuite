@@ -218,6 +218,8 @@ else
                     }
                     <label class="form-label small fw-semibold">Notes</label>
                     <ProfessionalWysiwygEditor @bind-Value="_nodeNotes" Compact="true" MinHeight="90px" AriaLabel="Node notes" CssClass="mb-3" />
+                    <label class="form-label small fw-semibold" for="node-pinned-output">Pinned mock output (JSON, optional)</label>
+                    <textarea id="node-pinned-output" class="form-control form-control-sm font-monospace mb-3" rows="3" @bind="_nodePinnedOutputJson" placeholder="Leave blank to execute live; enter JSON to pin deterministic test output"></textarea>
                     <label class="form-label small fw-semibold">Credential</label>
                     <select class="form-select form-select-sm mb-3" @bind="_nodeCredentialId">
                         <option value="">No credential</option>
@@ -349,6 +351,13 @@ else
                 else
                 {
                     <div class="row g-3"><div class="col-md-5"><label class="form-label small fw-semibold">Description</label><ProfessionalWysiwygEditor @bind-Value="_description" Compact="true" MinHeight="110px" AriaLabel="Workflow description" /></div><div class="col-md-4"><label class="form-label small fw-semibold">Tags</label><input class="form-control form-control-sm" @bind="_tags" placeholder="sales, notifications" /></div><div class="col-md-3"><label class="form-label small fw-semibold">Manual input JSON</label><textarea class="form-control form-control-sm font-monospace" rows="3" @bind="_runInput"></textarea></div></div>
+                    <div class="row g-2 mt-2 align-items-end">
+                        <div class="col-md-3"><label class="form-label small fw-semibold" for="wf-project">Project</label><input id="wf-project" class="form-control form-control-sm" @bind="_projectName" placeholder="Marketing, Ops…" /></div>
+                        <div class="col-md-2"><label class="form-label small fw-semibold" for="wf-max-conc">Max concurrent</label><input id="wf-max-conc" type="number" min="0" max="100" class="form-control form-control-sm" @bind="_maxConcurrentRuns" /></div>
+                        <div class="col-md-3"><label class="form-label small fw-semibold" for="wf-conc-key">Concurrency key</label><input id="wf-conc-key" class="form-control form-control-sm" @bind="_concurrencyKey" placeholder="Optional shared lock key" /></div>
+                        <div class="col-md-2"><label class="form-label small fw-semibold" for="wf-retention">Retention (days)</label><input id="wf-retention" type="number" min="0" max="1095" class="form-control form-control-sm" @bind="_retentionDays" /></div>
+                        <div class="col-md-2"><button type="button" class="btn btn-sm btn-outline-primary w-100" disabled="@(_busy || !_canEdit)" @onclick="SaveGovernance">Save limits</button></div>
+                    </div>
                     <div class="form-check mt-3">
                         <input id="allowDownstreamTriggers" class="form-check-input" type="checkbox" checked="@_allowDownstreamTriggers" disabled="@_busy" @onchange="ToggleAllowDownstreamTriggers" />
                         <label for="allowDownstreamTriggers" class="form-check-label small">
@@ -360,9 +369,15 @@ else
                     {
                         <hr class="my-4" />
                         <h3 class="h6 fw-bold">Share this workflow</h3>
-                        <p class="text-secondary small">Grant an Author/Contributor teammate full access to just this workflow, without making them an Admin. They still need their own account - this doesn't create one.</p>
+                        <p class="text-secondary small">Grant an invited teammate View, Comment, Edit, or Full Access to just this workflow (owner-approved only; never creates an account).</p>
                         <div class="input-group input-group-sm mb-2">
                             <input class="form-control" @bind="_shareUsername" @bind:event="oninput" placeholder="username" />
+                            <select class="form-select" @bind="_shareAccessLevel" aria-label="Workflow access level">
+                                <option value="@SentinelAccessLevels.View">View</option>
+                                <option value="@SentinelAccessLevels.Comment">Comment</option>
+                                <option value="@SentinelAccessLevels.Edit">Edit</option>
+                                <option value="@SentinelAccessLevels.FullAccess">Full access</option>
+                            </select>
                             <button type="button" class="btn btn-outline-warning" disabled="@(_busy || string.IsNullOrWhiteSpace(_shareUsername))" @onclick="GrantWorkflowAccess">Grant access</button>
                         </div>
                         @foreach (var permission in _workflowPermissions)
@@ -449,7 +464,10 @@ else
     private AutomationNodeView? _selectedNode => _view?.Nodes.FirstOrDefault(node => node.Id == _selectedNodeId);
     private bool _loading = true, _busy, _messageIsError, _allowDownstreamTriggers;
     private string _message = "", _name = "", _description = "", _tags = "", _paletteSearch = "", _bottomTab = "connections", _runInput = "{}";
-    private string _nodeName = "", _nodeParameters = "{}", _nodeNotes = "";
+    private string _nodeName = "", _nodeParameters = "{}", _nodeNotes = "", _nodePinnedOutputJson = "";
+    private string _projectName = "", _concurrencyKey = "", _shareAccessLevel = SentinelAccessLevels.Edit;
+    private int _maxConcurrentRuns, _retentionDays;
+    private bool _canEdit = true;
     private Guid? _nodeCredentialId;
     private bool _nodeDisabled, _nodeContinueOnFail, _nodeRetryOnFail;
     private int _nodeMaxTries = 1, _nodeWaitMs, _nodeTimeoutMs;
@@ -528,6 +546,7 @@ else
             _loading = false;
             return;
         }
+        _canEdit = await AccessService.HasDirectPermissionAsync(WorkflowId, isDatabase: false, _username, SentinelAccessLevels.Edit);
         _definitions = NodeRegistry.ListDefinitions();
         // Only your own credentials (Grant, 12-12-26): nobody picks, or sees, someone else's secret.
         _credentials = await CredentialService.ListOwnedAsync(_username);
@@ -552,7 +571,11 @@ else
         {
             _view = await WorkflowService.GetAsync(WorkflowId);
             _movedPositions.Clear();
-            if (_view is not null) { _name = _view.Name; _description = _view.Description; _tags = _view.TagsCsv; _allowDownstreamTriggers = _view.AllowDownstreamAutomationTriggers; }
+            if (_view is not null)
+            {
+                _name = _view.Name; _description = _view.Description; _tags = _view.TagsCsv; _allowDownstreamTriggers = _view.AllowDownstreamAutomationTriggers;
+                _projectName = _view.ProjectName; _maxConcurrentRuns = _view.MaxConcurrentRuns; _concurrencyKey = _view.ConcurrencyKey; _retentionDays = _view.RetentionDays;
+            }
             if (includeAccess)
             {
                 var access = await AccessService.GetAccessAsync(WorkflowId, isDatabase: false);
@@ -622,7 +645,7 @@ else
         _selectedNodeId = id;
         var node = _selectedNode;
         if (node is null) return;
-        _nodeName = node.Name; _nodeParameters = node.ParametersJson; _nodeNotes = node.Notes; _nodeDisabled = node.IsDisabled;
+        _nodeName = node.Name; _nodeParameters = node.ParametersJson; _nodeNotes = node.Notes; _nodePinnedOutputJson = node.PinnedOutputJson ?? ""; _nodeDisabled = node.IsDisabled;
         _nodeCode = node.TypeKey == AutomationCodeStep.TypeKey ? ReadCode(node.ParametersJson) : string.Empty;
         _nodeCredentialId = node.CredentialId;
         _nodeContinueOnFail = node.ContinueOnFail; _nodeRetryOnFail = node.RetryOnFail; _nodeMaxTries = node.MaxTries; _nodeWaitMs = node.WaitBetweenTriesMs; _nodeTimeoutMs = node.TimeoutMs;
@@ -921,7 +944,7 @@ else
         if (IsCodeNode) _nodeParameters = WithCode(_nodeParameters, _nodeCode);
         await Work(async () =>
         {
-            await WorkflowService.SaveNodeAsync(WorkflowId, new AutomationNodeEditor { Id = _selectedNode.Id, Name = _nodeName, TypeKey = _selectedNode.TypeKey, TypeVersion = _selectedNode.TypeVersion, PositionX = _selectedNode.PositionX, PositionY = _selectedNode.PositionY, ParametersJson = _nodeParameters, CredentialId = _nodeCredentialId, IsDisabled = _nodeDisabled, ContinueOnFail = _nodeContinueOnFail, RetryOnFail = _nodeRetryOnFail, MaxTries = _nodeMaxTries, WaitBetweenTriesMs = _nodeWaitMs, TimeoutMs = _nodeTimeoutMs, Notes = _nodeNotes });
+            await WorkflowService.SaveNodeAsync(WorkflowId, new AutomationNodeEditor { Id = _selectedNode.Id, Name = _nodeName, TypeKey = _selectedNode.TypeKey, TypeVersion = _selectedNode.TypeVersion, PositionX = _selectedNode.PositionX, PositionY = _selectedNode.PositionY, ParametersJson = _nodeParameters, CredentialId = _nodeCredentialId, IsDisabled = _nodeDisabled, ContinueOnFail = _nodeContinueOnFail, RetryOnFail = _nodeRetryOnFail, MaxTries = _nodeMaxTries, WaitBetweenTriesMs = _nodeWaitMs, TimeoutMs = _nodeTimeoutMs, Notes = _nodeNotes, PinnedOutputJson = _nodePinnedOutputJson });
             await Reload(); SelectNode(_selectedNodeId!.Value); _message = "Node saved.";
         });
     }
@@ -1189,20 +1212,26 @@ else
     private async Task RevokePublicShare(Guid shareId) => await Work(async () =>
     {
         await AccessService.RevokePublicShareAsync(shareId, await CurrentUserAccessor.GetCurrentUsernameAsync());
-        await Reload();
+        await ReloadAsync(includeAccess: true);
         _message = "Public status link revoked.";
     });
     private async Task CopyPublicShareUrl() => await JS.InvokeVoidAsync("navigator.clipboard.writeText", _newPublicShareUrl);
+    private async Task SaveGovernance() => await Work(async () =>
+    {
+        if (!_canEdit) throw new UnauthorizedAccessException("You only have read-only access to this workflow.");
+        await WorkflowService.UpdateGovernanceAsync(WorkflowId, _projectName, _maxConcurrentRuns, _concurrencyKey, _retentionDays);
+        await Reload();
+        _message = "Project, concurrency, and retention settings saved.";
+    });
     private async Task GrantWorkflowAccess() => await Work(async () =>
     {
-        // Full access, not a tiered View/Edit grant: an invited teammate gets the same full
-        // control over this one workflow an admin has, just scoped to it - see the plan's own
-        // notes on why a binary per-workflow grant was chosen over fine-grained button-level
-        // permission gating in this pass.
-        await AccessService.SetPermissionAsync(WorkflowId, isDatabase: false, _shareUsername.Trim(), SentinelAccessLevels.FullAccess, _username);
+        var level = _shareAccessLevel is SentinelAccessLevels.View or SentinelAccessLevels.Comment or SentinelAccessLevels.Edit or SentinelAccessLevels.FullAccess
+            ? _shareAccessLevel
+            : SentinelAccessLevels.View;
+        await AccessService.SetPermissionAsync(WorkflowId, isDatabase: false, _shareUsername.Trim(), level, _username);
         _shareUsername = "";
-        await Reload();
-        _message = "Access granted.";
+        await ReloadAsync(includeAccess: true);
+        _message = $"Access ({level}) granted.";
     });
     private async Task RevokeWorkflowAccess(Guid permissionId) => await Work(async () =>
     {

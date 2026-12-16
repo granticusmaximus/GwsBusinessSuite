@@ -1491,17 +1491,43 @@ app.MapDelete("/admin/api/mobile/devices/{pushToken}", async (
 // X-GWS-Native header is an extra guard on top of the session cookie's SameSite=Lax: a page on
 // another site can't add a custom header to a cross-site request without a CORS preflight this
 // app never answers.
-app.MapGet("/admin/api/native/session", (HttpContext httpContext) =>
+app.MapGet("/admin/api/native/session", async (
+    HttpContext httpContext,
+    GwsBusinessSuite.Application.AdminPortal.IUserPreferenceService preferences,
+    CancellationToken cancellationToken) =>
 {
     if (!httpContext.Request.Headers.TryGetValue("X-GWS-Native", out var marker) || marker != "1")
         return Results.BadRequest(new { error = "Missing X-GWS-Native header." });
+    var username = httpContext.User.Identity?.Name;
+    var theme = string.IsNullOrWhiteSpace(username)
+        ? GwsBusinessSuite.Application.AdminPortal.ThemePreferences.System
+        : await preferences.GetAsync(username, GwsBusinessSuite.Application.AdminPortal.UserPreferenceKeys.Theme, cancellationToken);
     return Results.Json(new
     {
-        nativeContentStudio = httpContext.User.HasClaim("amr", "device-secret")
+        nativeContentStudio = httpContext.User.HasClaim("amr", "device-secret"),
+        theme
     });
 })
     .RequireAuthorization()
     .RequireRateLimiting("admin-read");
+
+app.MapPost("/admin/api/preferences/theme", async (
+    HttpContext httpContext,
+    GwsBusinessSuite.Application.AdminPortal.IUserPreferenceService preferences,
+    CancellationToken cancellationToken) =>
+{
+    var username = httpContext.User.Identity?.Name;
+    if (string.IsNullOrWhiteSpace(username)) return Results.Unauthorized();
+    var body = await httpContext.Request.ReadFromJsonAsync<Dictionary<string, string>>(cancellationToken);
+    var value = body is not null && body.TryGetValue("theme", out var t) ? t?.Trim().ToLowerInvariant() ?? "" : "";
+    if (!GwsBusinessSuite.Application.AdminPortal.UserPreferenceRules.IsAllowed(
+            GwsBusinessSuite.Application.AdminPortal.UserPreferenceKeys.Theme, value))
+        return Results.BadRequest(new { error = "Theme must be system, dark, or light." });
+    await preferences.SetAsync(username, GwsBusinessSuite.Application.AdminPortal.UserPreferenceKeys.Theme, value, cancellationToken);
+    return Results.Ok(new { theme = value });
+})
+    .RequireAuthorization()
+    .RequireRateLimiting("admin-mutation");
 
 app.MapPost("/admin/api/native/quick-notes", async (
     NativeQuickNoteRequest request,
@@ -2736,6 +2762,89 @@ app.MapGet("/auth/google/callback", async (
     var result = await googleOAuth.CompleteAuthorizationAsync(code ?? string.Empty, cancellationToken, httpContext.User.Identity?.Name);
     return Results.LocalRedirect(
         result.IsSuccess ? "/admin/automation/credentials?googleOAuth=connected" : "/admin/automation/credentials?googleOAuth=failed");
+})
+    .RequireAuthorization("ContentAccess")
+    .RequireRateLimiting("admin-mutation");
+
+// Growth Studio Social Phase 2: OAuth 2.0 connect flows for Facebook, X, and LinkedIn.
+app.MapGet("/auth/social/{network}/start", (
+    string network,
+    HttpContext httpContext,
+    ISocialOAuthService socialOAuth,
+    IDataProtectionProvider dataProtectionProvider) =>
+{
+    var canonical = SocialNetworks.All.FirstOrDefault(n => n.Equals(network, StringComparison.OrdinalIgnoreCase));
+    if (canonical is null || !socialOAuth.IsConfigured(canonical))
+        return Results.LocalRedirect("/admin/growth?socialOAuth=not-configured");
+
+    var username = httpContext.User.Identity?.Name ?? string.Empty;
+    string? codeVerifier = null;
+    string? codeChallenge = null;
+    if (canonical == SocialNetworks.X)
+    {
+        var bytes = System.Security.Cryptography.RandomNumberGenerator.GetBytes(32);
+        codeVerifier = Convert.ToBase64String(bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+        var hash = System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.ASCII.GetBytes(codeVerifier));
+        codeChallenge = Convert.ToBase64String(hash).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+    }
+
+    var statePayload = System.Text.Json.JsonSerializer.Serialize(new
+    {
+        username,
+        network = canonical,
+        codeVerifier,
+        issuedAtUnixSeconds = DateTimeOffset.UtcNow.ToUnixTimeSeconds()
+    });
+    var state = dataProtectionProvider
+        .CreateProtector("GwsBusinessSuite.SocialOAuth.State.v1")
+        .Protect(statePayload);
+    return Results.Redirect(socialOAuth.CreateAuthorizationUrl(canonical, state, codeChallenge));
+})
+    .RequireAuthorization("ContentAccess")
+    .RequireRateLimiting("admin-mutation");
+
+app.MapGet("/auth/social/{network}/callback", async (
+    string network,
+    HttpContext httpContext,
+    string? code,
+    string? state,
+    string? error,
+    ISocialOAuthService socialOAuth,
+    IDataProtectionProvider dataProtectionProvider,
+    CancellationToken cancellationToken) =>
+{
+    var canonical = SocialNetworks.All.FirstOrDefault(n => n.Equals(network, StringComparison.OrdinalIgnoreCase));
+    if (canonical is null || string.IsNullOrWhiteSpace(state) || !string.IsNullOrWhiteSpace(error))
+        return Results.LocalRedirect("/admin/growth?socialOAuth=failed");
+
+    string? codeVerifier = null;
+    try
+    {
+        var stateJson = dataProtectionProvider
+            .CreateProtector("GwsBusinessSuite.SocialOAuth.State.v1")
+            .Unprotect(state);
+        using var doc = System.Text.Json.JsonDocument.Parse(stateJson);
+        var root = doc.RootElement;
+        var stateUser = root.TryGetProperty("username", out var u) ? u.GetString() : null;
+        var stateNetwork = root.TryGetProperty("network", out var n) ? n.GetString() : null;
+        var issuedAt = root.TryGetProperty("issuedAtUnixSeconds", out var ts) && ts.TryGetInt64(out var secs)
+            ? DateTimeOffset.FromUnixTimeSeconds(secs)
+            : DateTimeOffset.MinValue;
+        if (!string.Equals(stateUser, httpContext.User.Identity?.Name, StringComparison.OrdinalIgnoreCase)
+            || !string.Equals(stateNetwork, canonical, StringComparison.Ordinal)
+            || DateTimeOffset.UtcNow - issuedAt > TimeSpan.FromMinutes(10))
+        {
+            return Results.LocalRedirect("/admin/growth?socialOAuth=invalid-state");
+        }
+        codeVerifier = root.TryGetProperty("codeVerifier", out var cv) ? cv.GetString() : null;
+    }
+    catch (Exception)
+    {
+        return Results.LocalRedirect("/admin/growth?socialOAuth=invalid-state");
+    }
+
+    var result = await socialOAuth.CompleteAuthorizationAsync(canonical, code ?? string.Empty, codeVerifier, cancellationToken);
+    return Results.LocalRedirect(result.IsSuccess ? "/admin/growth?socialOAuth=connected" : "/admin/growth?socialOAuth=failed");
 })
     .RequireAuthorization("ContentAccess")
     .RequireRateLimiting("admin-mutation");

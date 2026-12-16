@@ -58,6 +58,16 @@ public interface IGrowthAnalyticsService
     Task DeleteSegmentAsync(Guid segmentId, CancellationToken cancellationToken = default);
     Task<Guid> SaveAnnotationAsync(AnalyticsAnnotationInput input, CancellationToken cancellationToken = default);
     Task DeleteAnnotationAsync(Guid annotationId, CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<AnalyticsExclusionRuleView>> GetExclusionRulesAsync(CancellationToken cancellationToken = default);
+    Task<Guid> SaveExclusionRuleAsync(AnalyticsExclusionRuleInput input, CancellationToken cancellationToken = default);
+    Task DeleteExclusionRuleAsync(Guid ruleId, CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<AnalyticsExclusionLogView>> GetExclusionLogsAsync(int take = 50, CancellationToken cancellationToken = default);
+    Task<int> ImportAttributionAsync(IReadOnlyCollection<AnalyticsAttributionInput> records, CancellationToken cancellationToken = default);
+    Task<int> ImportAttributionCsvAsync(string sourcePlatform, string csv, CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<AnalyticsAttributionSummaryRow>> GetAttributionSummaryAsync(DateTimeOffset from, DateTimeOffset to, CancellationToken cancellationToken = default);
+    Task<int> GetRetentionDaysAsync(CancellationToken cancellationToken = default);
+    Task SetRetentionDaysAsync(int retentionDays, CancellationToken cancellationToken = default);
+    Task<AnalyticsRollupResult> RollupAndPruneAsync(int? retentionDaysOverride = null, CancellationToken cancellationToken = default);
 }
 
 public interface ISocialPublishingService
@@ -77,6 +87,25 @@ public interface ISocialPublishingService
         IReadOnlyCollection<SocialTargetDraft> targets,
         DateTimeOffset? scheduledFor,
         CancellationToken cancellationToken = default);
+    Task<Guid> SaveDraftAsync(
+        string title,
+        string sourceUrl,
+        IReadOnlyCollection<SocialTargetDraft> targets,
+        DateTimeOffset? scheduledFor,
+        SocialPostOptions? options,
+        CancellationToken cancellationToken = default) => SaveDraftAsync(title, sourceUrl, targets, scheduledFor, cancellationToken);
+    Task SubmitForApprovalAsync(Guid postId, string requestedBy, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+    Task ApprovePostAsync(Guid postId, string approverUsername, string? notes = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+    Task RejectPostAsync(Guid postId, string reviewerUsername, string notes, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+    Task RecordEngagementAsync(Guid targetId, SocialEngagementInput engagement, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+    Task<int> SyncEngagementAsync(Guid postId, CancellationToken cancellationToken = default) => Task.FromResult(0);
+    Task<IReadOnlyList<SocialCampaignTemplateView>> GetTemplatesAsync(CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<SocialCampaignTemplateView>>([]);
+    Task<Guid> SaveTemplateAsync(SocialCampaignTemplateInput input, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+    Task DeleteTemplateAsync(Guid templateId, CancellationToken cancellationToken = default) => Task.CompletedTask;
+    Task<IReadOnlyList<SocialInboxItemView>> GetInboxAsync(string? status = null, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<SocialInboxItemView>>([]);
+    Task<Guid> AddInboxItemAsync(SocialInboxItemInput input, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+    Task ReplyInboxItemAsync(Guid itemId, string replyText, string repliedBy, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+    Task DismissInboxItemAsync(Guid itemId, CancellationToken cancellationToken = default) => Task.CompletedTask;
     Task<SocialPublishResult> PublishAsync(Guid postId, CancellationToken cancellationToken = default);
     Task PublishDueAsync(CancellationToken cancellationToken = default);
 

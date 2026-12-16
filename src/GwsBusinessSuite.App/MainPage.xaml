@@ -2,7 +2,7 @@
 <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
              x:Class="GwsBusinessSuite.App.MainPage"
-             BackgroundColor="#141210"
+             BackgroundColor="{AppThemeBinding Light={StaticResource GwsCanvasLight}, Dark={StaticResource GwsCanvasDark}}"
              Shell.NavBarIsVisible="False">
 
     <Grid>
@@ -19,7 +19,7 @@
                  HeightRequest="3"
                  HorizontalOptions="Fill"
                  VerticalOptions="Start"
-                 Color="#7FA3D9" />
+                 Color="{AppThemeBinding Light={StaticResource GwsAccentLight}, Dark={StaticResource GwsAccentDark}}" />
 
         <!-- A slow ordinary navigation leaves the current page usable. -->
         <Border x:Name="SlowNavigationNotice"
@@ -28,18 +28,18 @@
                 Padding="10,7"
                 HorizontalOptions="Center"
                 VerticalOptions="Start"
-                BackgroundColor="#231F1D"
-                Stroke="#3A5578"
+                BackgroundColor="{AppThemeBinding Light={StaticResource GwsSurfaceAltLight}, Dark={StaticResource GwsSurfaceAltDark}}"
+                Stroke="{AppThemeBinding Light={StaticResource GwsAccentBorderBrushLight}, Dark={StaticResource GwsAccentBorderBrushDark}}"
                 StrokeShape="RoundRectangle 8">
             <HorizontalStackLayout Spacing="10" VerticalOptions="Center">
                 <Label Text="This page is taking longer than expected. You can keep using the current page."
-                       TextColor="#E7E5E4"
+                       TextColor="{AppThemeBinding Light={StaticResource GwsTextBodyLight}, Dark={StaticResource GwsTextBodyDark}}"
                        FontSize="12"
                        VerticalTextAlignment="Center" />
                 <Button Text="Dismiss"
                         Padding="10,4"
                         BackgroundColor="Transparent"
-                        TextColor="#9DB9E6"
+                        TextColor="{AppThemeBinding Light={StaticResource GwsAccentTextLight}, Dark={StaticResource GwsAccentTextDark}}"
                         BorderWidth="0"
                         FontSize="12"
                         Clicked="OnDismissSlowNavigationClicked" />
@@ -61,9 +61,9 @@
                 Margin="0,8,8,0"
                 HorizontalOptions="End"
                 VerticalOptions="Start"
-                BackgroundColor="#231F1D"
-                TextColor="#7FA3D9"
-                BorderColor="#44403C"
+                BackgroundColor="{AppThemeBinding Light={StaticResource GwsSurfaceAltLight}, Dark={StaticResource GwsSurfaceAltDark}}"
+                TextColor="{AppThemeBinding Light={StaticResource GwsAccentLight}, Dark={StaticResource GwsAccentDark}}"
+                BorderColor="{AppThemeBinding Light={StaticResource GwsBorderStrongLight}, Dark={StaticResource GwsBorderStrongDark}}"
                 BorderWidth="1"
                 Clicked="OnReloadClicked"
                 ToolTipProperties.Text="Reload">
@@ -92,9 +92,9 @@
                 Margin="0,8,52,0"
                 HorizontalOptions="End"
                 VerticalOptions="Start"
-                BackgroundColor="#231F1D"
-                TextColor="#7FA3D9"
-                BorderColor="#44403C"
+                BackgroundColor="{AppThemeBinding Light={StaticResource GwsSurfaceAltLight}, Dark={StaticResource GwsSurfaceAltDark}}"
+                TextColor="{AppThemeBinding Light={StaticResource GwsAccentLight}, Dark={StaticResource GwsAccentDark}}"
+                BorderColor="{AppThemeBinding Light={StaticResource GwsBorderStrongLight}, Dark={StaticResource GwsBorderStrongDark}}"
                 BorderWidth="1"
                 Clicked="OnConfigureDeviceLoginClicked"
                 ToolTipProperties.Text="Configure device login">
@@ -109,7 +109,7 @@
         </Button>
 
         <Grid x:Name="LoadingOverlay"
-              BackgroundColor="#141210"
+              BackgroundColor="{AppThemeBinding Light={StaticResource GwsCanvasLight}, Dark={StaticResource GwsCanvasDark}}"
               InputTransparent="False">
             <VerticalStackLayout HorizontalOptions="Center"
                                  VerticalOptions="Center"
@@ -117,26 +117,26 @@
                 <Border WidthRequest="48"
                         HeightRequest="48"
                         Padding="0"
-                        BackgroundColor="#231F1D"
-                        Stroke="#3A5578"
+                        BackgroundColor="{AppThemeBinding Light={StaticResource GwsSurfaceAltLight}, Dark={StaticResource GwsSurfaceAltDark}}"
+                        Stroke="{AppThemeBinding Light={StaticResource GwsAccentBorderBrushLight}, Dark={StaticResource GwsAccentBorderBrushDark}}"
                         StrokeShape="RoundRectangle 12">
                     <Label Text="S"
                            HorizontalTextAlignment="Center"
                            VerticalTextAlignment="Center"
-                           TextColor="#9DB9E6"
+                           TextColor="{AppThemeBinding Light={StaticResource GwsAccentTextLight}, Dark={StaticResource GwsAccentTextDark}}"
                            FontAttributes="Bold"
                            FontSize="21" />
                 </Border>
-                <ActivityIndicator Color="#7FA3D9" IsRunning="True" />
+                <ActivityIndicator Color="{AppThemeBinding Light={StaticResource GwsAccentLight}, Dark={StaticResource GwsAccentDark}}" IsRunning="True" />
                 <Label Text="Opening GWS Business Suite"
-                       TextColor="#A8A29E"
+                       TextColor="{AppThemeBinding Light={StaticResource GwsTextSoftLight}, Dark={StaticResource GwsTextSoftDark}}"
                        FontSize="13" />
                 <Button Text="Cancel"
                         Margin="0,8,0,0"
                         Padding="16,8"
                         BackgroundColor="Transparent"
-                        TextColor="#A8A29E"
-                        BorderColor="#44403C"
+                        TextColor="{AppThemeBinding Light={StaticResource GwsTextSoftLight}, Dark={StaticResource GwsTextSoftDark}}"
+                        BorderColor="{AppThemeBinding Light={StaticResource GwsBorderStrongLight}, Dark={StaticResource GwsBorderStrongDark}}"
                         BorderWidth="1"
                         CornerRadius="8"
                         FontSize="12"
@@ -146,46 +146,46 @@
 
         <Grid x:Name="StatusOverlay"
               Padding="24"
-              BackgroundColor="#141210"
+              BackgroundColor="{AppThemeBinding Light={StaticResource GwsCanvasLight}, Dark={StaticResource GwsCanvasDark}}"
               IsVisible="False"
               InputTransparent="False">
             <Border MaximumWidthRequest="480"
                     HorizontalOptions="Center"
                     VerticalOptions="Center"
                     Padding="28"
-                    BackgroundColor="#1C1917"
-                    Stroke="#292524"
+                    BackgroundColor="{AppThemeBinding Light={StaticResource GwsSurfaceLight}, Dark={StaticResource GwsSurfaceDark}}"
+                    Stroke="{AppThemeBinding Light={StaticResource GwsBorderBrushLight}, Dark={StaticResource GwsBorderBrushDark}}"
                     StrokeShape="RoundRectangle 12">
                 <VerticalStackLayout Spacing="14">
                     <Border WidthRequest="42"
                             HeightRequest="42"
                             Padding="0"
                             HorizontalOptions="Start"
-                            BackgroundColor="#2B2215"
-                            Stroke="#3A5578"
+                            BackgroundColor="{AppThemeBinding Light={StaticResource GwsWarningSurfaceLight}, Dark={StaticResource GwsWarningSurfaceDark}}"
+                            Stroke="{AppThemeBinding Light={StaticResource GwsAccentBorderBrushLight}, Dark={StaticResource GwsAccentBorderBrushDark}}"
                             StrokeShape="RoundRectangle 10">
                         <Label Text="S"
                                HorizontalTextAlignment="Center"
                                VerticalTextAlignment="Center"
-                               TextColor="#9DB9E6"
+                               TextColor="{AppThemeBinding Light={StaticResource GwsAccentTextLight}, Dark={StaticResource GwsAccentTextDark}}"
                                FontAttributes="Bold"
                                FontSize="18" />
                     </Border>
                     <Label Text="GWS Business Suite is temporarily unavailable"
-                           TextColor="#FAFAF9"
+                           TextColor="{AppThemeBinding Light={StaticResource GwsTextStrongLight}, Dark={StaticResource GwsTextStrongDark}}"
                            FontAttributes="Bold"
                            FontSize="22" />
                     <Label x:Name="StatusMessage"
                            Text="Check your internet connection and confirm that the GWS server is running."
-                           TextColor="#A8A29E"
+                           TextColor="{AppThemeBinding Light={StaticResource GwsTextSoftLight}, Dark={StaticResource GwsTextSoftDark}}"
                            FontSize="14"
                            LineHeight="1.45" />
                     <Button Text="Reconnect"
                             Margin="0,6,0,0"
                             Padding="18,11"
                             HorizontalOptions="Start"
-                            BackgroundColor="#7FA3D9"
-                            TextColor="#1C1917"
+                            BackgroundColor="{AppThemeBinding Light={StaticResource GwsAccentLight}, Dark={StaticResource GwsAccentDark}}"
+                            TextColor="{AppThemeBinding Light={StaticResource GwsAccentContrastLight}, Dark={StaticResource GwsAccentContrastDark}}"
                             CornerRadius="8"
                             FontAttributes="Bold"
                             Clicked="OnRefreshClicked" />
