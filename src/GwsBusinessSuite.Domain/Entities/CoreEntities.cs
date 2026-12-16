@@ -2267,6 +2267,9 @@ public sealed class SeoArticleDraft : AuditableEntity
     public string VerificationReportJson { get; set; } = string.Empty;
     public string VisualAssetsJson { get; set; } = string.Empty;
     public bool IncludeSourceBasisOnPublish { get; set; } = true;
+    public string WriterModelUsed { get; set; } = string.Empty;
+    public bool InitialRoslynPassed { get; set; }
+    public string InitialMarkdownSnapshot { get; set; } = string.Empty;
     public ICollection<SeoArticleAffiliatePlacement> AffiliatePlacements { get; set; } = new List<SeoArticleAffiliatePlacement>();
     public ICollection<SeoArticleWorkflowEvent> WorkflowEvents { get; set; } = new List<SeoArticleWorkflowEvent>();
     public ICollection<SeoArticleDraftRevision> Revisions { get; set; } = new List<SeoArticleDraftRevision>();
@@ -2310,6 +2313,59 @@ public sealed class ContentStudioJob : AuditableEntity
     public string CurrentStage { get; set; } = string.Empty;
     public string ErrorMessage { get; set; } = string.Empty;
     public DateTimeOffset? CompletedAt { get; set; }
+}
+
+public static class ContentStudioMemoryKinds
+{
+    public const string Rule = "Rule";
+    public const string GoldenExemplar = "GoldenExemplar";
+}
+
+public static class ContentStudioOutcomeStatuses
+{
+    public const string Pending = "Pending";
+    public const string Approved = "Approved";
+    public const string Published = "Published";
+    public const string Rejected = "Rejected";
+}
+
+/// <summary>
+/// Closed-loop generation outcome telemetry per model so AI Studio routes future articles to the
+/// statistically highest-performing Mac model (Roslyn compile rate, SEO score, low edit distance,
+/// and approval rate) rather than relying solely on static defaults.
+/// </summary>
+public sealed class ContentStudioModelOutcome : AuditableEntity
+{
+    public Guid DraftId { get; set; }
+    public string ModelName { get; set; } = string.Empty;
+    public string CoderModelName { get; set; } = string.Empty;
+    public string TopicCategory { get; set; } = "Reference";
+    public bool FirstPassRoslynClean { get; set; }
+    public int RoslynErrorCount { get; set; }
+    public int SeoScore { get; set; }
+    public double ClaimPassRate { get; set; } = 1.0;
+    public double EditDistanceRatio { get; set; }
+    public int RevisionCount { get; set; }
+    public string OutcomeStatus { get; set; } = ContentStudioOutcomeStatuses.Pending;
+}
+
+/// <summary>
+/// Teacher-to-student editorial knowledge distilled from high-performing teacher models (e.g.
+/// qwen3.6) and Grant's own revisions/edits. Injected dynamically into SentinelGPT and other
+/// models on future drafts so writing quality climbs over time without risking weight drift.
+/// </summary>
+public sealed class ContentStudioEditorialMemory : AuditableEntity
+{
+    public string Kind { get; set; } = ContentStudioMemoryKinds.Rule;
+    public string Title { get; set; } = string.Empty;
+    public string TopicTags { get; set; } = string.Empty;
+    public string Content { get; set; } = string.Empty;
+    public string SourceModel { get; set; } = string.Empty;
+    public Guid? SourceDraftId { get; set; }
+    public int QualityScore { get; set; } = 85;
+    public bool IsPinned { get; set; }
+    public bool IsActive { get; set; } = true;
+    public int TimesApplied { get; set; }
 }
 
 public sealed class SeoArticleDraftRevision : AuditableEntity

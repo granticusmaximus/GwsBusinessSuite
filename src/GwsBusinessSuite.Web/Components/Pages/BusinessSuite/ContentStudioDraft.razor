@@ -66,6 +66,10 @@ else
                     <StatusPill Tone="StatusTones.ForArticleDraft(CurrentDraft.Status)">Status: @CurrentDraft.Status</StatusPill>
                     <span class="badge text-bg-light">Revision: @CurrentDraft.RevisionNumber</span>
                     <span class="badge text-bg-light">Created: @FormatDate(CurrentDraft.CreatedAt)</span>
+                    @if (!string.IsNullOrWhiteSpace(CurrentDraft.WriterModelUsed))
+                    {
+                        <span class="badge text-bg-light border text-secondary">Writer: @CurrentDraft.WriterModelUsed</span>
+                    }
                     @if (CurrentDraft.ScheduledPublishAt is { } scheduledAt)
                     {
                         <span class="badge text-bg-primary">
@@ -527,22 +531,50 @@ else
                 </div>
             </div>
 
-                    <div class="row g-3 mb-4">
-                        <div class="col-12">
-                            <label class="form-label fw-semibold small">Revision Notes</label>
-                            <ProfessionalWysiwygEditor @bind-Value="RevisionNotes" Compact="true" MinHeight="110px"
-                                                       Placeholder="Describe what should be revised or explain decision notes."
-                                                       AriaLabel="Revision notes" />
+                    <div class="border rounded-3 p-3 mb-4">
+                        <div class="fw-semibold small mb-2">
+                            <i class="bi bi-sliders me-1 text-primary"></i>AI Modification Request (In-Place or Section-Targeted)
                         </div>
-                        <div class="col-md-6">
-                            <label class="form-label fw-semibold small">Revision Model</label>
-                            <select class="form-select" @bind="SelectedRevisionModel" disabled="@(LocalModels.Count == 0)">
-                                @foreach (var model in LocalModels)
-                                {
-                                    <option value="@model">@model</option>
-                                }
-                            </select>
-                            <div class="form-text">The revision runs on the selected model installed on this Mac.</div>
+                        <div class="row g-3">
+                            <div class="col-12">
+                                <label class="form-label fw-semibold small">Revision Notes / Requested Modifications</label>
+                                <ProfessionalWysiwygEditor @bind-Value="RevisionNotes" Compact="true" MinHeight="110px"
+                                                           Placeholder="Describe what should be modified (e.g. 'Add a Polly timeout example and explain circuit backpressure') or enter approval/rejection notes."
+                                                           AriaLabel="Revision notes" />
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label fw-semibold small" for="revisionScopeSelect">Modification Scope</label>
+                                <select id="revisionScopeSelect" class="form-select form-select-sm" @bind="SelectedRevisionSection">
+                                    <option value="">Entire article (edit in place — preserves untouched sections &amp; images)</option>
+                                    @foreach (var sec in EditableSections)
+                                    {
+                                        <option value="@sec.Heading">Section only: ## @sec.Heading (fast surgical edit)</option>
+                                    }
+                                </select>
+                                <div class="form-text">
+                                    Targeting one section edits only that <code>##</code> block in ~10–15 seconds without risking unintended changes elsewhere.
+                                </div>
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label fw-semibold small" for="revisionModelSelect">Revision Model</label>
+                                <select id="revisionModelSelect" class="form-select form-select-sm" @bind="SelectedRevisionModel" disabled="@(LocalModels.Count == 0)">
+                                    @foreach (var model in LocalModels)
+                                    {
+                                        <option value="@model">@model</option>
+                                    }
+                                </select>
+                                <div class="form-text">
+                                    Runs on your Mac's local Ollama; any C# errors are repaired by @(_modelPlan?.CoderModel ?? SelectedRevisionModel).
+                                </div>
+                            </div>
+                            <div class="col-12">
+                                <div class="form-check">
+                                    <input class="form-check-input" type="checkbox" id="saveRevisionAsRuleToggle" @bind="SaveRevisionAsRule" />
+                                    <label class="form-check-label small" for="saveRevisionAsRuleToggle">
+                                        Also save this feedback as a reusable <strong>Editorial Rule</strong> so SentinelGPT &amp; other models apply it on future articles
+                                    </label>
+                                </div>
+                            </div>
                         </div>
                     </div>
 
@@ -715,6 +747,10 @@ else
     private List<string> LocalModels { get; set; } = new();
     private List<string> LocalImageModels { get; set; } = new();
     private string SelectedRevisionModel { get; set; } = string.Empty;
+    private string SelectedRevisionSection { get; set; } = string.Empty;
+    private bool SaveRevisionAsRule { get; set; }
+    private IReadOnlyList<MarkdownSectionSpan> EditableSections =>
+        GwsBusinessSuite.Application.ContentStudio.ContentStudioService.ExtractMarkdownSections(EditableMarkdown);
     private string SelectedImageModel { get; set; } = string.Empty;
     private ContentStudioModelPlan? _modelPlan;
     private bool HeroImageGenerationConfigured { get; set; }
@@ -943,12 +979,17 @@ else
         }
 
         var user = await CurrentUserNameAsync();
+        var targetSection = string.IsNullOrWhiteSpace(SelectedRevisionSection) ? null : SelectedRevisionSection.Trim();
         var request = new DraftRevisionRequest
         {
             DraftId = CurrentDraft.DraftId,
             RequestedModifications = RevisionNotes,
             PerformedBy = user,
-            Model = SelectedRevisionModel
+            Model = SelectedRevisionModel,
+            CoderModel = _modelPlan?.CoderModel ?? SelectedRevisionModel,
+            TargetSectionHeading = targetSection,
+            CurrentMarkdownOverride = EditableMarkdown,
+            SaveAsEditorialRule = SaveRevisionAsRule
         };
         await RunWorkflowAction(
             async () =>
@@ -957,8 +998,27 @@ else
                 await _localModels.EnsureReachableAsync();
                 return await ContentStudioService.RequestRevisionAsync(request, _localModels);
             },
-            "Writing a revised draft with SentinelGPT on this Mac's Ollama, using your revision notes.",
-            _ => "Revision requested and persisted.");
+            targetSection is not null
+                ? $"Surgically revising section '## {targetSection}' on this Mac's Ollama…"
+                : "Applying in-place revision to this draft on this Mac's Ollama (preserving untouched sections and media)…",
+            _ =>
+            {
+                var ruleNote = SaveRevisionAsRule ? " and saved to SentinelGPT's Editorial Playbook" : string.Empty;
+                SaveRevisionAsRule = false;
+                return targetSection is not null
+                    ? $"Section '## {targetSection}' surgically revised{ruleNote}. Inspect the diff in Revision History below."
+                    : $"Draft revised in place{ruleNote}. Inspect the exact diff in Revision History below.";
+            });
+
+        // Automatically open the latest diff so Grant can visually review every line changed.
+        if (string.IsNullOrWhiteSpace(ErrorMessage) && RevisionHistory.Count > 0)
+        {
+            var latest = RevisionHistory[0];
+            if (DiffRevisionId != latest.RevisionId)
+            {
+                await ToggleRevisionDiff(latest);
+            }
+        }
     }
 
     private async Task SaveMarkdownEdits()

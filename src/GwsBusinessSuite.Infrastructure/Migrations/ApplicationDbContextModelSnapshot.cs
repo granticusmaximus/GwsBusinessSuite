@@ -4244,6 +4244,69 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                     b.ToTable("ContentLocalizations");
                 });
 
+            modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.ContentStudioEditorialMemory", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Content")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CreatedBy")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("IsPinned")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("QualityScore")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<Guid?>("SourceDraftId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("SourceModel")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("TimesApplied")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("TopicTags")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SourceDraftId");
+
+                    b.HasIndex("Kind", "IsActive");
+
+                    b.ToTable("ContentStudioEditorialMemories");
+                });
+
             modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.ContentStudioJob", b =>
                 {
                     b.Property<Guid>("Id")
@@ -4309,6 +4372,71 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                     b.HasIndex("Status");
 
                     b.ToTable("ContentStudioJobs");
+                });
+
+            modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.ContentStudioModelOutcome", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<double>("ClaimPassRate")
+                        .HasColumnType("REAL");
+
+                    b.Property<string>("CoderModelName")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CreatedBy")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("DraftId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<double>("EditDistanceRatio")
+                        .HasColumnType("REAL");
+
+                    b.Property<bool>("FirstPassRoslynClean")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("ModelName")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("OutcomeStatus")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("RevisionCount")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("RoslynErrorCount")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("SeoScore")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("TopicCategory")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("DraftId");
+
+                    b.HasIndex("ModelName");
+
+                    b.ToTable("ContentStudioModelOutcomes");
                 });
 
             modelBuilder.Entity("GwsBusinessSuite.Domain.Entities.Deal", b =>
@@ -12198,6 +12326,13 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                     b.Property<bool>("IncludeSourceBasisOnPublish")
                         .HasColumnType("INTEGER");
 
+                    b.Property<string>("InitialMarkdownSnapshot")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("InitialRoslynPassed")
+                        .HasColumnType("INTEGER");
+
                     b.Property<bool>("IsHeroImageGeneratedByOllama")
                         .HasColumnType("INTEGER");
 
@@ -12283,6 +12418,10 @@ namespace GwsBusinessSuite.Infrastructure.Migrations
                         .HasColumnType("TEXT");
 
                     b.Property<string>("VisualAssetsJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("WriterModelUsed")
                         .IsRequired()
                         .HasColumnType("TEXT");
 

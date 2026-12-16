@@ -235,6 +235,8 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
     public DbSet<SeoArticleDraft> SeoArticleDrafts => Set<SeoArticleDraft>();
     public DbSet<SeoArticleSeries> SeoArticleSeries => Set<SeoArticleSeries>();
     public DbSet<ContentStudioJob> ContentStudioJobs => Set<ContentStudioJob>();
+    public DbSet<ContentStudioModelOutcome> ContentStudioModelOutcomes => Set<ContentStudioModelOutcome>();
+    public DbSet<ContentStudioEditorialMemory> ContentStudioEditorialMemories => Set<ContentStudioEditorialMemory>();
     public DbSet<SeoArticleAffiliatePlacement> SeoArticleAffiliatePlacements => Set<SeoArticleAffiliatePlacement>();
     public DbSet<SeoArticleAffiliateInteraction> SeoArticleAffiliateInteractions => Set<SeoArticleAffiliateInteraction>();
     public DbSet<SeoArticleWorkflowEvent> SeoArticleWorkflowEvents => Set<SeoArticleWorkflowEvent>();
@@ -959,6 +961,10 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
         modelBuilder.Entity<SeoArticleSeries>().HasIndex(x => x.Title);
         modelBuilder.Entity<ContentStudioJob>().HasIndex(x => x.Status);
         modelBuilder.Entity<ContentStudioJob>().HasIndex(x => x.SeriesId);
+        modelBuilder.Entity<ContentStudioModelOutcome>().HasIndex(x => x.DraftId);
+        modelBuilder.Entity<ContentStudioModelOutcome>().HasIndex(x => x.ModelName);
+        modelBuilder.Entity<ContentStudioEditorialMemory>().HasIndex(x => new { x.Kind, x.IsActive });
+        modelBuilder.Entity<ContentStudioEditorialMemory>().HasIndex(x => x.SourceDraftId);
         modelBuilder.Entity<SeoArticleDraft>()
             .HasOne(x => x.Series)
             .WithMany(x => x.Drafts)

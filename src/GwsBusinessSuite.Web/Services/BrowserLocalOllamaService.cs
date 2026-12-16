@@ -50,8 +50,12 @@ public sealed class BrowserLocalOllamaService(IJSRuntime js) : IOllamaService, I
 
     public IReadOnlyList<LocalOllamaModelInfo> LastModelDetails { get; private set; } = Array.Empty<LocalOllamaModelInfo>();
 
-    public ContentStudioModelPlan ResolveModelPlan(string? preferredWriterModel = null, string? preferredImageModel = null) =>
-        ContentStudioModelRouter.Resolve(LastModelDetails, preferredWriterModel, preferredImageModel);
+    public ContentStudioModelPlan ResolveModelPlan(
+        string? preferredWriterModel = null,
+        string? preferredImageModel = null,
+        IReadOnlyList<ModelOutcomeSummary>? historicalOutcomes = null,
+        string? topicHint = null) =>
+        ContentStudioModelRouter.Resolve(LastModelDetails, preferredWriterModel, preferredImageModel, historicalOutcomes, topicHint);
 
     // Every browser-accessible panel makes its local client here, so one setting decides whether local models are used.
     public static BrowserLocalOllamaService For(IJSRuntime js, ServerAiOptions serverAi, IOllamaService? server = null) =>

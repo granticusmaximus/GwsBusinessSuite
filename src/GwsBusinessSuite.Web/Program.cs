@@ -1491,6 +1491,15 @@ app.MapDelete("/admin/api/mobile/devices/{pushToken}", async (
 // X-GWS-Native header is an extra guard on top of the session cookie's SameSite=Lax: a page on
 // another site can't add a custom header to a cross-site request without a CORS preflight this
 // app never answers.
+app.MapGet("/admin/api/content-studio/training-dataset.jsonl", async (
+    GwsBusinessSuite.Application.ContentStudio.IContentStudioService contentStudio,
+    CancellationToken cancellationToken) =>
+{
+    var export = await contentStudio.ExportApprovedTrainingDatasetJsonlAsync(cancellationToken);
+    var bytes = System.Text.Encoding.UTF8.GetBytes(export.JsonlContent);
+    return Results.File(bytes, "application/x-ndjson; charset=utf-8", export.FileName);
+}).RequireAuthorization("NativeContentStudioAccess").RequireRateLimiting("public-read");
+
 app.MapGet("/admin/api/native/session", async (
     HttpContext httpContext,
     GwsBusinessSuite.Application.AdminPortal.IUserPreferenceService preferences,

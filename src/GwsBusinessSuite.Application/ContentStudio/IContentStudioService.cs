@@ -156,4 +156,29 @@ public interface IContentStudioService
         SeriesSchedulePublishRequest request,
         CancellationToken cancellationToken = default) =>
         throw new NotSupportedException("This Content Studio implementation does not support staggered series scheduling.");
+
+    // Unit 4: Outcome-smart routing telemetry, SentinelGPT Editorial Learning Loop, & JSONL export.
+    Task<IReadOnlyList<ModelOutcomeSummary>> GetModelLeaderboardAsync(CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyList<ModelOutcomeSummary>>(Array.Empty<ModelOutcomeSummary>());
+
+    Task<IReadOnlyList<EditorialMemoryView>> ListEditorialMemoriesAsync(CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyList<EditorialMemoryView>>(Array.Empty<EditorialMemoryView>());
+
+    Task<EditorialMemoryView> AddEditorialRuleAsync(
+        CreateEditorialRuleRequest request,
+        CancellationToken cancellationToken = default) =>
+        throw new NotSupportedException("This Content Studio implementation does not support editorial memory rules.");
+
+    Task<EditorialMemoryView?> UpdateEditorialMemoryAsync(
+        Guid memoryId,
+        bool? isActive,
+        bool? isPinned,
+        CancellationToken cancellationToken = default) =>
+        throw new NotSupportedException("This Content Studio implementation does not support editorial memory rules.");
+
+    Task<bool> DeleteEditorialMemoryAsync(Guid memoryId, CancellationToken cancellationToken = default) =>
+        Task.FromResult(false);
+
+    Task<TrainingDatasetExportResult> ExportApprovedTrainingDatasetJsonlAsync(CancellationToken cancellationToken = default) =>
+        throw new NotSupportedException("This Content Studio implementation does not support training dataset export.");
 }
