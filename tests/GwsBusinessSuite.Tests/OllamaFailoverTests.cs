@@ -93,6 +93,21 @@ public sealed class OllamaFailoverTests
     }
 
     [Fact]
+    public async Task AnActivelyStreamingMac_ShouldNotBeKilledByTheIdleResponseTimeout()
+    {
+        using var monitor = Monitor();
+        var mac = new Fake("mac", streamChunks: ["part-1 ", "part-2 ", "part-3"], chunkDelay: TimeSpan.FromMilliseconds(30));
+        var droplet = new Fake("droplet");
+        // Total stream time (~90 ms) exceeds the 55 ms per-chunk idle timeout, so resetting on each
+        // chunk keeps an active long article generation alive without marking the Mac down.
+        var service = Service(mac, droplet, monitor, TimeSpan.FromMilliseconds(55));
+
+        (await Collect(service.GenerateStreamAsync("sentinelgpt", "s", "u"))).Should().Equal("part-1 ", "part-2 ", "part-3");
+        droplet.Calls.Should().Be(0);
+        monitor.PrimaryUp.Should().BeTrue();
+    }
+
+    [Fact]
     public async Task Streams_ShouldFallBackBeforeTheFirstWord_ButNotAfter()
     {
         using var monitor = Monitor();
@@ -376,7 +391,13 @@ public sealed class OllamaFailoverTests
             Task.FromResult(respond(request));
     }
 
-    private sealed class Fake(string name, Exception? fail = null, bool failAfterFirstWord = false, bool waitUntilCancelled = false) : IOllamaService
+    private sealed class Fake(
+        string name,
+        Exception? fail = null,
+        bool failAfterFirstWord = false,
+        bool waitUntilCancelled = false,
+        IReadOnlyList<string>? streamChunks = null,
+        TimeSpan? chunkDelay = null) : IOllamaService
     {
         public int Calls { get; private set; }
 
@@ -394,6 +415,15 @@ public sealed class OllamaFailoverTests
             await Task.Yield();
             if (waitUntilCancelled) await Task.Delay(Timeout.InfiniteTimeSpan, ct);
             if (fail is not null && !failAfterFirstWord) throw fail;
+            if (streamChunks is not null)
+            {
+                foreach (var chunk in streamChunks)
+                {
+                    if (chunkDelay is { } delay) await Task.Delay(delay, ct);
+                    yield return chunk;
+                }
+                yield break;
+            }
             yield return name;
             if (fail is not null) throw fail;
         }

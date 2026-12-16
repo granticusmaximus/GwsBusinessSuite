@@ -28,7 +28,24 @@ public sealed class TrendResearchService(
     private static readonly TimeSpan CacheDuration = TimeSpan.FromHours(4);
     private static readonly TimeSpan TotalResearchTimeout = TimeSpan.FromMinutes(3);
 
-    public async Task<TrendResearchResult> ResearchTrendsAsync(TrendResearchRequest request, CancellationToken cancellationToken = default)
+    public Task<TrendResearchResult> ResearchTrendsAsync(TrendResearchRequest request, CancellationToken cancellationToken = default) =>
+        ResearchTrendsCoreAsync(request, ollama, modelOverride: null, cancellationToken);
+
+    public Task<TrendResearchResult> ResearchTrendsAsync(
+        TrendResearchRequest request,
+        IOllamaService modelRuntime,
+        string? modelOverride = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(modelRuntime);
+        return ResearchTrendsCoreAsync(request, modelRuntime, modelOverride, cancellationToken);
+    }
+
+    private async Task<TrendResearchResult> ResearchTrendsCoreAsync(
+        TrendResearchRequest request,
+        IOllamaService modelRuntime,
+        string? modelOverride,
+        CancellationToken cancellationToken)
     {
         using var totalTimeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         totalTimeout.CancelAfter(TotalResearchTimeout);
@@ -48,8 +65,21 @@ public sealed class TrendResearchService(
             logger.LogWarning("Trend research found no signals from Hacker News or dev.to for focus area '{FocusArea}'.", focusArea);
         }
 
-        // Synthesis runs on the Mac first, like all SentinelGPT work, within the three-minute total.
-        var (summary, suggestions) = await SynthesizeWithOllamaAsync(focusArea, signals, requestToken);
+        // Synthesis runs on this Mac's Ollama first (via the native Mac bridge when called from
+        // Content Studio, or FailoverOllamaService otherwise), bounded by the three-minute total.
+        (string summary, List<TrendTopicSuggestion> suggestions) synthesis;
+        try
+        {
+            synthesis = await SynthesizeWithOllamaAsync(modelRuntime, modelOverride, focusArea, signals, requestToken);
+        }
+        catch (OperationCanceledException ex) when (!cancellationToken.IsCancellationRequested)
+        {
+            throw new TimeoutException(
+                "Trend synthesis timed out after 3 minutes. Make sure Ollama is running on this Mac (or Tailscale is connected) and try again.",
+                ex);
+        }
+
+        var (summary, suggestions) = synthesis;
 
         var result = new TrendResearchResult
         {
@@ -193,6 +223,8 @@ public sealed class TrendResearchService(
     }
 
     private async Task<(string Summary, List<TrendTopicSuggestion> Suggestions)> SynthesizeWithOllamaAsync(
+        IOllamaService modelRuntime,
+        string? modelOverride,
         string focusArea,
         IReadOnlyList<TrendSignal> signals,
         CancellationToken cancellationToken)
@@ -202,9 +234,11 @@ public sealed class TrendResearchService(
             return ("No live trend data could be retrieved. Check network access to Hacker News and dev.to and try again.", []);
         }
 
-        var model = string.IsNullOrWhiteSpace(options.Value.Model)
-            ? ContentStudioOptions.DefaultModel
-            : options.Value.Model;
+        var model = !string.IsNullOrWhiteSpace(modelOverride)
+            ? modelOverride.Trim()
+            : string.IsNullOrWhiteSpace(options.Value.Model)
+                ? ContentStudioOptions.DefaultModel
+                : options.Value.Model;
 
         var signalLines = signals
             .Take(25)
@@ -249,7 +283,7 @@ public sealed class TrendResearchService(
         NEGATIVE_TAKE: <a negative/skeptical hot take relevant to this topic>
         """;
 
-        var raw = (await ollama.GenerateAsync(model, string.Empty, prompt, cancellationToken)).Trim();
+        var raw = (await modelRuntime.GenerateAsync(model, string.Empty, prompt, cancellationToken)).Trim();
 
         return ParseOllamaResponse(raw);
     }

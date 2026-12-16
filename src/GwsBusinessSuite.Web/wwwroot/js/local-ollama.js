@@ -119,7 +119,7 @@ function describeFailure(baseUrl, error) {
 
 export async function probe(baseUrl) {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 4000);
+    const timer = setTimeout(() => controller.abort(), 8000);
     try {
         const response = await localFetch(`${baseUrl}/api/tags`, { signal: controller.signal });
         if (!response.ok) {
@@ -131,7 +131,7 @@ export async function probe(baseUrl) {
         return { ok: true, models, error: null };
     } catch (error) {
         const message = error && error.name === "AbortError"
-            ? `Ollama at ${baseUrl} didn't answer within 4 seconds.`
+            ? `Ollama at ${baseUrl} didn't answer within 8 seconds.`
             : describeFailure(baseUrl, error);
         return { ok: false, models: [], error: message };
     } finally {
@@ -215,6 +215,7 @@ async function run(requestId, baseUrl, request, receiver, controller) {
             system: request.system || "",
             prompt: request.prompt,
             stream: true,
+            think: false,
             keep_alive: "30m"
         };
         if (request.numPredict) {

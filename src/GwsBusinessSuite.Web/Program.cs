@@ -1509,7 +1509,7 @@ app.MapGet("/admin/api/native/session", async (
     });
 })
     .RequireAuthorization()
-    .RequireRateLimiting("admin-read");
+    .RequireRateLimiting("public-read");
 
 app.MapPost("/admin/api/preferences/theme", async (
     HttpContext httpContext,

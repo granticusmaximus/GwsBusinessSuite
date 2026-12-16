@@ -99,6 +99,53 @@ public sealed class NativeWorkspaceNavigationTests
         draft.Should().Contain("CurrentDraft.SeriesTitle");
     }
 
+    [Fact]
+    public void ContentStudioPages_ShouldPreferNativeMacOllamaFirst_AndKeepStepOrderSequential()
+    {
+        var studio = File.ReadAllText(Path.Combine(RepoRoot, "src/GwsBusinessSuite.Web/Components/Pages/BusinessSuite/ContentStudio.razor"));
+        var draft = File.ReadAllText(Path.Combine(RepoRoot, "src/GwsBusinessSuite.Web/Components/Pages/BusinessSuite/ContentStudioDraft.razor"));
+
+        studio.Should().Contain("BrowserLocalOllamaService.ForNativeMacStudio(JS, ServerModel)");
+        studio.Should().NotContain("BrowserLocalOllamaService.For(JS, ServerAi.Value");
+        studio.Should().Contain("await EnsureLocalModelsProbedAsync();");
+        studio.Should().Contain("TrendResearchService.ResearchTrendsAsync(");
+        draft.Should().Contain("BrowserLocalOllamaService.ForNativeMacStudio(JS, ServerModel)");
+        draft.Should().NotContain("BrowserLocalOllamaService.For(JS, ServerAi.Value");
+
+        // Step 1 (Research Current Trends) must flow straight into Step 2 (Article Brief), with
+        // optional Article Series below rather than wedged between Step 1 and Step 2.
+        var step1 = studio.IndexOf("Research Current Trends", StringComparison.Ordinal);
+        var step2 = studio.IndexOf("Article Brief", StringComparison.Ordinal);
+        var series = studio.IndexOf("Article Series (optional)", StringComparison.Ordinal);
+        var step3 = studio.IndexOf("Persisted Drafts", StringComparison.Ordinal);
+        step1.Should().BeLessThan(step2);
+        step2.Should().BeLessThan(series);
+        series.Should().BeLessThan(step3);
+    }
+
+    [Fact]
+    public void Program_RequireRateLimitingCalls_ShouldOnlyReferenceRegisteredPolicies()
+    {
+        // Regression guard (16-12-26): GET /admin/api/native/session used a nonexistent "admin-read"
+        // policy, throwing HTTP 500 on every Mac app launch.
+        var program = File.ReadAllText(Path.Combine(RepoRoot, "src/GwsBusinessSuite.Web/Program.cs"));
+        var limiterBlock = Slice(program, "AddRateLimiter", "var app = builder.Build();");
+        var registered = System.Text.RegularExpressions.Regex
+            .Matches(limiterBlock, @"AddPolicy\(""([^""]+)""")
+            .Select(m => m.Groups[1].Value)
+            .ToHashSet(StringComparer.Ordinal);
+        var referenced = System.Text.RegularExpressions.Regex
+            .Matches(program, @"RequireRateLimiting\(""([^""]+)""")
+            .Select(m => m.Groups[1].Value)
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
+
+        registered.Should().NotBeEmpty();
+        referenced.Should().NotBeEmpty();
+        referenced.Should().OnlyContain(name => registered.Contains(name),
+            $"every RequireRateLimiting policy must exist in AddRateLimiter (registered: {string.Join(", ", registered)})");
+    }
+
     private static string Slice(string source, string start, string end)
     {
         var startIndex = source.IndexOf(start, StringComparison.Ordinal);

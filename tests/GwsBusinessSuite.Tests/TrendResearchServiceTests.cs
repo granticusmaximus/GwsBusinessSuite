@@ -190,6 +190,68 @@ public sealed class TrendResearchServiceTests
     }
 
     [Fact]
+    public async Task ResearchTrendsAsync_WithExplicitModelRuntime_ShouldSynthesizeOnPassedMacRuntimeAndModel()
+    {
+        var handler = new RecordingHandler(request =>
+        {
+            var url = request.RequestUri!.AbsoluteUri;
+            return url.Contains("hn.algolia.com")
+                ? JsonResponse("""{"hits":[{"title":"Blazor 10 updates","url":"https://example.com/hn","points":99,"num_comments":14,"objectID":"99"}]}""")
+                : JsonResponse("""[{"title":"C# 14 patterns","url":"https://dev.to/csharp","public_reactions_count":25,"comments_count":4}]""");
+        });
+
+        var serverOllama = new RecordingOllamaService("SERVER_SHOULD_NOT_BE_CALLED");
+        var macOllama = new RecordingOllamaService("""
+            OVERALL_SUMMARY: Community is focused on Blazor 10 and C# 14.
+            ---
+            TOPIC: Blazor 10 performance patterns
+            PRIMARY_KEYWORD: Blazor 10 performance
+            SECONDARY_KEYWORDS: C# 14, ASP.NET Core
+            RATIONALE: Directly tied to current HN and dev.to stories.
+            POSITIVE_TAKE: Faster rendering.
+            NEGATIVE_TAKE: Migration effort.
+            """);
+
+        var service = new TrendResearchService(
+            new HttpClient(handler),
+            serverOllama,
+            new MemoryCache(new MemoryCacheOptions()),
+            Options.Create(new ContentStudioOptions()),
+            NullLogger<TrendResearchService>.Instance);
+
+        var result = await service.ResearchTrendsAsync(
+            new TrendResearchRequest { FocusArea = "Blazor" },
+            macOllama,
+            modelOverride: "qwen3.6:latest");
+
+        Assert.Equal(0, serverOllama.Calls);
+        Assert.Equal(1, macOllama.Calls);
+        Assert.Equal("qwen3.6:latest", macOllama.LastModel);
+        Assert.Single(result.Suggestions);
+        Assert.Equal("Blazor 10 performance patterns", result.Suggestions[0].Topic);
+    }
+
+    private sealed class RecordingOllamaService(string reply) : IOllamaService
+    {
+        public int Calls { get; private set; }
+        public string? LastModel { get; private set; }
+
+        public Task<string> GenerateAsync(string model, string systemPrompt, string userPrompt, CancellationToken ct = default)
+        {
+            Calls++;
+            LastModel = model;
+            return Task.FromResult(reply);
+        }
+
+        public IAsyncEnumerable<string> GenerateStreamAsync(string model, string systemPrompt, string userPrompt, CancellationToken ct = default) =>
+            throw new NotSupportedException();
+        public Task<IReadOnlyCollection<string>> ListModelsAsync(CancellationToken ct = default) => Task.FromResult<IReadOnlyCollection<string>>([]);
+        public Task PullModelAsync(string model, CancellationToken ct = default) => Task.CompletedTask;
+        public Task DeleteModelAsync(string model, CancellationToken ct = default) => Task.CompletedTask;
+        public Task<string> GenerateImageAsync(string model, string prompt, CancellationToken ct = default) => Task.FromResult(string.Empty);
+    }
+
+    [Fact]
     public void ParseOllamaResponse_ShouldFallBackToRawText_WhenNoSummaryLabelPresent()
     {
         const string raw = "The model ignored the requested format entirely.";

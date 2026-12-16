@@ -254,6 +254,21 @@ public sealed class ContentStudioServiceTests
     }
 
     [Fact]
+    public async Task GenerateArticleAsync_ShouldTimeOutStalledEvidenceCheckAndStillPersistDraft()
+    {
+        var (db, factory) = await CreateDbAsync();
+        var ollama = new FakeOllamaService { GenerateTextResult = "# Article\n\n.NET 10 always runs 50% faster." };
+        var factChecker = new FakeArticleFactCheckService(waitUntilCancelled: true);
+        var service = CreateService(db, factory, ollama, factChecker: factChecker);
+        service.EvidenceCheckTimeout = TimeSpan.FromMilliseconds(50);
+
+        var result = await service.GenerateArticleAsync(new ArticleGenerationRequest { Topic = "Bounded Evidence Draft" });
+
+        Assert.Contains("Evidence check could not finish", result.SourceNotes);
+        Assert.Equal(1, await db.SeoArticleDrafts.CountAsync());
+    }
+
+    [Fact]
     public async Task Series_GetDraftShouldIncludeSeriesTitle_AndRevisionShouldOnlyIncludeEarlierInstallments()
     {
         var (db, factory) = await CreateDbAsync();
@@ -1086,12 +1101,14 @@ public sealed class ContentStudioServiceTests
 
     private sealed class FakeArticleFactCheckService(
         ArticleFactCheckResult? result = null,
-        Exception? throwException = null) : IArticleFactCheckService
+        Exception? throwException = null,
+        bool waitUntilCancelled = false) : IArticleFactCheckService
     {
-        public Task<ArticleFactCheckResult> CheckAsync(string markdown, string username, CancellationToken cancellationToken = default)
+        public async Task<ArticleFactCheckResult> CheckAsync(string markdown, string username, CancellationToken cancellationToken = default)
         {
+            if (waitUntilCancelled) await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
             if (throwException is not null) throw throwException;
-            return Task.FromResult(result ?? new ArticleFactCheckResult([], 0, 3));
+            return result ?? new ArticleFactCheckResult([], 0, 3);
         }
     }
 

@@ -467,6 +467,9 @@ public sealed class FailoverOllamaService(
                     }
                     if (!more) { finished = true; break; }
                     yielded = true;
+                    // Keep the timeout as an idle/stall guard rather than a hard wall on an actively
+                    // streaming long article so a healthy Mac isn't killed mid-draft after 5 minutes.
+                    linked.CancelAfter(_primaryResponseTimeout);
                     yield return stream.Current;
                 }
             }

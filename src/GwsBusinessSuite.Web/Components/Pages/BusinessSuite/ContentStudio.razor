@@ -54,7 +54,7 @@
         <div class="row g-3 align-items-end">
             <div class="col-md-8">
                 <label class="form-label fw-semibold small">Focus Area (optional)</label>
-                <input class="form-control" @bind="TrendFocusArea" placeholder="e.g. Blazor, AI coding agents, microservices" />
+                <input class="form-control" @bind="TrendFocusArea" @bind:event="oninput" placeholder="e.g. Blazor, AI coding agents, microservices" />
             </div>
             <div class="col-md-4">
                 <button class="btn btn-primary w-100 d-inline-flex align-items-center justify-content-center gap-2"
@@ -142,72 +142,6 @@
 
 <div class="card border-0 shadow-sm mb-4">
     <div class="card-header bg-white border-bottom py-3 d-flex align-items-center gap-2">
-        <i class="bi bi-collection" aria-hidden="true"></i>
-        <span class="fw-semibold">Article Series (optional)</span>
-    </div>
-    <div class="card-body">
-        <p class="text-secondary small">Create the series once, then attach each new brief. SentinelGPT reads the premise and earlier installments so the next article advances the story instead of repeating it.</p>
-        <div class="row g-3">
-            <div class="col-md-5">
-                <label class="form-label fw-semibold small" for="seriesTitle">Series title</label>
-                <input id="seriesTitle" class="form-control" @bind="NewSeriesTitle" @bind:event="oninput" placeholder="e.g. Building a production Blazor app" />
-            </div>
-            <div class="col-md-7">
-                <label class="form-label fw-semibold small" for="seriesPremise">What the series promises readers</label>
-                <input id="seriesPremise" class="form-control" @bind="NewSeriesPremise" @bind:event="oninput" placeholder="What readers will understand or build across the series" />
-            </div>
-        </div>
-        <button class="btn btn-outline-primary mt-3" @onclick="CreateSeriesAsync"
-                disabled="@(IsBusy || string.IsNullOrWhiteSpace(NewSeriesTitle) || string.IsNullOrWhiteSpace(NewSeriesPremise))">
-            <i class="bi bi-plus-circle me-1" aria-hidden="true"></i>Create series
-        </button>
-
-        @if (Series.Count > 0)
-        {
-            <div class="mt-4">
-                <label class="form-label fw-semibold small" for="articleSeries">Series for this article</label>
-                <select id="articleSeries" class="form-select" @bind="SelectedSeriesIdText">
-                    <option value="">One-off article</option>
-                    @foreach (var series in Series)
-                    {
-                        <option value="@series.SeriesId">@series.Title (@series.ArticleCount article@(series.ArticleCount == 1 ? "" : "s"))</option>
-                    }
-                </select>
-                @if (SelectedSeries is { } selected)
-                {
-                    <div class="mt-3 p-3 border rounded-3">
-                        <div class="d-flex flex-wrap justify-content-between gap-2">
-                            <div>
-                                <div class="fw-semibold">@selected.Title</div>
-                                <div class="small text-secondary">@selected.Premise</div>
-                            </div>
-                            <button class="btn btn-sm btn-outline-primary" @onclick="() => StartNextArticle(selected)">
-                                Create article @selected.NextArticleOrder
-                            </button>
-                        </div>
-                        @if (selected.Articles.Count > 0)
-                        {
-                            <ol class="small mt-3 mb-0">
-                                @foreach (var article in selected.Articles)
-                                {
-                                    <li class="mb-1">
-                                        <button class="btn btn-link btn-sm p-0 align-baseline" @onclick="() => OpenDraft(article.DraftId)">
-                                            @(article.SeriesOrder is { } order ? $"Part {order}: " : string.Empty)@article.Title
-                                        </button>
-                                        <span class="ms-2"><StatusPill Tone="StatusTones.ForArticleDraft(article.Status)">@article.Status</StatusPill></span>
-                                    </li>
-                                }
-                            </ol>
-                        }
-                    </div>
-                }
-            </div>
-        }
-    </div>
-</div>
-
-<div class="card border-0 shadow-sm mb-4">
-    <div class="card-header bg-white border-bottom py-3 d-flex align-items-center gap-2">
         <span class="badge text-bg-secondary rounded-pill">2</span>
         <span class="fw-semibold">Article Brief</span>
     </div>
@@ -215,30 +149,36 @@
         <div class="row g-3">
             <div class="col-md-6">
                 <label class="form-label fw-semibold small">Topic</label>
-                <input class="form-control" @bind="Topic"
+                <input class="form-control" @bind="Topic" @bind:event="oninput"
                        placeholder="e.g. Clean Architecture in Blazor applications" />
             </div>
             <div class="col-md-6">
                 <label class="form-label fw-semibold small">Target Audience</label>
-                <input class="form-control" @bind="TargetAudience" placeholder="e.g. mid-level C# developers" />
+                <input class="form-control" @bind="TargetAudience" @bind:event="oninput" placeholder="e.g. mid-level C# developers" />
             </div>
             <div class="col-md-6">
                 <label class="form-label fw-semibold small">Primary Keyword</label>
-                <input class="form-control" @bind="PrimaryKeyword" placeholder="e.g. Blazor clean architecture" />
+                <input class="form-control" @bind="PrimaryKeyword" @bind:event="oninput" placeholder="e.g. Blazor clean architecture" />
             </div>
             <div class="col-md-6">
                 <label class="form-label fw-semibold small">Secondary Keywords</label>
-                <input class="form-control" @bind="SecondaryKeywords"
+                <input class="form-control" @bind="SecondaryKeywords" @bind:event="oninput"
                        placeholder="e.g. ASP.NET Core, dependency injection" />
             </div>
             <div class="col-md-6">
                 <label class="form-label fw-semibold small">Local Ollama Model</label>
-                <select class="form-select" @bind="SelectedModel" disabled="@(_localModelsLoading || LocalModels.Count == 0)">
-                    @foreach (var model in LocalModels)
-                    {
-                        <option value="@model">@model</option>
-                    }
-                </select>
+                <div class="input-group">
+                    <select class="form-select" @bind="SelectedModel" disabled="@(_localModelsLoading || LocalModels.Count == 0)">
+                        @foreach (var model in LocalModels)
+                        {
+                            <option value="@model">@model</option>
+                        }
+                    </select>
+                    <button type="button" class="btn btn-outline-secondary" title="Re-check local Mac Ollama models"
+                            @onclick="RetryLocalModelsAsync" disabled="@(_localModelsLoading || IsBusy)">
+                        <i class="bi bi-arrow-clockwise"></i>
+                    </button>
+                </div>
                 <div class="form-text">
                     @if (_localModelsLoading)
                     {
@@ -246,14 +186,31 @@
                     }
                     else if (LocalModels.Count == 0)
                     {
-                        <span>Start Ollama on this Mac, then refresh the page.</span>
+                        <span>Start Ollama on this Mac, then click the refresh icon.</span>
+                    }
+                    else if (_localModels?.UsingFallbackServer == true)
+                    {
+                        <span>This Mac's local Ollama wasn't reachable, so AI Studio is using the backup server. Start Ollama on this Mac and click refresh to switch back to local Apple Silicon speed.</span>
                     }
                     else
                     {
-                        <span>Generation runs on this Mac. The web server receives the finished draft for storage.</span>
+                        <span>Connected directly to this Mac's local Ollama. Trend synthesis and article generation run locally; the web server stores the finished draft.</span>
                     }
                 </div>
             </div>
+            @if (Series.Count > 0)
+            {
+                <div class="col-md-6">
+                    <label class="form-label fw-semibold small" for="articleSeries">Series for this article (optional)</label>
+                    <select id="articleSeries" class="form-select" @bind="SelectedSeriesIdText">
+                        <option value="">One-off article</option>
+                        @foreach (var series in Series)
+                        {
+                            <option value="@series.SeriesId">@series.Title (@series.ArticleCount article@(series.ArticleCount == 1 ? "" : "s"))</option>
+                        }
+                    </select>
+                </div>
+            }
         </div>
 
         <div class="mt-4 d-flex flex-wrap gap-2">
@@ -269,7 +226,7 @@
             </button>
         </div>
         <p class="small text-secondary mt-2 mb-0">
-            <i class="bi bi-laptop me-1"></i>Drafts are written by the selected Ollama model on this Mac, not the web server. Keep Ollama running while a draft generates.
+            <i class="bi bi-laptop me-1"></i>Drafts are written directly by the selected Ollama model on this Mac first (falling back to the server only if local Ollama is unreachable). Keep Ollama running while a draft generates.
         </p>
 
         @if (_isGeneratingDraft)
@@ -280,6 +237,59 @@
                     <span>Writing live - this can take several minutes on local hardware. The full draft is saved once generation finishes.</span>
                 </div>
                 <pre class="content-studio-live-preview">@_generatingMarkdownPreview<span class="content-studio-live-cursor">▌</span></pre>
+            </div>
+        }
+    </div>
+</div>
+
+<div class="card border-0 shadow-sm mb-4">
+    <div class="card-header bg-white border-bottom py-3 d-flex align-items-center gap-2">
+        <i class="bi bi-collection" aria-hidden="true"></i>
+        <span class="fw-semibold">Article Series (optional)</span>
+    </div>
+    <div class="card-body">
+        <p class="text-secondary small">Create the series once, then attach each new brief in Step 2. SentinelGPT reads the premise and earlier installments so the next article advances the story instead of repeating it.</p>
+        <div class="row g-3">
+            <div class="col-md-5">
+                <label class="form-label fw-semibold small" for="seriesTitle">Series title</label>
+                <input id="seriesTitle" class="form-control" @bind="NewSeriesTitle" @bind:event="oninput" placeholder="e.g. Building a production Blazor app" />
+            </div>
+            <div class="col-md-7">
+                <label class="form-label fw-semibold small" for="seriesPremise">What the series promises readers</label>
+                <input id="seriesPremise" class="form-control" @bind="NewSeriesPremise" @bind:event="oninput" placeholder="What readers will understand or build across the series" />
+            </div>
+        </div>
+        <button class="btn btn-outline-primary mt-3" @onclick="CreateSeriesAsync"
+                disabled="@(IsBusy || string.IsNullOrWhiteSpace(NewSeriesTitle) || string.IsNullOrWhiteSpace(NewSeriesPremise))">
+            <i class="bi bi-plus-circle me-1" aria-hidden="true"></i>Create series
+        </button>
+
+        @if (SelectedSeries is { } selected)
+        {
+            <div class="mt-4 p-3 border rounded-3">
+                <div class="d-flex flex-wrap justify-content-between gap-2">
+                    <div>
+                        <div class="fw-semibold">@selected.Title</div>
+                        <div class="small text-secondary">@selected.Premise</div>
+                    </div>
+                    <button class="btn btn-sm btn-outline-primary" @onclick="() => StartNextArticle(selected)">
+                        Create article @selected.NextArticleOrder
+                    </button>
+                </div>
+                @if (selected.Articles.Count > 0)
+                {
+                    <ol class="small mt-3 mb-0">
+                        @foreach (var article in selected.Articles)
+                        {
+                            <li class="mb-1">
+                                <button class="btn btn-link btn-sm p-0 align-baseline" @onclick="() => OpenDraft(article.DraftId)">
+                                    @(article.SeriesOrder is { } order ? $"Part {order}: " : string.Empty)@article.Title
+                                </button>
+                                <span class="ms-2"><StatusPill Tone="StatusTones.ForArticleDraft(article.Status)">@article.Status</StatusPill></span>
+                            </li>
+                        }
+                    </ol>
+                }
             </div>
         }
     </div>
@@ -474,22 +484,53 @@
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         if (!firstRender) return;
+        await EnsureLocalModelsProbedAsync();
+    }
+
+    private Task? _localModelsProbeTask;
+
+    private Task EnsureLocalModelsProbedAsync(bool forceRefresh = false)
+    {
+        if (!forceRefresh && _localModelsProbeTask is not null)
+        {
+            return _localModelsProbeTask;
+        }
+
+        _localModelsProbeTask = ProbeLocalModelsCoreAsync();
+        return _localModelsProbeTask;
+    }
+
+    private async Task RetryLocalModelsAsync()
+    {
+        ErrorMessage = string.Empty;
+        await EnsureLocalModelsProbedAsync(forceRefresh: true);
+    }
+
+    private async Task ProbeLocalModelsCoreAsync()
+    {
+        _localModelsLoading = true;
+        await InvokeAsync(StateHasChanged);
 
         try
         {
-            _localModels ??= BrowserLocalOllamaService.For(JS, ServerAi.Value, ServerModel);
+            _localModels ??= BrowserLocalOllamaService.ForNativeMacStudio(JS, ServerModel);
             var status = await _localModels.ProbeAsync();
             if (status.IsReachable)
             {
                 LocalModels = status.Models.Order(StringComparer.OrdinalIgnoreCase).ToList();
-                SelectedModel = LocalModels.FirstOrDefault(model =>
-                    string.Equals(model, ContentStudioOptions.DefaultModel, StringComparison.OrdinalIgnoreCase)
-                    || model.StartsWith($"{ContentStudioOptions.DefaultModel}:", StringComparison.OrdinalIgnoreCase))
-                    ?? LocalModels.FirstOrDefault()
-                    ?? string.Empty;
+                if (string.IsNullOrWhiteSpace(SelectedModel) || !LocalModels.Contains(SelectedModel, StringComparer.OrdinalIgnoreCase))
+                {
+                    SelectedModel = LocalModels.FirstOrDefault(model =>
+                        string.Equals(model, ContentStudioOptions.DefaultModel, StringComparison.OrdinalIgnoreCase)
+                        || model.StartsWith($"{ContentStudioOptions.DefaultModel}:", StringComparison.OrdinalIgnoreCase))
+                        ?? LocalModels.FirstOrDefault()
+                        ?? string.Empty;
+                }
             }
             else
             {
+                LocalModels = new();
+                SelectedModel = string.Empty;
                 ErrorMessage = status.Error ?? "Ollama is not reachable on this Mac.";
             }
         }
@@ -628,16 +669,22 @@
     {
         ErrorMessage = string.Empty;
         StatusMessage = string.Empty;
-        BeginBusy("Pulling trending posts from Hacker News and dev.to, then asking SentinelGPT to summarize them.");
+        BeginBusy("Pulling trending posts from Hacker News and dev.to, then asking this Mac's Ollama to summarize them.");
         await InvokeAsync(StateHasChanged);
 
         try
         {
-            TrendResult = await TrendResearchService.ResearchTrendsAsync(new TrendResearchRequest
-            {
-                FocusArea = TrendFocusArea,
-                ForceRefresh = TrendForceRefresh
-            });
+            await EnsureLocalModelsProbedAsync();
+            _localModels ??= BrowserLocalOllamaService.ForNativeMacStudio(JS, ServerModel);
+
+            TrendResult = await TrendResearchService.ResearchTrendsAsync(
+                new TrendResearchRequest
+                {
+                    FocusArea = TrendFocusArea,
+                    ForceRefresh = TrendForceRefresh
+                },
+                _localModels,
+                string.IsNullOrWhiteSpace(SelectedModel) ? null : SelectedModel);
 
             StatusMessage = TrendResult.Suggestions.Count switch
             {
@@ -680,6 +727,8 @@
             return;
         }
 
+        await EnsureLocalModelsProbedAsync(forceRefresh: string.IsNullOrWhiteSpace(SelectedModel));
+
         if (string.IsNullOrWhiteSpace(SelectedModel))
         {
             ErrorMessage = "Start Ollama and select a model installed on this Mac before generating a draft.";
@@ -714,8 +763,9 @@
                 Model = SelectedModel
             };
             // Content Studio is native-app-only: all expensive generation runs against the
-            // selected model on this Mac. The server builds prompts, verifies, and persists.
-            _localModels ??= BrowserLocalOllamaService.For(JS, ServerAi.Value, ServerModel);
+            // selected model on this Mac first (falling back to the server router only if local
+            // Ollama isn't reachable). The server builds prompts, verifies, and persists.
+            _localModels ??= BrowserLocalOllamaService.ForNativeMacStudio(JS, ServerModel);
             await _localModels.EnsureReachableAsync();
             var stream = ContentStudioService.GenerateArticleStreamAsync(request, _localModels);
 
