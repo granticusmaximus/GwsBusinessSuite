@@ -4,21 +4,15 @@
              xmlns:local="clr-namespace:GwsBusinessSuite.App"
              xmlns:kit="clr-namespace:GwsBusinessSuite.SentinelAgentKit;assembly=GwsBusinessSuite.SentinelAgentKit"
              x:Class="GwsBusinessSuite.App.SentinelGptPage"
-             BackgroundColor="#141210"
+             BackgroundColor="{AppThemeBinding Light={StaticResource GwsCanvasLight}, Dark={StaticResource GwsCanvasDark}}"
              Shell.NavBarIsVisible="False">
 
     <ContentPage.Resources>
-        <!-- Native counterparts of the admin dark-theme surface, accent and radius tokens in app.css. -->
-        <Color x:Key="AdminRaised">#211E1B</Color>
-        <Color x:Key="AdminInset">#191715</Color>
-        <Color x:Key="AdminEdge">#44403C</Color>
-        <!-- The lighter fill buttons and the chat search use (Grant, 29-11-26): the tone the Mac bezel
-             had, now filling the whole control (FilledButton). -->
-        <Color x:Key="AdminControlFill">#2D2B29</Color>
+        <!-- Native counterparts of the admin light/dark theme tokens in Resources/Styles/Colors.xaml. -->
         <Style x:Key="AdminControl" TargetType="local:FilledButton">
-            <Setter Property="BackgroundColor" Value="{StaticResource AdminControlFill}" />
-            <Setter Property="TextColor" Value="#FAFAF9" />
-            <Setter Property="BorderColor" Value="{StaticResource AdminEdge}" />
+            <Setter Property="BackgroundColor" Value="{AppThemeBinding Light={StaticResource GwsControlFillLight}, Dark={StaticResource GwsControlFillDark}}" />
+            <Setter Property="TextColor" Value="{AppThemeBinding Light={StaticResource GwsTextStrongLight}, Dark={StaticResource GwsTextStrongDark}}" />
+            <Setter Property="BorderColor" Value="{AppThemeBinding Light={StaticResource GwsBorderStrongLight}, Dark={StaticResource GwsBorderStrongDark}}" />
             <Setter Property="BorderWidth" Value="1" />
             <Setter Property="CornerRadius" Value="8" />
             <Setter Property="MinimumHeightRequest" Value="34" />
@@ -26,32 +20,32 @@
             <Setter Property="LineBreakMode" Value="NoWrap" />
         </Style>
         <Style x:Key="AdminAccentControl" TargetType="local:FilledButton" BasedOn="{StaticResource AdminControl}">
-            <Setter Property="TextColor" Value="#9DB9E6" />
+            <Setter Property="TextColor" Value="{AppThemeBinding Light={StaticResource GwsAccentTextLight}, Dark={StaticResource GwsAccentTextDark}}" />
             <Setter Property="FontAttributes" Value="Bold" />
         </Style>
     </ContentPage.Resources>
 
     <Grid x:Name="RootGrid" ColumnDefinitions="220,*">
 
-        <Grid x:Name="SidebarPanel" Grid.Column="0" RowDefinitions="Auto,Auto,*" BackgroundColor="#1C1917">
+        <Grid x:Name="SidebarPanel" Grid.Column="0" RowDefinitions="Auto,Auto,*" BackgroundColor="{AppThemeBinding Light={StaticResource GwsSurfaceLight}, Dark={StaticResource GwsSurfaceDark}}">
             <local:FilledButton x:Name="NewChatButton" Grid.Row="0" Text="New chat" Margin="12" Style="{StaticResource AdminAccentControl}"
                     Clicked="OnNewChatClicked" />
             <SearchBar Grid.Row="1" x:Name="HistorySearch" Placeholder="Search chats" TextChanged="OnHistorySearchChanged"
                        Margin="12,0,12,8" HeightRequest="36" BackgroundColor="Transparent"
-                       TextColor="#FAFAF9" PlaceholderColor="#A8A29E" />
+                       TextColor="{AppThemeBinding Light={StaticResource GwsTextStrongLight}, Dark={StaticResource GwsTextStrongDark}}" PlaceholderColor="{AppThemeBinding Light={StaticResource GwsTextSoftLight}, Dark={StaticResource GwsTextSoftDark}}" />
             <CollectionView Grid.Row="2" x:Name="HistoryList" SelectionMode="Single" IsGrouped="True"
                              SelectionChanged="OnHistorySelectionChanged" Margin="4,0">
                 <CollectionView.GroupHeaderTemplate>
                     <DataTemplate x:DataType="local:ConversationGroup">
-                        <Label Text="{Binding Name}" Padding="8,10,8,4" TextColor="#A8A29E" FontSize="11" FontAttributes="Bold" />
+                        <Label Text="{Binding Name}" Padding="8,10,8,4" TextColor="{AppThemeBinding Light={StaticResource GwsTextSoftLight}, Dark={StaticResource GwsTextSoftDark}}" FontSize="11" FontAttributes="Bold" />
                     </DataTemplate>
                 </CollectionView.GroupHeaderTemplate>
                 <CollectionView.ItemTemplate>
                     <DataTemplate x:DataType="local:ConversationSummary">
                         <Grid Padding="8,10" ColumnDefinitions="*,Auto,Auto">
                             <VerticalStackLayout Grid.Column="0" Spacing="2">
-                                <Label Text="{Binding Title}" TextColor="#E7E5E4" FontSize="13" LineBreakMode="TailTruncation" />
-                                <Label Text="{Binding Subtitle}" TextColor="#78716C" FontSize="11" LineBreakMode="TailTruncation" />
+                                <Label Text="{Binding Title}" TextColor="{AppThemeBinding Light={StaticResource GwsTextBodyLight}, Dark={StaticResource GwsTextBodyDark}}" FontSize="13" LineBreakMode="TailTruncation" />
+                                <Label Text="{Binding Subtitle}" TextColor="{AppThemeBinding Light={StaticResource GwsTextMutedLight}, Dark={StaticResource GwsTextMutedDark}}" FontSize="11" LineBreakMode="TailTruncation" />
                             </VerticalStackLayout>
                             <ImageButton Grid.Column="1" Source="{Binding PinIconSource}" ToolTipProperties.Text="{Binding PinLabel}"
                                          SemanticProperties.Description="{Binding PinLabel}" WidthRequest="24" HeightRequest="24"
@@ -67,21 +61,21 @@
 
         <Grid x:Name="MainChatPanel" Grid.Column="1" RowDefinitions="Auto,Auto,Auto,Auto,*,Auto">
 
-            <FlexLayout Grid.Row="0" Padding="16,12,16,8" Wrap="Wrap" AlignItems="Center" Direction="Row" BackgroundColor="#1C1917">
+            <FlexLayout Grid.Row="0" Padding="16,12,16,8" Wrap="Wrap" AlignItems="Center" Direction="Row" BackgroundColor="{AppThemeBinding Light={StaticResource GwsSurfaceLight}, Dark={StaticResource GwsSurfaceDark}}">
                 <local:FilledButton x:Name="SidebarToggleButton" Text="Chats" FontSize="12" Padding="8,4" Style="{StaticResource AdminControl}"
                         IsVisible="False" Margin="0,0,10,4" Clicked="OnToggleSidebarClicked" />
                 <VerticalStackLayout Spacing="2" VerticalOptions="Center" FlexLayout.Grow="1" MinimumWidthRequest="160" Margin="0,0,10,4">
-                    <Label Text="SentinelGPT" TextColor="#FAFAF9" FontAttributes="Bold" FontSize="16" />
-                    <Label x:Name="StatusLabel" Text="Connecting to local Ollama..." TextColor="#A8A29E" FontSize="12" LineBreakMode="WordWrap" />
+                    <Label Text="SentinelGPT" TextColor="{AppThemeBinding Light={StaticResource GwsTextStrongLight}, Dark={StaticResource GwsTextStrongDark}}" FontAttributes="Bold" FontSize="16" />
+                    <Label x:Name="StatusLabel" Text="Connecting to local Ollama..." TextColor="{AppThemeBinding Light={StaticResource GwsTextSoftLight}, Dark={StaticResource GwsTextSoftDark}}" FontSize="12" LineBreakMode="WordWrap" />
                 </VerticalStackLayout>
                 <HorizontalStackLayout Spacing="6" VerticalOptions="Center" Margin="0,0,10,4">
-                    <Label Text="Deep analysis" TextColor="#A8A29E" FontSize="12" VerticalOptions="Center" />
+                    <Label Text="Deep analysis" TextColor="{AppThemeBinding Light={StaticResource GwsTextSoftLight}, Dark={StaticResource GwsTextSoftDark}}" FontSize="12" VerticalOptions="Center" />
                     <Switch x:Name="DeepAnalysisSwitch" Toggled="OnDeepAnalysisToggled" />
                 </HorizontalStackLayout>
                 <local:FilledButton x:Name="FolderButton" Text="Folder" FontSize="12" Padding="8,4" Style="{StaticResource AdminControl}"
                         ToolTipProperties.Text="Project folder" Margin="0,0,8,4" Clicked="OnToggleWorkspaceRowClicked" />
-                <Picker x:Name="ModelPicker" Title="Local model" TitleColor="#D6D3D1"
-                        TextColor="#FAFAF9" VerticalOptions="Center" MinimumWidthRequest="130" MaximumWidthRequest="190" Margin="0,0,8,4"
+                <Picker x:Name="ModelPicker" Title="Local model" TitleColor="{AppThemeBinding Light={StaticResource GwsTextSecondaryLight}, Dark={StaticResource GwsTextSecondaryDark}}"
+                        TextColor="{AppThemeBinding Light={StaticResource GwsTextStrongLight}, Dark={StaticResource GwsTextStrongDark}}" VerticalOptions="Center" MinimumWidthRequest="130" MaximumWidthRequest="190" Margin="0,0,8,4"
                         SelectedIndexChanged="OnModelChanged" />
                 <local:FilledButton x:Name="ModelsButton" Text="Models" FontSize="12" Padding="8,4" Style="{StaticResource AdminControl}"
                         ToolTipProperties.Text="Model library" Margin="0,0,8,4" Clicked="OnToggleModelsClicked" />
@@ -92,15 +86,15 @@
             </FlexLayout>
 
             <Grid x:Name="SettingsRow" Grid.Row="1" Padding="16,10" ColumnDefinitions="*,Auto" ColumnSpacing="8"
-                  RowDefinitions="Auto,Auto,Auto,Auto" BackgroundColor="#231F1D" IsVisible="False">
+                  RowDefinitions="Auto,Auto,Auto,Auto" BackgroundColor="{AppThemeBinding Light={StaticResource GwsSurfaceAltLight}, Dark={StaticResource GwsSurfaceAltDark}}" IsVisible="False">
                 <VerticalStackLayout Grid.Column="0" Spacing="4">
-                    <Label Text="Sentinel grounding key (optional)" TextColor="#D6D3D1" FontSize="12" FontAttributes="Bold" />
+                    <Label Text="Sentinel grounding key (optional)" TextColor="{AppThemeBinding Light={StaticResource GwsTextSecondaryLight}, Dark={StaticResource GwsTextSecondaryDark}}" FontSize="12" FontAttributes="Bold" />
                     <Entry x:Name="ApiKeyEntry" Placeholder="Paste a sentinel:read developer API key from Settings"
-                           PlaceholderColor="#78716C" TextColor="#FAFAF9" IsPassword="True" />
+                           PlaceholderColor="{AppThemeBinding Light={StaticResource GwsTextMutedLight}, Dark={StaticResource GwsTextMutedDark}}" TextColor="{AppThemeBinding Light={StaticResource GwsTextStrongLight}, Dark={StaticResource GwsTextStrongDark}}" IsPassword="True" />
                     <Label Text="Lets SentinelGPT search your wiki for grounded answers. Inference always stays local either way."
-                           TextColor="#78716C" FontSize="11" />
+                           TextColor="{AppThemeBinding Light={StaticResource GwsTextMutedLight}, Dark={StaticResource GwsTextMutedDark}}" FontSize="11" />
                 </VerticalStackLayout>
-                <Button Grid.Column="1" Text="Save" VerticalOptions="Start" BackgroundColor="#7FA3D9" TextColor="#1C1917"
+                <Button Grid.Column="1" Text="Save" VerticalOptions="Start" BackgroundColor="{AppThemeBinding Light={StaticResource GwsAccentLight}, Dark={StaticResource GwsAccentDark}}" TextColor="{AppThemeBinding Light={StaticResource GwsAccentContrastLight}, Dark={StaticResource GwsAccentContrastDark}}"
                         FontAttributes="Bold" CornerRadius="6" Clicked="OnSaveApiKeyClicked" />
 
                 <!-- Personas and skills, the two SentinelCLI session controls that carry over to a
@@ -108,27 +102,27 @@
                      message only, matching /skills' one-turn semantics. -->
                 <Grid Grid.Row="1" Grid.ColumnSpan="2" Margin="0,10,0,0"
                       ColumnDefinitions="Auto,*,Auto,*" ColumnSpacing="8">
-                    <Label Grid.Column="0" Text="Persona" TextColor="#D6D3D1" FontSize="12" VerticalOptions="Center" />
-                    <Picker x:Name="PersonaPicker" Grid.Column="1" TextColor="#FAFAF9" VerticalOptions="Center"
+                    <Label Grid.Column="0" Text="Persona" TextColor="{AppThemeBinding Light={StaticResource GwsTextSecondaryLight}, Dark={StaticResource GwsTextSecondaryDark}}" FontSize="12" VerticalOptions="Center" />
+                    <Picker x:Name="PersonaPicker" Grid.Column="1" TextColor="{AppThemeBinding Light={StaticResource GwsTextStrongLight}, Dark={StaticResource GwsTextStrongDark}}" VerticalOptions="Center"
                             SelectedIndexChanged="OnPersonaChanged" />
-                    <Label Grid.Column="2" Text="Skill (next message)" TextColor="#D6D3D1" FontSize="12" VerticalOptions="Center" />
-                    <Picker x:Name="SkillPicker" Grid.Column="3" TextColor="#FAFAF9" VerticalOptions="Center" />
+                    <Label Grid.Column="2" Text="Skill (next message)" TextColor="{AppThemeBinding Light={StaticResource GwsTextSecondaryLight}, Dark={StaticResource GwsTextSecondaryDark}}" FontSize="12" VerticalOptions="Center" />
+                    <Picker x:Name="SkillPicker" Grid.Column="3" TextColor="{AppThemeBinding Light={StaticResource GwsTextStrongLight}, Dark={StaticResource GwsTextStrongDark}}" VerticalOptions="Center" />
                 </Grid>
-                <Label x:Name="SkillsHintLabel" Grid.Row="2" Grid.ColumnSpan="2" Margin="0,6,0,0" FontSize="11" TextColor="#78716C"
+                <Label x:Name="SkillsHintLabel" Grid.Row="2" Grid.ColumnSpan="2" Margin="0,6,0,0" FontSize="11" TextColor="{AppThemeBinding Light={StaticResource GwsTextMutedLight}, Dark={StaticResource GwsTextMutedDark}}"
                        Text="Add skills as .md files - one file is one skill." />
             </Grid>
 
             <Grid x:Name="WorkspaceRow" Grid.Row="2" Padding="16,10" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8"
-                  BackgroundColor="#231F1D" IsVisible="False">
+                  BackgroundColor="{AppThemeBinding Light={StaticResource GwsSurfaceAltLight}, Dark={StaticResource GwsSurfaceAltDark}}" IsVisible="False">
                 <VerticalStackLayout Grid.Column="0" Spacing="4">
-                    <Label Text="Project folder (optional)" TextColor="#D6D3D1" FontSize="12" FontAttributes="Bold" />
-                    <Label x:Name="WorkspacePathLabel" Text="No folder chosen yet." TextColor="#FAFAF9" FontSize="13" LineBreakMode="TailTruncation" />
+                    <Label Text="Project folder (optional)" TextColor="{AppThemeBinding Light={StaticResource GwsTextSecondaryLight}, Dark={StaticResource GwsTextSecondaryDark}}" FontSize="12" FontAttributes="Bold" />
+                    <Label x:Name="WorkspacePathLabel" Text="No folder chosen yet." TextColor="{AppThemeBinding Light={StaticResource GwsTextStrongLight}, Dark={StaticResource GwsTextStrongDark}}" FontSize="13" LineBreakMode="TailTruncation" />
                     <Label Text="SentinelGPT can read and, with your approval, edit files in this folder when a message calls for it. It cannot run commands from this tab. Inference stays local either way."
-                           TextColor="#78716C" FontSize="11" />
+                           TextColor="{AppThemeBinding Light={StaticResource GwsTextMutedLight}, Dark={StaticResource GwsTextMutedDark}}" FontSize="11" />
                 </VerticalStackLayout>
                 <Button x:Name="ClearFolderButton" Grid.Column="1" Text="Clear" VerticalOptions="Start" BackgroundColor="Transparent"
-                        TextColor="#A8A29E" IsVisible="False" Clicked="OnClearFolderClicked" />
-                <Button Grid.Column="2" Text="Choose Folder..." VerticalOptions="Start" BackgroundColor="#7FA3D9" TextColor="#1C1917"
+                        TextColor="{AppThemeBinding Light={StaticResource GwsTextSoftLight}, Dark={StaticResource GwsTextSoftDark}}" IsVisible="False" Clicked="OnClearFolderClicked" />
+                <Button Grid.Column="2" Text="Choose Folder..." VerticalOptions="Start" BackgroundColor="{AppThemeBinding Light={StaticResource GwsAccentLight}, Dark={StaticResource GwsAccentDark}}" TextColor="{AppThemeBinding Light={StaticResource GwsAccentContrastLight}, Dark={StaticResource GwsAccentContrastDark}}"
                         FontAttributes="Bold" CornerRadius="6" Clicked="OnChooseFolderClicked" />
             </Grid>
 
@@ -136,22 +130,22 @@
                  over Ollama's HTTP API - see OllamaModelInstaller. Tool support is shown per row
                  because it decides whether a model can search the wiki at all. -->
             <Grid x:Name="ModelsRow" Grid.Row="3" Padding="16,10" RowDefinitions="Auto,Auto,Auto,Auto"
-                  BackgroundColor="#231F1D" IsVisible="False">
+                  BackgroundColor="{AppThemeBinding Light={StaticResource GwsSurfaceAltLight}, Dark={StaticResource GwsSurfaceAltDark}}" IsVisible="False">
                 <Grid Grid.Row="0" ColumnDefinitions="*,Auto,Auto,Auto,Auto" ColumnSpacing="8">
                     <VerticalStackLayout Grid.Column="0" Spacing="2">
-                        <Label Text="Model library" TextColor="#D6D3D1" FontSize="12" FontAttributes="Bold" />
+                        <Label Text="Model library" TextColor="{AppThemeBinding Light={StaticResource GwsTextSecondaryLight}, Dark={StaticResource GwsTextSecondaryDark}}" FontSize="12" FontAttributes="Bold" />
                         <Label x:Name="ModelsStatusLabel" Text="Free models you can install on this Mac."
-                               TextColor="#78716C" FontSize="11" />
+                               TextColor="{AppThemeBinding Light={StaticResource GwsTextMutedLight}, Dark={StaticResource GwsTextMutedDark}}" FontSize="11" />
                     </VerticalStackLayout>
                     <Button x:Name="SyncModelsButton" Grid.Column="1" Text="Sync GWS set" VerticalOptions="Start"
-                            BackgroundColor="Transparent" TextColor="#A8A29E" Clicked="OnSyncModelsClicked" />
+                            BackgroundColor="Transparent" TextColor="{AppThemeBinding Light={StaticResource GwsTextSoftLight}, Dark={StaticResource GwsTextSoftDark}}" Clicked="OnSyncModelsClicked" />
                     <Button x:Name="RefreshModelsButton" Grid.Column="2" Text="Refresh" VerticalOptions="Start"
-                            BackgroundColor="Transparent" TextColor="#A8A29E" Clicked="OnRefreshModelLibraryClicked" />
+                            BackgroundColor="Transparent" TextColor="{AppThemeBinding Light={StaticResource GwsTextSoftLight}, Dark={StaticResource GwsTextSoftDark}}" Clicked="OnRefreshModelLibraryClicked" />
                     <Button x:Name="ScoreModelsButton" Grid.Column="4" Text="Score models" VerticalOptions="Start" BackgroundColor="Transparent"
-                            TextColor="#9DB9E6" ToolTipProperties.Text="Tests every installed model on this Mac: app actions, answers, code, reasoning, pictures and speed"
+                            TextColor="{AppThemeBinding Light={StaticResource GwsAccentTextLight}, Dark={StaticResource GwsAccentTextDark}}" ToolTipProperties.Text="Tests every installed model on this Mac: app actions, answers, code, reasoning, pictures and speed"
                             Clicked="OnScoreModelsClicked" />
                     <Button Grid.Column="3" Text="Ollama library" VerticalOptions="Start" BackgroundColor="Transparent"
-                            TextColor="#9DB9E6" ToolTipProperties.Text="Opens ollama.com/library: copy a model's name into the box below"
+                            TextColor="{AppThemeBinding Light={StaticResource GwsAccentTextLight}, Dark={StaticResource GwsAccentTextDark}}" ToolTipProperties.Text="Opens ollama.com/library: copy a model's name into the box below"
                             Clicked="OnOpenOllamaLibraryClicked" />
                 </Grid>
 
@@ -160,14 +154,14 @@
                         <DataTemplate x:DataType="local:BrowsableModelViewModel">
                             <Grid Padding="0,5" ColumnDefinitions="*,Auto" ColumnSpacing="8">
                                 <VerticalStackLayout Grid.Column="0" Spacing="1">
-                                    <Label Text="{Binding Headline}" TextColor="#FAFAF9" FontSize="13" />
-                                    <Label Text="{Binding Description}" TextColor="#78716C" FontSize="11" />
+                                    <Label Text="{Binding Headline}" TextColor="{AppThemeBinding Light={StaticResource GwsTextStrongLight}, Dark={StaticResource GwsTextStrongDark}}" FontSize="13" />
+                                    <Label Text="{Binding Description}" TextColor="{AppThemeBinding Light={StaticResource GwsTextMutedLight}, Dark={StaticResource GwsTextMutedDark}}" FontSize="11" />
                                     <Label Text="{Binding ScoreLine}" IsVisible="{Binding HasScore}" TextColor="{Binding ScoreColor}"
                                            FontSize="11" LineBreakMode="WordWrap" />
                                 </VerticalStackLayout>
                                 <Button Grid.Column="1" Text="{Binding ActionText}" IsEnabled="{Binding CanInstall}"
                                         FontSize="12" Padding="10,4" CornerRadius="6" VerticalOptions="Center"
-                                        BackgroundColor="#7FA3D9" TextColor="#1C1917"
+                                        BackgroundColor="{AppThemeBinding Light={StaticResource GwsAccentLight}, Dark={StaticResource GwsAccentDark}}" TextColor="{AppThemeBinding Light={StaticResource GwsAccentContrastLight}, Dark={StaticResource GwsAccentContrastDark}}"
                                         Clicked="OnInstallModelClicked" />
                             </Grid>
                         </DataTemplate>
@@ -176,19 +170,19 @@
 
                 <Grid Grid.Row="2" ColumnDefinitions="*,Auto" ColumnSpacing="8" Margin="0,8,0,0">
                     <Entry x:Name="CustomModelEntry" Grid.Column="0" Placeholder="...or any other Ollama model name, e.g. mistral-small"
-                           PlaceholderColor="#78716C" TextColor="#FAFAF9" />
-                    <Button Grid.Column="1" Text="Install" BackgroundColor="#7FA3D9" TextColor="#1C1917"
+                           PlaceholderColor="{AppThemeBinding Light={StaticResource GwsTextMutedLight}, Dark={StaticResource GwsTextMutedDark}}" TextColor="{AppThemeBinding Light={StaticResource GwsTextStrongLight}, Dark={StaticResource GwsTextStrongDark}}" />
+                    <Button Grid.Column="1" Text="Install" BackgroundColor="{AppThemeBinding Light={StaticResource GwsAccentLight}, Dark={StaticResource GwsAccentDark}}" TextColor="{AppThemeBinding Light={StaticResource GwsAccentContrastLight}, Dark={StaticResource GwsAccentContrastDark}}"
                             FontAttributes="Bold" CornerRadius="6" Clicked="OnInstallCustomModelClicked" />
                 </Grid>
 
-                <Label Grid.Row="3" Margin="0,6,0,0" FontSize="11" TextColor="#78716C"
+                <Label Grid.Row="3" Margin="0,6,0,0" FontSize="11" TextColor="{AppThemeBinding Light={StaticResource GwsTextMutedLight}, Dark={StaticResource GwsTextMutedDark}}"
                        Text="This list is a starting point: Ollama library opens the full catalogue, and any name from it works in the box above. Every model here that can use tools also works for app commands. Downloads are several GB." />
             </Grid>
 
             <CollectionView x:Name="Transcript" Grid.Row="4" Margin="16">
                 <CollectionView.EmptyView>
                     <VerticalStackLayout Padding="20" Spacing="16" VerticalOptions="Center" HorizontalOptions="Center">
-                        <Label Text="What can I help with?" TextColor="#FAFAF9" FontSize="28"
+                        <Label Text="What can I help with?" TextColor="{AppThemeBinding Light={StaticResource GwsTextStrongLight}, Dark={StaticResource GwsTextStrongDark}}" FontSize="28"
                                FontAttributes="Bold" HorizontalTextAlignment="Center" />
                         <HorizontalStackLayout Spacing="8" HorizontalOptions="Center">
                             <local:FilledButton Text="Browse commands" Style="{StaticResource AdminAccentControl}" Padding="16,8"
@@ -203,7 +197,7 @@
                         <Grid Padding="0,6">
 
                             <Border IsVisible="{Binding IsUser}" Padding="14,9" HorizontalOptions="End" MaximumWidthRequest="480"
-                                    BackgroundColor="#1A2433" Stroke="#3A5578" StrokeShape="RoundRectangle 12">
+                                    BackgroundColor="{AppThemeBinding Light={StaticResource GwsAccentSurfaceLight}, Dark={StaticResource GwsAccentSurfaceDark}}" Stroke="{AppThemeBinding Light={StaticResource GwsAccentBorderBrushLight}, Dark={StaticResource GwsAccentBorderBrushDark}}" StrokeShape="RoundRectangle 12">
                                 <FlyoutBase.ContextFlyout>
                                     <MenuFlyout>
                                         <MenuFlyoutItem Text="Copy" Clicked="OnCopyMessageClicked" CommandParameter="{Binding}" />
@@ -215,7 +209,7 @@
                             <VerticalStackLayout IsVisible="{Binding IsAssistant}" Spacing="4">
                                 <Border Padding="14,9" HorizontalOptions="Start" MaximumWidthRequest="560"
                                         BackgroundColor="{Binding BubbleColor}"
-                                        Stroke="#292524" StrokeShape="RoundRectangle 12">
+                                        Stroke="{AppThemeBinding Light={StaticResource GwsBorderBrushLight}, Dark={StaticResource GwsBorderBrushDark}}" StrokeShape="RoundRectangle 12">
                                     <FlyoutBase.ContextFlyout>
                                         <MenuFlyout>
                                             <MenuFlyoutItem Text="Copy" Clicked="OnCopyMessageClicked" CommandParameter="{Binding}" />
@@ -228,20 +222,20 @@
                                         <VerticalStackLayout IsVisible="{Binding ShowActivity}" Spacing="5">
                                             <HorizontalStackLayout Spacing="9">
                                                 <local:TypingIndicatorView IsVisible="{Binding ShowActivity}" VerticalOptions="Center" />
-                                                <Label Text="{Binding ActivityHeadline}" TextColor="#E7E5E4" FontSize="13"
+                                                <Label Text="{Binding ActivityHeadline}" TextColor="{AppThemeBinding Light={StaticResource GwsTextBodyLight}, Dark={StaticResource GwsTextBodyDark}}" FontSize="13"
                                                        FontAttributes="Bold" VerticalOptions="Center" />
-                                                <Label Text="{Binding ElapsedText}" TextColor="#78716C" FontSize="12" VerticalOptions="Center" />
+                                                <Label Text="{Binding ElapsedText}" TextColor="{AppThemeBinding Light={StaticResource GwsTextMutedLight}, Dark={StaticResource GwsTextMutedDark}}" FontSize="12" VerticalOptions="Center" />
                                             </HorizontalStackLayout>
                                             <VerticalStackLayout IsVisible="{Binding HasActivityLines}" Spacing="3" Margin="3,0,0,0"
                                                                  BindableLayout.ItemsSource="{Binding ActivityLines}">
                                                 <BindableLayout.ItemTemplate>
                                                     <DataTemplate x:DataType="kit:AgentActivityLine">
                                                         <Grid ColumnDefinitions="16,*">
-                                                            <Label Text="&#x2713;" IsVisible="{Binding Done}" TextColor="#86A97A" FontSize="12" />
-                                                            <Label Text="&#x203A;" IsVisible="{Binding Pending}" TextColor="#7FA3D9" FontSize="13"
+                                                            <Label Text="&#x2713;" IsVisible="{Binding Done}" TextColor="{AppThemeBinding Light={StaticResource GwsSuccessLight}, Dark={StaticResource GwsSuccessDark}}" FontSize="12" />
+                                                            <Label Text="&#x203A;" IsVisible="{Binding Pending}" TextColor="{AppThemeBinding Light={StaticResource GwsAccentLight}, Dark={StaticResource GwsAccentDark}}" FontSize="13"
                                                                    FontAttributes="Bold" />
                                                             <Label Grid.Column="1" Text="{Binding Text}" FontSize="12" MaxLines="1"
-                                                                   LineBreakMode="TailTruncation" TextColor="#A8A29E" />
+                                                                   LineBreakMode="TailTruncation" TextColor="{AppThemeBinding Light={StaticResource GwsTextSoftLight}, Dark={StaticResource GwsTextSoftDark}}" />
                                                         </Grid>
                                                     </DataTemplate>
                                                 </BindableLayout.ItemTemplate>
@@ -264,25 +258,25 @@
                                      Confirm/Decline (Go/Cancel for a plan) while one waits for you. -->
                                 <Button Text="{Binding DetailsLabel}" IsVisible="{Binding HasSteps}" Clicked="OnAnswerDetailsClicked"
                                         ImageSource="{Binding DetailsIconSource}" ContentLayout="Left,6"
-                                        HorizontalOptions="Start" BackgroundColor="Transparent" TextColor="#D6D3D1" FontSize="12" />
-                                <Label Text="{Binding Steps}" IsVisible="{Binding DetailsExpanded}" TextColor="#A8A29E" FontSize="11"
+                                        HorizontalOptions="Start" BackgroundColor="Transparent" TextColor="{AppThemeBinding Light={StaticResource GwsTextSecondaryLight}, Dark={StaticResource GwsTextSecondaryDark}}" FontSize="12" />
+                                <Label Text="{Binding Steps}" IsVisible="{Binding DetailsExpanded}" TextColor="{AppThemeBinding Light={StaticResource GwsTextSoftLight}, Dark={StaticResource GwsTextSoftDark}}" FontSize="11"
                                        LineBreakMode="WordWrap" Margin="4,0,0,0" MaximumWidthRequest="560" HorizontalOptions="Start" />
                                 <VerticalStackLayout BindableLayout.ItemsSource="{Binding Actions}" Spacing="4" Margin="4,0,0,0"
                                                      MaximumWidthRequest="560" HorizontalOptions="Start">
                                     <BindableLayout.ItemTemplate>
                                         <DataTemplate x:DataType="local:AgentActionItem">
-                                            <Border Padding="10,6" Stroke="{Binding BorderColor}" StrokeShape="RoundRectangle 10" BackgroundColor="#1C1917">
+                                            <Border Padding="10,6" Stroke="{Binding BorderColor}" StrokeShape="RoundRectangle 10" BackgroundColor="{AppThemeBinding Light={StaticResource GwsSurfaceLight}, Dark={StaticResource GwsSurfaceDark}}">
                                                 <VerticalStackLayout Spacing="4">
-                                                    <Label Text="{Binding Title}" TextColor="#FAFAF9" FontSize="13" LineBreakMode="WordWrap" />
+                                                    <Label Text="{Binding Title}" TextColor="{AppThemeBinding Light={StaticResource GwsTextStrongLight}, Dark={StaticResource GwsTextStrongDark}}" FontSize="13" LineBreakMode="WordWrap" />
                                                     <HorizontalStackLayout Spacing="6">
                                                         <Button Text="{Binding ConfirmLabel}" IsVisible="{Binding AwaitingConfirm}" Clicked="OnAgentConfirmClicked"
-                                                                FontSize="12" Padding="10,2" BackgroundColor="#7FA3D9" TextColor="#1C1917" />
+                                                                FontSize="12" Padding="10,2" BackgroundColor="{AppThemeBinding Light={StaticResource GwsAccentLight}, Dark={StaticResource GwsAccentDark}}" TextColor="{AppThemeBinding Light={StaticResource GwsAccentContrastLight}, Dark={StaticResource GwsAccentContrastDark}}" />
                                                         <Button Text="{Binding DeclineLabel}" IsVisible="{Binding AwaitingConfirm}" Clicked="OnAgentDeclineClicked"
-                                                                FontSize="12" Padding="10,2" BackgroundColor="Transparent" TextColor="#A8A29E" />
+                                                                FontSize="12" Padding="10,2" BackgroundColor="Transparent" TextColor="{AppThemeBinding Light={StaticResource GwsTextSoftLight}, Dark={StaticResource GwsTextSoftDark}}" />
                                                         <Button Text="Open" IsVisible="{Binding ShowOpen}" Clicked="OnAgentOpenClicked"
-                                                                FontSize="12" Padding="10,2" BackgroundColor="Transparent" TextColor="#9DB9E6" />
+                                                                FontSize="12" Padding="10,2" BackgroundColor="Transparent" TextColor="{AppThemeBinding Light={StaticResource GwsAccentTextLight}, Dark={StaticResource GwsAccentTextDark}}" />
                                                         <Button Text="Undo" IsVisible="{Binding CanUndo}" Clicked="OnAgentUndoClicked"
-                                                                FontSize="12" Padding="10,2" BackgroundColor="Transparent" TextColor="#A8A29E" />
+                                                                FontSize="12" Padding="10,2" BackgroundColor="Transparent" TextColor="{AppThemeBinding Light={StaticResource GwsTextSoftLight}, Dark={StaticResource GwsTextSoftDark}}" />
                                                     </HorizontalStackLayout>
                                                 </VerticalStackLayout>
                                             </Border>
@@ -298,7 +292,7 @@
                                                  Padding="0" BackgroundColor="Transparent"
                                                  Clicked="OnApproveClicked" BindingContext="{Binding}" />
                                     <Button Text="{Binding RetryLabel}" FontSize="12" Padding="4" BackgroundColor="Transparent"
-                                            TextColor="#78716C" IsVisible="{Binding HasRetryPrompt}"
+                                            TextColor="{AppThemeBinding Light={StaticResource GwsTextMutedLight}, Dark={StaticResource GwsTextMutedDark}}" IsVisible="{Binding HasRetryPrompt}"
                                             Clicked="OnRetryClicked" BindingContext="{Binding}" />
                                 </HorizontalStackLayout>
                             </VerticalStackLayout>
@@ -308,18 +302,18 @@
                 </CollectionView.ItemTemplate>
             </CollectionView>
 
-            <Grid Grid.Row="5" RowDefinitions="Auto,Auto,Auto" BackgroundColor="#1C1917"
+            <Grid Grid.Row="5" RowDefinitions="Auto,Auto,Auto" BackgroundColor="{AppThemeBinding Light={StaticResource GwsSurfaceLight}, Dark={StaticResource GwsSurfaceDark}}"
                   MaximumWidthRequest="820" HorizontalOptions="Fill">
                 <Border x:Name="CommandMenuPanel" Grid.Row="0" IsVisible="False" Margin="12,0" Padding="6"
                         HorizontalOptions="Fill" MaximumWidthRequest="560"
-                        BackgroundColor="{StaticResource AdminRaised}" Stroke="{StaticResource AdminEdge}" StrokeShape="RoundRectangle 12">
+                        BackgroundColor="{AppThemeBinding Light={StaticResource GwsSurfaceElevatedLight}, Dark={StaticResource GwsSurfaceElevatedDark}}" Stroke="{AppThemeBinding Light={StaticResource GwsBorderStrongBrushLight}, Dark={StaticResource GwsBorderStrongBrushDark}}" StrokeShape="RoundRectangle 12">
                     <CollectionView x:Name="CommandList" HeightRequest="156" SelectionMode="Single" SelectionChanged="OnCommandSelected">
                         <CollectionView.ItemTemplate>
                             <DataTemplate x:DataType="kit:CommandMenuItem">
                                 <Grid Padding="8,6" ColumnDefinitions="Auto,*" ColumnSpacing="12">
-                                    <Label Text="{Binding Name, StringFormat='/{0}'}" TextColor="#9DB9E6"
+                                    <Label Text="{Binding Name, StringFormat='/{0}'}" TextColor="{AppThemeBinding Light={StaticResource GwsAccentTextLight}, Dark={StaticResource GwsAccentTextDark}}"
                                            FontFamily="Menlo" FontSize="12" WidthRequest="100" LineBreakMode="TailTruncation" />
-                                    <Label Grid.Column="1" Text="{Binding Description}" TextColor="#E7E5E4"
+                                    <Label Grid.Column="1" Text="{Binding Description}" TextColor="{AppThemeBinding Light={StaticResource GwsTextBodyLight}, Dark={StaticResource GwsTextBodyDark}}"
                                            FontSize="12" LineBreakMode="TailTruncation" />
                                 </Grid>
                             </DataTemplate>
@@ -334,11 +328,11 @@
                 <local:FilledButton x:Name="PictureButton" Grid.Column="0" Margin="0,0,8,0" Padding="10,0" Style="{StaticResource AdminControl}"
                         ToolTipProperties.Text="Ask about a picture: the screenshot on the clipboard (Control-Shift-Command-4), or choose one"
                         SemanticProperties.Description="Attach a picture" Clicked="OnAttachPictureClicked" />
-                <Border Grid.Column="1" Padding="8,2" BackgroundColor="{StaticResource AdminInset}"
-                        Stroke="{StaticResource AdminEdge}" StrokeShape="RoundRectangle 12">
+                <Border Grid.Column="1" Padding="8,2" BackgroundColor="{AppThemeBinding Light={StaticResource GwsWindowBgLight}, Dark={StaticResource GwsWindowBgDark}}"
+                        Stroke="{AppThemeBinding Light={StaticResource GwsBorderStrongBrushLight}, Dark={StaticResource GwsBorderStrongBrushDark}}" StrokeShape="RoundRectangle 12">
                 <local:ChatEditor x:Name="PromptEditor"
-                        Placeholder="Ask SentinelGPT, or type / for commands" PlaceholderColor="#A8A29E"
-                        TextColor="#FAFAF9" BackgroundColor="Transparent"
+                        Placeholder="Ask SentinelGPT, or type / for commands" PlaceholderColor="{AppThemeBinding Light={StaticResource GwsTextSoftLight}, Dark={StaticResource GwsTextSoftDark}}"
+                        TextColor="{AppThemeBinding Light={StaticResource GwsTextStrongLight}, Dark={StaticResource GwsTextStrongDark}}" BackgroundColor="Transparent"
                         AutoSize="TextChanges" MaxLength="8000" HeightRequest="42" />
                 </Border>
                 <local:FilledButton x:Name="SendButton" Grid.Column="2" Text="Send" Margin="8,0,0,0"

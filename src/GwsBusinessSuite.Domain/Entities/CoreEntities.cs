@@ -2211,6 +2211,7 @@ public sealed class SiteSettings : AuditableEntity
     // sentinelgpt chat model is text-only) - unset means "feature unavailable," matching
     // HeroImageModelOverride's own no-fallback shape.
     public string? VisionModelOverride { get; set; }
+    public int AnalyticsRetentionDays { get; set; } = 365;
 }
 
 public sealed class AffiliateOffer : AuditableEntity
@@ -2420,6 +2421,7 @@ public static class WebAnalyticsEventNames
 {
     public const string PageView = "pageview";
     public const string Engagement = "engagement";
+    public const string Purchase = "purchase";
 }
 
 // Privacy-first, first-party website telemetry. VisitorKey is a random browser-generated
@@ -2444,6 +2446,9 @@ public sealed class WebAnalyticsEvent : AuditableEntity
     public string RegionName { get; set; } = string.Empty;
     public int EngagementSeconds { get; set; }
     public long OccurredAtUnixSeconds { get; set; }
+    public decimal? RevenueAmount { get; set; }
+    public string CurrencyCode { get; set; } = string.Empty;
+    public string ConversionId { get; set; } = string.Empty;
 }
 
 // A deliberately constrained, per-user BI tile. QueryShape, Metric, and Dimension are
@@ -2628,6 +2633,9 @@ public static class SocialNetworks
 public static class SocialPostStatuses
 {
     public const string Draft = "Draft";
+    public const string PendingApproval = "PendingApproval";
+    public const string Approved = "Approved";
+    public const string Rejected = "Rejected";
     public const string Scheduled = "Scheduled";
     public const string Publishing = "Publishing";
     public const string Published = "Published";
@@ -2651,6 +2659,10 @@ public sealed class SocialAccount : AuditableEntity
     public required string DisplayName { get; set; }
     public required string ExternalAccountId { get; set; }
     public string ProtectedAccessToken { get; set; } = string.Empty;
+    public string ProtectedRefreshToken { get; set; } = string.Empty;
+    public DateTimeOffset? TokenExpiresAt { get; set; }
+    public string AuthMode { get; set; } = "ManualToken";
+    public string OAuthScopes { get; set; } = string.Empty;
     public bool IsEnabled { get; set; } = true;
     public DateTimeOffset? LastPublishedAt { get; set; }
 }
@@ -2659,7 +2671,17 @@ public sealed class SocialPost : AuditableEntity
 {
     public required string Title { get; set; }
     public string SourceUrl { get; set; } = string.Empty;
+    public string MediaUrl { get; set; } = string.Empty;
+    public string MediaAltText { get; set; } = string.Empty;
+    public string MediaType { get; set; } = string.Empty;
     public string Status { get; set; } = SocialPostStatuses.Draft;
+    public string ApprovalRequestedBy { get; set; } = string.Empty;
+    public string ApprovedBy { get; set; } = string.Empty;
+    public DateTimeOffset? ApprovedAt { get; set; }
+    public string ApprovalNotes { get; set; } = string.Empty;
+    public string UtmSource { get; set; } = string.Empty;
+    public string UtmMedium { get; set; } = string.Empty;
+    public string UtmCampaign { get; set; } = string.Empty;
     public DateTimeOffset? ScheduledFor { get; set; }
     public DateTimeOffset? PublishedAt { get; set; }
     public ICollection<SocialPostTarget> Targets { get; set; } = new List<SocialPostTarget>();
@@ -2676,6 +2698,12 @@ public sealed class SocialPostTarget : AuditableEntity
     public string ErrorMessage { get; set; } = string.Empty;
     public int RetryCount { get; set; }
     public DateTimeOffset? NextRetryAt { get; set; }
+    public int LikesCount { get; set; }
+    public int CommentsCount { get; set; }
+    public int SharesCount { get; set; }
+    public int ImpressionsCount { get; set; }
+    public int ClicksCount { get; set; }
+    public DateTimeOffset? EngagementSyncedAt { get; set; }
     public SocialPost? SocialPost { get; set; }
     public SocialAccount? SocialAccount { get; set; }
 }
@@ -3098,6 +3126,7 @@ public static class AutomationExecutionModes
     public const string BiGoalCrossed = "BiGoalCrossed";
     public const string CivicBillStatusChanged = "CivicBillStatusChanged";
     public const string WikiPageChanged = "WikiPageChanged";
+    public const string SocialPostPublished = "SocialPostPublished";
     // A sandboxed dry run of a past execution's recorded input against the current published
     // graph - see AutomationExecutionService.ReplayAsync. Never performs real side effects.
     public const string Replay = "Replay";
@@ -3108,7 +3137,11 @@ public sealed class AutomationWorkflow : AuditableEntity
     public required string Name { get; set; }
     public string Description { get; set; } = string.Empty;
     public string Status { get; set; } = AutomationWorkflowStatuses.Draft;
+    public string ProjectName { get; set; } = string.Empty;
     public string TagsCsv { get; set; } = string.Empty;
+    public int MaxConcurrentRuns { get; set; }
+    public string ConcurrencyKey { get; set; } = string.Empty;
+    public int RetentionDays { get; set; }
     public int CurrentVersion { get; set; }
     public DateTimeOffset? PublishedAt { get; set; }
     public DateTimeOffset? LastExecutedAt { get; set; }
@@ -3162,6 +3195,7 @@ public sealed class AutomationWorkflow : AuditableEntity
     // node's own single-target parameter shape. Null means this workflow has no (enabled) wiki
     // page trigger.
     public Guid? TriggerWikiPageId { get; set; }
+    public bool TriggerSocialPostPublished { get; set; }
     public ICollection<AutomationNode> Nodes { get; set; } = new List<AutomationNode>();
     public ICollection<AutomationConnection> Connections { get; set; } = new List<AutomationConnection>();
     public ICollection<AutomationWorkflowVersion> Versions { get; set; } = new List<AutomationWorkflowVersion>();
@@ -3184,6 +3218,7 @@ public sealed class AutomationNode : AuditableEntity
     public int WaitBetweenTriesMs { get; set; }
     public int TimeoutMs { get; set; }
     public string Notes { get; set; } = string.Empty;
+    public string? PinnedOutputJson { get; set; }
     public AutomationWorkflow? Workflow { get; set; }
 }
 
@@ -3257,6 +3292,7 @@ public sealed class AutomationNodeExecution : AuditableEntity
     public long StartedAtUnixSeconds { get; set; }
     public DateTimeOffset? FinishedAt { get; set; }
     public long? FinishedAtUnixSeconds { get; set; }
+    public bool IsPinnedOutput { get; set; }
     // True when this node's OutputJson was substituted from a prior execution's recorded output
     // rather than actually run - see AutomationExecutionService.ReplayAsync / IsDryRun. Only ever
     // set on a node with a real external side effect (HTTP, CRM/CMS writes, AI calls, etc.);

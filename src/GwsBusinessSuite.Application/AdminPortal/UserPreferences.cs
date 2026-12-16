@@ -15,6 +15,15 @@ public static class UserPreferenceKeys
     public const string DensityOffer = "density-offer";
     // Which intelligence view the person works in (11-12-26): The Brief, Watch Floor or Atlas.
     public const string IntelView = "intel-view";
+    // Admin color theme synced between browsers and the Mac app (16-12-26).
+    public const string Theme = "theme";
+}
+
+public static class ThemePreferences
+{
+    public const string System = "system";
+    public const string Dark = "dark";
+    public const string Light = "light";
 }
 
 public static class IntelViews
@@ -43,7 +52,8 @@ public static class UserPreferenceRules
     {
         [UserPreferenceKeys.Density] = [Densities.Comfortable, Densities.Compact],
         [UserPreferenceKeys.DensityOffer] = [DensityOffers.Unanswered, DensityOffers.Answered],
-        [UserPreferenceKeys.IntelView] = [IntelViews.Brief, IntelViews.Floor, IntelViews.Atlas]
+        [UserPreferenceKeys.IntelView] = [IntelViews.Brief, IntelViews.Floor, IntelViews.Atlas],
+        [UserPreferenceKeys.Theme] = [ThemePreferences.System, ThemePreferences.Dark, ThemePreferences.Light]
     };
 
     // A family of keys whose values can't be listed: each board's filters (Boards K3), a small JSON

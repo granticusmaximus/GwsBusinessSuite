@@ -165,6 +165,25 @@ public sealed class DesignSystemGuardTests
     }
 
     [Fact]
+    public void MacApp_NativeXamlPages_ShouldUseThemeTokensNotRawHexColors()
+    {
+        var appDir = Path.GetFullPath(Path.Combine(Web, "../GwsBusinessSuite.App"));
+        var rawHex = new Regex(@"(?<!&)#[0-9A-Fa-f]{6}\b");
+        foreach (var xamlFile in Directory.EnumerateFiles(appDir, "*.xaml", SearchOption.TopDirectoryOnly))
+        {
+            var text = File.ReadAllText(xamlFile);
+            rawHex.IsMatch(text).Should().BeFalse(
+                $"{Path.GetFileName(xamlFile)} must use light/dark theme resources from Resources/Styles/Colors.xaml instead of raw hex colors");
+        }
+
+        var colors = File.ReadAllText(Path.Combine(appDir, "Resources/Styles/Colors.xaml"));
+        colors.Should().Contain("GwsSurfaceLight").And.Contain("GwsSurfaceDark")
+            .And.Contain("GwsAccentLight").And.Contain("GwsAccentDark");
+        var sessionClient = File.ReadAllText(Path.Combine(appDir, "NativeSessionClient.cs"));
+        sessionClient.Should().Contain("ApplyWebThemePreference").And.Contain("UserAppTheme");
+    }
+
+    [Fact]
     public void SyncCatchUp_ShouldFollowTheNetworkAndTheMacForeground()
     {
         var script = File.ReadAllText(Path.Combine(Web, "wwwroot/app.js"));

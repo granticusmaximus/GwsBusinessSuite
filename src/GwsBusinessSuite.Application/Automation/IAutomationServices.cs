@@ -22,6 +22,7 @@ public interface IAutomationWorkflowService
     // same "portable graph + fresh identity" pattern as templates and import.
     Task<AutomationWorkflowView> DuplicateAsync(Guid workflowId, string newName, string performedBy, CancellationToken cancellationToken = default);
     Task UpdateMetadataAsync(Guid workflowId, string name, string description, string tagsCsv, CancellationToken cancellationToken = default);
+    Task UpdateGovernanceAsync(Guid workflowId, string projectName, int maxConcurrentRuns, string concurrencyKey, int retentionDays, CancellationToken cancellationToken = default) => Task.CompletedTask;
     Task<AutomationNodeView> SaveNodeAsync(Guid workflowId, AutomationNodeEditor editor, CancellationToken cancellationToken = default);
     Task MoveNodeAsync(Guid workflowId, Guid nodeId, double positionX, double positionY, CancellationToken cancellationToken = default);
     Task DeleteNodeAsync(Guid workflowId, Guid nodeId, CancellationToken cancellationToken = default);
@@ -296,4 +297,5 @@ public interface IAutomationTriggerService
     // Fires every active workflow with an enabled "civic.billStatusChangedTrigger" node whose bill
     // is empty or equals billLabel, when a watched bill's status changes.
     Task<int> TriggerCivicBillStatusChangedAsync(string billLabel, string inputJson, CancellationToken cancellationToken = default);
+    Task<int> TriggerSocialPostPublishedAsync(string network, string inputJson, CancellationToken cancellationToken = default) => Task.FromResult(0);
 }

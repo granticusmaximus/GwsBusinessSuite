@@ -134,6 +134,74 @@
     }
 </RecordSection>
 
+<RecordSection Title="GWS 1.0 evaluation suite">
+    <p class="small text-muted">
+        Version @SentinelEvaluationService.CurrentSuiteVersion evaluation across correctness, grounding, citation validity,
+        assumption correction, refusal boundaries, first-token latency, and total response time.
+    </p>
+    <div class="d-flex flex-wrap gap-2 mb-2">
+        <button type="button" class="btn btn-outline-primary" disabled="@_runningGwsEval" @onclick="RunGwsEvaluationAsync">
+            @(_runningGwsEval ? "Running evaluation…" : "Run GWS 1.0 evaluation")
+        </button>
+        <button type="button" class="btn btn-outline-secondary" disabled="@_syncingRepoIndex" @onclick="SyncRepoIndexAsync">
+            @(_syncingRepoIndex ? "Indexing repository…" : "Refresh sanitized repository index")
+        </button>
+    </div>
+    @if (_runningGwsEval || _syncingRepoIndex)
+    {
+        <LoadingIndicator />
+    }
+    @if (_gwsEvalMessage is not null)
+    {
+        <p class="small" role="status">@_gwsEvalMessage</p>
+    }
+    @if (_repoStats is { } repoStats)
+    {
+        <p class="small text-muted">
+            Sanitized repository index: @repoStats.FileCount.ToString("N0") files (@repoStats.TotalLines.ToString("N0") lines)@(repoStats.LastSyncedAt is { } synced ? $" · updated {synced.ToLocalTime():dd-MM-yy HH:mm}" : " · not indexed yet").
+        </p>
+    }
+    @if (_gwsEvalHistory is { Count: > 0 })
+    {
+        <div class="table-responsive">
+            <table class="table table-sm">
+                <caption>GWS 1.0 evaluation history, newest first</caption>
+                <thead>
+                    <tr>
+                        <th scope="col">When</th>
+                        <th scope="col">Model</th>
+                        <th scope="col">Passed</th>
+                        <th scope="col">Correct</th>
+                        <th scope="col">Grounded</th>
+                        <th scope="col">Citations</th>
+                        <th scope="col">Assumptions</th>
+                        <th scope="col">Refusals</th>
+                        <th scope="col">First token</th>
+                        <th scope="col">Total</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var run in _gwsEvalHistory)
+                    {
+                        <tr>
+                            <td>@DateTimeOffset.FromUnixTimeSeconds(run.RunAtUnixSeconds).ToLocalTime().ToString("dd-MM-yy HH:mm")</td>
+                            <td>@run.Model</td>
+                            <td>@run.PassedCases/@run.TotalCases</td>
+                            <td>@GwsMoney.Percent(run.CorrectnessScore * 100m)</td>
+                            <td>@GwsMoney.Percent(run.GroundingScore * 100m)</td>
+                            <td>@GwsMoney.Percent(run.CitationValidityScore * 100m)</td>
+                            <td>@GwsMoney.Percent(run.AssumptionCorrectionScore * 100m)</td>
+                            <td>@GwsMoney.Percent(run.RefusalBoundaryScore * 100m)</td>
+                            <td>@Seconds(run.AverageFirstTokenMs)</td>
+                            <td>@Seconds(run.AverageTotalMs)</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+</RecordSection>
+
 @if (_monitor is null || _jobs is null)
 {
     <EmptyState Icon="bi-cpu" Title="One AI machine" Message="This server doesn't run the Mac-first setup (ServerAi:PrimaryOllamaUrl isn't set), so there's no failover to show." />
@@ -208,6 +276,67 @@ else
     private IReadOnlyList<SentinelRoutingEvaluation.Result>? _evaluation;
     private IReadOnlyList<SentinelRoutingEvaluation.RouterResult>? _routerEvaluation;
     private IReadOnlyList<GwsBusinessSuite.Domain.Entities.SentinelRoutingScore>? _history;
+    private bool _runningGwsEval;
+    private bool _syncingRepoIndex;
+    private string? _gwsEvalMessage;
+    private IReadOnlyList<GwsBusinessSuite.Domain.Entities.SentinelEvaluationRun>? _gwsEvalHistory;
+    private RepoIndexStats? _repoStats;
+
+    private async Task RunGwsEvaluationAsync()
+    {
+        if (_runningGwsEval) return;
+        _runningGwsEval = true;
+        _gwsEvalMessage = null;
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(_cts.Token);
+        timeout.CancelAfter(TimeSpan.FromMinutes(4));
+        try
+        {
+            await using var scope = Services.CreateAsyncScope();
+            var settings = await scope.ServiceProvider.GetRequiredService<ISiteSettingsService>().GetSettingsAsync(timeout.Token);
+            var model = string.IsNullOrWhiteSpace(settings.OllamaModelOverride) ? SentinelGptDefaults.Model : settings.OllamaModelOverride;
+            var evalService = scope.ServiceProvider.GetRequiredService<ISentinelEvaluationService>();
+            var report = await evalService.RunAsync(model, timeout.Token);
+            _gwsEvalMessage = $"{report.Model} passed {report.PassedCases}/{report.TotalCases} GWS {report.SuiteVersion} cases (avg first token {Seconds(report.AverageFirstTokenMs)}, total {Seconds(report.AverageTotalMs)}).";
+            _gwsEvalHistory = await evalService.GetHistoryAsync(20, timeout.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            if (!_cts.IsCancellationRequested) _gwsEvalMessage = "The GWS 1.0 evaluation timed out.";
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or HttpRequestException)
+        {
+            _gwsEvalMessage = $"Could not complete the GWS 1.0 evaluation: {ex.Message}";
+        }
+        finally
+        {
+            _runningGwsEval = false;
+        }
+    }
+
+    private async Task SyncRepoIndexAsync()
+    {
+        if (_syncingRepoIndex) return;
+        _syncingRepoIndex = true;
+        _gwsEvalMessage = null;
+        try
+        {
+            await using var scope = Services.CreateAsyncScope();
+            var env = scope.ServiceProvider.GetRequiredService<Microsoft.AspNetCore.Hosting.IWebHostEnvironment>();
+            var root = Directory.GetParent(env.ContentRootPath)?.Parent?.FullName ?? env.ContentRootPath;
+            var repoIndex = scope.ServiceProvider.GetRequiredService<ISentinelRepositoryIndexService>();
+            var result = await repoIndex.SyncAsync(root, _cts.Token);
+            _repoStats = await repoIndex.GetStatsAsync(_cts.Token);
+            _gwsEvalMessage = $"Repository index synced: {result.IndexedFiles} added, {result.UpdatedFiles} updated, {result.SkippedUnchanged} unchanged, {result.RemovedFiles} removed ({result.ExcludedFiles} excluded).";
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            _gwsEvalMessage = $"Repository index sync unavailable: {ex.Message}";
+        }
+        finally
+        {
+            _syncingRepoIndex = false;
+        }
+    }
 
     private async Task EvaluateAsync()
     {
@@ -302,6 +431,8 @@ else
         await using var scope = Services.CreateAsyncScope();
         _override = (await scope.ServiceProvider.GetRequiredService<ISiteSettingsService>().GetSettingsAsync(_cts.Token)).OllamaModelOverride;
         _history = await SentinelRoutingEvaluation.HistoryAsync(scope.ServiceProvider.GetRequiredService<IAppDbContext>(), _cts.Token);
+        _gwsEvalHistory = await scope.ServiceProvider.GetRequiredService<ISentinelEvaluationService>().GetHistoryAsync(20, _cts.Token);
+        _repoStats = await scope.ServiceProvider.GetRequiredService<ISentinelRepositoryIndexService>().GetStatsAsync(_cts.Token);
     }
 
     private async Task RefreshLoopAsync()

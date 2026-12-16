@@ -284,6 +284,14 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
     public DbSet<SentinelAgentPreference> SentinelAgentPreferences => Set<SentinelAgentPreference>();
     public DbSet<SentinelRoutine> SentinelRoutines => Set<SentinelRoutine>();
     public DbSet<SentinelRoutingScore> SentinelRoutingScores => Set<SentinelRoutingScore>();
+    public DbSet<SentinelRepoIndexEntry> SentinelRepoIndexEntries => Set<SentinelRepoIndexEntry>();
+    public DbSet<SentinelEvaluationRun> SentinelEvaluationRuns => Set<SentinelEvaluationRun>();
+    public DbSet<AnalyticsExclusionRule> AnalyticsExclusionRules => Set<AnalyticsExclusionRule>();
+    public DbSet<AnalyticsExclusionLog> AnalyticsExclusionLogs => Set<AnalyticsExclusionLog>();
+    public DbSet<AnalyticsAttributionRecord> AnalyticsAttributionRecords => Set<AnalyticsAttributionRecord>();
+    public DbSet<AnalyticsDailyRollup> AnalyticsDailyRollups => Set<AnalyticsDailyRollup>();
+    public DbSet<SocialCampaignTemplate> SocialCampaignTemplates => Set<SocialCampaignTemplate>();
+    public DbSet<SocialInboxItem> SocialInboxItems => Set<SocialInboxItem>();
     public DbSet<SentinelMiss> SentinelMisses => Set<SentinelMiss>();
     public DbSet<SentinelStandingQuestion> SentinelStandingQuestions => Set<SentinelStandingQuestion>();
     public DbSet<SentinelEvent> SentinelEvents => Set<SentinelEvent>();
@@ -1177,6 +1185,63 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
             entity.HasIndex(x => x.OwnerUsername);
         });
         modelBuilder.Entity<SentinelRoutingScore>(entity => entity.Property(x => x.Model).HasMaxLength(200));
+        modelBuilder.Entity<SentinelRepoIndexEntry>(entity =>
+        {
+            entity.Property(x => x.RelativePath).HasMaxLength(500);
+            entity.Property(x => x.ContentSha256).HasMaxLength(64);
+            entity.HasIndex(x => x.RelativePath).IsUnique();
+        });
+        modelBuilder.Entity<SentinelEvaluationRun>(entity =>
+        {
+            entity.Property(x => x.SuiteVersion).HasMaxLength(40);
+            entity.Property(x => x.Model).HasMaxLength(200);
+            entity.HasIndex(x => x.RunAtUnixSeconds);
+        });
+        modelBuilder.Entity<AnalyticsExclusionRule>(entity =>
+        {
+            entity.Property(x => x.RuleType).HasMaxLength(40);
+            entity.Property(x => x.Pattern).HasMaxLength(240);
+            entity.Property(x => x.Reason).HasMaxLength(300);
+            entity.HasIndex(x => new { x.RuleType, x.Pattern });
+        });
+        modelBuilder.Entity<AnalyticsExclusionLog>(entity =>
+        {
+            entity.Property(x => x.RuleType).HasMaxLength(40);
+            entity.Property(x => x.MatchedPattern).HasMaxLength(240);
+            entity.Property(x => x.EventName).HasMaxLength(80);
+            entity.Property(x => x.Path).HasMaxLength(300);
+            entity.Property(x => x.ReferrerHost).HasMaxLength(160);
+            entity.HasIndex(x => x.OccurredAtUnixSeconds);
+        });
+        modelBuilder.Entity<AnalyticsAttributionRecord>(entity =>
+        {
+            entity.Property(x => x.SourcePlatform).HasMaxLength(40);
+            entity.Property(x => x.CampaignOrQuery).HasMaxLength(240);
+            entity.Property(x => x.LandingPath).HasMaxLength(300);
+            entity.HasIndex(x => new { x.Date, x.SourcePlatform });
+        });
+        modelBuilder.Entity<AnalyticsDailyRollup>(entity =>
+        {
+            entity.Property(x => x.Path).HasMaxLength(300);
+            entity.Property(x => x.Source).HasMaxLength(120);
+            entity.HasIndex(x => new { x.Date, x.Path, x.Source }).IsUnique();
+        });
+        modelBuilder.Entity<SocialCampaignTemplate>(entity =>
+        {
+            entity.Property(x => x.Name).HasMaxLength(120);
+            entity.Property(x => x.Category).HasMaxLength(60);
+            entity.Property(x => x.DefaultSourceUrl).HasMaxLength(500);
+            entity.Property(x => x.DefaultUtmCampaign).HasMaxLength(120);
+            entity.Property(x => x.DefaultNetworksCsv).HasMaxLength(80);
+        });
+        modelBuilder.Entity<SocialInboxItem>(entity =>
+        {
+            entity.Property(x => x.Network).HasMaxLength(40);
+            entity.Property(x => x.ExternalItemId).HasMaxLength(160);
+            entity.Property(x => x.AuthorName).HasMaxLength(160);
+            entity.Property(x => x.Status).HasMaxLength(40);
+            entity.HasIndex(x => new { x.Status, x.ReceivedAtUnixSeconds });
+        });
         modelBuilder.Entity<SentinelMiss>(entity =>
         {
             entity.Property(x => x.OwnerUsername).HasMaxLength(256);

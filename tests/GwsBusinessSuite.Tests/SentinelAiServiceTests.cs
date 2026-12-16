@@ -904,6 +904,35 @@ public sealed class SentinelAiServiceTests
     }
 
     [Fact]
+    public async Task ExecuteModelCommandAsync_ShouldRejectSwitchingToNonInstalledModelWithoutChangingSettings()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        var options = new DbContextOptionsBuilder<ApplicationDbContext>().UseSqlite(connection).Options;
+        await using var db = new ApplicationDbContext(options);
+        await db.Database.EnsureCreatedAsync();
+
+        var ollama = new FakeStreamingOllamaService(["unused"], ["llama3.2", "qwen3:8b"]);
+        var settings = new SiteSettingsService(db);
+        var current = await settings.GetSettingsAsync();
+        await settings.SaveSettingsAsync(current with { OllamaModelOverride = "llama3.2" });
+
+        var service = new SentinelAiService(
+            new FakeAppDbContextFactory(options),
+            ollama,
+            settings,
+            new SentinelWorkspaceService(db, TimeProvider.System),
+            CreateCache());
+
+        var result = await service.ExecuteModelCommandAsync(
+            Guid.NewGuid(), "switch to model nonexistent-model:99b", "grant", confirmed: false);
+
+        result.CompletedRun.Should().NotBeNull();
+        result.CompletedRun!.Output.Should().Contain("not installed");
+        (await settings.GetSettingsAsync()).OllamaModelOverride.Should().Be("llama3.2");
+    }
+
+    [Fact]
     public async Task SuggestDatabaseRowValuesAsync_ShouldResolveOptionLabelsAndTypedValuesFromModelJson()
     {
         await using var connection = new SqliteConnection("Data Source=:memory:");

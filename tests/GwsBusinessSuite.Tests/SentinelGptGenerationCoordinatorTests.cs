@@ -147,6 +147,28 @@ public sealed class SentinelGptGenerationCoordinatorTests
     }
 
     [Fact]
+    public async Task Generation_ShouldMarkFailedWithRestartMessage_WhenHostApplicationStops()
+    {
+        var sentinel = new ControllableSentinelAiService();
+        using var stoppingCts = new CancellationTokenSource();
+        var lifetime = new TestHostApplicationLifetime(stoppingCts.Token);
+        var coordinator = CreateCoordinator(sentinel, lifetime: lifetime);
+
+        var started = await coordinator.StartAsync(
+            Guid.NewGuid(), null, "Long running request before deploy", "grant",
+            includeInternet: false, useDeepAnalysis: false);
+        await sentinel.Started.Task.WaitAsync(TestTimeout);
+
+        stoppingCts.Cancel();
+        await sentinel.CancellationObserved.Task.WaitAsync(TestTimeout);
+        var failed = await WaitForTerminalAsync(coordinator, started.Id, "grant");
+
+        failed.Status.Should().Be(SentinelGptGenerationStatuses.Failed);
+        failed.Error.Should().Contain("server stopped");
+        coordinator.GetActive("grant", null).Should().BeNull();
+    }
+
+    [Fact]
     public async Task StartActionAsync_ShouldRunOutsideAConversationAndSurviveWithoutAWaitingCaller()
     {
         // Regression guard for routing SentinelAiPanel through the coordinator: the panel's
@@ -294,7 +316,8 @@ public sealed class SentinelGptGenerationCoordinatorTests
     private static SentinelGptGenerationCoordinator CreateCoordinator(
         ControllableSentinelAiService sentinel,
         IAutomationTriggerService? triggerService = null,
-        ServerAiMode serverAiMode = ServerAiMode.Full)
+        ServerAiMode serverAiMode = ServerAiMode.Full,
+        IHostApplicationLifetime? lifetime = null)
     {
         var services = new ServiceCollection();
         services.AddSingleton<ISentinelAiService>(sentinel);
@@ -305,7 +328,7 @@ public sealed class SentinelGptGenerationCoordinatorTests
         var provider = services.BuildServiceProvider();
         return new SentinelGptGenerationCoordinator(
             provider.GetRequiredService<IServiceScopeFactory>(),
-            new TestHostApplicationLifetime(),
+            lifetime ?? new TestHostApplicationLifetime(),
             new OllamaWorkloadScheduler(),
             TimeProvider.System,
             NullLogger<SentinelGptGenerationCoordinator>.Instance,
@@ -584,10 +607,10 @@ public sealed class SentinelGptGenerationCoordinatorTests
             throw new NotSupportedException();
     }
 
-    private sealed class TestHostApplicationLifetime : IHostApplicationLifetime
+    private sealed class TestHostApplicationLifetime(CancellationToken stoppingToken = default) : IHostApplicationLifetime
     {
         public CancellationToken ApplicationStarted => CancellationToken.None;
-        public CancellationToken ApplicationStopping => CancellationToken.None;
+        public CancellationToken ApplicationStopping => stoppingToken;
         public CancellationToken ApplicationStopped => CancellationToken.None;
         public void StopApplication()
         {

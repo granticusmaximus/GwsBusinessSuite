@@ -487,6 +487,35 @@ public sealed class AutomationTriggerService(
         return triggered;
     }
 
+    public async Task<int> TriggerSocialPostPublishedAsync(string network, string inputJson, CancellationToken cancellationToken = default)
+    {
+        var subscribers = await db.AutomationWorkflows.AsNoTracking().Where(item =>
+            item.Status == AutomationWorkflowStatuses.Active && item.TriggerSocialPostPublished)
+            .OrderBy(item => item.Id)
+            .Select(item => item.Id).ToListAsync(cancellationToken);
+
+        var triggered = 0;
+        foreach (var workflowId in subscribers)
+        {
+            try
+            {
+                var snapshot = await workflowService.GetPublishedSnapshotAsync(workflowId, cancellationToken);
+                var triggerNode = snapshot?.Nodes.FirstOrDefault(node => node.TypeKey == "growth.socialPostPublishedTrigger" && !node.IsDisabled);
+                if (triggerNode is null) continue;
+                var filterNetwork = ReadStringParameter(triggerNode.ParametersJson, "network");
+                if (!string.IsNullOrWhiteSpace(filterNetwork) && !string.Equals(filterNetwork.Trim(), network, StringComparison.OrdinalIgnoreCase)) continue;
+
+                await executionService.ExecuteAsync(workflowId, inputJson, AutomationExecutionModes.SocialPostPublished, cancellationToken: cancellationToken);
+                triggered++;
+            }
+            catch (Exception ex)
+            {
+                logger.LogWarning(ex, "Social post published trigger failed for automation workflow {WorkflowId}.", workflowId);
+            }
+        }
+        return triggered;
+    }
+
     private static string? ReadStringParameter(string parametersJson, string propertyName)
     {
         using var document = JsonDocument.Parse(string.IsNullOrWhiteSpace(parametersJson) ? "{}" : parametersJson);

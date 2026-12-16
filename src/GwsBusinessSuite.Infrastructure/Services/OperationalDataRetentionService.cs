@@ -1,4 +1,5 @@
 using GwsBusinessSuite.Application.Abstractions;
+using GwsBusinessSuite.Application.Growth;
 using GwsBusinessSuite.Application.Operations;
 using GwsBusinessSuite.Domain.Entities;
 using Microsoft.EntityFrameworkCore;
@@ -32,7 +33,8 @@ public sealed class OperationalDataRetentionService(
     IAppDbContext db,
     IOptions<OperationalDataRetentionOptions> options,
     IConfiguration configuration,
-    ILogger<OperationalDataRetentionService> logger) : IOperationalDataRetentionService
+    ILogger<OperationalDataRetentionService> logger,
+    IGrowthAnalyticsService? growthAnalytics = null) : IOperationalDataRetentionService
 {
     private readonly OperationalDataRetentionOptions _options = options.Value;
 
@@ -47,6 +49,11 @@ public sealed class OperationalDataRetentionService(
         total += await PurgeNewsItemsAsync(now.AddDays(-Math.Max(1, _options.NewsItemDays)), cancellationToken);
         total += await PurgeCjCommissionRecordsAsync(now.AddDays(-Math.Max(1, _options.CjCommissionRecordDays)), cancellationToken);
         total += await PurgeByLastPlayedAtAsync(now.AddDays(-Math.Max(1, _options.PodcastListenProgressDays)), cancellationToken);
+        if (growthAnalytics is not null)
+        {
+            var rollup = await growthAnalytics.RollupAndPruneAsync(cancellationToken: cancellationToken);
+            total += rollup.PrunedEvents + rollup.PrunedExclusionLogs;
+        }
 
         if (total > 0) logger.LogInformation("Operational data retention purge deleted {Count} expired record(s).", total);
         return total;
@@ -57,15 +64,25 @@ public sealed class OperationalDataRetentionService(
     // only ever set once an execution reaches a terminal state anyway.
     private async Task<int> PurgeAutomationExecutionsAsync(DateTimeOffset cutoff, CancellationToken cancellationToken)
     {
-        var cutoffUnix = cutoff.ToUnixTimeSeconds();
+        var now = DateTimeOffset.UtcNow;
+        var defaultCutoffUnix = cutoff.ToUnixTimeSeconds();
+        var workflowRetention = await db.AutomationWorkflows.AsNoTracking()
+            .Where(w => w.RetentionDays > 0)
+            .Select(w => new { w.Id, w.RetentionDays })
+            .ToDictionaryAsync(w => w.Id, w => now.AddDays(-Math.Clamp(w.RetentionDays, 1, 1095)).ToUnixTimeSeconds(), cancellationToken);
+
         var terminalStatuses = new[]
         {
             AutomationExecutionStatuses.Succeeded, AutomationExecutionStatuses.Failed, AutomationExecutionStatuses.Canceled
         };
-        var expiredIds = await db.AutomationExecutions
-            .Where(x => terminalStatuses.Contains(x.Status) && x.FinishedAtUnixSeconds != null && x.FinishedAtUnixSeconds < cutoffUnix)
-            .Select(x => x.Id)
+        var candidates = await db.AutomationExecutions.AsNoTracking()
+            .Where(x => terminalStatuses.Contains(x.Status) && x.FinishedAtUnixSeconds != null)
+            .Select(x => new { x.Id, x.WorkflowId, x.FinishedAtUnixSeconds })
             .ToListAsync(cancellationToken);
+        var expiredIds = candidates
+            .Where(x => x.FinishedAtUnixSeconds!.Value < (workflowRetention.TryGetValue(x.WorkflowId, out var customCutoff) ? customCutoff : defaultCutoffUnix))
+            .Select(x => x.Id)
+            .ToList();
         if (expiredIds.Count == 0) return 0;
 
         // Delete children first rather than relying on the DB's ON DELETE CASCADE - SQLite

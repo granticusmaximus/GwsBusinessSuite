@@ -2,60 +2,60 @@
 <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
              x:Class="GwsBusinessSuite.App.CapturePage"
-             BackgroundColor="#141210"
+             BackgroundColor="{AppThemeBinding Light={StaticResource GwsCanvasLight}, Dark={StaticResource GwsCanvasDark}}"
              Shell.NavBarIsVisible="False">
 
     <Grid RowDefinitions="Auto,*">
 
-        <Grid Grid.Row="0" Padding="16,12" ColumnDefinitions="*,Auto" ColumnSpacing="10" BackgroundColor="#1C1917">
+        <Grid Grid.Row="0" Padding="16,12" ColumnDefinitions="*,Auto" ColumnSpacing="10" BackgroundColor="{AppThemeBinding Light={StaticResource GwsSurfaceLight}, Dark={StaticResource GwsSurfaceDark}}">
             <VerticalStackLayout Grid.Column="0" Spacing="2" VerticalOptions="Center">
-                <Label Text="Screen capture to text (on this Mac)" TextColor="#FAFAF9" FontAttributes="Bold" FontSize="16" />
+                <Label Text="Screen capture to text (on this Mac)" TextColor="{AppThemeBinding Light={StaticResource GwsTextStrongLight}, Dark={StaticResource GwsTextStrongDark}}" FontAttributes="Bold" FontSize="16" />
                 <Label x:Name="StatusLabel" Text="Press Control-Shift-Command-4 and drag over anything on screen - that copies it - then Paste screenshot here. Text is read on this Mac."
-                       TextColor="#A8A29E" FontSize="12" LineBreakMode="WordWrap" />
+                       TextColor="{AppThemeBinding Light={StaticResource GwsTextSoftLight}, Dark={StaticResource GwsTextSoftDark}}" FontSize="12" LineBreakMode="WordWrap" />
             </VerticalStackLayout>
-            <Picker x:Name="ModelPicker" Grid.Column="1" Title="Local model" TextColor="#FAFAF9" VerticalOptions="Center" MinimumWidthRequest="140" MaximumWidthRequest="200" />
+            <Picker x:Name="ModelPicker" Grid.Column="1" Title="Local model" TextColor="{AppThemeBinding Light={StaticResource GwsTextStrongLight}, Dark={StaticResource GwsTextStrongDark}}" VerticalOptions="Center" MinimumWidthRequest="140" MaximumWidthRequest="200" />
         </Grid>
 
         <ScrollView Grid.Row="1">
             <Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto">
 
                 <FlexLayout Grid.Row="0" Padding="16,10,16,4" Wrap="Wrap" AlignItems="Center" Direction="Row">
-                    <Button Text="Paste screenshot" BackgroundColor="#7FA3D9" TextColor="#1C1917" FontAttributes="Bold" CornerRadius="8" Margin="0,0,10,6" Clicked="OnPasteClicked" />
-                    <Button Text="Choose image..." BackgroundColor="#292524" TextColor="#E7E5E4" CornerRadius="8" Margin="0,0,10,6" Clicked="OnChooseClicked" />
-                    <Button Text="Copy text" BackgroundColor="#292524" TextColor="#E7E5E4" CornerRadius="8" Margin="0,0,0,6" Clicked="OnCopyClicked" />
+                    <Button Text="Paste screenshot" BackgroundColor="{AppThemeBinding Light={StaticResource GwsAccentLight}, Dark={StaticResource GwsAccentDark}}" TextColor="{AppThemeBinding Light={StaticResource GwsAccentContrastLight}, Dark={StaticResource GwsAccentContrastDark}}" FontAttributes="Bold" CornerRadius="8" Margin="0,0,10,6" Clicked="OnPasteClicked" />
+                    <Button Text="Choose image..." BackgroundColor="{AppThemeBinding Light={StaticResource GwsBorderLight}, Dark={StaticResource GwsBorderDark}}" TextColor="{AppThemeBinding Light={StaticResource GwsTextBodyLight}, Dark={StaticResource GwsTextBodyDark}}" CornerRadius="8" Margin="0,0,10,6" Clicked="OnChooseClicked" />
+                    <Button Text="Copy text" BackgroundColor="{AppThemeBinding Light={StaticResource GwsBorderLight}, Dark={StaticResource GwsBorderDark}}" TextColor="{AppThemeBinding Light={StaticResource GwsTextBodyLight}, Dark={StaticResource GwsTextBodyDark}}" CornerRadius="8" Margin="0,0,0,6" Clicked="OnCopyClicked" />
                 </FlexLayout>
 
                 <Grid x:Name="PreviewAndEditorGrid" Grid.Row="1" ColumnDefinitions="2*,3*" ColumnSpacing="12" RowSpacing="12" Padding="16,0">
-                    <Border x:Name="PreviewBorder" Grid.Column="0" Stroke="#292524" BackgroundColor="#1C1917" MinimumHeightRequest="220">
+                    <Border x:Name="PreviewBorder" Grid.Column="0" Stroke="{AppThemeBinding Light={StaticResource GwsBorderBrushLight}, Dark={StaticResource GwsBorderBrushDark}}" BackgroundColor="{AppThemeBinding Light={StaticResource GwsSurfaceLight}, Dark={StaticResource GwsSurfaceDark}}" MinimumHeightRequest="220">
                         <Image x:Name="PreviewImage" Aspect="AspectFit" />
                     </Border>
-                    <Editor Grid.Column="1" x:Name="TextEditor" TextColor="#FAFAF9" BackgroundColor="#1C1917" FontSize="14" MinimumHeightRequest="220"
-                            Placeholder="The text found in the capture appears here - you can edit it." PlaceholderColor="#78716C" AutoSize="Disabled" />
+                    <Editor Grid.Column="1" x:Name="TextEditor" TextColor="{AppThemeBinding Light={StaticResource GwsTextStrongLight}, Dark={StaticResource GwsTextStrongDark}}" BackgroundColor="{AppThemeBinding Light={StaticResource GwsSurfaceLight}, Dark={StaticResource GwsSurfaceDark}}" FontSize="14" MinimumHeightRequest="220"
+                            Placeholder="The text found in the capture appears here - you can edit it." PlaceholderColor="{AppThemeBinding Light={StaticResource GwsTextMutedLight}, Dark={StaticResource GwsTextMutedDark}}" AutoSize="Disabled" />
                 </Grid>
 
                 <FlexLayout Grid.Row="2" Padding="16,10,16,0" Wrap="Wrap" AlignItems="Center" Direction="Row">
-                    <Entry x:Name="TitleEntry" Placeholder="Note title" PlaceholderColor="#78716C" TextColor="#FAFAF9" BackgroundColor="#1C1917" MaxLength="200"
+                    <Entry x:Name="TitleEntry" Placeholder="Note title" PlaceholderColor="{AppThemeBinding Light={StaticResource GwsTextMutedLight}, Dark={StaticResource GwsTextMutedDark}}" TextColor="{AppThemeBinding Light={StaticResource GwsTextStrongLight}, Dark={StaticResource GwsTextStrongDark}}" BackgroundColor="{AppThemeBinding Light={StaticResource GwsSurfaceLight}, Dark={StaticResource GwsSurfaceDark}}" MaxLength="200"
                            MinimumWidthRequest="200" FlexLayout.Grow="1" Margin="0,0,10,6" />
                     <HorizontalStackLayout Spacing="4" VerticalOptions="Center" Margin="0,0,10,6">
-                        <CheckBox x:Name="DailyNoteCheckBox" Color="#7FA3D9" VerticalOptions="Center" />
-                        <Label Text="Today's daily note" TextColor="#E7E5E4" FontSize="12" VerticalOptions="Center" />
+                        <CheckBox x:Name="DailyNoteCheckBox" Color="{AppThemeBinding Light={StaticResource GwsAccentLight}, Dark={StaticResource GwsAccentDark}}" VerticalOptions="Center" />
+                        <Label Text="Today's daily note" TextColor="{AppThemeBinding Light={StaticResource GwsTextBodyLight}, Dark={StaticResource GwsTextBodyDark}}" FontSize="12" VerticalOptions="Center" />
                     </HorizontalStackLayout>
-                    <Button Text="Save to Sentinel" BackgroundColor="#7FA3D9" TextColor="#0F1720" CornerRadius="8" Margin="0,0,0,6" Clicked="OnSaveClicked" />
+                    <Button Text="Save to Sentinel" BackgroundColor="{AppThemeBinding Light={StaticResource GwsAccentLight}, Dark={StaticResource GwsAccentDark}}" TextColor="{AppThemeBinding Light={StaticResource GwsAccentContrastLight}, Dark={StaticResource GwsAccentContrastDark}}" CornerRadius="8" Margin="0,0,0,6" Clicked="OnSaveClicked" />
                 </FlexLayout>
 
                 <Grid Grid.Row="3" Padding="16,10,16,0" ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="10">
-                    <Entry x:Name="QuestionEntry" Placeholder="Ask about this text, e.g. what's the deadline?" PlaceholderColor="#78716C"
-                           TextColor="#FAFAF9" BackgroundColor="#1C1917" Completed="OnAskClicked" />
-                    <Button Grid.Column="1" x:Name="AskButton" Text="Ask SentinelGPT" BackgroundColor="#292524" TextColor="#E7E5E4" CornerRadius="8" Clicked="OnAskClicked" />
-                    <Label Grid.Row="1" Grid.ColumnSpan="2" x:Name="AnswerLabel" TextColor="#E7E5E4" FontSize="13" Margin="0,6,0,0" LineBreakMode="WordWrap" />
+                    <Entry x:Name="QuestionEntry" Placeholder="Ask about this text, e.g. what's the deadline?" PlaceholderColor="{AppThemeBinding Light={StaticResource GwsTextMutedLight}, Dark={StaticResource GwsTextMutedDark}}"
+                           TextColor="{AppThemeBinding Light={StaticResource GwsTextStrongLight}, Dark={StaticResource GwsTextStrongDark}}" BackgroundColor="{AppThemeBinding Light={StaticResource GwsSurfaceLight}, Dark={StaticResource GwsSurfaceDark}}" Completed="OnAskClicked" />
+                    <Button Grid.Column="1" x:Name="AskButton" Text="Ask SentinelGPT" BackgroundColor="{AppThemeBinding Light={StaticResource GwsBorderLight}, Dark={StaticResource GwsBorderDark}}" TextColor="{AppThemeBinding Light={StaticResource GwsTextBodyLight}, Dark={StaticResource GwsTextBodyDark}}" CornerRadius="8" Clicked="OnAskClicked" />
+                    <Label Grid.Row="1" Grid.ColumnSpan="2" x:Name="AnswerLabel" TextColor="{AppThemeBinding Light={StaticResource GwsTextBodyLight}, Dark={StaticResource GwsTextBodyDark}}" FontSize="13" Margin="0,6,0,0" LineBreakMode="WordWrap" />
                 </Grid>
 
                 <FlexLayout Grid.Row="4" Padding="16,10,16,14" Wrap="Wrap" AlignItems="Center" Direction="Row">
-                    <Button x:Name="FindContactButton" Text="Find a contact" BackgroundColor="#292524" TextColor="#E7E5E4" CornerRadius="8" Margin="0,0,8,8" Clicked="OnFindContactClicked" />
-                    <Entry x:Name="ContactNameEntry" Placeholder="Name" PlaceholderColor="#78716C" TextColor="#FAFAF9" BackgroundColor="#1C1917" MinimumWidthRequest="130" FlexLayout.Grow="1" Margin="0,0,8,8" />
-                    <Entry x:Name="ContactEmailEntry" Placeholder="Email" PlaceholderColor="#78716C" TextColor="#FAFAF9" BackgroundColor="#1C1917" Keyboard="Email" MinimumWidthRequest="150" FlexLayout.Grow="1" Margin="0,0,8,8" />
-                    <Entry x:Name="ContactCompanyEntry" Placeholder="Company" PlaceholderColor="#78716C" TextColor="#FAFAF9" BackgroundColor="#1C1917" MinimumWidthRequest="130" FlexLayout.Grow="1" Margin="0,0,8,8" />
-                    <Button Text="Add to CRM" BackgroundColor="#7FA3D9" TextColor="#0F1720" CornerRadius="8" Margin="0,0,0,8" Clicked="OnAddContactClicked" />
+                    <Button x:Name="FindContactButton" Text="Find a contact" BackgroundColor="{AppThemeBinding Light={StaticResource GwsBorderLight}, Dark={StaticResource GwsBorderDark}}" TextColor="{AppThemeBinding Light={StaticResource GwsTextBodyLight}, Dark={StaticResource GwsTextBodyDark}}" CornerRadius="8" Margin="0,0,8,8" Clicked="OnFindContactClicked" />
+                    <Entry x:Name="ContactNameEntry" Placeholder="Name" PlaceholderColor="{AppThemeBinding Light={StaticResource GwsTextMutedLight}, Dark={StaticResource GwsTextMutedDark}}" TextColor="{AppThemeBinding Light={StaticResource GwsTextStrongLight}, Dark={StaticResource GwsTextStrongDark}}" BackgroundColor="{AppThemeBinding Light={StaticResource GwsSurfaceLight}, Dark={StaticResource GwsSurfaceDark}}" MinimumWidthRequest="130" FlexLayout.Grow="1" Margin="0,0,8,8" />
+                    <Entry x:Name="ContactEmailEntry" Placeholder="Email" PlaceholderColor="{AppThemeBinding Light={StaticResource GwsTextMutedLight}, Dark={StaticResource GwsTextMutedDark}}" TextColor="{AppThemeBinding Light={StaticResource GwsTextStrongLight}, Dark={StaticResource GwsTextStrongDark}}" BackgroundColor="{AppThemeBinding Light={StaticResource GwsSurfaceLight}, Dark={StaticResource GwsSurfaceDark}}" Keyboard="Email" MinimumWidthRequest="150" FlexLayout.Grow="1" Margin="0,0,8,8" />
+                    <Entry x:Name="ContactCompanyEntry" Placeholder="Company" PlaceholderColor="{AppThemeBinding Light={StaticResource GwsTextMutedLight}, Dark={StaticResource GwsTextMutedDark}}" TextColor="{AppThemeBinding Light={StaticResource GwsTextStrongLight}, Dark={StaticResource GwsTextStrongDark}}" BackgroundColor="{AppThemeBinding Light={StaticResource GwsSurfaceLight}, Dark={StaticResource GwsSurfaceDark}}" MinimumWidthRequest="130" FlexLayout.Grow="1" Margin="0,0,8,8" />
+                    <Button Text="Add to CRM" BackgroundColor="{AppThemeBinding Light={StaticResource GwsAccentLight}, Dark={StaticResource GwsAccentDark}}" TextColor="{AppThemeBinding Light={StaticResource GwsAccentContrastLight}, Dark={StaticResource GwsAccentContrastDark}}" CornerRadius="8" Margin="0,0,0,8" Clicked="OnAddContactClicked" />
                 </FlexLayout>
             </Grid>
         </ScrollView>

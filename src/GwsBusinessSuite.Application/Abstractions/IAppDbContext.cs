@@ -208,6 +208,14 @@ public interface IAppDbContext : IAsyncDisposable
     DbSet<SentinelAgentPreference> SentinelAgentPreferences { get; }
     DbSet<SentinelRoutine> SentinelRoutines { get; }
     DbSet<SentinelRoutingScore> SentinelRoutingScores { get; }
+    DbSet<SentinelRepoIndexEntry> SentinelRepoIndexEntries { get; }
+    DbSet<SentinelEvaluationRun> SentinelEvaluationRuns { get; }
+    DbSet<AnalyticsExclusionRule> AnalyticsExclusionRules { get; }
+    DbSet<AnalyticsExclusionLog> AnalyticsExclusionLogs { get; }
+    DbSet<AnalyticsAttributionRecord> AnalyticsAttributionRecords { get; }
+    DbSet<AnalyticsDailyRollup> AnalyticsDailyRollups { get; }
+    DbSet<SocialCampaignTemplate> SocialCampaignTemplates { get; }
+    DbSet<SocialInboxItem> SocialInboxItems { get; }
     DbSet<SentinelMiss> SentinelMisses { get; }
     DbSet<SentinelStandingQuestion> SentinelStandingQuestions { get; }
     DbSet<SentinelEvent> SentinelEvents { get; }

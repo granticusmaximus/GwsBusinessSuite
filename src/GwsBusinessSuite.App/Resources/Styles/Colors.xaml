@@ -1,17 +1,77 @@
-﻿<?xml version="1.0" encoding="UTF-8" ?>
-<ResourceDictionary 
+<?xml version="1.0" encoding="UTF-8" ?>
+<ResourceDictionary
     xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
     xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml">
 
     <!-- Note: For Android please see also Platforms\Android\Resources\values\colors.xml -->
 
-    <!-- Mirrors the canonical GWS web design tokens in wwwroot/app.css. -->
+    <!-- Mirrors the canonical GWS web design tokens in wwwroot/app.css (both dark and light themes). -->
     <Color x:Key="Primary">#7FA3D9</Color>
     <Color x:Key="PrimaryDark">#7FA3D9</Color>
     <Color x:Key="PrimaryDarkText">#0F1720</Color>
     <Color x:Key="Secondary">#231F1D</Color>
     <Color x:Key="SecondaryDarkText">#9DB9E6</Color>
     <Color x:Key="Tertiary">#141210</Color>
+
+    <!-- GWS semantic light/dark surfaces & borders -->
+    <Color x:Key="GwsCanvasLight">#EEECE8</Color>
+    <Color x:Key="GwsCanvasDark">#141210</Color>
+    <Color x:Key="GwsWindowBgLight">#F5F3EF</Color>
+    <Color x:Key="GwsWindowBgDark">#191715</Color>
+    <Color x:Key="GwsSurfaceLight">#FFFFFF</Color>
+    <Color x:Key="GwsSurfaceDark">#1C1917</Color>
+    <Color x:Key="GwsSurfaceElevatedLight">#FBFBF9</Color>
+    <Color x:Key="GwsSurfaceElevatedDark">#211E1B</Color>
+    <Color x:Key="GwsSurfaceAltLight">#F5F4F2</Color>
+    <Color x:Key="GwsSurfaceAltDark">#231F1D</Color>
+    <Color x:Key="GwsControlFillLight">#E7E4E1</Color>
+    <Color x:Key="GwsControlFillDark">#2D2B29</Color>
+    <Color x:Key="GwsBorderLight">#E7E4E1</Color>
+    <Color x:Key="GwsBorderDark">#292524</Color>
+    <Color x:Key="GwsBorderStrongLight">#D6D3D1</Color>
+    <Color x:Key="GwsBorderStrongDark">#44403C</Color>
+
+    <!-- GWS semantic light/dark typography -->
+    <Color x:Key="GwsTextStrongLight">#1C1917</Color>
+    <Color x:Key="GwsTextStrongDark">#FAFAF9</Color>
+    <Color x:Key="GwsTextBodyLight">#292524</Color>
+    <Color x:Key="GwsTextBodyDark">#E7E5E4</Color>
+    <Color x:Key="GwsTextSecondaryLight">#44403C</Color>
+    <Color x:Key="GwsTextSecondaryDark">#D6D3D1</Color>
+    <Color x:Key="GwsTextSoftLight">#6B6560</Color>
+    <Color x:Key="GwsTextSoftDark">#A8A29E</Color>
+    <Color x:Key="GwsTextMutedLight">#78716C</Color>
+    <Color x:Key="GwsTextMutedDark">#78716C</Color>
+
+    <!-- GWS semantic light/dark accent & status -->
+    <Color x:Key="GwsAccentLight">#3D5F8F</Color>
+    <Color x:Key="GwsAccentDark">#7FA3D9</Color>
+    <Color x:Key="GwsAccentTextLight">#304C74</Color>
+    <Color x:Key="GwsAccentTextDark">#9DB9E6</Color>
+    <Color x:Key="GwsAccentContrastLight">#FFFFFF</Color>
+    <Color x:Key="GwsAccentContrastDark">#0F1720</Color>
+    <Color x:Key="GwsAccentSurfaceLight">#E8EFF8</Color>
+    <Color x:Key="GwsAccentSurfaceDark">#1A2433</Color>
+    <Color x:Key="GwsAccentBorderLight">#8EAAD1</Color>
+    <Color x:Key="GwsAccentBorderDark">#3A5578</Color>
+    <Color x:Key="GwsWarningSurfaceLight">#FEF3C7</Color>
+    <Color x:Key="GwsWarningSurfaceDark">#2B2215</Color>
+    <Color x:Key="GwsSuccessLight">#166534</Color>
+    <Color x:Key="GwsSuccessDark">#86A97A</Color>
+    <Color x:Key="GwsTealLight">#0F766E</Color>
+    <Color x:Key="GwsTealDark">#128272</Color>
+    <Color x:Key="GwsDangerLight">#B91C1C</Color>
+    <Color x:Key="GwsDangerDark">#DC2626</Color>
+
+    <!-- SolidColorBrushes for Border.Stroke / Shape.Fill AppThemeBindings -->
+    <SolidColorBrush x:Key="GwsBorderBrushLight" Color="{StaticResource GwsBorderLight}" />
+    <SolidColorBrush x:Key="GwsBorderBrushDark" Color="{StaticResource GwsBorderDark}" />
+    <SolidColorBrush x:Key="GwsBorderStrongBrushLight" Color="{StaticResource GwsBorderStrongLight}" />
+    <SolidColorBrush x:Key="GwsBorderStrongBrushDark" Color="{StaticResource GwsBorderStrongDark}" />
+    <SolidColorBrush x:Key="GwsAccentBrushLight" Color="{StaticResource GwsAccentLight}" />
+    <SolidColorBrush x:Key="GwsAccentBrushDark" Color="{StaticResource GwsAccentDark}" />
+    <SolidColorBrush x:Key="GwsAccentBorderBrushLight" Color="{StaticResource GwsAccentBorderLight}" />
+    <SolidColorBrush x:Key="GwsAccentBorderBrushDark" Color="{StaticResource GwsAccentBorderDark}" />
 
     <Color x:Key="White">White</Color>
     <Color x:Key="Black">Black</Color>

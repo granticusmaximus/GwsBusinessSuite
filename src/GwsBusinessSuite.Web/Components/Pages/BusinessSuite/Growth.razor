@@ -229,6 +229,7 @@
                 </div>
 
                 <GrowthGeoPanel Dashboard="Dashboard" RangeDays="RangeDays" SegmentId="SelectedSegmentId" />
+                <GrowthGovernancePanel Dashboard="Dashboard" OnChanged="LoadAnalyticsAsync" />
             }
 
             @if (_showGoalSetup)
@@ -313,6 +314,23 @@
                             <textarea @bind="Topic" rows="4" maxlength="3000" placeholder="Give SentinelGPT the facts, point of view, and desired action."></textarea>
                         </label>
                         <label>Source link <input @bind="SourceUrl" type="url" placeholder="https://grantwatson.dev/…" /></label>
+                        <div class="row g-2">
+                            <div class="col-12 col-md-6">
+                                <label>Media URL (optional) <input @bind="MediaUrl" type="url" placeholder="https://grantwatson.dev/img/hero.png" /></label>
+                            </div>
+                            <div class="col-6 col-md-3">
+                                <label>Media type
+                                    <select @bind="MediaType">
+                                        <option value="">None</option>
+                                        <option value="image">Image</option>
+                                        <option value="video">Video</option>
+                                    </select>
+                                </label>
+                            </div>
+                            <div class="col-6 col-md-3">
+                                <label>Media alt text <input @bind="MediaAltText" maxlength="200" placeholder="Accessible description" /></label>
+                            </div>
+                        </div>
 
                         <fieldset class="channel-picker">
                             <legend>Publish to</legend>
@@ -400,6 +418,11 @@
                         }
                     }
                 </section>
+
+                <GrowthSocialPhase2Panel Posts="Posts"
+                                         OnChanged="LoadPublishingAsync"
+                                         OnApplyUtmUrl="url => SourceUrl = url"
+                                         OnApplyTemplate="ApplySocialTemplate" />
             </div>
 
             @if (_showAccountSetup)
@@ -461,6 +484,9 @@
     private string PostTitle = string.Empty;
     private string Topic = string.Empty;
     private string SourceUrl = string.Empty;
+    private string MediaUrl = string.Empty;
+    private string MediaAltText = string.Empty;
+    private string MediaType = string.Empty;
     private DateTime? ScheduledLocal;
     private string AccountNetwork = SocialNetworks.Facebook;
     private string AccountDisplayName = string.Empty;
@@ -592,7 +618,18 @@
             string.IsNullOrWhiteSpace(PostTitle) ? Topic[..Math.Min(Topic.Length, 80)] : PostTitle,
             SourceUrl,
             _variants.Select(pair => new SocialTargetDraft(pair.Key, pair.Value)).ToList(),
-            date);
+            date,
+            new SocialPostOptions(MediaUrl: MediaUrl, MediaAltText: MediaAltText, MediaType: MediaType));
+    }
+
+    private void ApplySocialTemplate(SocialCampaignTemplateView template)
+    {
+        PostTitle = template.Name;
+        if (!string.IsNullOrWhiteSpace(template.DefaultPrompt)) Topic = template.DefaultPrompt;
+        if (!string.IsNullOrWhiteSpace(template.DefaultSourceUrl))
+            SourceUrl = string.IsNullOrWhiteSpace(template.DefaultUtmCampaign)
+                ? template.DefaultSourceUrl
+                : SocialUtmBuilder.BuildUrl(template.DefaultSourceUrl, "social", "campaign", template.DefaultUtmCampaign);
     }
 
     private async Task PublishExistingAsync(Guid postId) => await RunAsync(async () =>

@@ -1,0 +1,332 @@
+@using GwsBusinessSuite.Application.Growth
+@using GwsBusinessSuite.Domain.Entities
+@inject ISocialPublishingService SocialService
+@inject ISocialOAuthService SocialOAuth
+@inject AuthenticationStateProvider AuthStateProvider
+
+<RecordSection Title="OAuth connections, UTM builder, approvals, calendar & inbox">
+    @if (!string.IsNullOrWhiteSpace(_statusMessage))
+    {
+        <div class="alert alert-info py-2 small" role="status">@_statusMessage</div>
+    }
+    @if (!string.IsNullOrWhiteSpace(_errorMessage))
+    {
+        <div class="alert alert-danger py-2 small" role="alert">@_errorMessage</div>
+    }
+
+    <div class="row g-3 mb-3">
+        <div class="col-12 col-lg-6">
+            <h3 class="h6">One-click OAuth 2.0 connections</h3>
+            <p class="small text-muted mb-2">
+                Connect Facebook, X, or LinkedIn with automatic token refresh once <code>SocialOAuth:&lt;Network&gt;</code> credentials are configured.
+            </p>
+            <div class="d-flex flex-wrap gap-2">
+                @foreach (var network in SocialNetworks.All)
+                {
+                    if (SocialOAuth.IsConfigured(network))
+                    {
+                        <a class="btn btn-sm btn-outline-primary" href="@($"/auth/social/{network.ToLowerInvariant()}/start")" data-enhance-nav="false">
+                            <i class="bi bi-link-45deg" aria-hidden="true"></i> Connect @network
+                        </a>
+                    }
+                    else
+                    {
+                        <span class="badge text-bg-secondary">@network OAuth not configured</span>
+                    }
+                }
+            </div>
+        </div>
+
+        <div class="col-12 col-lg-6">
+            <h3 class="h6">UTM campaign builder</h3>
+            <div class="row g-2">
+                <div class="col-12">
+                    <input class="form-control form-control-sm" @bind="_utmBaseUrl" @bind:event="oninput" placeholder="https://grantwatson.dev/blog/gws-1-0" aria-label="UTM base URL" />
+                </div>
+                <div class="col-4">
+                    <input class="form-control form-control-sm" @bind="_utmSource" @bind:event="oninput" placeholder="utm_source" aria-label="UTM source" />
+                </div>
+                <div class="col-4">
+                    <input class="form-control form-control-sm" @bind="_utmMedium" @bind:event="oninput" placeholder="utm_medium" aria-label="UTM medium" />
+                </div>
+                <div class="col-4">
+                    <input class="form-control form-control-sm" @bind="_utmCampaign" @bind:event="oninput" placeholder="utm_campaign" aria-label="UTM campaign" />
+                </div>
+                @if (!string.IsNullOrWhiteSpace(BuiltUtmUrl))
+                {
+                    <div class="col-12 d-flex align-items-center justify-content-between gap-2 small">
+                        <code class="text-truncate">@BuiltUtmUrl</code>
+                        <button type="button" class="btn btn-sm btn-outline-primary" @onclick="ApplyUtmAsync">Use in composer</button>
+                    </div>
+                }
+            </div>
+        </div>
+    </div>
+
+    <div class="row g-3 mb-3">
+        <div class="col-12 col-lg-6">
+            <h3 class="h6">Content calendar & approval queue</h3>
+            @if (Posts.Count == 0)
+            {
+                <p class="small text-muted mb-0">Scheduled, pending-approval, and published campaigns appear here.</p>
+            }
+            else
+            {
+                <div class="table-responsive">
+                    <table class="table table-sm align-middle mb-0">
+                        <thead>
+                            <tr>
+                                <th scope="col">Post</th>
+                                <th scope="col">Date</th>
+                                <th scope="col">Status</th>
+                                <th scope="col">Engagement</th>
+                                <th scope="col" class="text-end">Actions</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var post in Posts.OrderByDescending(p => p.ScheduledFor ?? p.PublishedAt ?? DateTimeOffset.MinValue).Take(15))
+                            {
+                                var likes = post.Targets.Sum(t => t.LikesCount);
+                                var comments = post.Targets.Sum(t => t.CommentsCount);
+                                var shares = post.Targets.Sum(t => t.SharesCount);
+                                <tr>
+                                    <td>
+                                        <strong>@post.Title</strong>
+                                        @if (!string.IsNullOrWhiteSpace(post.MediaUrl))
+                                        {
+                                            <div class="small text-muted">Media: @post.MediaType</div>
+                                        }
+                                        @if (!string.IsNullOrWhiteSpace(post.ApprovalNotes))
+                                        {
+                                            <div class="small text-muted">@post.ApprovalNotes</div>
+                                        }
+                                    </td>
+                                    <td class="small">@((post.ScheduledFor ?? post.PublishedAt)?.ToLocalTime().ToString("dd-MM-yy HH:mm") ?? "Draft")</td>
+                                    <td><span class="badge text-bg-secondary">@post.Status</span></td>
+                                    <td class="small gws-num">@likes L · @comments C · @shares S</td>
+                                    <td class="text-end">
+                                        @if (post.Status == SocialPostStatuses.Draft)
+                                        {
+                                            <button type="button" class="btn btn-sm btn-outline-secondary me-1" disabled="@_busy" @onclick="() => SubmitApprovalAsync(post.Id)">Request approval</button>
+                                        }
+                                        else if (post.Status == SocialPostStatuses.PendingApproval)
+                                        {
+                                            <button type="button" class="btn btn-sm btn-success me-1" disabled="@_busy" @onclick="() => ApproveAsync(post.Id)">Approve</button>
+                                            <button type="button" class="btn btn-sm btn-outline-danger" disabled="@_busy" @onclick="() => RejectAsync(post.Id)">Reject</button>
+                                        }
+                                        else if (post.Status is SocialPostStatuses.Published or SocialPostStatuses.PartiallyPublished)
+                                        {
+                                            <button type="button" class="btn btn-sm btn-outline-secondary" disabled="@_busy" @onclick="() => SyncEngagementAsync(post.Id)">Sync metrics</button>
+                                        }
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </div>
+
+        <div class="col-12 col-lg-6">
+            <h3 class="h6">Reusable campaign templates</h3>
+            <div class="d-flex flex-wrap gap-2 mb-2">
+                <input class="form-control form-control-sm flex-grow-1" @bind="_templateName" @bind:event="oninput" placeholder="Template name (e.g. Blog launch)" aria-label="Template name" />
+                <input class="form-control form-control-sm w-auto" @bind="_templateCategory" @bind:event="oninput" placeholder="Category" aria-label="Template category" />
+                <input class="form-control form-control-sm flex-grow-1" @bind="_templatePrompt" @bind:event="oninput" placeholder="Default prompt guidance…" aria-label="Template prompt" />
+                <button type="button" class="btn btn-sm btn-primary" disabled="@(_busy || string.IsNullOrWhiteSpace(_templateName))" @onclick="SaveTemplateAsync">Save template</button>
+            </div>
+            @if (_templates.Count > 0)
+            {
+                <ul class="list-group list-group-flush mb-3">
+                    @foreach (var tpl in _templates)
+                    {
+                        <li class="list-group-item px-0 d-flex justify-content-between align-items-center gap-2">
+                            <div class="small">
+                                <strong>@tpl.Name</strong> <span class="text-muted">(@tpl.Category)</span>
+                                @if (!string.IsNullOrWhiteSpace(tpl.DefaultPrompt))
+                                {
+                                    <div class="text-muted">@tpl.DefaultPrompt</div>
+                                }
+                            </div>
+                            <div class="d-flex gap-1">
+                                <button type="button" class="btn btn-sm btn-outline-primary" @onclick="() => OnApplyTemplate.InvokeAsync(tpl)">Use</button>
+                                <button type="button" class="btn btn-sm btn-link text-danger p-1" aria-label="@($"Delete template {tpl.Name}")" @onclick="() => DeleteTemplateAsync(tpl.Id)">
+                                    <i class="bi bi-trash3" aria-hidden="true"></i>
+                                </button>
+                            </div>
+                        </li>
+                    }
+                </ul>
+            }
+
+            <h3 class="h6">Comments & inbox triage</h3>
+            <div class="d-flex flex-wrap gap-2 mb-2">
+                <select class="form-select form-select-sm w-auto" @bind="_inboxNetwork" aria-label="Inbox network">
+                    @foreach (var n in SocialNetworks.All)
+                    {
+                        <option value="@n">@n</option>
+                    }
+                </select>
+                <input class="form-control form-control-sm flex-grow-1" @bind="_inboxAuthor" @bind:event="oninput" placeholder="Author" aria-label="Comment author" />
+                <input class="form-control form-control-sm flex-grow-1" @bind="_inboxBody" @bind:event="oninput" placeholder="Incoming comment or DM…" aria-label="Comment body" />
+                <button type="button" class="btn btn-sm btn-outline-primary" disabled="@(_busy || string.IsNullOrWhiteSpace(_inboxAuthor) || string.IsNullOrWhiteSpace(_inboxBody))" @onclick="AddInboxAsync">Log item</button>
+            </div>
+            @if (_inbox.Count > 0)
+            {
+                @foreach (var item in _inbox.Take(10))
+                {
+                    <div class="border rounded p-2 mb-2 small">
+                        <div class="d-flex justify-content-between align-items-center mb-1">
+                            <span><strong>@item.AuthorName</strong> · @item.Network · @item.ReceivedAt.ToLocalTime().ToString("dd-MM-yy HH:mm")</span>
+                            <span class="badge text-bg-secondary">@item.Status</span>
+                        </div>
+                        <p class="mb-1">@item.Body</p>
+                        @if (item.Status == SocialInboxStatuses.Open)
+                        {
+                            <div class="d-flex gap-2">
+                                <input class="form-control form-control-sm" value="@GetReplyDraft(item.Id)"
+                                       @oninput="args => _replyDrafts[item.Id] = args.Value?.ToString() ?? string.Empty"
+                                       placeholder="Write reply…" aria-label="@($"Reply to {item.AuthorName}")" />
+                                <button type="button" class="btn btn-sm btn-primary" disabled="@(_busy || string.IsNullOrWhiteSpace(GetReplyDraft(item.Id)))" @onclick="() => ReplyInboxAsync(item.Id)">Reply</button>
+                                <button type="button" class="btn btn-sm btn-outline-secondary" disabled="@_busy" @onclick="() => DismissInboxAsync(item.Id)">Dismiss</button>
+                            </div>
+                        }
+                        else if (!string.IsNullOrWhiteSpace(item.ReplyText))
+                        {
+                            <div class="text-muted">Reply: @item.ReplyText</div>
+                        }
+                    </div>
+                }
+            }
+        </div>
+    </div>
+</RecordSection>
+
+@code {
+    [Parameter] public IReadOnlyList<SocialPostView> Posts { get; set; } = [];
+    [Parameter] public EventCallback OnChanged { get; set; }
+    [Parameter] public EventCallback<string> OnApplyUtmUrl { get; set; }
+    [Parameter] public EventCallback<SocialCampaignTemplateView> OnApplyTemplate { get; set; }
+
+    private IReadOnlyList<SocialCampaignTemplateView> _templates = [];
+    private IReadOnlyList<SocialInboxItemView> _inbox = [];
+    private readonly Dictionary<Guid, string> _replyDrafts = [];
+    private string _utmBaseUrl = string.Empty;
+    private string _utmSource = "linkedin";
+    private string _utmMedium = "social";
+    private string _utmCampaign = string.Empty;
+    private string _templateName = string.Empty;
+    private string _templateCategory = "Launch";
+    private string _templatePrompt = string.Empty;
+    private string _inboxNetwork = SocialNetworks.LinkedIn;
+    private string _inboxAuthor = string.Empty;
+    private string _inboxBody = string.Empty;
+    private bool _busy;
+    private string _statusMessage = string.Empty;
+    private string _errorMessage = string.Empty;
+
+    private string BuiltUtmUrl => SocialUtmBuilder.BuildUrl(_utmBaseUrl, _utmSource, _utmMedium, _utmCampaign);
+
+    protected override async Task OnInitializedAsync()
+    {
+        await RefreshAsync();
+    }
+
+    private async Task RefreshAsync()
+    {
+        _templates = await SocialService.GetTemplatesAsync();
+        _inbox = await SocialService.GetInboxAsync();
+    }
+
+    private async Task ApplyUtmAsync()
+    {
+        if (!string.IsNullOrWhiteSpace(BuiltUtmUrl))
+            await OnApplyUtmUrl.InvokeAsync(BuiltUtmUrl);
+    }
+
+    private async Task SubmitApprovalAsync(Guid postId) => await RunAsync(async () =>
+    {
+        var user = (await AuthStateProvider.GetAuthenticationStateAsync()).User.Identity?.Name ?? "staff";
+        await SocialService.SubmitForApprovalAsync(postId, user);
+        _statusMessage = "Post submitted for approval.";
+        await OnChanged.InvokeAsync();
+    });
+
+    private async Task ApproveAsync(Guid postId) => await RunAsync(async () =>
+    {
+        var user = (await AuthStateProvider.GetAuthenticationStateAsync()).User.Identity?.Name ?? "admin";
+        await SocialService.ApprovePostAsync(postId, user, "Approved for publishing.");
+        _statusMessage = "Post approved.";
+        await OnChanged.InvokeAsync();
+    });
+
+    private async Task RejectAsync(Guid postId) => await RunAsync(async () =>
+    {
+        var user = (await AuthStateProvider.GetAuthenticationStateAsync()).User.Identity?.Name ?? "admin";
+        await SocialService.RejectPostAsync(postId, user, "Needs revision before publishing.");
+        _statusMessage = "Post marked as rejected.";
+        await OnChanged.InvokeAsync();
+    });
+
+    private async Task SyncEngagementAsync(Guid postId) => await RunAsync(async () =>
+    {
+        var synced = await SocialService.SyncEngagementAsync(postId);
+        _statusMessage = synced > 0 ? $"Synced engagement metrics for {synced} destination(s)." : "No updated engagement metrics returned.";
+        await OnChanged.InvokeAsync();
+    });
+
+    private async Task SaveTemplateAsync() => await RunAsync(async () =>
+    {
+        await SocialService.SaveTemplateAsync(new SocialCampaignTemplateInput(
+            null, _templateName, _templateCategory, _templatePrompt, _utmBaseUrl, _utmCampaign, "Facebook,LinkedIn"));
+        _templateName = string.Empty;
+        _templatePrompt = string.Empty;
+        _statusMessage = "Campaign template saved.";
+        await RefreshAsync();
+    });
+
+    private async Task DeleteTemplateAsync(Guid id) => await RunAsync(async () =>
+    {
+        await SocialService.DeleteTemplateAsync(id);
+        _statusMessage = "Campaign template deleted.";
+        await RefreshAsync();
+    });
+
+    private async Task AddInboxAsync() => await RunAsync(async () =>
+    {
+        await SocialService.AddInboxItemAsync(new SocialInboxItemInput(null, null, _inboxNetwork, string.Empty, _inboxAuthor, _inboxBody));
+        _inboxAuthor = string.Empty;
+        _inboxBody = string.Empty;
+        _statusMessage = "Inbox item logged.";
+        await RefreshAsync();
+    });
+
+    private async Task ReplyInboxAsync(Guid id) => await RunAsync(async () =>
+    {
+        var user = (await AuthStateProvider.GetAuthenticationStateAsync()).User.Identity?.Name ?? "staff";
+        await SocialService.ReplyInboxItemAsync(id, GetReplyDraft(id), user);
+        _replyDrafts.Remove(id);
+        _statusMessage = "Reply recorded.";
+        await RefreshAsync();
+    });
+
+    private async Task DismissInboxAsync(Guid id) => await RunAsync(async () =>
+    {
+        await SocialService.DismissInboxItemAsync(id);
+        _statusMessage = "Inbox item dismissed.";
+        await RefreshAsync();
+    });
+
+    private string GetReplyDraft(Guid id) => _replyDrafts.TryGetValue(id, out var text) ? text : string.Empty;
+
+    private async Task RunAsync(Func<Task> action)
+    {
+        if (_busy) return;
+        _busy = true;
+        _errorMessage = string.Empty;
+        _statusMessage = string.Empty;
+        try { await action(); }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException) { _errorMessage = ex.Message; }
+        finally { _busy = false; }
+    }
+}

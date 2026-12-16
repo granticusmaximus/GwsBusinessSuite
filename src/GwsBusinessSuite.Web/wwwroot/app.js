@@ -144,6 +144,12 @@
 		var next = current === 'light' ? 'dark' : 'light';
 		document.documentElement.setAttribute('data-theme', next);
 		try { localStorage.setItem('gwsTheme', next); } catch (e) { /* storage unavailable */ }
+		fetch('/admin/api/preferences/theme', {
+			method: 'POST',
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify({ theme: next }),
+			credentials: 'same-origin'
+		}).catch(function () { /* offline or not signed in */ });
 	}
 
 	function toggleNavigation() {

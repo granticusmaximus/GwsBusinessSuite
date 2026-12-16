@@ -79,8 +79,24 @@ public sealed class NativeSessionClient(HttpClient httpClient)
         var (json, error) = await GetJsonAsync("/admin/api/native/session", cancellationToken);
         if (error is SignInFirst or SessionExpired) return false;
         if (json is not { ValueKind: JsonValueKind.Object } body || error is not null) return null;
+        if (body.TryGetProperty("theme", out var themeEl) && themeEl.ValueKind == JsonValueKind.String)
+            ApplyWebThemePreference(themeEl.GetString());
         return body.TryGetProperty("nativeContentStudio", out var native)
             && native.ValueKind is JsonValueKind.True;
+    }
+
+    internal static void ApplyWebThemePreference(string? theme)
+    {
+        var desired = theme?.Trim().ToLowerInvariant() switch
+        {
+            "light" => AppTheme.Light,
+            "dark" => AppTheme.Dark,
+            _ => AppTheme.Unspecified
+        };
+        if (Microsoft.Maui.Controls.Application.Current is { } app && app.UserAppTheme != desired)
+        {
+            MainThread.BeginInvokeOnMainThread(() => app.UserAppTheme = desired);
+        }
     }
 
     // Offline reading (Sentinel item 12): copies of the pages this person keeps offline.
