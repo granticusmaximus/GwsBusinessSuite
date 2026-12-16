@@ -7,11 +7,20 @@ namespace GwsBusinessSuite.Application.ContentStudio;
 
 public sealed record CodeBlockProblem(int BlockNumber, string Language, string Code, string Diagnostic);
 
+public sealed record CSharpBlockSpan(int Number, string Language, string Code, int CodeStart, int CodeLength);
+
+public sealed record MermaidValidationReport(int DiagramCount, IReadOnlyList<string> Issues)
+{
+    public bool IsClean => Issues.Count == 0;
+}
+
 public sealed record CodeVerificationReport(
     int BlocksChecked,
-    IReadOnlyList<CodeBlockProblem> Problems)
+    IReadOnlyList<CodeBlockProblem> Problems,
+    IReadOnlyList<CodeBlockVerificationView>? BlockDetails = null)
 {
     public bool IsClean => Problems.Count == 0;
+    public IReadOnlyList<CodeBlockVerificationView> Details => BlockDetails ?? Array.Empty<CodeBlockVerificationView>();
 }
 
 // Compiles the C# in a generated article.
@@ -67,8 +76,8 @@ public static partial class GeneratedCodeVerifier
 
     public static CodeVerificationReport Verify(string markdown)
     {
-        var blocks = ExtractCSharpBlocks(markdown);
-        if (blocks.Count == 0) return new CodeVerificationReport(0, []);
+        var blocks = ExtractCSharpBlocksWithSpans(markdown);
+        if (blocks.Count == 0) return new CodeVerificationReport(0, [], []);
 
         var references = ReferenceAssemblies.Value;
         // Types the article defines itself. A later snippet referencing a class introduced in an
@@ -78,23 +87,97 @@ public static partial class GeneratedCodeVerifier
             .ToHashSet(StringComparer.Ordinal);
 
         var problems = new List<CodeBlockProblem>();
+        var details = new List<CodeBlockVerificationView>();
         foreach (var block in blocks)
         {
+            var blockErrors = new List<string>();
+            var blockWarnings = new List<string>();
             foreach (var diagnostic in CompileBlock(block.Code, references))
             {
-                if (!HallucinationCodes.Contains(diagnostic.Id)) continue;
                 var message = diagnostic.GetMessage();
+                if (diagnostic.Id == "CS0618")
+                {
+                    var warnLine = Math.Max(1, diagnostic.Location.GetLineSpan().StartLinePosition.Line + 1);
+                    blockWarnings.Add($"line {warnLine}: {diagnostic.Id}: {message}");
+                    continue;
+                }
+
+                if (diagnostic.Severity != DiagnosticSeverity.Error || !HallucinationCodes.Contains(diagnostic.Id)) continue;
                 // Skip anything whose missing name the article defines elsewhere.
                 if (declared.Any(name => message.Contains($"'{name}'", StringComparison.Ordinal))) continue;
 
-                var line = diagnostic.Location.GetLineSpan().StartLinePosition.Line + 1;
-                problems.Add(new CodeBlockProblem(
-                    block.Number, block.Language, block.Code,
-                    $"line {line}: {diagnostic.Id}: {message}"));
+                var line = Math.Max(1, diagnostic.Location.GetLineSpan().StartLinePosition.Line + 1);
+                var formatted = $"line {line}: {diagnostic.Id}: {message}";
+                blockErrors.Add(formatted);
+                problems.Add(new CodeBlockProblem(block.Number, block.Language, block.Code, formatted));
+            }
+
+            details.Add(new CodeBlockVerificationView(
+                block.Number,
+                block.Language,
+                Passed: blockErrors.Count == 0,
+                Diagnostics: blockErrors,
+                Warnings: blockWarnings));
+        }
+
+        return new CodeVerificationReport(blocks.Count, problems, details);
+    }
+
+    public static string ReplaceCSharpBlock(string markdown, int blockNumber, string replacementCode)
+    {
+        var blocks = ExtractCSharpBlocksWithSpans(markdown);
+        var match = blocks.FirstOrDefault(b => b.Number == blockNumber);
+        if (match is null)
+        {
+            return markdown;
+        }
+
+        var normalized = replacementCode.Trim('\r', '\n') + "\n";
+        return string.Concat(
+            markdown.AsSpan(0, match.CodeStart),
+            normalized,
+            markdown.AsSpan(match.CodeStart + match.CodeLength));
+    }
+
+    public static MermaidValidationReport ValidateMermaidDiagrams(string markdown)
+    {
+        if (string.IsNullOrWhiteSpace(markdown)) return new MermaidValidationReport(0, []);
+
+        var supportedStarters = new[]
+        {
+            "flowchart ", "graph ", "sequencediagram", "statediagram", "classdiagram", "erdiagram", "xychart-beta"
+        };
+
+        var count = 0;
+        var issues = new List<string>();
+        foreach (Match match in FencePattern().Matches(markdown))
+        {
+            var lang = match.Groups["lang"].Value.Trim().ToLowerInvariant();
+            if (lang != "mermaid") continue;
+            count++;
+
+            var body = match.Groups["code"].Value.Trim();
+            if (string.IsNullOrWhiteSpace(body))
+            {
+                issues.Add($"Mermaid diagram {count} is empty.");
+                continue;
+            }
+
+            var firstLine = body.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .FirstOrDefault(line => !line.StartsWith("%%", StringComparison.Ordinal)) ?? string.Empty;
+
+            if (!supportedStarters.Any(prefix => firstLine.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)))
+            {
+                issues.Add($"Mermaid diagram {count} starts with an unsupported or invalid diagram type ('{firstLine}').");
+            }
+
+            if (body.Contains("<script", StringComparison.OrdinalIgnoreCase) || body.Contains("<br>", StringComparison.OrdinalIgnoreCase))
+            {
+                issues.Add($"Mermaid diagram {count} contains raw HTML tags; use plain labels instead.");
             }
         }
 
-        return new CodeVerificationReport(blocks.Count, problems);
+        return new MermaidValidationReport(count, issues);
     }
 
     private static IEnumerable<Diagnostic> CompileBlock(string code, ImmutableArray<MetadataReference> references)
@@ -115,7 +198,7 @@ public static partial class GeneratedCodeVerifier
                 new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
 
             return compilation.GetDiagnostics()
-                .Where(d => d.Severity == DiagnosticSeverity.Error)
+                .Where(d => d.Severity == DiagnosticSeverity.Error || d.Id == "CS0618")
                 .ToList();
         }
 
@@ -155,11 +238,16 @@ public static partial class GeneratedCodeVerifier
     private static IEnumerable<string> DeclaredTypeNames(string code) =>
         DeclarationPattern().Matches(code).Select(match => match.Groups["name"].Value);
 
-    internal static IReadOnlyList<(int Number, string Language, string Code)> ExtractCSharpBlocks(string markdown)
+    internal static IReadOnlyList<(int Number, string Language, string Code)> ExtractCSharpBlocks(string markdown) =>
+        ExtractCSharpBlocksWithSpans(markdown)
+            .Select(b => (b.Number, b.Language, b.Code))
+            .ToList();
+
+    internal static IReadOnlyList<CSharpBlockSpan> ExtractCSharpBlocksWithSpans(string markdown)
     {
         if (string.IsNullOrWhiteSpace(markdown)) return [];
 
-        var blocks = new List<(int, string, string)>();
+        var blocks = new List<CSharpBlockSpan>();
         var number = 0;
         foreach (Match match in FencePattern().Matches(markdown))
         {
@@ -167,10 +255,24 @@ public static partial class GeneratedCodeVerifier
             number++;
             if (language is not ("csharp" or "cs" or "c#")) continue;
 
-            var code = match.Groups["code"].Value;
-            if (!string.IsNullOrWhiteSpace(code)) blocks.Add((number, language, code));
+            var codeGroup = match.Groups["code"];
+            var code = codeGroup.Value;
+            if (!string.IsNullOrWhiteSpace(code))
+            {
+                blocks.Add(new CSharpBlockSpan(number, language, code, codeGroup.Index, codeGroup.Length));
+            }
         }
         return blocks;
+    }
+
+    public static IReadOnlyList<string> ExtractDeclaredTypeSignatures(string markdown)
+    {
+        if (string.IsNullOrWhiteSpace(markdown)) return [];
+        return ExtractCSharpBlocksWithSpans(markdown)
+            .SelectMany(b => DeclaredTypeNames(b.Code))
+            .Distinct(StringComparer.Ordinal)
+            .Take(24)
+            .ToList();
     }
 
     [GeneratedRegex(@"^```(?<lang>[A-Za-z#+]*)\s*\n(?<code>.*?)^```", RegexOptions.Multiline | RegexOptions.Singleline)]

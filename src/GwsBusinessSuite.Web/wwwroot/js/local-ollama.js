@@ -139,6 +139,36 @@ export async function probe(baseUrl) {
     }
 }
 
+export async function probeDetailed(baseUrl) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 8000);
+    try {
+        const response = await localFetch(`${baseUrl}/api/tags`, { signal: controller.signal });
+        if (!response.ok) {
+            return { ok: false, models: [], modelDetails: [], error: `Ollama answered HTTP ${response.status}.` };
+        }
+
+        const body = await response.json();
+        const rawModels = Array.isArray(body.models) ? body.models : [];
+        const modelDetails = rawModels
+            .filter(model => model && model.name)
+            .map(model => ({
+                name: String(model.name),
+                size: typeof model.size === "number" ? model.size : 0,
+                capabilities: Array.isArray(model.capabilities) ? model.capabilities.map(String) : []
+            }));
+        const models = modelDetails.map(model => model.name);
+        return { ok: true, models, modelDetails, error: null };
+    } catch (error) {
+        const message = error && error.name === "AbortError"
+            ? `Ollama at ${baseUrl} didn't answer within 8 seconds.`
+            : describeFailure(baseUrl, error);
+        return { ok: false, models: [], modelDetails: [], error: message };
+    } finally {
+        clearTimeout(timer);
+    }
+}
+
 // Returns as soon as the request is started: Blazor Server times out a .NET->JS call after a
 // minute, and a full article takes far longer. Progress, completion and failure all come back
 // through the receiver's [JSInvokable] callbacks instead.
@@ -155,6 +185,74 @@ export function startChat(requestId, baseUrl, payloadJson, receiver) {
     const controller = new AbortController();
     active.set(requestId, controller);
     runChat(requestId, baseUrl, payloadJson, receiver, controller).finally(() => active.delete(requestId));
+}
+
+// Local image generation (/api/generate with stream:false on image-capable models like
+// x/z-image-turbo:latest). Chunks the base64 PNG via OnChunk so multi-megabyte images never hit
+// Blazor Server's 32 KB browser->server SignalR message cap.
+export function startGenerateImage(requestId, baseUrl, request, receiver) {
+    const controller = new AbortController();
+    active.set(requestId, controller);
+    runGenerateImage(requestId, baseUrl, request, receiver, controller).finally(() => active.delete(requestId));
+}
+
+async function runGenerateImage(requestId, baseUrl, request, receiver, controller) {
+    try {
+        const payload = {
+            model: request.model,
+            prompt: request.prompt,
+            stream: false,
+            keep_alive: "10m"
+        };
+        const response = await localFetch(`${baseUrl}/api/generate`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload),
+            signal: controller.signal
+        });
+        const body = await response.text();
+        if (!response.ok) {
+            let detail = body;
+            try { detail = JSON.parse(body).error || body; } catch { /* not JSON */ }
+            throw new Error(response.status === 404
+                ? `Image model '${request.model}' isn't installed in this Mac's Ollama. Run \`ollama pull ${request.model}\` and try again.`
+                : `Local Ollama answered HTTP ${response.status}. ${detail}`.trim());
+        }
+
+        let parsed;
+        try {
+            parsed = JSON.parse(body);
+        } catch {
+            // Some Ollama builds emit NDJSON lines even when stream is false; take the last line with an image.
+            const lines = body.split("\n").map(line => line.trim()).filter(Boolean);
+            for (let i = lines.length - 1; i >= 0; i--) {
+                const candidate = JSON.parse(lines[i]);
+                if (candidate && candidate.image) {
+                    parsed = candidate;
+                    break;
+                }
+            }
+        }
+
+        if (parsed && parsed.error) {
+            throw new Error(`Local Ollama: ${parsed.error}`);
+        }
+        const imageBase64 = parsed && typeof parsed.image === "string" ? parsed.image.trim() : "";
+        if (!imageBase64) {
+            throw new Error(`Model '${request.model}' returned no image data. Confirm it supports image generation (e.g. x/z-image-turbo:latest).`);
+        }
+
+        for (let start = 0; start < imageBase64.length; start += maxBatchChars) {
+            await receiver.invokeMethodAsync("OnChunk", requestId, imageBase64.slice(start, start + maxBatchChars));
+        }
+        await receiver.invokeMethodAsync("OnCompleted", requestId);
+    } catch (error) {
+        try {
+            await receiver.invokeMethodAsync("OnFailed", requestId, describeFailure(baseUrl, error));
+        } catch {
+            // The circuit is gone (tab closed or disconnected) - there is no one left to tell.
+        }
+    }
 }
 
 async function runChat(requestId, baseUrl, payloadJson, receiver, controller) {

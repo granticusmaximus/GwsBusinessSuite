@@ -2,11 +2,16 @@ using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
 using System.Threading.Channels;
 using GwsBusinessSuite.Application.Abstractions;
+using GwsBusinessSuite.Application.ContentStudio;
 using Microsoft.JSInterop;
 
 namespace GwsBusinessSuite.Web.Services;
 
-public sealed record LocalOllamaStatus(bool IsReachable, IReadOnlyList<string> Models, string? Error);
+public sealed record LocalOllamaStatus(
+    bool IsReachable,
+    IReadOnlyList<string> Models,
+    string? Error,
+    IReadOnlyList<LocalOllamaModelInfo>? ModelDetails = null);
 
 /// <summary>
 /// An <see cref="IOllamaService"/> whose model calls run on the Ollama of the machine the
@@ -43,6 +48,11 @@ public sealed class BrowserLocalOllamaService(IJSRuntime js) : IOllamaService, I
 
     public bool UsingFallbackServer { get; private set; }
 
+    public IReadOnlyList<LocalOllamaModelInfo> LastModelDetails { get; private set; } = Array.Empty<LocalOllamaModelInfo>();
+
+    public ContentStudioModelPlan ResolveModelPlan(string? preferredWriterModel = null, string? preferredImageModel = null) =>
+        ContentStudioModelRouter.Resolve(LastModelDetails, preferredWriterModel, preferredImageModel);
+
     // Every browser-accessible panel makes its local client here, so one setting decides whether local models are used.
     public static BrowserLocalOllamaService For(IJSRuntime js, ServerAiOptions serverAi, IOllamaService? server = null) =>
         new(js) { Off = serverAi.ServerModelOnly, Server = serverAi.ServerModelOnly ? server : null };
@@ -61,8 +71,10 @@ public sealed class BrowserLocalOllamaService(IJSRuntime js) : IOllamaService, I
             try
             {
                 var models = await Server.ListModelsAsync(ct);
+                var list = models.ToList();
+                LastModelDetails = list.Select(name => new LocalOllamaModelInfo(name, 0, Array.Empty<string>())).ToList();
                 UsingFallbackServer = true;
-                return new LocalOllamaStatus(true, models.ToList(), null);
+                return new LocalOllamaStatus(true, list, null, LastModelDetails);
             }
             catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or TaskCanceledException && !ct.IsCancellationRequested)
             {
@@ -74,8 +86,20 @@ public sealed class BrowserLocalOllamaService(IJSRuntime js) : IOllamaService, I
         try
         {
             var module = await GetModuleAsync();
-            var result = await module.InvokeAsync<ProbeResult>("probe", ct, BaseUrl);
-            localStatus = new LocalOllamaStatus(result.Ok, result.Models ?? [], result.Error);
+            var result = await module.InvokeAsync<DetailedProbeResult>("probeDetailed", ct, BaseUrl);
+            var details = (result.ModelDetails ?? [])
+                .Where(m => !string.IsNullOrWhiteSpace(m.Name))
+                .Select(m => new LocalOllamaModelInfo(m.Name!, m.Size, m.Capabilities ?? Array.Empty<string>()))
+                .ToList();
+            if (details.Count == 0 && result.Models is { Length: > 0 })
+            {
+                details = result.Models
+                    .Where(name => !string.IsNullOrWhiteSpace(name))
+                    .Select(name => new LocalOllamaModelInfo(name, 0, Array.Empty<string>()))
+                    .ToList();
+            }
+            LastModelDetails = details;
+            localStatus = new LocalOllamaStatus(result.Ok, result.Models ?? [], result.Error, details);
         }
         catch (Exception ex) when (PreferLocalWithFallback && ex is JSException or InvalidOperationException or TaskCanceledException && !ct.IsCancellationRequested)
         {
@@ -93,8 +117,10 @@ public sealed class BrowserLocalOllamaService(IJSRuntime js) : IOllamaService, I
             try
             {
                 var models = await Server.ListModelsAsync(ct);
+                var list = models.ToList();
+                LastModelDetails = list.Select(name => new LocalOllamaModelInfo(name, 0, Array.Empty<string>())).ToList();
                 UsingFallbackServer = true;
-                return new LocalOllamaStatus(true, models.ToList(), null);
+                return new LocalOllamaStatus(true, list, null, LastModelDetails);
             }
             catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or TaskCanceledException && !ct.IsCancellationRequested)
             {
@@ -304,8 +330,56 @@ public sealed class BrowserLocalOllamaService(IJSRuntime js) : IOllamaService, I
         }
     }
 
-    public Task<string> GenerateImageAsync(string model, string prompt, CancellationToken ct = default) =>
-        throw new NotSupportedException("Image generation is not relayed to the local Ollama.");
+    public async Task<string> GenerateImageAsync(string model, string prompt, CancellationToken ct = default)
+    {
+        if (Off || (PreferLocalWithFallback && UsingFallbackServer && Server is not null))
+        {
+            return await ServerModel.GenerateImageAsync(model, prompt, ct);
+        }
+
+        try
+        {
+            var module = await GetModuleAsync();
+            _selfReference ??= DotNetObjectReference.Create(this);
+            var requestId = Guid.NewGuid().ToString("N");
+            var channel = Channel.CreateUnbounded<string>(new UnboundedChannelOptions { SingleReader = true });
+            _requests[requestId] = channel;
+            var completed = false;
+            try
+            {
+                await module.InvokeVoidAsync(
+                    "startGenerateImage",
+                    ct,
+                    requestId,
+                    BaseUrl,
+                    new { model, prompt },
+                    _selfReference);
+
+                var imageBase64 = new System.Text.StringBuilder();
+                await foreach (var piece in channel.Reader.ReadAllAsync(ct))
+                {
+                    imageBase64.Append(piece);
+                }
+
+                completed = true;
+                UsingFallbackServer = false;
+                return imageBase64.ToString();
+            }
+            finally
+            {
+                _requests.TryRemove(requestId, out _);
+                if (!completed)
+                {
+                    await TryAbortAsync(module, requestId);
+                }
+            }
+        }
+        catch (Exception ex) when (PreferLocalWithFallback && Server is not null && !ct.IsCancellationRequested && ex is InvalidOperationException or JSException)
+        {
+            UsingFallbackServer = true;
+            return await Server.GenerateImageAsync(model, prompt, ct);
+        }
+    }
 
     [JSInvokable]
     public void OnChunk(string requestId, string text)
@@ -418,5 +492,6 @@ public sealed class BrowserLocalOllamaService(IJSRuntime js) : IOllamaService, I
         }
     }
 
-    private sealed record ProbeResult(bool Ok, string[]? Models, string? Error);
+    private sealed record ProbeModelDetail(string? Name, long Size, string[]? Capabilities);
+    private sealed record DetailedProbeResult(bool Ok, string[]? Models, ProbeModelDetail[]? ModelDetails, string? Error);
 }

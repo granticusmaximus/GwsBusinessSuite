@@ -70,4 +70,90 @@ public interface IContentStudioService
         AffiliatePlacementInteractionRequest request,
         CancellationToken cancellationToken = default);
     Task<bool> DeleteDraftAsync(Guid draftId, CancellationToken cancellationToken = default);
+
+    // AI Studio v2 — Architectural Blueprint, Local Mac Visuals, 4-Layer Fact-Check, and Series Factory.
+    Task<ArticleBlueprint> GenerateBlueprintAsync(
+        ArticleGenerationRequest request,
+        IOllamaService modelRuntime,
+        CancellationToken cancellationToken = default) =>
+        throw new NotSupportedException("This Content Studio implementation does not support article blueprints.");
+
+    Task<ArticleGenerationResult?> GenerateHeroImageAsync(
+        DraftHeroImageGenerationRequest request,
+        IOllamaService modelRuntime,
+        CancellationToken cancellationToken = default) =>
+        throw new NotSupportedException("This Content Studio implementation does not support caller-supplied hero image generation.");
+
+    Task<InlineImageGenerationResult?> GenerateInlineImageAsync(
+        DraftInlineImageGenerationRequest request,
+        IOllamaService modelRuntime,
+        CancellationToken cancellationToken = default) =>
+        throw new NotSupportedException("This Content Studio implementation does not support inline image generation.");
+
+    Task<ArticleVerificationReport?> VerifyDraftAsync(
+        Guid draftId,
+        IOllamaService? modelRuntime = null,
+        string? modelOverride = null,
+        CancellationToken cancellationToken = default) =>
+        throw new NotSupportedException("This Content Studio implementation does not support full draft verification.");
+
+    Task<ArticleGenerationResult?> FixClaimFromSourceAsync(
+        Guid draftId,
+        string claim,
+        string sourceSummary,
+        IOllamaService modelRuntime,
+        string? modelOverride = null,
+        string performedBy = "content-studio",
+        CancellationToken cancellationToken = default) =>
+        throw new NotSupportedException("This Content Studio implementation does not support surgical claim fixes.");
+
+    Task<ArticleGenerationResult?> UpdateSourceBasisOptionAsync(
+        Guid draftId,
+        bool includeSourceBasisOnPublish,
+        string performedBy = "content-studio",
+        CancellationToken cancellationToken = default) =>
+        throw new NotSupportedException("This Content Studio implementation does not support source-basis publish options.");
+
+    Task<SeriesPlan> PlanSeriesAsync(
+        SeriesPlanRequest request,
+        IOllamaService modelRuntime,
+        CancellationToken cancellationToken = default) =>
+        throw new NotSupportedException("This Content Studio implementation does not support AI series planning.");
+
+    Task<ContentStudioSeriesView> SaveSeriesPlanAsync(
+        Guid? existingSeriesId,
+        SeriesPlan plan,
+        string performedBy = "content-studio",
+        CancellationToken cancellationToken = default) =>
+        throw new NotSupportedException("This Content Studio implementation does not support saving series plans.");
+
+    Task<ContentStudioJobView> StartSeriesBatchJobAsync(
+        Guid seriesId,
+        string? writerModel,
+        string? coderModel,
+        string? fastModel,
+        string? imageModel,
+        bool generateHeroImages,
+        string performedBy = "content-studio",
+        CancellationToken cancellationToken = default) =>
+        throw new NotSupportedException("This Content Studio implementation does not support series batch jobs.");
+
+    Task<ContentStudioJobView?> AdvanceSeriesBatchJobStepAsync(
+        Guid jobId,
+        IOllamaService modelRuntime,
+        CancellationToken cancellationToken = default) =>
+        throw new NotSupportedException("This Content Studio implementation does not support series batch jobs.");
+
+    Task<IReadOnlyList<ContentStudioJobView>> ListJobsAsync(CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyList<ContentStudioJobView>>(Array.Empty<ContentStudioJobView>());
+
+    Task<IReadOnlyList<SeriesSchedulePreviewItem>> PreviewSeriesScheduleAsync(
+        SeriesSchedulePublishRequest request,
+        CancellationToken cancellationToken = default) =>
+        throw new NotSupportedException("This Content Studio implementation does not support staggered series scheduling.");
+
+    Task<SeriesSchedulePublishResult> ScheduleSeriesPublishAsync(
+        SeriesSchedulePublishRequest request,
+        CancellationToken cancellationToken = default) =>
+        throw new NotSupportedException("This Content Studio implementation does not support staggered series scheduling.");
 }

@@ -2262,6 +2262,11 @@ public sealed class SeoArticleDraft : AuditableEntity
     public int RevisionNumber { get; set; }
     public DateTimeOffset? ApprovedAt { get; set; }
     public DateTimeOffset? RejectedAt { get; set; }
+    public DateTimeOffset? ScheduledPublishAt { get; set; }
+    public string ResearchContextJson { get; set; } = string.Empty;
+    public string VerificationReportJson { get; set; } = string.Empty;
+    public string VisualAssetsJson { get; set; } = string.Empty;
+    public bool IncludeSourceBasisOnPublish { get; set; } = true;
     public ICollection<SeoArticleAffiliatePlacement> AffiliatePlacements { get; set; } = new List<SeoArticleAffiliatePlacement>();
     public ICollection<SeoArticleWorkflowEvent> WorkflowEvents { get; set; } = new List<SeoArticleWorkflowEvent>();
     public ICollection<SeoArticleDraftRevision> Revisions { get; set; } = new List<SeoArticleDraftRevision>();
@@ -2272,7 +2277,39 @@ public sealed class SeoArticleSeries : AuditableEntity
 {
     public required string Title { get; set; }
     public required string Premise { get; set; }
+    public string SeriesBibleJson { get; set; } = string.Empty;
+    public int DefaultCadenceDays { get; set; } = 3;
     public ICollection<SeoArticleDraft> Drafts { get; set; } = new List<SeoArticleDraft>();
+}
+
+public static class ContentStudioJobKinds
+{
+    public const string Single = "Single";
+    public const string Series = "Series";
+}
+
+public static class ContentStudioJobStatuses
+{
+    public const string Queued = "Queued";
+    public const string Running = "Running";
+    public const string Paused = "Paused";
+    public const string Completed = "Completed";
+    public const string Failed = "Failed";
+}
+
+public sealed class ContentStudioJob : AuditableEntity
+{
+    public string Kind { get; set; } = ContentStudioJobKinds.Series;
+    public string Status { get; set; } = ContentStudioJobStatuses.Queued;
+    public string Title { get; set; } = string.Empty;
+    public Guid? SeriesId { get; set; }
+    public Guid? DraftId { get; set; }
+    public string PlanJson { get; set; } = string.Empty;
+    public int CompletedSteps { get; set; }
+    public int TotalSteps { get; set; }
+    public string CurrentStage { get; set; } = string.Empty;
+    public string ErrorMessage { get; set; } = string.Empty;
+    public DateTimeOffset? CompletedAt { get; set; }
 }
 
 public sealed class SeoArticleDraftRevision : AuditableEntity

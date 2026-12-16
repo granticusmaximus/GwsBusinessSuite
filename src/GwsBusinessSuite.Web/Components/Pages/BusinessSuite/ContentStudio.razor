@@ -4,6 +4,7 @@
 @using Microsoft.AspNetCore.Authorization
 @implements IAsyncDisposable
 @using GwsBusinessSuite.Application.ContentStudio
+@using GwsBusinessSuite.Domain.Entities
 @using GwsBusinessSuite.Web.Services
 @inject IContentStudioService ContentStudioService
 @inject ITrendResearchService TrendResearchService
@@ -16,8 +17,8 @@
 
 <PageTitle>Content Studio</PageTitle>
 
-<PageHeader Title="Content Studio" Icon="bi-pencil-square"
-            Description="Generate SEO-focused technical articles with SentinelGPT, manage drafts, publish live to the site, and keep optional external backups." />
+<PageHeader Title="AI Content Studio" Icon="bi-pencil-square"
+            Description="Research technical trends and coverage gaps across developer blogs, architect SEO reference guides on Apple Silicon, fact-check code and claims, generate branded images, and schedule series releases." />
 
 @if (!string.IsNullOrWhiteSpace(ErrorMessage))
 {
@@ -35,32 +36,39 @@
     </div>
 }
 
-@if (IsBusy && !_isGeneratingDraft)
+@if (IsBusy && !_isGeneratingDraft && !_isRunningSeriesBatch)
 {
     <BusyOverlay Title="Working on your request" Message="@BusyMessage" Elapsed="@BusyElapsedText" />
 }
 
 <div class="card border-0 shadow-sm mb-4">
-    <div class="card-header bg-white border-bottom py-3 d-flex align-items-center gap-2">
-        <span class="badge text-bg-secondary rounded-pill">1</span>
-        <span class="fw-semibold">Research Current Trends</span>
+    <div class="card-header border-bottom py-3 d-flex align-items-center justify-content-between gap-2 flex-wrap">
+        <div class="d-flex align-items-center gap-2">
+            <span class="badge text-bg-secondary rounded-pill">1</span>
+            <span class="fw-semibold">Technical Trend &amp; Gap Radar</span>
+        </div>
+        @if (TrendResult is not null && !string.IsNullOrWhiteSpace(TrendResult.ModelUsed))
+        {
+            <span class="badge text-bg-light border text-secondary">Synthesized on @TrendResult.ModelUsed</span>
+        }
     </div>
     <div class="card-body">
         <p class="text-secondary small mb-3">
-            Pulls currently trending posts from Hacker News and dev.to, then asks SentinelGPT to summarize
-            the hot takes (positive and negative) and suggest article angles for this blog. Leave the
-            focus area blank for general software-development trends, or narrow it to a topic.
+            Search any technical topic or phrase across official Microsoft docs, engineering blogs, Hacker News, and dev.to.
+            AI Studio compares what existing articles are saying versus what mid-to-senior developers are missing, checks your
+            existing blog for overlap, and generates selectable reference-guide angles.
         </p>
         <div class="row g-3 align-items-end">
             <div class="col-md-8">
-                <label class="form-label fw-semibold small">Focus Area (optional)</label>
-                <input class="form-control" @bind="TrendFocusArea" @bind:event="oninput" placeholder="e.g. Blazor, AI coding agents, microservices" />
+                <label class="form-label fw-semibold small" for="trendFocusAreaInput">Search Term or Phrase</label>
+                <input id="trendFocusAreaInput" class="form-control" @bind="TrendFocusArea" @bind:event="oninput"
+                       placeholder="e.g. Blazor Microservices, EF Core SQLite concurrency, .NET OpenTelemetry" />
             </div>
             <div class="col-md-4">
                 <button class="btn btn-primary w-100 d-inline-flex align-items-center justify-content-center gap-2"
                         @onclick="ResearchTrends" disabled="@IsBusy">
-                    <i class="bi bi-graph-up-arrow"></i>
-                    <span>Research Current Trends</span>
+                    <i class="bi bi-search"></i>
+                    <span>Search &amp; Compare Trends</span>
                 </button>
             </div>
         </div>
@@ -74,46 +82,161 @@
         @if (TrendResult is not null)
         {
             <div class="mt-4">
-                @if (TrendResult.FromCache)
+                <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+                    <span class="badge text-bg-primary">@TrendResult.Signals.Count source(s) analyzed</span>
+                    @if (TrendResult.FromCache)
+                    {
+                        <span class="badge text-bg-secondary">Cached from @FormatDate(TrendResult.GeneratedAt)</span>
+                    }
+                </div>
+
+                @if (TrendResult.ExistingBlogOverlaps.Count > 0)
                 {
-                    <span class="badge text-bg-secondary mb-2">Cached results from @FormatDate(TrendResult.GeneratedAt)</span>
+                    <div class="alert alert-warning border mb-3" role="status">
+                        <div class="fw-semibold small text-uppercase mb-1">
+                            <i class="bi bi-exclamation-circle me-1"></i>Existing grantwatson.dev Overlap Detected
+                        </div>
+                        <ul class="small mb-0 ps-3">
+                            @foreach (var overlap in TrendResult.ExistingBlogOverlaps)
+                            {
+                                <li>
+                                    <a href="/blog/@overlap.Slug" target="_blank" rel="noopener noreferrer" class="fw-semibold">@overlap.Title</a>
+                                    <span class="text-secondary"> — @overlap.Reason</span>
+                                </li>
+                            }
+                        </ul>
+                    </div>
                 }
+
                 @if (!string.IsNullOrWhiteSpace(TrendResult.OverallSummary))
                 {
                     <div class="alert alert-light border mb-3">
-                        <div class="fw-semibold small text-uppercase text-secondary mb-1">What the community is talking about</div>
+                        <div class="fw-semibold small text-uppercase text-secondary mb-1">Landscape Overview</div>
                         <div>@TrendResult.OverallSummary</div>
+                    </div>
+                }
+
+                @if (TrendResult.WhatsBeingSaid.Count > 0 || TrendResult.WhatsBeingMissed.Count > 0)
+                {
+                    <div class="row g-3 mb-3">
+                        <div class="col-md-6">
+                            <div class="border rounded-3 p-3 h-100">
+                                <div class="fw-semibold small text-uppercase text-secondary mb-2">
+                                    <i class="bi bi-chat-left-quote me-1"></i>What Existing Blogs Are Saying
+                                </div>
+                                @if (TrendResult.WhatsBeingSaid.Count == 0)
+                                {
+                                    <p class="small text-secondary mb-0">No consensus points summarized.</p>
+                                }
+                                else
+                                {
+                                    <ul class="small mb-0 ps-3">
+                                        @foreach (var point in TrendResult.WhatsBeingSaid)
+                                        {
+                                            <li class="mb-1">@point</li>
+                                        }
+                                    </ul>
+                                }
+                            </div>
+                        </div>
+                        <div class="col-md-6">
+                            <div class="border rounded-3 p-3 h-100">
+                                <div class="fw-semibold small text-uppercase text-primary mb-2">
+                                    <i class="bi bi-lightbulb me-1"></i>What Is Being Missed (Coverage Gaps)
+                                </div>
+                                @if (TrendResult.WhatsBeingMissed.Count == 0)
+                                {
+                                    <p class="small text-secondary mb-0">No specific gaps surfaced.</p>
+                                }
+                                else
+                                {
+                                    <ul class="small mb-0 ps-3">
+                                        @foreach (var gap in TrendResult.WhatsBeingMissed)
+                                        {
+                                            <li class="mb-1">@gap</li>
+                                        }
+                                    </ul>
+                                }
+                            </div>
+                        </div>
+                    </div>
+                }
+
+                @if (TrendResult.Controversies.Count > 0)
+                {
+                    <div class="border rounded-3 p-3 mb-3">
+                        <div class="fw-semibold small text-uppercase text-secondary mb-1">
+                            <i class="bi bi-signpost-split me-1"></i>Active Engineering Tradeoffs &amp; Debates
+                        </div>
+                        <ul class="small mb-0 ps-3">
+                            @foreach (var debate in TrendResult.Controversies)
+                            {
+                                <li>@debate</li>
+                            }
+                        </ul>
                     </div>
                 }
 
                 @if (TrendResult.Suggestions.Count == 0)
                 {
-                    <p class="text-secondary mb-0">No article suggestions were generated. Try again or broaden the focus area.</p>
+                    <p class="text-secondary mb-0">No article suggestions were generated. Try again or broaden the search term.</p>
                 }
                 else
                 {
                     <div class="row g-3">
                         @foreach (var suggestion in TrendResult.Suggestions)
                         {
+                            var isSelected = SelectedTrendSuggestion == suggestion;
                             <div class="col-md-6">
-                                <div class="border rounded-3 p-3 h-100 d-flex flex-column">
+                                <div class="border rounded-3 p-3 h-100 d-flex flex-column @(isSelected ? "border-primary border-2" : "")">
+                                    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+                                        <span class="badge text-bg-primary">@suggestion.TargetLevel</span>
+                                        <div class="d-flex gap-1">
+                                            @if (!string.IsNullOrWhiteSpace(suggestion.SearchIntent))
+                                            {
+                                                <span class="badge text-bg-light border text-secondary">@suggestion.SearchIntent</span>
+                                            }
+                                            @if (suggestion.OpportunityScore > 0)
+                                            {
+                                                <span class="badge text-bg-success">Score @suggestion.OpportunityScore</span>
+                                            }
+                                        </div>
+                                    </div>
                                     <div class="fw-semibold mb-2">@suggestion.Topic</div>
+                                    @if (!string.IsNullOrWhiteSpace(suggestion.PrimaryKeyword))
+                                    {
+                                        <div class="small text-secondary mb-2">
+                                            <span class="fw-semibold">Primary SEO:</span> @suggestion.PrimaryKeyword
+                                        </div>
+                                    }
+                                    @if (!string.IsNullOrWhiteSpace(suggestion.GapAddressed))
+                                    {
+                                        <div class="small mb-2">
+                                            <span class="fw-semibold text-primary">Gap Closed:</span> @suggestion.GapAddressed
+                                        </div>
+                                    }
                                     @if (!string.IsNullOrWhiteSpace(suggestion.Rationale))
                                     {
                                         <div class="text-secondary small mb-2">@suggestion.Rationale</div>
                                     }
                                     @if (!string.IsNullOrWhiteSpace(suggestion.PositiveTake))
                                     {
-                                        <div class="small mb-1"><i class="bi bi-emoji-smile text-success me-1"></i>@suggestion.PositiveTake</div>
+                                        <div class="small mb-1"><i class="bi bi-check-circle text-success me-1"></i>@suggestion.PositiveTake</div>
                                     }
                                     @if (!string.IsNullOrWhiteSpace(suggestion.NegativeTake))
                                     {
-                                        <div class="small mb-2"><i class="bi bi-emoji-frown text-danger me-1"></i>@suggestion.NegativeTake</div>
+                                        <div class="small mb-2"><i class="bi bi-exclamation-triangle text-warning me-1"></i>@suggestion.NegativeTake</div>
                                     }
-                                    <button class="btn btn-sm btn-outline-primary mt-auto align-self-start"
-                                            @onclick="() => UseTrendSuggestion(suggestion)" disabled="@IsBusy">
-                                        Use This Brief
-                                    </button>
+                                    <div class="mt-auto pt-2 d-flex flex-wrap gap-2">
+                                        <button class="btn btn-sm @(isSelected ? "btn-primary" : "btn-outline-primary")"
+                                                @onclick="() => UseTrendSuggestion(suggestion)" disabled="@IsBusy">
+                                            <i class="bi bi-check2-square me-1"></i>@(isSelected ? "Selected" : "Select Angle")
+                                        </button>
+                                        <button class="btn btn-sm btn-primary"
+                                                @onclick="() => SelectAndGenerateTrendAsync(suggestion)" disabled="@IsBusy">
+                                            <i class="bi bi-stars me-1"></i>Select &amp; Generate
+                                        </button>
+                                    </div>
                                 </div>
                             </div>
                         }
@@ -123,13 +246,18 @@
                 @if (TrendResult.Signals.Count > 0)
                 {
                     <details class="mt-3">
-                        <summary class="small text-secondary">View @TrendResult.Signals.Count raw source items</summary>
+                        <summary class="small text-secondary">View @TrendResult.Signals.Count compared technical sources</summary>
                         <ul class="small mt-2">
                             @foreach (var signal in TrendResult.Signals)
                             {
-                                <li>
-                                    <span class="text-secondary">[@signal.Source, score @signal.Score]</span>
+                                <li class="mb-1">
+                                    <span class="badge text-bg-light border text-secondary me-1">@signal.Tier</span>
+                                    <span class="text-secondary">[@signal.Source]</span>
                                     <a href="@signal.Url" target="_blank" rel="noopener noreferrer">@signal.Title</a>
+                                    @if (!string.IsNullOrWhiteSpace(signal.Excerpt))
+                                    {
+                                        <div class="text-secondary ms-2">@signal.Excerpt</div>
+                                    }
                                 </li>
                             }
                         </ul>
@@ -141,34 +269,67 @@
 </div>
 
 <div class="card border-0 shadow-sm mb-4">
-    <div class="card-header bg-white border-bottom py-3 d-flex align-items-center gap-2">
-        <span class="badge text-bg-secondary rounded-pill">2</span>
-        <span class="fw-semibold">Article Brief</span>
+    <div class="card-header border-bottom py-3 d-flex align-items-center justify-content-between gap-2 flex-wrap">
+        <div class="d-flex align-items-center gap-2">
+            <span class="badge text-bg-secondary rounded-pill">2</span>
+            <span class="fw-semibold">Article Brief, Architectural Blueprint &amp; Apple-Silicon Engine</span>
+        </div>
+        @if (_modelPlan is not null && !string.IsNullOrWhiteSpace(_modelPlan.ImageModel))
+        {
+            <span class="badge text-bg-light border text-secondary">
+                <i class="bi bi-image me-1"></i>Image Model: @_modelPlan.ImageModel
+            </span>
+        }
     </div>
     <div class="card-body">
+        @if (AttachedResearchContext is not null)
+        {
+            <div class="alert alert-light border d-flex align-items-start justify-content-between gap-2 mb-3">
+                <div class="small">
+                    <div class="fw-semibold">
+                        <i class="bi bi-journal-check text-primary me-1"></i>Research Basis Attached
+                        @if (!string.IsNullOrWhiteSpace(AttachedResearchContext.SearchQuery))
+                        {
+                            <span>for "@AttachedResearchContext.SearchQuery"</span>
+                        }
+                        (@AttachedResearchContext.Sources.Count sources)
+                    </div>
+                    @if (!string.IsNullOrWhiteSpace(AttachedResearchContext.SelectedGapAddressed))
+                    {
+                        <div class="text-secondary">Target gap: @AttachedResearchContext.SelectedGapAddressed</div>
+                    }
+                </div>
+                <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="ClearAttachedResearch" disabled="@IsBusy">
+                    Clear
+                </button>
+            </div>
+        }
+
         <div class="row g-3">
             <div class="col-md-6">
-                <label class="form-label fw-semibold small">Topic</label>
-                <input class="form-control" @bind="Topic" @bind:event="oninput"
-                       placeholder="e.g. Clean Architecture in Blazor applications" />
+                <label class="form-label fw-semibold small" for="briefTopicInput">Topic / Title</label>
+                <input id="briefTopicInput" class="form-control" @bind="Topic" @bind:event="oninput"
+                       placeholder="e.g. Clean Architecture in Blazor Microservices" />
             </div>
             <div class="col-md-6">
-                <label class="form-label fw-semibold small">Target Audience</label>
-                <input class="form-control" @bind="TargetAudience" @bind:event="oninput" placeholder="e.g. mid-level C# developers" />
+                <label class="form-label fw-semibold small" for="briefAudienceInput">Target Audience</label>
+                <input id="briefAudienceInput" class="form-control" @bind="TargetAudience" @bind:event="oninput"
+                       placeholder="e.g. Mid-to-senior C# and .NET developers" />
             </div>
             <div class="col-md-6">
-                <label class="form-label fw-semibold small">Primary Keyword</label>
-                <input class="form-control" @bind="PrimaryKeyword" @bind:event="oninput" placeholder="e.g. Blazor clean architecture" />
+                <label class="form-label fw-semibold small" for="briefPrimaryKeywordInput">Primary SEO Keyword</label>
+                <input id="briefPrimaryKeywordInput" class="form-control" @bind="PrimaryKeyword" @bind:event="oninput"
+                       placeholder="e.g. Blazor microservices architecture" />
             </div>
             <div class="col-md-6">
-                <label class="form-label fw-semibold small">Secondary Keywords</label>
-                <input class="form-control" @bind="SecondaryKeywords" @bind:event="oninput"
-                       placeholder="e.g. ASP.NET Core, dependency injection" />
+                <label class="form-label fw-semibold small" for="briefSecondaryKeywordsInput">Secondary Keywords</label>
+                <input id="briefSecondaryKeywordsInput" class="form-control" @bind="SecondaryKeywords" @bind:event="oninput"
+                       placeholder="e.g. ASP.NET Core, YARP, Clean Architecture, .NET 10" />
             </div>
             <div class="col-md-6">
-                <label class="form-label fw-semibold small">Local Ollama Model</label>
+                <label class="form-label fw-semibold small" for="localTextModelSelect">Primary Writer Model (Mac Ollama)</label>
                 <div class="input-group">
-                    <select class="form-select" @bind="SelectedModel" disabled="@(_localModelsLoading || LocalModels.Count == 0)">
+                    <select id="localTextModelSelect" class="form-select" @bind="SelectedModel" disabled="@(_localModelsLoading || LocalModels.Count == 0)">
                         @foreach (var model in LocalModels)
                         {
                             <option value="@model">@model</option>
@@ -194,8 +355,27 @@
                     }
                     else
                     {
-                        <span>Connected directly to this Mac's local Ollama. Trend synthesis and article generation run locally; the web server stores the finished draft.</span>
+                        <span>Connected directly to this Mac's local Ollama (filtered to text models only).</span>
                     }
+                </div>
+            </div>
+            <div class="col-md-6">
+                <label class="form-label fw-semibold small" for="localImageModelSelect">Hero &amp; Inline Image Model (Mac Ollama)</label>
+                <select id="localImageModelSelect" class="form-select" @bind="SelectedImageModel" disabled="@(_localModelsLoading || LocalImageModels.Count == 0)">
+                    @if (LocalImageModels.Count == 0)
+                    {
+                        <option value="">No local image model detected (install x/z-image-turbo)</option>
+                    }
+                    else
+                    {
+                        @foreach (var imageModel in LocalImageModels)
+                        {
+                            <option value="@imageModel">@imageModel</option>
+                        }
+                    }
+                </select>
+                <div class="form-text">
+                    Auto-detected via Ollama image capability. Branded with the grantwatson.dev corner mark on generation.
                 </div>
             </div>
             @if (Series.Count > 0)
@@ -211,13 +391,95 @@
                     </select>
                 </div>
             }
+            <div class="col-md-6 d-flex flex-column justify-content-end gap-1">
+                <div class="form-check">
+                    <input class="form-check-input" type="checkbox" id="autoRouteModelsToggle" @bind="UseAutoModelRouting" />
+                    <label class="form-check-label small" for="autoRouteModelsToggle">
+                        Auto-route Apple Silicon specialists
+                        @if (_modelPlan is not null && UseAutoModelRouting)
+                        {
+                            <span class="text-secondary">
+                                (Coder: @_modelPlan.CoderModel · Fast: @_modelPlan.FastModel)
+                            </span>
+                        }
+                    </label>
+                </div>
+                <div class="form-check">
+                    <input class="form-check-input" type="checkbox" id="includeSourceBasisToggle" @bind="IncludeSourceBasisOnPublish" />
+                    <label class="form-check-label small" for="includeSourceBasisToggle">
+                        Include Technical Basis &amp; References block on published post
+                    </label>
+                </div>
+                <div class="form-check">
+                    <input class="form-check-input" type="checkbox" id="autoGenerateHeroToggle" @bind="AutoGenerateHeroImage"
+                           disabled="@(string.IsNullOrWhiteSpace(SelectedImageModel))" />
+                    <label class="form-check-label small" for="autoGenerateHeroToggle">
+                        Also generate branded hero image after writing
+                        @if (!string.IsNullOrWhiteSpace(SelectedImageModel))
+                        {
+                            <span class="text-secondary">(@SelectedImageModel)</span>
+                        }
+                    </label>
+                </div>
+            </div>
         </div>
 
+        @if (CurrentBlueprint is not null)
+        {
+            <div class="mt-4 p-3 border rounded-3">
+                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+                    <div>
+                        <div class="fw-semibold"><i class="bi bi-diagram-3 me-1 text-primary"></i>Architectural Blueprint</div>
+                        <div class="small text-secondary">Target: @CurrentBlueprint.TargetDotNetVersion · Edit any section before generating.</div>
+                    </div>
+                    <div class="d-flex gap-2">
+                        <button type="button" class="btn btn-sm btn-outline-primary" @onclick="AddBlueprintSection" disabled="@IsBusy">
+                            <i class="bi bi-plus"></i> Add Section
+                        </button>
+                        <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => CurrentBlueprint = null" disabled="@IsBusy">
+                            Dismiss
+                        </button>
+                    </div>
+                </div>
+                <div class="d-flex flex-column gap-2">
+                    @for (var i = 0; i < CurrentBlueprint.Sections.Count; i++)
+                    {
+                        var index = i;
+                        var sectionItem = CurrentBlueprint.Sections[index];
+                        <div class="border rounded-2 p-2">
+                            <div class="row g-2 align-items-center">
+                                <div class="col-md-4">
+                                    <input class="form-control form-control-sm" @bind="sectionItem.Heading" @bind:event="oninput" placeholder="Section heading" />
+                                </div>
+                                <div class="col-md-4">
+                                    <input class="form-control form-control-sm" @bind="sectionItem.PlannedCodeExample" @bind:event="oninput" placeholder="Planned C# code example" />
+                                </div>
+                                <div class="col-md-3">
+                                    <input class="form-control form-control-sm" @bind="sectionItem.KeyPoints" @bind:event="oninput" placeholder="Key engineering points" />
+                                </div>
+                                <div class="col-md-1 text-end">
+                                    <button type="button" class="btn btn-sm btn-outline-danger" title="Remove section"
+                                            @onclick="() => RemoveBlueprintSection(index)" disabled="@(IsBusy || CurrentBlueprint.Sections.Count <= 1)">
+                                        <i class="bi bi-x"></i>
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    }
+                </div>
+            </div>
+        }
+
         <div class="mt-4 d-flex flex-wrap gap-2">
+            <button class="btn btn-outline-primary d-inline-flex align-items-center gap-2" @onclick="GenerateBlueprintAsync"
+                    disabled="@(IsBusy || string.IsNullOrWhiteSpace(Topic))">
+                <i class="bi bi-diagram-3"></i>
+                <span>Generate Blueprint (10s)</span>
+            </button>
             <button class="btn btn-primary d-inline-flex align-items-center gap-2" @onclick="GenerateDraft"
-                    disabled="@IsBusy">
+                    disabled="@(IsBusy || string.IsNullOrWhiteSpace(Topic))">
                 <i class="bi bi-stars"></i>
-                <span>Generate Draft With SentinelGPT</span>
+                <span>Generate Reference Guide</span>
             </button>
             <button class="btn btn-outline-secondary d-inline-flex align-items-center gap-2"
                     @onclick="RefreshDraftsClicked" disabled="@IsBusy">
@@ -226,7 +488,7 @@
             </button>
         </div>
         <p class="small text-secondary mt-2 mb-0">
-            <i class="bi bi-laptop me-1"></i>Drafts are written directly by the selected Ollama model on this Mac first (falling back to the server only if local Ollama is unreachable). Keep Ollama running while a draft generates.
+            <i class="bi bi-laptop me-1"></i>Runs directly on this Mac's Ollama first (falling back to the server only if local Ollama is unreachable). Keep Ollama running while a guide generates.
         </p>
 
         @if (_isGeneratingDraft)
@@ -243,42 +505,250 @@
 </div>
 
 <div class="card border-0 shadow-sm mb-4">
-    <div class="card-header bg-white border-bottom py-3 d-flex align-items-center gap-2">
-        <i class="bi bi-collection" aria-hidden="true"></i>
-        <span class="fw-semibold">Article Series (optional)</span>
+    <div class="card-header border-bottom py-3 d-flex align-items-center justify-content-between gap-2 flex-wrap">
+        <div class="d-flex align-items-center gap-2">
+            <span class="badge text-bg-secondary rounded-pill">3</span>
+            <i class="bi bi-collection" aria-hidden="true"></i>
+            <span class="fw-semibold">Series Architect, RAM-Batched Factory &amp; Staggered Scheduler</span>
+        </div>
+        <a class="btn btn-sm btn-outline-secondary" href="/admin/content-calendar">
+            <i class="bi bi-calendar3 me-1"></i>Open Content Calendar
+        </a>
     </div>
     <div class="card-body">
-        <p class="text-secondary small">Create the series once, then attach each new brief in Step 2. SentinelGPT reads the premise and earlier installments so the next article advances the story instead of repeating it.</p>
-        <div class="row g-3">
-            <div class="col-md-5">
-                <label class="form-label fw-semibold small" for="seriesTitle">Series title</label>
-                <input id="seriesTitle" class="form-control" @bind="NewSeriesTitle" @bind:event="oninput" placeholder="e.g. Building a production Blazor app" />
+        <p class="text-secondary small mb-3">
+            Plan a multi-part technical reference series with non-overlapping SEO keywords and a shared .NET sample domain,
+            generate the entire series in one RAM-batched Apple Silicon sweep (all text parts first, then one switch to hero images),
+            and schedule staggered release dates automatically.
+        </p>
+
+        <div class="border rounded-3 p-3 mb-4">
+            <div class="fw-semibold small mb-2">
+                <i class="bi bi-magic text-primary me-1"></i>AI Series Architect
             </div>
-            <div class="col-md-7">
-                <label class="form-label fw-semibold small" for="seriesPremise">What the series promises readers</label>
-                <input id="seriesPremise" class="form-control" @bind="NewSeriesPremise" @bind:event="oninput" placeholder="What readers will understand or build across the series" />
+            <div class="row g-2 align-items-end">
+                <div class="col-md-5">
+                    <label class="form-label small fw-semibold mb-1" for="seriesPlanTopicInput">Series Topic or Premise</label>
+                    <input id="seriesPlanTopicInput" class="form-control form-control-sm" @bind="SeriesPlanTopicInput" @bind:event="oninput"
+                           placeholder="e.g. Production Blazor Microservices with .NET 10 and YARP" />
+                </div>
+                <div class="col-md-2">
+                    <label class="form-label small fw-semibold mb-1" for="seriesPartCountSelect">Parts</label>
+                    <select id="seriesPartCountSelect" class="form-select form-select-sm" @bind="SeriesPlanPartCount">
+                        @for (var count = 2; count <= 8; count++)
+                        {
+                            <option value="@count">@count parts</option>
+                        }
+                    </select>
+                </div>
+                <div class="col-md-2">
+                    <label class="form-label small fw-semibold mb-1" for="seriesCadenceDaysInput">Default Cadence</label>
+                    <select id="seriesCadenceDaysInput" class="form-select form-select-sm" @bind="SeriesPlanCadenceDays">
+                        <option value="2">Every 2 days</option>
+                        <option value="3">Every 3 days</option>
+                        <option value="7">Weekly</option>
+                    </select>
+                </div>
+                <div class="col-md-3 d-flex gap-1">
+                    <button type="button" class="btn btn-sm btn-primary flex-grow-1"
+                            @onclick="DesignSeriesPlanAsync"
+                            disabled="@(IsBusy || string.IsNullOrWhiteSpace(SeriesPlanTopicInput))">
+                        <i class="bi bi-diagram-3 me-1"></i>Plan Series
+                    </button>
+                    @if (!string.IsNullOrWhiteSpace(Topic) || !string.IsNullOrWhiteSpace(TrendFocusArea))
+                    {
+                        <button type="button" class="btn btn-sm btn-outline-secondary" title="Fill from current search/brief"
+                                @onclick="PrefillSeriesArchitectFromBrief" disabled="@IsBusy">
+                            <i class="bi bi-arrow-down-left"></i>
+                        </button>
+                    }
+                </div>
             </div>
+
+            @if (EditingSeriesPlan is not null)
+            {
+                <div class="mt-3 pt-3 border-top">
+                    <div class="row g-2 mb-2">
+                        <div class="col-md-4">
+                            <label class="form-label small text-secondary mb-1">Series Title</label>
+                            <input class="form-control form-control-sm" @bind="EditingSeriesPlan.SeriesTitle" @bind:event="oninput" />
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label small text-secondary mb-1">Shared Sample Domain</label>
+                            <input class="form-control form-control-sm" @bind="EditingSeriesPlan.SharedSampleDomain" @bind:event="oninput" />
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label small text-secondary mb-1">Series Promise</label>
+                            <input class="form-control form-control-sm" @bind="EditingSeriesPlan.Premise" @bind:event="oninput" />
+                        </div>
+                    </div>
+
+                    <div class="d-flex flex-column gap-2 mb-3">
+                        @for (var i = 0; i < EditingSeriesPlan.Parts.Count; i++)
+                        {
+                            var idx = i;
+                            var part = EditingSeriesPlan.Parts[idx];
+                            <div class="border rounded-2 p-2">
+                                <div class="row g-2 align-items-center">
+                                    <div class="col-md-1 small fw-semibold text-secondary">Part @(idx + 1)</div>
+                                    <div class="col-md-4">
+                                        <input class="form-control form-control-sm" @bind="part.Title" @bind:event="oninput" placeholder="Installment title" />
+                                    </div>
+                                    <div class="col-md-3">
+                                        <input class="form-control form-control-sm" @bind="part.PrimaryKeyword" @bind:event="oninput" placeholder="Distinct primary SEO keyword" />
+                                    </div>
+                                    <div class="col-md-3">
+                                        <input class="form-control form-control-sm" @bind="part.Goal" @bind:event="oninput" placeholder="Installment goal" />
+                                    </div>
+                                    <div class="col-md-1 text-end d-flex justify-content-end gap-1">
+                                        <button type="button" class="btn btn-sm btn-outline-secondary py-0 px-1" title="Move up"
+                                                @onclick="() => MoveSeriesPart(idx, -1)" disabled="@(IsBusy || idx == 0)">
+                                            <i class="bi bi-arrow-up"></i>
+                                        </button>
+                                        <button type="button" class="btn btn-sm btn-outline-danger py-0 px-1" title="Remove part"
+                                                @onclick="() => RemoveSeriesPart(idx)" disabled="@(IsBusy || EditingSeriesPlan.Parts.Count <= 2)">
+                                            <i class="bi bi-x"></i>
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+                        }
+                    </div>
+
+                    <div class="d-flex flex-wrap gap-2">
+                        <button type="button" class="btn btn-sm btn-primary" @onclick="SaveEditingSeriesPlanAsync" disabled="@IsBusy">
+                            <i class="bi bi-save me-1"></i>Save Series Plan
+                        </button>
+                        <button type="button" class="btn btn-sm btn-outline-primary" @onclick="AddSeriesPart" disabled="@(IsBusy || EditingSeriesPlan.Parts.Count >= 8)">
+                            <i class="bi bi-plus"></i> Add Part
+                        </button>
+                        <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => EditingSeriesPlan = null" disabled="@IsBusy">
+                            Cancel
+                        </button>
+                    </div>
+                </div>
+            }
         </div>
-        <button class="btn btn-outline-primary mt-3" @onclick="CreateSeriesAsync"
-                disabled="@(IsBusy || string.IsNullOrWhiteSpace(NewSeriesTitle) || string.IsNullOrWhiteSpace(NewSeriesPremise))">
-            <i class="bi bi-plus-circle me-1" aria-hidden="true"></i>Create series
-        </button>
+
+        <details class="mb-3">
+            <summary class="small text-secondary fw-semibold">Or create a manual series shell</summary>
+            <div class="row g-3 mt-1">
+                <div class="col-md-5">
+                    <label class="form-label fw-semibold small" for="seriesTitle">Series title</label>
+                    <input id="seriesTitle" class="form-control" @bind="NewSeriesTitle" @bind:event="oninput" placeholder="e.g. Building a production Blazor app" />
+                </div>
+                <div class="col-md-7">
+                    <label class="form-label fw-semibold small" for="seriesPremise">What the series promises readers</label>
+                    <input id="seriesPremise" class="form-control" @bind="NewSeriesPremise" @bind:event="oninput" placeholder="What readers will understand or build across the series" />
+                </div>
+            </div>
+            <button class="btn btn-sm btn-outline-primary mt-2" @onclick="CreateSeriesAsync"
+                    disabled="@(IsBusy || string.IsNullOrWhiteSpace(NewSeriesTitle) || string.IsNullOrWhiteSpace(NewSeriesPremise))">
+                <i class="bi bi-plus-circle me-1" aria-hidden="true"></i>Create series
+            </button>
+        </details>
+
+        @if (Series.Count > 0)
+        {
+            <div class="mb-3">
+                <label class="form-label fw-semibold small" for="manageSeriesSelect">Select Series to Batch-Generate or Schedule</label>
+                <select id="manageSeriesSelect" class="form-select form-select-sm" @bind="SelectedSeriesIdText">
+                    <option value="">Choose a series…</option>
+                    @foreach (var series in Series)
+                    {
+                        <option value="@series.SeriesId">@series.Title (@series.ArticleCount generated@(series.Plan is not null ? $" / {series.Plan.Parts.Count} planned" : ""))</option>
+                    }
+                </select>
+            </div>
+        }
+
+        @if (ActiveBatchJob is { } activeJob && _isRunningSeriesBatch)
+        {
+            var pct = activeJob.TotalSteps > 0 ? (int)Math.Round(100.0 * activeJob.CompletedSteps / activeJob.TotalSteps) : 0;
+            <div class="alert alert-info border mb-3">
+                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+                    <div class="fw-semibold small">
+                        <InlineProgress CssClass="me-1" /> @activeJob.Title (@activeJob.CompletedSteps / @activeJob.TotalSteps steps)
+                    </div>
+                    <button type="button" class="btn btn-sm btn-outline-danger" @onclick="PauseSeriesBatch">
+                        <i class="bi bi-pause-circle me-1"></i>Pause After Current Step
+                    </button>
+                </div>
+                <div class="progress mb-2" style="height: 8px;">
+                    <div class="progress-bar progress-bar-striped progress-bar-animated" style="width: @($"{pct}%")"></div>
+                </div>
+                <div class="small text-secondary">@activeJob.CurrentStage</div>
+            </div>
+        }
+
+        @if (ResumableJobs.Count > 0 && !_isRunningSeriesBatch)
+        {
+            <div class="border rounded-3 p-3 mb-3">
+                <div class="fw-semibold small mb-2"><i class="bi bi-arrow-clockwise text-primary me-1"></i>Resumable Batch Jobs</div>
+                <div class="d-flex flex-column gap-2">
+                    @foreach (var job in ResumableJobs)
+                    {
+                        <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 small border rounded-2 p-2">
+                            <div>
+                                <span class="fw-semibold">@job.Title</span>
+                                <span class="badge text-bg-warning ms-1">@job.Status</span>
+                                <div class="text-secondary">@job.CompletedSteps/@job.TotalSteps · @job.CurrentStage</div>
+                            </div>
+                            <button type="button" class="btn btn-sm btn-primary" @onclick="() => ResumeSeriesBatchAsync(job.JobId)" disabled="@IsBusy">
+                                <i class="bi bi-play-fill me-1"></i>Resume Batch
+                            </button>
+                        </div>
+                    }
+                </div>
+            </div>
+        }
 
         @if (SelectedSeries is { } selected)
         {
-            <div class="mt-4 p-3 border rounded-3">
-                <div class="d-flex flex-wrap justify-content-between gap-2">
+            <div class="mt-3 p-3 border rounded-3">
+                <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-3">
                     <div>
                         <div class="fw-semibold">@selected.Title</div>
                         <div class="small text-secondary">@selected.Premise</div>
+                        @if (selected.Plan is { } savedPlan && !string.IsNullOrWhiteSpace(savedPlan.SharedSampleDomain))
+                        {
+                            <div class="small text-secondary"><span class="fw-semibold">Shared Sample Domain:</span> @savedPlan.SharedSampleDomain</div>
+                        }
                     </div>
-                    <button class="btn btn-sm btn-outline-primary" @onclick="() => StartNextArticle(selected)">
-                        Create article @selected.NextArticleOrder
-                    </button>
+                    <div class="d-flex flex-wrap gap-2">
+                        @if (selected.Plan is not null)
+                        {
+                            <button class="btn btn-sm btn-outline-secondary" @onclick="() => EditExistingSeriesPlan(selected)" disabled="@IsBusy">
+                                <i class="bi bi-pencil me-1"></i>Edit Plan
+                            </button>
+                            <button class="btn btn-sm btn-primary" @onclick="() => StartSeriesBatchGenerationAsync(selected)" disabled="@IsBusy">
+                                <i class="bi bi-lightning-charge-fill me-1"></i>Generate Entire Series (RAM-Batched)
+                            </button>
+                        }
+                        <button class="btn btn-sm btn-outline-primary" @onclick="() => StartNextArticle(selected)" disabled="@IsBusy">
+                            Create article @selected.NextArticleOrder
+                        </button>
+                    </div>
                 </div>
+
+                @if (selected.Plan is not null)
+                {
+                    <div class="form-check mb-3">
+                        <input class="form-check-input" type="checkbox" id="seriesBatchHeroToggle" @bind="GenerateSeriesHeroImages"
+                               disabled="@(string.IsNullOrWhiteSpace(SelectedImageModel))" />
+                        <label class="form-check-label small" for="seriesBatchHeroToggle">
+                            Phase B: Batch-generate branded hero images for all parts after text completes
+                            @if (!string.IsNullOrWhiteSpace(SelectedImageModel))
+                            {
+                                <span class="text-secondary">(@SelectedImageModel)</span>
+                            }
+                        </label>
+                    </div>
+                }
+
                 @if (selected.Articles.Count > 0)
                 {
-                    <ol class="small mt-3 mb-0">
+                    <ol class="small mb-3">
                         @foreach (var article in selected.Articles)
                         {
                             <li class="mb-1">
@@ -286,9 +756,93 @@
                                     @(article.SeriesOrder is { } order ? $"Part {order}: " : string.Empty)@article.Title
                                 </button>
                                 <span class="ms-2"><StatusPill Tone="StatusTones.ForArticleDraft(article.Status)">@article.Status</StatusPill></span>
+                                @if (article.ScheduledPublishAt is { } sched)
+                                {
+                                    <span class="badge text-bg-light border text-secondary ms-1">Scheduled @FormatDate(sched)</span>
+                                }
                             </li>
                         }
                     </ol>
+
+                    <div class="border-top pt-3">
+                        <div class="fw-semibold small mb-2">
+                            <i class="bi bi-calendar2-week text-primary me-1"></i>Staggered Release Scheduler
+                        </div>
+                        <div class="row g-2 align-items-end mb-2">
+                            <div class="col-md-4">
+                                <label class="form-label small text-secondary mb-1" for="seriesStartAtInput">Part 1 Release Date &amp; Time</label>
+                                <input id="seriesStartAtInput" type="datetime-local" class="form-control form-control-sm" @bind="SeriesScheduleStartLocal" />
+                            </div>
+                            <div class="col-md-3">
+                                <label class="form-label small text-secondary mb-1" for="seriesCadencePresetSelect">Release Cadence</label>
+                                <select id="seriesCadencePresetSelect" class="form-select form-select-sm" @bind="SeriesCadencePreset">
+                                    <option value="Every2Days">Every 2 days</option>
+                                    <option value="Every3Days">Every 3 days</option>
+                                    <option value="TueThu">Every Tue / Thu</option>
+                                    <option value="Weekly">Weekly (7 days)</option>
+                                    <option value="Custom">Custom days</option>
+                                </select>
+                            </div>
+                            @if (SeriesCadencePreset == "Custom")
+                            {
+                                <div class="col-md-2">
+                                    <label class="form-label small text-secondary mb-1" for="seriesCustomDaysInput">Days</label>
+                                    <input id="seriesCustomDaysInput" type="number" min="1" max="60" class="form-control form-control-sm" @bind="SeriesCustomCadenceDays" />
+                                </div>
+                            }
+                            <div class="col-md-3 d-flex gap-2">
+                                <button type="button" class="btn btn-sm btn-outline-primary" @onclick="() => PreviewSeriesScheduleAsync(selected)" disabled="@IsBusy">
+                                    Preview Dates
+                                </button>
+                                <button type="button" class="btn btn-sm btn-success" @onclick="() => ExecuteSeriesScheduleAsync(selected)" disabled="@IsBusy">
+                                    Schedule Series
+                                </button>
+                            </div>
+                        </div>
+                        <div class="d-flex flex-wrap gap-3 small mb-2">
+                            <div class="form-check">
+                                <input class="form-check-input" type="checkbox" id="seriesApprovePendingToggle" @bind="SeriesAutoApprovePending" />
+                                <label class="form-check-label" for="seriesApprovePendingToggle">Auto-approve pending parts when scheduling</label>
+                            </div>
+                            <div class="form-check">
+                                <input class="form-check-input" type="checkbox" id="seriesQueueSocialToggle" @bind="SeriesQueueSocialDrafts" />
+                                <label class="form-check-label" for="seriesQueueSocialToggle">Queue Growth Studio social launch drafts (+30 min per part)</label>
+                            </div>
+                        </div>
+
+                        @if (SchedulePreviewItems.Count > 0)
+                        {
+                            <div class="table-responsive mt-2">
+                                <table class="table table-sm align-middle mb-0 small">
+                                    <thead>
+                                        <tr>
+                                            <th>Part</th>
+                                            <th>Title</th>
+                                            <th>Status</th>
+                                            <th>Release Date</th>
+                                            <th>Action</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        @foreach (var item in SchedulePreviewItems)
+                                        {
+                                            <tr>
+                                                <td>Part @item.SeriesOrder</td>
+                                                <td>@item.Title</td>
+                                                <td><StatusPill Tone="StatusTones.ForArticleDraft(item.Status)">@item.Status</StatusPill></td>
+                                                <td class="fw-semibold">@FormatDate(item.ScheduledPublishAt)</td>
+                                                <td>
+                                                    <span class="badge @(item.WillPublish ? "text-bg-success" : "text-bg-secondary")">
+                                                        @(item.WillPublish ? "Will Schedule" : "Skipped (Not Approved)")
+                                                    </span>
+                                                </td>
+                                            </tr>
+                                        }
+                                    </tbody>
+                                </table>
+                            </div>
+                        }
+                    </div>
                 }
             </div>
         }
@@ -296,8 +850,8 @@
 </div>
 
 <div class="card border-0 shadow-sm mb-4">
-    <div class="card-header bg-white border-bottom py-3 d-flex align-items-center gap-2">
-        <span class="badge text-bg-secondary rounded-pill">3</span>
+    <div class="card-header border-bottom py-3 d-flex align-items-center gap-2">
+        <span class="badge text-bg-secondary rounded-pill">4</span>
         <span class="fw-semibold">Persisted Drafts</span>
     </div>
     <div class="card-body">
@@ -346,7 +900,11 @@
                                     @draft.Topic
                                     @if (draft.SeriesOrder is { } order)
                                     {
-                                        <div class="small text-secondary">@draft.SeriesTitle · Article @order</div>
+                                        <div class="small text-secondary">@draft.SeriesTitle · Part @order</div>
+                                    }
+                                    @if (draft.ScheduledPublishAt is { } schedAt)
+                                    {
+                                        <div class="small text-primary"><i class="bi bi-calendar-event me-1"></i>Scheduled: @FormatDate(schedAt)</div>
                                     }
                                 </td>
                                 <td><StatusPill Tone="StatusTones.ForArticleDraft(draft.Status)">@draft.Status</StatusPill></td>
@@ -384,16 +942,46 @@
     private static readonly string[] DraftStatusOptions = ["All", "PendingReview", "Approved", "Rejected"];
 
     private string Topic { get; set; } = string.Empty;
-    private string TargetAudience { get; set; } = "C# and ASP.NET developers";
+    private string TargetAudience { get; set; } = "Mid-to-senior C# and .NET developers";
     private string PrimaryKeyword { get; set; } = string.Empty;
     private string SecondaryKeywords { get; set; } = string.Empty;
     private List<string> LocalModels { get; set; } = new();
+    private List<string> LocalImageModels { get; set; } = new();
     private string SelectedModel { get; set; } = string.Empty;
+    private string SelectedImageModel { get; set; } = string.Empty;
+    private ContentStudioModelPlan? _modelPlan;
+    private bool UseAutoModelRouting { get; set; } = true;
+    private bool IncludeSourceBasisOnPublish { get; set; } = true;
+    private bool AutoGenerateHeroImage { get; set; }
     private bool _localModelsLoading = true;
+
+    private string SeriesPlanTopicInput { get; set; } = string.Empty;
+    private int SeriesPlanPartCount { get; set; } = 4;
+    private int SeriesPlanCadenceDays { get; set; } = 3;
+    private SeriesPlan? EditingSeriesPlan { get; set; }
+    private Guid? EditingExistingSeriesId { get; set; }
+    private bool GenerateSeriesHeroImages { get; set; } = true;
+    private bool _isRunningSeriesBatch;
+    private CancellationTokenSource? _seriesBatchCts;
+    private ContentStudioJobView? ActiveBatchJob { get; set; }
+    private List<ContentStudioJobView> Jobs { get; set; } = new();
+    private IReadOnlyList<ContentStudioJobView> ResumableJobs => Jobs
+        .Where(j => j.Status is ContentStudioJobStatuses.Paused or ContentStudioJobStatuses.Failed or ContentStudioJobStatuses.Running)
+        .ToList();
+
+    private DateTime SeriesScheduleStartLocal { get; set; } = DateTime.Now.Date.AddDays(1).AddHours(9);
+    private string SeriesCadencePreset { get; set; } = "Every3Days";
+    private int SeriesCustomCadenceDays { get; set; } = 3;
+    private bool SeriesAutoApprovePending { get; set; } = true;
+    private bool SeriesQueueSocialDrafts { get; set; }
+    private List<SeriesSchedulePreviewItem> SchedulePreviewItems { get; set; } = new();
 
     private string TrendFocusArea { get; set; } = string.Empty;
     private bool TrendForceRefresh { get; set; }
     private TrendResearchResult? TrendResult { get; set; }
+    private TrendTopicSuggestion? SelectedTrendSuggestion { get; set; }
+    private ArticleResearchContext? AttachedResearchContext { get; set; }
+    private ArticleBlueprint? CurrentBlueprint { get; set; }
 
     private List<ContentStudioDraftSummary> Drafts { get; set; } = new();
     private List<ContentStudioSeriesView> Series { get; set; } = new();
@@ -433,9 +1021,285 @@
     {
         await RefreshDrafts();
         await RefreshSeriesAsync();
+        await RefreshJobsAsync();
         if (QuerySeriesId is { } querySeriesId && Series.FirstOrDefault(x => x.SeriesId == querySeriesId) is { } matched)
         {
             StartNextArticle(matched);
+        }
+    }
+
+    private async Task RefreshJobsAsync()
+    {
+        try
+        {
+            Jobs = (await ContentStudioService.ListJobsAsync()).ToList();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "Unable to load Content Studio batch jobs.");
+        }
+    }
+
+    private void PrefillSeriesArchitectFromBrief()
+    {
+        SeriesPlanTopicInput = !string.IsNullOrWhiteSpace(Topic) ? Topic : TrendFocusArea;
+    }
+
+    private async Task DesignSeriesPlanAsync()
+    {
+        if (string.IsNullOrWhiteSpace(SeriesPlanTopicInput)) return;
+        await EnsureLocalModelsProbedAsync(forceRefresh: string.IsNullOrWhiteSpace(SelectedModel));
+
+        ErrorMessage = string.Empty;
+        StatusMessage = string.Empty;
+        BeginBusy("Designing multi-part Series Bible & SEO plan on this Mac's Ollama…");
+        await InvokeAsync(StateHasChanged);
+
+        try
+        {
+            _localModels ??= BrowserLocalOllamaService.ForNativeMacStudio(JS, ServerModel);
+            await _localModels.EnsureReachableAsync();
+
+            var plannerModel = UseAutoModelRouting && !string.IsNullOrWhiteSpace(_modelPlan?.FastModel)
+                ? _modelPlan.FastModel
+                : SelectedModel;
+
+            EditingExistingSeriesId = null;
+            EditingSeriesPlan = await ContentStudioService.PlanSeriesAsync(
+                new SeriesPlanRequest
+                {
+                    TopicOrPremise = SeriesPlanTopicInput,
+                    TargetAudience = TargetAudience,
+                    PartCount = SeriesPlanPartCount,
+                    DefaultCadenceDays = SeriesPlanCadenceDays,
+                    ResearchContext = AttachedResearchContext,
+                    Model = plannerModel
+                },
+                _localModels);
+            StatusMessage = $"Series plan '{EditingSeriesPlan.SeriesTitle}' drafted ({EditingSeriesPlan.Parts.Count} parts). Edit any part and click Save Series Plan.";
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Series plan generation failed.");
+            ErrorMessage = $"Unable to design series plan. {ex.Message}";
+        }
+        finally
+        {
+            EndBusy();
+            await InvokeAsync(StateHasChanged);
+        }
+    }
+
+    private void EditExistingSeriesPlan(ContentStudioSeriesView series)
+    {
+        if (series.Plan is null) return;
+        EditingExistingSeriesId = series.SeriesId;
+        EditingSeriesPlan = ContentStudioJson.Deserialize<SeriesPlan>(ContentStudioJson.Serialize(series.Plan));
+    }
+
+    private void MoveSeriesPart(int index, int delta)
+    {
+        if (EditingSeriesPlan is null) return;
+        var target = index + delta;
+        if (target < 0 || target >= EditingSeriesPlan.Parts.Count) return;
+        (EditingSeriesPlan.Parts[index], EditingSeriesPlan.Parts[target]) = (EditingSeriesPlan.Parts[target], EditingSeriesPlan.Parts[index]);
+        for (var i = 0; i < EditingSeriesPlan.Parts.Count; i++) EditingSeriesPlan.Parts[i].Order = i + 1;
+    }
+
+    private void AddSeriesPart()
+    {
+        if (EditingSeriesPlan is null || EditingSeriesPlan.Parts.Count >= 8) return;
+        var next = EditingSeriesPlan.Parts.Count + 1;
+        EditingSeriesPlan.Parts.Add(new SeriesPlanPart
+        {
+            Order = next,
+            Title = $"{EditingSeriesPlan.SeriesTitle}: Part {next}",
+            PrimaryKeyword = $"{EditingSeriesPlan.SeriesTitle} part {next}",
+            Goal = "Advance the series architecture with concrete C# patterns."
+        });
+    }
+
+    private void RemoveSeriesPart(int index)
+    {
+        if (EditingSeriesPlan is null || EditingSeriesPlan.Parts.Count <= 2) return;
+        EditingSeriesPlan.Parts.RemoveAt(index);
+        for (var i = 0; i < EditingSeriesPlan.Parts.Count; i++) EditingSeriesPlan.Parts[i].Order = i + 1;
+    }
+
+    private async Task SaveEditingSeriesPlanAsync()
+    {
+        if (EditingSeriesPlan is null) return;
+        ErrorMessage = string.Empty;
+        try
+        {
+            var saved = await ContentStudioService.SaveSeriesPlanAsync(
+                EditingExistingSeriesId, EditingSeriesPlan, await CurrentUserNameAsync());
+            await RefreshSeriesAsync();
+            SelectedSeriesIdText = saved.SeriesId.ToString();
+            EditingSeriesPlan = null;
+            EditingExistingSeriesId = null;
+            StatusMessage = $"Series plan '{saved.Title}' saved. Click 'Generate Entire Series (RAM-Batched)' when ready.";
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Unable to save series plan.");
+            ErrorMessage = $"Unable to save series plan. {ex.Message}";
+        }
+    }
+
+    private async Task StartSeriesBatchGenerationAsync(ContentStudioSeriesView series)
+    {
+        await EnsureLocalModelsProbedAsync(forceRefresh: string.IsNullOrWhiteSpace(SelectedModel));
+        if (string.IsNullOrWhiteSpace(SelectedModel))
+        {
+            ErrorMessage = "Start Ollama and select a writer model on this Mac before starting batch generation.";
+            return;
+        }
+
+        ErrorMessage = string.Empty;
+        try
+        {
+            var job = await ContentStudioService.StartSeriesBatchJobAsync(
+                series.SeriesId,
+                writerModel: SelectedModel,
+                coderModel: UseAutoModelRouting ? _modelPlan?.CoderModel : SelectedModel,
+                fastModel: UseAutoModelRouting ? _modelPlan?.FastModel : SelectedModel,
+                imageModel: GenerateSeriesHeroImages ? SelectedImageModel : null,
+                generateHeroImages: GenerateSeriesHeroImages && !string.IsNullOrWhiteSpace(SelectedImageModel),
+                performedBy: await CurrentUserNameAsync());
+
+            await RunSeriesBatchLoopAsync(job.JobId);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Unable to start series batch generation for {SeriesId}.", series.SeriesId);
+            ErrorMessage = $"Unable to start series batch. {ex.Message}";
+        }
+    }
+
+    private async Task ResumeSeriesBatchAsync(Guid jobId)
+    {
+        await EnsureLocalModelsProbedAsync(forceRefresh: string.IsNullOrWhiteSpace(SelectedModel));
+        await RunSeriesBatchLoopAsync(jobId);
+    }
+
+    private void PauseSeriesBatch()
+    {
+        _seriesBatchCts?.Cancel();
+    }
+
+    private async Task RunSeriesBatchLoopAsync(Guid jobId)
+    {
+        ErrorMessage = string.Empty;
+        StatusMessage = string.Empty;
+        _isRunningSeriesBatch = true;
+        IsBusy = true;
+        _seriesBatchCts?.Dispose();
+        _seriesBatchCts = new CancellationTokenSource();
+
+        try
+        {
+            _localModels ??= BrowserLocalOllamaService.ForNativeMacStudio(JS, ServerModel);
+            await _localModels.EnsureReachableAsync(_seriesBatchCts.Token);
+
+            while (!_seriesBatchCts.Token.IsCancellationRequested)
+            {
+                var updated = await ContentStudioService.AdvanceSeriesBatchJobStepAsync(jobId, _localModels, _seriesBatchCts.Token);
+                if (updated is null) break;
+
+                ActiveBatchJob = updated;
+                await RefreshDrafts(showOverlay: false);
+                await RefreshSeriesAsync();
+                await RefreshJobsAsync();
+                await InvokeAsync(StateHasChanged);
+
+                if (updated.Status is ContentStudioJobStatuses.Completed or ContentStudioJobStatuses.Paused or ContentStudioJobStatuses.Failed)
+                {
+                    if (updated.Status == ContentStudioJobStatuses.Completed)
+                    {
+                        StatusMessage = $"Series batch complete ({updated.CompletedSteps}/{updated.TotalSteps} steps). Review drafts or schedule staggered release dates below.";
+                    }
+                    else if (updated.Status == ContentStudioJobStatuses.Failed)
+                    {
+                        ErrorMessage = $"Batch paused on error: {updated.ErrorMessage}. Click Resume Batch to continue from step {updated.CompletedSteps + 1}.";
+                    }
+                    else
+                    {
+                        StatusMessage = updated.CurrentStage;
+                    }
+                    break;
+                }
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            StatusMessage = "Series batch paused cleanly. Checkpoint saved — click Resume Batch anytime.";
+            await RefreshJobsAsync();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Series batch loop failed for job {JobId}.", jobId);
+            ErrorMessage = $"Series batch interrupted: {ex.Message}";
+            await RefreshJobsAsync();
+        }
+        finally
+        {
+            _isRunningSeriesBatch = false;
+            IsBusy = false;
+            _seriesBatchCts?.Dispose();
+            _seriesBatchCts = null;
+            await InvokeAsync(StateHasChanged);
+        }
+    }
+
+    private SeriesSchedulePublishRequest BuildSeriesScheduleRequest(ContentStudioSeriesView series, string performedBy) => new()
+    {
+        SeriesId = series.SeriesId,
+        StartAt = new DateTimeOffset(DateTime.SpecifyKind(SeriesScheduleStartLocal, DateTimeKind.Local)).ToUniversalTime(),
+        CadencePreset = SeriesCadencePreset,
+        CustomCadenceDays = SeriesCustomCadenceDays,
+        IncludePendingDrafts = SeriesAutoApprovePending,
+        QueueSocialPosts = SeriesQueueSocialDrafts,
+        PerformedBy = performedBy
+    };
+
+    private async Task PreviewSeriesScheduleAsync(ContentStudioSeriesView series)
+    {
+        ErrorMessage = string.Empty;
+        try
+        {
+            SchedulePreviewItems = (await ContentStudioService.PreviewSeriesScheduleAsync(
+                BuildSeriesScheduleRequest(series, await CurrentUserNameAsync()))).ToList();
+        }
+        catch (Exception ex)
+        {
+            ErrorMessage = $"Unable to preview schedule. {ex.Message}";
+        }
+    }
+
+    private async Task ExecuteSeriesScheduleAsync(ContentStudioSeriesView series)
+    {
+        ErrorMessage = string.Empty;
+        StatusMessage = string.Empty;
+        BeginBusy($"Scheduling staggered releases for '{series.Title}'…");
+        try
+        {
+            var result = await ContentStudioService.ScheduleSeriesPublishAsync(
+                BuildSeriesScheduleRequest(series, await CurrentUserNameAsync()));
+            SchedulePreviewItems = result.Items.ToList();
+            await RefreshDrafts(showOverlay: false);
+            await RefreshSeriesAsync();
+            StatusMessage = $"Scheduled {result.ScheduledCount} installment(s) on /admin/content-calendar"
+                + (result.SocialDraftsQueued > 0 ? $" and queued {result.SocialDraftsQueued} Growth Studio social launch draft(s)." : ".");
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Staggered series scheduling failed for {SeriesId}.", series.SeriesId);
+            ErrorMessage = $"Unable to schedule series. {ex.Message}";
+        }
+        finally
+        {
+            EndBusy();
         }
     }
 
@@ -517,20 +1381,34 @@
             var status = await _localModels.ProbeAsync();
             if (status.IsReachable)
             {
-                LocalModels = status.Models.Order(StringComparer.OrdinalIgnoreCase).ToList();
+                _modelPlan = _localModels.ResolveModelPlan(
+                    string.IsNullOrWhiteSpace(SelectedModel) ? null : SelectedModel,
+                    string.IsNullOrWhiteSpace(SelectedImageModel) ? null : SelectedImageModel);
+
+                LocalModels = _modelPlan.TextModels.Count > 0
+                    ? _modelPlan.TextModels.ToList()
+                    : status.Models.Order(StringComparer.OrdinalIgnoreCase).ToList();
+                LocalImageModels = _modelPlan.ImageModels.ToList();
+
                 if (string.IsNullOrWhiteSpace(SelectedModel) || !LocalModels.Contains(SelectedModel, StringComparer.OrdinalIgnoreCase))
                 {
-                    SelectedModel = LocalModels.FirstOrDefault(model =>
-                        string.Equals(model, ContentStudioOptions.DefaultModel, StringComparison.OrdinalIgnoreCase)
-                        || model.StartsWith($"{ContentStudioOptions.DefaultModel}:", StringComparison.OrdinalIgnoreCase))
-                        ?? LocalModels.FirstOrDefault()
-                        ?? string.Empty;
+                    SelectedModel = !string.IsNullOrWhiteSpace(_modelPlan.WriterModel)
+                        ? _modelPlan.WriterModel
+                        : LocalModels.FirstOrDefault() ?? string.Empty;
+                }
+
+                if (string.IsNullOrWhiteSpace(SelectedImageModel) || !LocalImageModels.Contains(SelectedImageModel, StringComparer.OrdinalIgnoreCase))
+                {
+                    SelectedImageModel = _modelPlan.ImageModel ?? string.Empty;
                 }
             }
             else
             {
+                _modelPlan = null;
                 LocalModels = new();
+                LocalImageModels = new();
                 SelectedModel = string.Empty;
+                SelectedImageModel = string.Empty;
                 ErrorMessage = status.Error ?? "Ollama is not reachable on this Mac.";
             }
         }
@@ -669,13 +1547,17 @@
     {
         ErrorMessage = string.Empty;
         StatusMessage = string.Empty;
-        BeginBusy("Pulling trending posts from Hacker News and dev.to, then asking this Mac's Ollama to summarize them.");
+        BeginBusy("Searching official docs, engineering blogs, Hacker News, and dev.to, then comparing coverage gaps on this Mac's Ollama.");
         await InvokeAsync(StateHasChanged);
 
         try
         {
             await EnsureLocalModelsProbedAsync();
             _localModels ??= BrowserLocalOllamaService.ForNativeMacStudio(JS, ServerModel);
+
+            var synthesisModel = UseAutoModelRouting && !string.IsNullOrWhiteSpace(_modelPlan?.FastModel)
+                ? _modelPlan.FastModel
+                : string.IsNullOrWhiteSpace(SelectedModel) ? null : SelectedModel;
 
             TrendResult = await TrendResearchService.ResearchTrendsAsync(
                 new TrendResearchRequest
@@ -684,13 +1566,14 @@
                     ForceRefresh = TrendForceRefresh
                 },
                 _localModels,
-                string.IsNullOrWhiteSpace(SelectedModel) ? null : SelectedModel);
+                synthesisModel);
+            SelectedTrendSuggestion = null;
 
             StatusMessage = TrendResult.Suggestions.Count switch
             {
-                > 0 => $"Found {TrendResult.Suggestions.Count} suggested article angles from {TrendResult.Signals.Count} trending sources.",
-                _ when TrendResult.Signals.Count == 0 => "No live trend data could be retrieved from Hacker News or dev.to for this focus area. Try Force Refresh or broaden the focus area.",
-                _ => $"Retrieved {TrendResult.Signals.Count} trending sources, but SentinelGPT did not return parseable suggestions. Try Force Refresh to re-run it."
+                > 0 => $"Analyzed {TrendResult.Signals.Count} sources and built {TrendResult.Suggestions.Count} selectable reference-guide angles.",
+                _ when TrendResult.Signals.Count == 0 => "No live trend data could be retrieved for this search term. Try Force Refresh or broaden the phrase.",
+                _ => $"Retrieved {TrendResult.Signals.Count} sources, but no structured angles were returned. Try Force Refresh."
             };
         }
         catch (Exception ex)
@@ -707,11 +1590,137 @@
 
     private void UseTrendSuggestion(TrendTopicSuggestion suggestion)
     {
+        SelectedTrendSuggestion = suggestion;
         Topic = suggestion.Topic;
         PrimaryKeyword = suggestion.PrimaryKeyword;
         SecondaryKeywords = suggestion.SecondaryKeywords;
-        StatusMessage = $"Article Brief pre-filled from trend suggestion '{suggestion.Topic}'. Review it below and click Generate Draft With SentinelGPT.";
+        CurrentBlueprint = null;
+
+        if (TrendResult is not null)
+        {
+            var matchedSources = TrendResult.Signals
+                .Where(s => suggestion.SourceUrls.Count == 0 ||
+                            suggestion.SourceUrls.Contains(s.Url, StringComparer.OrdinalIgnoreCase))
+                .Take(8)
+                .ToList();
+            if (matchedSources.Count == 0)
+            {
+                matchedSources = TrendResult.Signals.Take(6).ToList();
+            }
+
+            AttachedResearchContext = new ArticleResearchContext
+            {
+                SearchQuery = TrendResult.FocusArea,
+                ResearchedAt = TrendResult.GeneratedAt,
+                OverallSummary = TrendResult.OverallSummary,
+                WhatsBeingSaid = TrendResult.WhatsBeingSaid,
+                WhatsBeingMissed = TrendResult.WhatsBeingMissed,
+                Controversies = TrendResult.Controversies,
+                SelectedTopic = suggestion.Topic,
+                SelectedRationale = suggestion.Rationale,
+                SelectedGapAddressed = suggestion.GapAddressed,
+                SelectedTargetLevel = suggestion.TargetLevel,
+                SelectedPositiveTake = suggestion.PositiveTake,
+                SelectedNegativeTake = suggestion.NegativeTake,
+                ModelUsed = TrendResult.ModelUsed,
+                Sources = matchedSources
+                    .Select(s => new ArticleResearchSource(s.Title, s.Url, s.Source, s.Tier, s.Excerpt))
+                    .ToList()
+            };
+        }
+
+        StatusMessage = $"Selected '{suggestion.Topic}' with research basis attached. Review or blueprint it below, then click Generate Reference Guide.";
     }
+
+    private async Task SelectAndGenerateTrendAsync(TrendTopicSuggestion suggestion)
+    {
+        UseTrendSuggestion(suggestion);
+        await GenerateDraft();
+    }
+
+    private void ClearAttachedResearch()
+    {
+        AttachedResearchContext = null;
+        SelectedTrendSuggestion = null;
+    }
+
+    private void AddBlueprintSection()
+    {
+        CurrentBlueprint?.Sections.Add(new ArticleBlueprintSection
+        {
+            Heading = "New section",
+            KeyPoints = "Key architectural detail or tradeoff",
+            PlannedCodeExample = "Runnable C# snippet",
+            PlannedVisualKind = "None"
+        });
+    }
+
+    private void RemoveBlueprintSection(int index)
+    {
+        if (CurrentBlueprint is not null && index >= 0 && index < CurrentBlueprint.Sections.Count && CurrentBlueprint.Sections.Count > 1)
+        {
+            CurrentBlueprint.Sections.RemoveAt(index);
+        }
+    }
+
+    private async Task GenerateBlueprintAsync()
+    {
+        if (string.IsNullOrWhiteSpace(Topic))
+        {
+            ErrorMessage = "Enter a topic or select a trend angle before generating a blueprint.";
+            return;
+        }
+
+        await EnsureLocalModelsProbedAsync(forceRefresh: string.IsNullOrWhiteSpace(SelectedModel));
+        ErrorMessage = string.Empty;
+        StatusMessage = string.Empty;
+        BeginBusy("Designing architectural blueprint on this Mac's Ollama…");
+        await InvokeAsync(StateHasChanged);
+
+        try
+        {
+            _localModels ??= BrowserLocalOllamaService.ForNativeMacStudio(JS, ServerModel);
+            await _localModels.EnsureReachableAsync();
+
+            var request = BuildGenerationRequest();
+            CurrentBlueprint = await ContentStudioService.GenerateBlueprintAsync(request, _localModels);
+            if (!string.IsNullOrWhiteSpace(CurrentBlueprint.Title))
+            {
+                Topic = CurrentBlueprint.Title;
+            }
+            if (!string.IsNullOrWhiteSpace(CurrentBlueprint.PrimaryKeyword))
+            {
+                PrimaryKeyword = CurrentBlueprint.PrimaryKeyword;
+            }
+            StatusMessage = $"Architectural blueprint ready ({CurrentBlueprint.Sections.Count} sections). Edit any section or click Generate Reference Guide.";
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "Blueprint generation failed for topic '{Topic}'.", Topic);
+            ErrorMessage = $"Unable to generate blueprint. Details: {ex.Message}";
+        }
+        finally
+        {
+            EndBusy();
+            await InvokeAsync(StateHasChanged);
+        }
+    }
+
+    private ArticleGenerationRequest BuildGenerationRequest() => new()
+    {
+        SeriesId = Guid.TryParse(SelectedSeriesIdText, out var seriesId) ? seriesId : null,
+        Topic = Topic,
+        TargetAudience = TargetAudience,
+        PrimaryKeyword = PrimaryKeyword,
+        SecondaryKeywords = SecondaryKeywords,
+        Model = SelectedModel,
+        CoderModel = UseAutoModelRouting ? _modelPlan?.CoderModel : SelectedModel,
+        FastModel = UseAutoModelRouting ? _modelPlan?.FastModel : SelectedModel,
+        ImageModel = SelectedImageModel,
+        ResearchContext = AttachedResearchContext,
+        Blueprint = CurrentBlueprint,
+        IncludeSourceBasisOnPublish = IncludeSourceBasisOnPublish
+    };
 
     private bool _isGeneratingDraft;
     private BrowserLocalOllamaService? _localModels;
@@ -753,15 +1762,7 @@
             // for a full article) would be needlessly chatty over the SignalR connection. The
             // accumulated text is never lost between renders either way.
             var lastRenderAt = DateTimeOffset.UtcNow;
-            var request = new ArticleGenerationRequest
-            {
-                SeriesId = Guid.TryParse(SelectedSeriesIdText, out var seriesId) ? seriesId : null,
-                Topic = Topic,
-                TargetAudience = TargetAudience,
-                PrimaryKeyword = PrimaryKeyword,
-                SecondaryKeywords = SecondaryKeywords,
-                Model = SelectedModel
-            };
+            var request = BuildGenerationRequest();
             // Content Studio is native-app-only: all expensive generation runs against the
             // selected model on this Mac first (falling back to the server router only if local
             // Ollama isn't reachable). The server builds prompts, verifies, and persists.
@@ -794,6 +1795,29 @@
                 throw new InvalidOperationException("Generation completed without producing a saved draft.");
             }
 
+            if (AutoGenerateHeroImage && !string.IsNullOrWhiteSpace(SelectedImageModel))
+            {
+                try
+                {
+                    StatusMessage = $"Article written — generating branded hero image on {SelectedImageModel}…";
+                    await InvokeAsync(StateHasChanged);
+                    await ContentStudioService.GenerateHeroImageAsync(
+                        new DraftHeroImageGenerationRequest
+                        {
+                            DraftId = result.DraftId,
+                            Prompt = CurrentBlueprint?.PlannedHeroImagePrompt ?? string.Empty,
+                            Model = SelectedImageModel,
+                            BrandStamp = true,
+                            PerformedBy = await CurrentUserNameAsync()
+                        },
+                        _localModels);
+                }
+                catch (Exception heroEx)
+                {
+                    Logger.LogWarning(heroEx, "Post-generation hero image failed for draft {DraftId}; draft was still saved.", result.DraftId);
+                }
+            }
+
             await RefreshDrafts(showOverlay: false);
             await RefreshSeriesAsync();
             StatusMessage = flaggedClaimCount > 0
@@ -818,6 +1842,8 @@
 
     public async ValueTask DisposeAsync()
     {
+        _seriesBatchCts?.Cancel();
+        _seriesBatchCts?.Dispose();
         EndBusy();
         if (_localModels is not null)
         {

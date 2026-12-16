@@ -91,6 +91,49 @@ public sealed class LocalOllamaBridgeBrowserTests(PlaywrightBrowserFixture fixtu
         outcome.Should().Be("OnFailed: Couldn't reach Ollama on this Mac (127.0.0.1:11434). Make sure Ollama is running. | OnFailed: Local generation was cancelled. | fetch,fetch,abort");
     }
 
+    [Fact]
+    public async Task ProbeDetailed_And_GenerateImage_ShouldRelayCapabilitiesAndChunkedImageThroughTheApp()
+    {
+        await using var page = await OpenAsync();
+        var probeJson = await page.EvaluateAsync<string>("""
+            async () => {
+              window.fakeReply = (msg) => {
+                window.gwsOllamaNative.head(msg.id, 200);
+                window.gwsOllamaNative.chunk(msg.id, btoa('{"models":[{"name":"qwen3.6:latest","size":23000,"capabilities":["completion"]},{"name":"x/z-image-turbo:latest","size":12700,"capabilities":["image"]}]}'));
+                window.gwsOllamaNative.end(msg.id);
+              };
+              return JSON.stringify(await window.localOllama.probeDetailed('http://localhost:11434'));
+            }
+            """);
+        probeJson.Should().Contain("\"capabilities\":[\"image\"]").And.Contain("x/z-image-turbo:latest");
+
+        var imageOutcome = await page.EvaluateAsync<string>("""
+            async () => {
+              const fakePng = 'A'.repeat(18000);
+              window.fakeReply = (msg) => {
+                window.lastImageBody = msg.body;
+                window.gwsOllamaNative.head(msg.id, 200);
+                window.gwsOllamaNative.chunk(msg.id, btoa(JSON.stringify({ image: fakePng, done: true })));
+                window.gwsOllamaNative.end(msg.id);
+              };
+              const chunks = [];
+              let completed = false;
+              await new Promise(resolve => {
+                const receiver = { invokeMethodAsync: (method, id, arg) => {
+                  if (method === 'OnChunk') chunks.push(arg);
+                  if (method === 'OnCompleted') { completed = true; resolve(); }
+                  if (method === 'OnFailed') resolve();
+                  return Promise.resolve();
+                } };
+                window.localOllama.startGenerateImage('img-1', 'http://localhost:11434', { model: 'x/z-image-turbo:latest', prompt: 'Isometric diagram' }, receiver);
+              });
+              return JSON.stringify({ chunkCount: chunks.length, totalLen: chunks.join('').length, completed, body: JSON.parse(window.lastImageBody) });
+            }
+            """);
+        imageOutcome.Should().Contain("\"chunkCount\":3").And.Contain("\"totalLen\":18000").And.Contain("\"completed\":true")
+            .And.Contain("\"stream\":false").And.Contain("x/z-image-turbo:latest");
+    }
+
     private async Task<IPage> OpenAsync()
     {
         var page = await fixture.Browser.NewPageAsync();
@@ -109,7 +152,7 @@ public sealed class LocalOllamaBridgeBrowserTests(PlaywrightBrowserFixture fixtu
         var source = (await File.ReadAllTextAsync(ScriptPath))
             .Replace("export async function ", "async function ", StringComparison.Ordinal)
             .Replace("export function ", "function ", StringComparison.Ordinal)
-            + "\nwindow.localOllama = { probe, startGenerate, abort: (id) => abort(id) };"
+            + "\nwindow.localOllama = { probe, probeDetailed, startGenerate, startGenerateImage, abort: (id) => abort(id) };"
             // startGenerate keys requests by the caller's id; remember it for the abort case.
             + "\nconst originalStart = window.localOllama.startGenerate; window.localOllama.startGenerate = (id, ...rest) => { window.lastId = id; return originalStart(id, ...rest); };";
         await page.RouteAsync("http://localhost/local-ollama.js", route => route.FulfillAsync(new()

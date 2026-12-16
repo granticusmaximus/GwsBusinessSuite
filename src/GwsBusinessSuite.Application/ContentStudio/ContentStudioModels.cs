@@ -12,6 +12,12 @@ public sealed class ArticleGenerationRequest
     // Set only by a trusted caller-supplied runtime (the native Mac app's local Ollama). The
     // server-owned generation overload deliberately ignores this value.
     public string? Model { get; init; }
+    public string? CoderModel { get; init; }
+    public string? FastModel { get; init; }
+    public string? ImageModel { get; init; }
+    public ArticleResearchContext? ResearchContext { get; init; }
+    public ArticleBlueprint? Blueprint { get; init; }
+    public bool IncludeSourceBasisOnPublish { get; init; } = true;
 }
 
 // A published article the model may link to by its real slug. Verified finding: none of this
@@ -46,6 +52,8 @@ public sealed class DraftHeroImageGenerationRequest
     public Guid DraftId { get; init; }
     public string Prompt { get; init; } = string.Empty;
     public string PerformedBy { get; init; } = "content-studio";
+    public string? Model { get; init; }
+    public bool BrandStamp { get; init; } = true;
 }
 
 public sealed class DraftHeroImageUploadRequest
@@ -67,6 +75,9 @@ public sealed class DraftPublishRequest
     public Guid DraftId { get; init; }
     public string Notes { get; init; } = string.Empty;
     public string PerformedBy { get; init; } = "content-studio";
+    public DateTimeOffset? PublishAt { get; init; }
+    public bool QueueSocialPosts { get; init; }
+    public bool? IncludeSourceBasisOnPublish { get; init; }
 }
 
 public sealed class AffiliatePlacementInteractionRequest
@@ -105,6 +116,11 @@ public sealed class ArticleGenerationResult
     public DateTimeOffset? UpdatedAt { get; init; }
     public DateTimeOffset? ApprovedAt { get; init; }
     public DateTimeOffset? RejectedAt { get; init; }
+    public DateTimeOffset? ScheduledPublishAt { get; init; }
+    public bool IncludeSourceBasisOnPublish { get; init; } = true;
+    public ArticleResearchContext? ResearchContext { get; init; }
+    public ArticleVerificationReport? VerificationReport { get; init; }
+    public IReadOnlyList<ArticleVisualAsset> VisualAssets { get; init; } = Array.Empty<ArticleVisualAsset>();
     public IReadOnlyList<ArticleAffiliatePlacementView> AffiliatePlacements { get; init; } = Array.Empty<ArticleAffiliatePlacementView>();
     public ArticleHeroImagePreview HeroImage { get; init; } = ArticleHeroImagePreview.Empty;
     public IReadOnlyList<ContentStudioWorkflowEntry> WorkflowHistory { get; init; } = Array.Empty<ContentStudioWorkflowEntry>();
@@ -159,6 +175,7 @@ public sealed class ContentStudioDraftSummary
     public Guid? SeriesId { get; init; }
     public string SeriesTitle { get; init; } = string.Empty;
     public int? SeriesOrder { get; init; }
+    public DateTimeOffset? ScheduledPublishAt { get; init; }
 }
 
 public sealed record CreateArticleSeriesRequest(string Title, string Premise, string PerformedBy);
@@ -168,6 +185,8 @@ public sealed class ContentStudioSeriesView
     public Guid SeriesId { get; init; }
     public string Title { get; init; } = string.Empty;
     public string Premise { get; init; } = string.Empty;
+    public int DefaultCadenceDays { get; init; } = 3;
+    public SeriesPlan? Plan { get; init; }
     public int ArticleCount { get; init; }
     public int NextArticleOrder { get; init; } = 1;
     public IReadOnlyList<ContentStudioDraftSummary> Articles { get; init; } = Array.Empty<ContentStudioDraftSummary>();

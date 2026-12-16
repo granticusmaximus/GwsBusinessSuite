@@ -27,6 +27,17 @@ public sealed record RelatedArticleView(string Title, string Slug, string? HeroI
 
 public sealed record ArticleCorrectionView(string Id, string Title, string Text, DateTimeOffset At);
 
+public sealed record ArticleSeriesNavigationItem(int PartOrder, string Title, string Slug);
+
+public sealed record ArticleSeriesNavigationView(
+    string SeriesTitle,
+    int CurrentPart,
+    int TotalPublishedParts,
+    int TotalPlannedParts,
+    ArticleSeriesNavigationItem? Previous,
+    ArticleSeriesNavigationItem? Next,
+    IReadOnlyList<ArticleSeriesNavigationItem> PublishedParts);
+
 public static class PublicSiteHtmlRenderer
 {
     private static readonly MarkdownPipeline MarkdownPipeline = new MarkdownPipelineBuilder()
@@ -623,7 +634,8 @@ public static class PublicSiteHtmlRenderer
         string? replyToAuthorName = null,
         IReadOnlyList<RelatedArticleView>? relatedArticles = null,
         IReadOnlyList<ArticleCorrectionView>? corrections = null,
-        Guid? correctionsArticleId = null)
+        Guid? correctionsArticleId = null,
+        ArticleSeriesNavigationView? seriesNavigation = null)
     {
         var dateLabel = publishedAt?.ToString("dd-MM-yy") ?? "";
         var heroHtml = string.IsNullOrWhiteSpace(heroImageUrl)
@@ -721,6 +733,8 @@ public static class PublicSiteHtmlRenderer
             </section>
             """;
 
+        var seriesNavHtml = RenderSeriesNavigation(seriesNavigation, slug);
+
         return $"""
             <article>
               {heroHtml}
@@ -736,7 +750,9 @@ public static class PublicSiteHtmlRenderer
                 <h1 class="blog-post-title">{Html(title)}</h1>
                 {(string.IsNullOrWhiteSpace(metaDescription) ? "" : $"""<p class="blog-post-lead">{Html(metaDescription)}</p>""")}
                 <p class="blog-post-author">By {Html(author)}</p>
+                {seriesNavHtml}
                 <div class="blog-post-body">{bodyHtml}</div>
+                {seriesNavHtml}
                 {correctionsHtml}
                 {relatedPostsHtml}
                 <footer class="blog-post-footer">
@@ -745,6 +761,45 @@ public static class PublicSiteHtmlRenderer
                 {commentsHtml}
               </div>
             </article>
+            """;
+    }
+
+    private static string RenderSeriesNavigation(ArticleSeriesNavigationView? nav, string currentSlug)
+    {
+        if (nav is null) return string.Empty;
+
+        var totalDisplay = Math.Max(nav.TotalPublishedParts, nav.TotalPlannedParts);
+        var prevHtml = nav.Previous is null
+            ? """<span class="blog-series-nav-link blog-series-nav-disabled">Start of series</span>"""
+            : $"""<a class="blog-series-nav-link" href="/blog/{Html(nav.Previous.Slug)}">&larr; Part {nav.Previous.PartOrder}: {Html(nav.Previous.Title)}</a>""";
+        var nextHtml = nav.Next is null
+            ? """<span class="blog-series-nav-link blog-series-nav-disabled">More installments coming soon</span>"""
+            : $"""<a class="blog-series-nav-link blog-series-nav-next" href="/blog/{Html(nav.Next.Slug)}">Part {nav.Next.PartOrder}: {Html(nav.Next.Title)} &rarr;</a>""";
+
+        var partsListHtml = nav.PublishedParts.Count > 1
+            ? $"""
+                <details class="blog-series-parts-list">
+                  <summary>All published parts ({nav.PublishedParts.Count})</summary>
+                  <ol>
+                    {string.Concat(nav.PublishedParts.Select(p =>
+                        string.Equals(p.Slug, currentSlug, StringComparison.OrdinalIgnoreCase)
+                            ? $"""<li class="blog-series-part-current">Part {p.PartOrder}: {Html(p.Title)} (Current)</li>"""
+                            : $"""<li><a href="/blog/{Html(p.Slug)}">Part {p.PartOrder}: {Html(p.Title)}</a></li>"""))}
+                  </ol>
+                </details>
+                """
+            : string.Empty;
+
+        return $"""
+            <nav class="blog-series-nav" aria-label="Article series navigation">
+              <div class="blog-series-nav-eyebrow">Series · Part {nav.CurrentPart} of {totalDisplay}</div>
+              <div class="blog-series-nav-title">{Html(nav.SeriesTitle)}</div>
+              <div class="blog-series-nav-links">
+                {prevHtml}
+                {nextHtml}
+              </div>
+              {partsListHtml}
+            </nav>
             """;
     }
 
