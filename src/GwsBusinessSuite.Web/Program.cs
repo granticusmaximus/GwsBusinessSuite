@@ -2027,6 +2027,59 @@ app.MapPost("/admin/api/native/lock-session", async (
     .RequireAuthorization("ContentAccess")
     .RequireRateLimiting("admin-mutation");
 
+// Mac-only device attestation (15-12-26): an ALREADY password/MFA-authenticated staff session inside
+// the native Mac app proves possession of this Mac's registered ECDSA P-256 key (SentinelDeviceKeys)
+// to receive a one-time handoff upgrading its cookie with amr=device-secret for Mac-only AI Studio.
+// Never bypasses password login (requires ContentAccess) and cannot be forged by a browser.
+app.MapPost("/admin/api/native/device-attest/challenge", async (
+    NativeLockChallengeRequest request,
+    HttpContext httpContext,
+    GwsBusinessSuite.Application.Wiki.ISentinelDeviceKeyService deviceKeys,
+    CancellationToken cancellationToken) =>
+{
+    if (!IsNativeCall(httpContext)) return Results.BadRequest(new { error = "Missing X-GWS-Native header." });
+    try
+    {
+        var challenge = await deviceKeys.CreateAttestationChallengeAsync(httpContext.User.Identity!.Name!, request.KeyId, cancellationToken);
+        return Results.Json(new { challenge });
+    }
+    catch (GwsBusinessSuite.Application.Wiki.SentinelLockException ex)
+    {
+        return Results.BadRequest(new { error = ex.Message });
+    }
+})
+    .RequireAuthorization("ContentAccess")
+    .RequireRateLimiting("login-key");
+
+app.MapPost("/admin/api/native/device-attest/verify", async (
+    NativeLockUnlockRequest request,
+    HttpContext httpContext,
+    GwsBusinessSuite.Application.Wiki.ISentinelDeviceKeyService deviceKeys,
+    GwsBusinessSuite.Web.Security.NativeSignInHandoff handoff,
+    ISecurityAuditService audit,
+    CancellationToken cancellationToken) =>
+{
+    if (!IsNativeCall(httpContext)) return Results.BadRequest(new { error = "Missing X-GWS-Native header." });
+    var username = httpContext.User.Identity!.Name!;
+    var verified = await deviceKeys.VerifyAttestationAsync(username, request.KeyId, request.Signature ?? string.Empty, cancellationToken);
+    if (!verified)
+    {
+        await audit.RecordAsync(new SecurityAuditInput(
+            SecurityAuditCategories.Authentication, "DeviceKeyAttestation", SecurityAuditOutcomes.Failed,
+            SecurityAuditSeverities.Warning, "SentinelDeviceKey", request.KeyId.ToString(),
+            NetworkAddress: httpContext.Connection.RemoteIpAddress?.ToString(), ActorUsername: username), cancellationToken);
+        return Results.Json(new { error = "This Mac's device key could not be verified." }, statusCode: StatusCodes.Status401Unauthorized);
+    }
+
+    await audit.RecordAsync(new SecurityAuditInput(
+        SecurityAuditCategories.Authentication, "DeviceKeyAttestation", SecurityAuditOutcomes.Succeeded,
+        SecurityAuditSeverities.Information, "SentinelDeviceKey", request.KeyId.ToString(),
+        NetworkAddress: httpContext.Connection.RemoteIpAddress?.ToString(), ActorUsername: username), cancellationToken);
+    return Results.Json(new { handoff = handoff.Issue(username) });
+})
+    .RequireAuthorization("ContentAccess")
+    .RequireRateLimiting("login-key");
+
 // Meeting notes (Sentinel item 28): the bookings and contacts a Mac note can be linked to.
 app.MapGet("/admin/api/native/meeting-targets", async (
     string? q,
@@ -2399,7 +2452,7 @@ app.MapPost("/auth/device-login", async (
 // Opened in the Mac app's web view with the code from /auth/device-login above, so the session
 // cookie is set in the web view's own store. The account is checked again here (still active,
 // not locked out) since the code was issued up to a minute earlier.
-app.MapGet("/auth/device-login/web", async (string? code, HttpContext httpContext,
+app.MapGet("/auth/device-login/web", async (string? code, string? returnUrl, HttpContext httpContext,
     GwsBusinessSuite.Web.Security.NativeSignInHandoff handoff, IUserManagementService users, ISecurityAuditService audit) =>
 {
     var username = handoff.Redeem(code);
@@ -2422,8 +2475,9 @@ app.MapGet("/auth/device-login/web", async (string? code, HttpContext httpContex
         SecurityAuditSeverities.High, "AppUser", user.Id.ToString(),
         new Dictionary<string, string?> { ["step"] = "handoff-redeemed" },
         httpContext.Connection.RemoteIpAddress?.ToString(), user.Username));
+    var safeReturn = PortalNavigation.IsSafeLocalPath(returnUrl) ? returnUrl : null;
     return Results.LocalRedirect(PortalNavigation.ResolvePostLoginPath(
-        null, StandaloneWorkspaceRequest.GetWorkspace(httpContext)));
+        safeReturn, StandaloneWorkspaceRequest.GetWorkspace(httpContext), user.Role));
 }).AllowAnonymous().RequireRateLimiting("login-key");
 
 app.MapGet("/auth/logout", async (HttpContext httpContext, ISecurityAuditService securityAudit) =>

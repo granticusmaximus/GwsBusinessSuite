@@ -34,6 +34,7 @@
     <Compile Include="..\..\src\GwsBusinessSuite.App\WorkspaceSingleInstance.cs" Link="Native\WorkspaceSingleInstance.cs" />
     <Compile Include="..\..\src\GwsBusinessSuite.App\WindowsHelloUnlock.cs" Link="Native\WindowsHelloUnlock.cs" />
     <Compile Include="..\..\src\GwsBusinessSuite.App\WindowsAutoUpdater.cs" Link="Native\WindowsAutoUpdater.cs" />
+    <Compile Include="..\..\src\GwsBusinessSuite.App\TouchIdKeyStore.cs" Link="Native\TouchIdKeyStore.cs" />
   </ItemGroup>
 
   <ItemGroup>

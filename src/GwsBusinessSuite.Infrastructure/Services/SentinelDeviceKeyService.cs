@@ -100,6 +100,39 @@ public sealed class SentinelDeviceKeyService(
         return deviceKey.Username;
     }
 
+    public async Task<string> CreateAttestationChallengeAsync(string username, Guid keyId, CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(username) || keyId == Guid.Empty)
+            throw new SentinelLockException("This Mac's device key isn't set up yet.");
+        var normalized = username.Trim().ToLowerInvariant();
+        var exists = await db.SentinelDeviceKeys.AsNoTracking()
+            .AnyAsync(key => key.Id == keyId && key.RevokedAtUnix == null && key.Username.ToLower() == normalized, cancellationToken);
+        if (!exists)
+            throw new SentinelLockException("This Mac's device key isn't registered for your account - open Configure Mac Access to set it up.");
+        var challenge = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32));
+        cache.Set(AttestationKey(normalized, keyId), challenge, ChallengeLifetime);
+        return challenge;
+    }
+
+    public async Task<bool> VerifyAttestationAsync(string username, Guid keyId, string signatureBase64, CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(username) || keyId == Guid.Empty || string.IsNullOrWhiteSpace(signatureBase64))
+            return false;
+        var normalized = username.Trim().ToLowerInvariant();
+        var cacheKey = AttestationKey(normalized, keyId);
+        if (!cache.TryGetValue(cacheKey, out string? challenge) || challenge is null)
+            return false;
+        // One answer per challenge.
+        cache.Remove(cacheKey);
+        var deviceKey = await db.SentinelDeviceKeys
+            .FirstOrDefaultAsync(key => key.Id == keyId && key.RevokedAtUnix == null && key.Username.ToLower() == normalized, cancellationToken);
+        if (deviceKey is null || !Verify(deviceKey, challenge, signatureBase64))
+            return false;
+        deviceKey.LastUsedAtUnix = timeProvider.GetUtcNow().ToUnixTimeSeconds();
+        await db.SaveChangesAsync(cancellationToken);
+        return true;
+    }
+
     private static bool Verify(SentinelDeviceKey deviceKey, string challenge, string signatureBase64)
     {
         try
@@ -116,6 +149,9 @@ public sealed class SentinelDeviceKeyService(
     }
 
     private static string SignInKey(Guid keyId) => $"sentinel-device-signin:{keyId:N}";
+
+    private static string AttestationKey(string normalizedUsername, Guid keyId) =>
+        $"sentinel-device-attest:{normalizedUsername}:{keyId:N}";
 
     private static string ChallengeKey(string username, string sessionId, Guid keyId) =>
         $"sentinel-device-unlock:{username.ToLowerInvariant()}:{sessionId}:{keyId:N}";

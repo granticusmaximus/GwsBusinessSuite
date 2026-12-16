@@ -61,6 +61,7 @@ public partial class MainPage : ContentPage
     private bool _nativeOverwatchCompatibilityReloaded;
     private WKWebView? _workspaceChromeConfiguredView;
     private bool _promptedDeviceLoginOnCurrentLogin;
+    private bool _attemptedDeviceAttestOnSession;
     private bool _deviceLoginInFlight;
 #endif
 
@@ -94,6 +95,7 @@ public partial class MainPage : ContentPage
 
     internal void SignOutWorkspace()
     {
+        _attemptedDeviceAttestOnSession = false;
         BeginBlockingNavigation();
         WorkspaceView.Source = AppEndpoints.BaseUrl + "/auth/logout";
     }
@@ -222,18 +224,31 @@ public partial class MainPage : ContentPage
 #if MACCATALYST
         var deviceSecret = await _deviceSecretStore.GetAsync();
         // A session kept from the last launch (the cookie lasts 8 hours) signs the web view in
-        // already. When this Mac is provisioned, verify that the cookie came from device login:
-        // an ordinary password cookie is valid but lacks Content Studio's native-only claim.
+        // already. When this Mac has a registered device key or shared secret, verify that the
+        // cookie carries Content Studio's native-only claim and upgrade it automatically if not.
         var hasLiveSession = await HasLiveSessionCookieAsync();
         var isProvisioned = !string.IsNullOrWhiteSpace(deviceSecret);
-        var nativeAccess = hasLiveSession && isProvisioned
+        var hasMacKey = _touchIdLock.IsSetUp;
+        var hasNativeProof = isProvisioned || hasMacKey;
+        var nativeAccess = hasLiveSession && hasNativeProof
             ? await _session.HasNativeContentStudioAccessAsync()
             : null;
-        DebugLog($"StartPasswordSignInAsync: hasLiveSession={hasLiveSession} provisioned={isProvisioned} nativeAccess={nativeAccess?.ToString() ?? "null"}");
-        if (ShouldReuseSession(hasLiveSession, isProvisioned, nativeAccess))
+        DebugLog($"StartPasswordSignInAsync: hasLiveSession={hasLiveSession} provisioned={isProvisioned} macKey={hasMacKey} nativeAccess={nativeAccess?.ToString() ?? "null"}");
+        if (ShouldReuseSession(hasLiveSession, hasNativeProof, nativeAccess))
         {
             WorkspaceView.Source = WorkspaceStartUrl;
             return;
+        }
+        if (hasLiveSession && hasMacKey && nativeAccess == false)
+        {
+            _attemptedDeviceAttestOnSession = true;
+            var (attestUrl, attestError) = await _touchIdLock.AttestMacAccessAsync();
+            DebugLog($"Mac device attestation (startup): ok={attestUrl is not null} error={attestError ?? "none"}");
+            if (attestUrl is not null)
+            {
+                WorkspaceView.Source = attestUrl;
+                return;
+            }
         }
         if (isProvisioned && await TryDeviceLoginAsync(deviceSecret!) is { } signInUrl)
         {
@@ -327,6 +342,67 @@ public partial class MainPage : ContentPage
     private async void OnConfigureDeviceLoginClicked(object? sender, EventArgs e)
     {
         var existing = await _deviceSecretStore.GetAsync();
+#if MACCATALYST
+        const string TouchIdOption = "Verify This Mac with Touch ID (Recommended)";
+        const string SecretOption = "Configure Server Device Secret…";
+        var choice = await DisplayActionSheetAsync(
+            "Configure Mac Access (AI Studio)",
+            "Cancel",
+            null,
+            TouchIdOption,
+            SecretOption);
+        if (choice is null || choice == "Cancel") return;
+
+        if (choice == TouchIdOption)
+        {
+            if (!_touchIdLock.IsSetUp)
+            {
+                var (enrollOk, enrollMsg) = await _touchIdLock.EnrollAsync();
+                if (!enrollOk && enrollMsg.Contains("Confirm", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (await ConfirmItsYouAsync() is { } confirmError)
+                    {
+                        await DisplayAlertAsync("Mac Access", confirmError, "OK");
+                        return;
+                    }
+                    (enrollOk, enrollMsg) = await _touchIdLock.EnrollAsync();
+                }
+                if (!enrollOk)
+                {
+                    await DisplayAlertAsync("Mac Access", enrollMsg, "OK");
+                    return;
+                }
+            }
+
+            var (attestUrl, attestError) = await _touchIdLock.AttestMacAccessAsync();
+            if (attestUrl is null && attestError is not null && attestError.Contains("registered", StringComparison.OrdinalIgnoreCase))
+            {
+                if (await ConfirmItsYouAsync() is { } confirmError)
+                {
+                    await DisplayAlertAsync("Mac Access", confirmError, "OK");
+                    return;
+                }
+                var (reEnrollOk, reEnrollMsg) = await _touchIdLock.EnrollAsync();
+                if (!reEnrollOk)
+                {
+                    await DisplayAlertAsync("Mac Access", reEnrollMsg, "OK");
+                    return;
+                }
+                (attestUrl, attestError) = await _touchIdLock.AttestMacAccessAsync();
+            }
+
+            if (attestUrl is not null)
+            {
+                _attemptedDeviceAttestOnSession = true;
+                BeginBlockingNavigation();
+                WorkspaceView.Source = attestUrl;
+                return;
+            }
+
+            await DisplayAlertAsync("Mac Access", attestError ?? "Could not verify this Mac. Make sure you are signed in first.", "OK");
+            return;
+        }
+#endif
         var status = string.IsNullOrWhiteSpace(existing) ? "Not configured on this Mac yet." : "Currently configured on this Mac.";
         var secret = await DisplayPromptAsync(
             "Configure Mac Access",
@@ -336,7 +412,7 @@ public partial class MainPage : ContentPage
         if (string.IsNullOrWhiteSpace(secret))
         {
             _deviceSecretStore.Remove();
-            await DisplayAlertAsync("Mac Access", "Mac-only tools are disabled for this app. Username and password still sign you in.", "OK");
+            await DisplayAlertAsync("Mac Access", "Server device secret removed for this app.", "OK");
             return;
         }
 
@@ -653,26 +729,60 @@ public partial class MainPage : ContentPage
                     && !navigatedUri.AbsolutePath.TrimEnd('/').Equals("/admin/login", StringComparison.OrdinalIgnoreCase))
                 {
                     _promptedDeviceLoginOnCurrentLogin = false;
-                }
-                else if (!_deviceLoginInFlight && (!IsWorkspaceWindow || App.StandaloneKind is not null))
-                {
-                    var deviceSecret = await _deviceSecretStore.GetAsync();
-                    if (ShouldPromptDeviceLoginOnLoginPage(args.Url, !string.IsNullOrWhiteSpace(deviceSecret), _promptedDeviceLoginOnCurrentLogin))
+                    // Right after password/MFA sign-in inside the Mac app, silently attest this
+                    // Mac's registered ECDSA key so Mac-only tools like AI Studio unlock without
+                    // requiring a separate manual device secret.
+                    if (!IsWorkspaceWindow && !_deviceLoginInFlight && !_attemptedDeviceAttestOnSession
+                        && _touchIdLock.IsSetUp
+                        && AppEndpoints.IsTrusted(navigatedUri)
+                        && navigatedUri.AbsolutePath.StartsWith("/admin", StringComparison.OrdinalIgnoreCase))
                     {
-                        _promptedDeviceLoginOnCurrentLogin = true;
-                        _deviceLoginInFlight = true;
-                        try
+                        _attemptedDeviceAttestOnSession = true;
+                        var nativeAccess = await _session.HasNativeContentStudioAccessAsync();
+                        if (nativeAccess == false)
                         {
-                            if (await TryDeviceLoginAsync(deviceSecret!) is { } signInUrl)
+                            _deviceLoginInFlight = true;
+                            try
                             {
-                                BeginBlockingNavigation();
-                                WorkspaceView.Source = signInUrl;
-                                return;
+                                var (attestUrl, attestError) = await _touchIdLock.AttestMacAccessAsync(navigatedUri.PathAndQuery);
+                                DebugLog($"Mac device attestation (post-login): ok={attestUrl is not null} error={attestError ?? "none"}");
+                                if (attestUrl is not null)
+                                {
+                                    BeginBlockingNavigation();
+                                    WorkspaceView.Source = attestUrl;
+                                    return;
+                                }
+                            }
+                            finally
+                            {
+                                _deviceLoginInFlight = false;
                             }
                         }
-                        finally
+                    }
+                }
+                else
+                {
+                    _attemptedDeviceAttestOnSession = false;
+                    if (!_deviceLoginInFlight && (!IsWorkspaceWindow || App.StandaloneKind is not null))
+                    {
+                        var deviceSecret = await _deviceSecretStore.GetAsync();
+                        if (ShouldPromptDeviceLoginOnLoginPage(args.Url, !string.IsNullOrWhiteSpace(deviceSecret), _promptedDeviceLoginOnCurrentLogin))
                         {
-                            _deviceLoginInFlight = false;
+                            _promptedDeviceLoginOnCurrentLogin = true;
+                            _deviceLoginInFlight = true;
+                            try
+                            {
+                                if (await TryDeviceLoginAsync(deviceSecret!) is { } signInUrl)
+                                {
+                                    BeginBlockingNavigation();
+                                    WorkspaceView.Source = signInUrl;
+                                    return;
+                                }
+                            }
+                            finally
+                            {
+                                _deviceLoginInFlight = false;
+                            }
                         }
                     }
                 }

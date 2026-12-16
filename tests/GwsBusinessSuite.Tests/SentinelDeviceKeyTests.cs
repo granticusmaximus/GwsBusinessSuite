@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using FluentAssertions;
+using GwsBusinessSuite.App;
 using GwsBusinessSuite.Application.Wiki;
 using GwsBusinessSuite.Domain.Entities;
 using GwsBusinessSuite.Infrastructure.Data;
@@ -91,6 +92,52 @@ public sealed class SentinelDeviceKeyTests
         await f.Keys.RevokeAsync(key.Id, "grant", Session);
         var afterRevoke = await f.Keys.CreateSignInChallengeAsync(key.Id);
         (await f.Keys.CompleteSignInAsync(key.Id, Sign(mac, afterRevoke))).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task MacDeviceAttestation_ShouldVerifyRegisteredMacKeyEndToEnd_AndRejectReplayWrongUserOrRevokedKey()
+    {
+        var f = await CreateAsync();
+        var tempFolder = Path.Combine(Path.GetTempPath(), $"gws-touchid-attest-{Guid.NewGuid():N}");
+        try
+        {
+            var store = new TouchIdKeyStore(tempFolder);
+            var (localKey, publicKeySpki) = store.CreateKey();
+            var serverKey = await f.Keys.RegisterAsync("grant", Session, "Grant's MacBook", Convert.ToBase64String(publicKeySpki), localKey.Storage);
+            store.Commit(localKey with { ServerKeyId = serverKey.Id, Username = "grant" });
+
+            // Owner's registered Mac key signs a fresh challenge silently (file-backed container key)
+            // and verifies case-insensitively.
+            var challenge = await f.Keys.CreateAttestationChallengeAsync("GRANT", serverKey.Id);
+            var (signatureBytes, signError) = await store.SignAttestationAsync(Convert.FromBase64String(challenge), "Confirm this Mac for AI Studio");
+            signError.Should().BeNull();
+            signatureBytes.Should().NotBeNull();
+            var signatureBase64 = Convert.ToBase64String(signatureBytes!);
+
+            (await f.Keys.VerifyAttestationAsync("Grant", serverKey.Id, signatureBase64)).Should().BeTrue();
+            (await f.Keys.VerifyAttestationAsync("grant", serverKey.Id, signatureBase64)).Should().BeFalse("attestation challenges are strictly single-use");
+
+            // Another user cannot request a challenge for or verify Grant's Mac key.
+            await f.Keys.Invoking(k => k.CreateAttestationChallengeAsync("sam", serverKey.Id))
+                .Should().ThrowAsync<SentinelLockException>();
+            var fresh = await f.Keys.CreateAttestationChallengeAsync("grant", serverKey.Id);
+            using var samKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+            (await f.Keys.VerifyAttestationAsync("sam", serverKey.Id, Sign(samKey, fresh))).Should().BeFalse();
+
+            // A forged signature from a different keypair is rejected and consumes the challenge.
+            using var browserAttacker = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+            (await f.Keys.VerifyAttestationAsync("grant", serverKey.Id, Sign(browserAttacker, fresh))).Should().BeFalse();
+
+            // Revoking the Mac key immediately blocks attestation.
+            await f.Locks.GrantAsync("grant", Session, SentinelPageLock.Methods.Device);
+            await f.Keys.RevokeAsync(serverKey.Id, "grant", Session);
+            await f.Keys.Invoking(k => k.CreateAttestationChallengeAsync("grant", serverKey.Id))
+                .Should().ThrowAsync<SentinelLockException>();
+        }
+        finally
+        {
+            if (Directory.Exists(tempFolder)) Directory.Delete(tempFolder, recursive: true);
+        }
     }
 
     private sealed record Fixture(SentinelDeviceKeyService Keys, SentinelPageLockService Locks);

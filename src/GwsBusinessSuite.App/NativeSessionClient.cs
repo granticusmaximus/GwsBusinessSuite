@@ -331,6 +331,22 @@ public sealed class NativeSessionClient(HttpClient httpClient)
     public async Task LockSessionAsync(CancellationToken cancellationToken = default) =>
         await PostAsync("/admin/api/native/lock-session", new { }, cancellationToken);
 
+    // ---- Mac-only device attestation (upgrades a password/MFA session for AI Studio) ----
+
+    public async Task<(string? Challenge, string? Error)> GetDeviceAttestationChallengeAsync(Guid keyId, CancellationToken cancellationToken = default)
+    {
+        var (json, error) = await PostAsync("/admin/api/native/device-attest/challenge", new { keyId }, cancellationToken);
+        return json is { } body ? (body.GetProperty("challenge").GetString(), null) : (null, error);
+    }
+
+    public async Task<(string? HandoffCode, string? Error)> VerifyDeviceAttestationAsync(Guid keyId, byte[] signature, CancellationToken cancellationToken = default)
+    {
+        var (json, error) = await PostAsync("/admin/api/native/device-attest/verify", new { keyId, signature = Convert.ToBase64String(signature) }, cancellationToken);
+        return json is { } body && body.TryGetProperty("handoff", out var handoff) && handoff.ValueKind == JsonValueKind.String
+            ? (handoff.GetString(), null)
+            : (null, error ?? "Could not verify this Mac's device key.");
+    }
+
     // ---- Camera watch (the server's CameraWatchService) ----
 
     public async Task<(JsonElement? Json, string? Error)> GetCameraWatchListAsync(CancellationToken cancellationToken = default) =>
