@@ -261,8 +261,10 @@ public sealed partial class ContentStudioService(
 
         var scoredOffers = await offerScoringService.ScoreOffersAsync(request, maxOffers: AffiliateSlotTokens.Length, cancellationToken);
         var existingArticles = await GetExistingArticleLinksAsync(cancellationToken);
-        var prompt = BuildPrompt(request, scoredOffers, existingArticles, await BuildSeriesPromptContextAsync(request.SeriesId, cancellationToken));
         var model = await GetEffectiveModelAsync(cancellationToken);
+        var editorialLearning = await BuildEditorialLearningPromptContextAsync(request, model, cancellationToken);
+        var prompt = BuildPrompt(request, scoredOffers, existingArticles,
+            await BuildSeriesPromptContextAsync(request.SeriesId, cancellationToken), editorialLearning);
         var timeout = await GetEffectiveTimeoutAsync(cancellationToken);
 
         logger.LogInformation(
@@ -270,10 +272,6 @@ public sealed partial class ContentStudioService(
             request.Topic,
             model);
 
-        // Ollama's first-time model load plus generation can take several minutes.
-        // A Blazor Server circuit can disconnect and have its DI scope (and the
-        // constructor-injected db context) disposed during that wait, so the save
-        // below uses a freshly created context instead of the field-level `db`.
         using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeoutCts.CancelAfter(timeout);
         var markdown = (await ollama.GenerateAsync(model, BuildSystemPrompt(), prompt, timeoutCts.Token)).Trim();
@@ -284,9 +282,13 @@ public sealed partial class ContentStudioService(
             throw new InvalidOperationException("SentinelGPT returned an empty draft. Try again or switch models.");
         }
 
-        markdown = await CompileAndRepairAsync(ollama, request.CoderModel ?? model, markdown, timeoutCts.Token);
+        var firstPassReport = GeneratedCodeVerifier.Verify(markdown);
+        var repairModel = !string.IsNullOrWhiteSpace(request.CoderModel) ? request.CoderModel.Trim() : model;
+        markdown = await CompileAndRepairAsync(ollama, repairModel, markdown, timeoutCts.Token);
 
-        var (saved, _) = await PersistGeneratedDraftAsync(request, markdown, scoredOffers, existingArticles, cancellationToken);
+        var (saved, _) = await PersistGeneratedDraftAsync(
+            request, markdown, scoredOffers, existingArticles, model, repairModel,
+            firstPassReport.IsClean, firstPassReport.Problems.Count, cancellationToken);
         return saved;
     }
 
@@ -317,10 +319,12 @@ public sealed partial class ContentStudioService(
     {
         var scoredOffers = await offerScoringService.ScoreOffersAsync(request, maxOffers: AffiliateSlotTokens.Length, cancellationToken);
         var existingArticles = await GetExistingArticleLinksAsync(cancellationToken);
-        var prompt = BuildPrompt(request, scoredOffers, existingArticles, await BuildSeriesPromptContextAsync(request.SeriesId, cancellationToken));
         var model = string.IsNullOrWhiteSpace(modelOverride)
             ? await GetEffectiveModelAsync(cancellationToken)
             : modelOverride.Trim();
+        var editorialLearning = await BuildEditorialLearningPromptContextAsync(request, model, cancellationToken);
+        var prompt = BuildPrompt(request, scoredOffers, existingArticles,
+            await BuildSeriesPromptContextAsync(request.SeriesId, cancellationToken), editorialLearning);
         var timeout = await GetEffectiveTimeoutAsync(cancellationToken);
 
         logger.LogInformation(
@@ -350,9 +354,9 @@ public sealed partial class ContentStudioService(
         // stream (rather than skipping it here) is what keeps the two generation paths honest -
         // otherwise streaming would quietly be the unverified one.
         var verified = GeneratedCodeVerifier.Verify(markdown);
+        var repairModel = !string.IsNullOrWhiteSpace(request.CoderModel) ? request.CoderModel.Trim() : model;
         if (!verified.IsClean)
         {
-            var repairModel = !string.IsNullOrWhiteSpace(request.CoderModel) ? request.CoderModel.Trim() : model;
             yield return new ContentStudioGenerationChunk(
                 $"\n\n_Checking code… {verified.Problems.Count} compile error(s) found, running surgical repair on {repairModel}._\n", null);
             markdown = await CompileAndRepairAsync(modelRuntime, repairModel, markdown, timeoutCts.Token);
@@ -364,7 +368,9 @@ public sealed partial class ContentStudioService(
                 "\n\n_Checking factual claims against retrieved sources…_\n", null);
         }
 
-        var (saved, flaggedClaimCount) = await PersistGeneratedDraftAsync(request, markdown, scoredOffers, existingArticles, cancellationToken);
+        var (saved, flaggedClaimCount) = await PersistGeneratedDraftAsync(
+            request, markdown, scoredOffers, existingArticles, model, repairModel,
+            verified.IsClean, verified.Problems.Count, cancellationToken);
         yield return new ContentStudioGenerationChunk(null, saved, flaggedClaimCount);
     }
 
@@ -376,6 +382,10 @@ public sealed partial class ContentStudioService(
         string markdown,
         IReadOnlyList<ScoredAffiliateOfferView> scoredOffers,
         IReadOnlyList<ExistingArticleLink> existingArticles,
+        string writerModel,
+        string coderModel,
+        bool firstPassRoslynClean,
+        int firstPassRoslynErrorCount,
         CancellationToken cancellationToken)
     {
         var markdownWithAffiliateSlots = EnsureAffiliatePlaceholders(markdown);
@@ -438,6 +448,9 @@ public sealed partial class ContentStudioService(
             ResearchContextJson = request.ResearchContext is null ? string.Empty : ContentStudioJson.Serialize(request.ResearchContext),
             VerificationReportJson = ContentStudioJson.Serialize(initialVerification),
             IncludeSourceBasisOnPublish = request.IncludeSourceBasisOnPublish,
+            WriterModelUsed = writerModel,
+            InitialRoslynPassed = firstPassRoslynClean,
+            InitialMarkdownSnapshot = markdownWithAffiliateSlots,
             RevisionNumber = 0
         };
 
@@ -455,6 +468,23 @@ public sealed partial class ContentStudioService(
         }
 
         freshContext.SeoArticleDrafts.Add(draft);
+        freshContext.ContentStudioModelOutcomes.Add(new ContentStudioModelOutcome
+        {
+            DraftId = draft.Id,
+            ModelName = writerModel,
+            CoderModelName = coderModel,
+            TopicCategory = ClassifyTopicCategory(request.Topic, request.PrimaryKeyword),
+            FirstPassRoslynClean = firstPassRoslynClean,
+            RoslynErrorCount = firstPassRoslynErrorCount,
+            SeoScore = initialScorecard.OverallScore,
+            ClaimPassRate = initialClaims.Count == 0
+                ? 1.0
+                : (double)initialClaims.Count(c => string.Equals(c.Verdict, "Supported", StringComparison.OrdinalIgnoreCase)) / initialClaims.Count,
+            EditDistanceRatio = 0.0,
+            RevisionCount = 0,
+            OutcomeStatus = ContentStudioOutcomeStatuses.Pending,
+            CreatedBy = "content-studio"
+        });
         foreach (var placement in BuildAffiliatePlacements(draft.Id, scoredOffers))
         {
             freshContext.SeoArticleAffiliatePlacements.Add(placement);
@@ -617,45 +647,139 @@ public sealed partial class ContentStudioService(
             throw new ArgumentException("Revision request cannot be empty.", nameof(request));
         }
 
+        var researchContext = ContentStudioJson.Deserialize<ArticleResearchContext>(draft.ResearchContextJson);
+        var baseMarkdown = !string.IsNullOrWhiteSpace(request.CurrentMarkdownOverride)
+            ? request.CurrentMarkdownOverride.Trim()
+            : draft.ArticleMarkdown;
+
         var baseRequest = new ArticleGenerationRequest
         {
             SeriesId = draft.SeriesId,
             Topic = draft.Topic,
             TargetAudience = draft.TargetAudience,
             PrimaryKeyword = draft.PrimaryKeyword,
-            SecondaryKeywords = draft.SecondaryKeywords
+            SecondaryKeywords = draft.SecondaryKeywords,
+            ResearchContext = researchContext
         };
 
         var scoredOffers = await offerScoringService.ScoreOffersAsync(baseRequest, maxOffers: AffiliateSlotTokens.Length, cancellationToken);
         var existingArticles = await GetExistingArticleLinksAsync(cancellationToken);
-        var prompt = BuildPrompt(baseRequest, scoredOffers, existingArticles,
-            await BuildSeriesPromptContextAsync(draft.SeriesId, cancellationToken, draft.SeriesOrder, draft.Id)) + $"\n\nRequested revisions:\n- {revisionNotes}";
+        var seriesContext = await BuildSeriesPromptContextAsync(draft.SeriesId, cancellationToken, draft.SeriesOrder, draft.Id);
 
         var configuredModel = string.IsNullOrWhiteSpace(modelOverride)
             ? await GetEffectiveModelAsync(cancellationToken)
             : modelOverride.Trim();
+        var repairModel = !string.IsNullOrWhiteSpace(request.CoderModel)
+            ? request.CoderModel.Trim()
+            : configuredModel;
         var timeout = await GetEffectiveTimeoutAsync(cancellationToken);
 
-        // Ollama generation can take several minutes; a Blazor Server circuit can
-        // disconnect and dispose the field-level db context during that wait, so the
-        // save below re-loads the draft on a freshly created context instead of
-        // reusing the entity tracked by the original context.
         using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeoutCts.CancelAfter(timeout);
-        var revisedMarkdown = (await modelRuntime.GenerateAsync(configuredModel, BuildSystemPrompt(), prompt, timeoutCts.Token)).Trim();
-        // A revision can reintroduce a hallucination the first pass had fixed, so it gets the
-        // same compile-and-repair treatment rather than being trusted because it came second.
-        if (!string.IsNullOrWhiteSpace(revisedMarkdown))
+
+        string revisedMarkdown;
+        var targetHeading = request.TargetSectionHeading?.Trim();
+        var matchedSection = !string.IsNullOrWhiteSpace(targetHeading)
+            ? ExtractMarkdownSections(baseMarkdown).FirstOrDefault(s =>
+                string.Equals(s.Heading, targetHeading, StringComparison.OrdinalIgnoreCase))
+            : null;
+
+        if (matchedSection is not null)
         {
-            revisedMarkdown = await CompileAndRepairAsync(modelRuntime, configuredModel, revisedMarkdown, timeoutCts.Token);
+            // Fast surgical section-targeted modification: send ONLY the selected ## section so
+            // untouched sections, inline images, and affiliate tokens cannot be mangled.
+            var sectionSystemPrompt = """
+                You are a senior C#/.NET technical editor performing a surgical revision on a single
+                section of an existing developer reference guide.
+                Apply ONLY the requested modification to this section. Preserve its exact `## ` heading
+                unless the request explicitly asks to rename it. Never invent C#/.NET APIs or URLs.
+                Return ONLY the revised Markdown for this single section (no extra commentary).
+                """;
+            var sectionPrompt = $"""
+                Article title: {draft.Title}
+                Primary SEO keyword: {draft.PrimaryKeyword}
+                {BuildResearchPromptContext(researchContext)}
+
+                Requested modification for section "## {matchedSection.Heading}":
+                - {revisionNotes}
+
+                Current section Markdown to edit in place:
+                {matchedSection.Content}
+                """;
+
+            var revisedSection = (await modelRuntime.GenerateAsync(configuredModel, sectionSystemPrompt, sectionPrompt, timeoutCts.Token)).Trim();
+            if (string.IsNullOrWhiteSpace(revisedSection))
+            {
+                throw new InvalidOperationException("SentinelGPT returned an empty section revision.");
+            }
+
+            revisedMarkdown = ReplaceMarkdownSection(baseMarkdown, matchedSection.Heading, revisedSection);
+            revisedMarkdown = await CompileAndRepairAsync(modelRuntime, repairModel, revisedMarkdown, timeoutCts.Token);
         }
+        else
+        {
+            // Full-article in-place revision: always pass the actual current draft markdown and
+            // research context so untouched sections, inline images, and code stay intact.
+            var revisionPrompt = BuildPrompt(baseRequest, scoredOffers, existingArticles, seriesContext) + $$$"""
+
+                IMPORTANT — In-Place Revision Instructions:
+                You are revising the existing article below, NOT starting over from scratch.
+                - Apply the requested modifications cleanly and thoroughly.
+                - Preserve all untouched sections, verified code examples, internal links, inline media links (`![...](/media/...)`), and `{{CJ_AD_SLOT_*}}` placeholders.
+                - Return the complete revised Markdown article.
+
+                Requested revisions:
+                - {{{revisionNotes}}}
+
+                Existing article Markdown to revise in place:
+                ---
+                {{{baseMarkdown}}}
+                """;
+
+            revisedMarkdown = (await modelRuntime.GenerateAsync(configuredModel, BuildSystemPrompt(), revisionPrompt, timeoutCts.Token)).Trim();
+            if (!string.IsNullOrWhiteSpace(revisedMarkdown))
+            {
+                revisedMarkdown = PreserveInlineMediaLinks(baseMarkdown, revisedMarkdown);
+                revisedMarkdown = await CompileAndRepairAsync(modelRuntime, repairModel, revisedMarkdown, timeoutCts.Token);
+            }
+        }
+
         if (string.IsNullOrWhiteSpace(revisedMarkdown))
         {
             throw new InvalidOperationException("SentinelGPT returned an empty revised draft.");
         }
 
         var revisedMarkdownWithAffiliateSlots = EnsureAffiliatePlaceholders(revisedMarkdown);
-        var (revisedSourceNotes, _) = await BuildSourceNotesAsync(revisedMarkdownWithAffiliateSlots, draft.Topic, cancellationToken);
+        var (revisedSourceNotes, _, revisedClaims) = await BuildSourceNotesWithFindingsAsync(revisedMarkdownWithAffiliateSlots, draft.Topic, cancellationToken);
+        var publishedSlugs = existingArticles.Select(a => a.Slug).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var revisedVerification = await ContentStudioVerificationEngine.VerifyAsync(
+            draft.Title,
+            draft.PrimaryKeyword,
+            revisedMarkdownWithAffiliateSlots,
+            publishedSlugs,
+            localModelRuntime: null,
+            modelName: null,
+            webSearch: null,
+            fallbackFactChecker: null,
+            linkHttpClient: null,
+            cancellationToken);
+        if (revisedClaims.Count > 0)
+        {
+            revisedVerification = new ArticleVerificationReport
+            {
+                VerifiedAt = revisedVerification.VerifiedAt,
+                CodeBlocksChecked = revisedVerification.CodeBlocksChecked,
+                CodeBlocksPassed = revisedVerification.CodeBlocksPassed,
+                CodeBlocks = revisedVerification.CodeBlocks,
+                Claims = revisedClaims,
+                Links = revisedVerification.Links,
+                Scorecard = revisedVerification.Scorecard,
+                ReadyToPublish = revisedVerification.ReadyToPublish &&
+                    !revisedClaims.Any(c => c.Verdict is "Contradicted" or "NeedsRevision"),
+                BlockingIssues = revisedVerification.BlockingIssues,
+                Warnings = revisedVerification.Warnings
+            };
+        }
 
         await using var freshContext = await dbContextFactory.CreateDbContextAsync(cancellationToken);
 
@@ -670,11 +794,47 @@ public sealed partial class ContentStudioService(
         freshDraft.ArticleMarkdown = revisedMarkdownWithAffiliateSlots;
         freshDraft.OutlineMarkdown = ExtractSection(revisedMarkdownWithAffiliateSlots, "## Outline");
         freshDraft.SourceNotesMarkdown = revisedSourceNotes;
+        freshDraft.VerificationReportJson = ContentStudioJson.Serialize(revisedVerification);
+        if (revisedVerification.Scorecard is { } revisedScorecard)
+        {
+            freshDraft.EstimatedReadingTime = $"{revisedScorecard.EstimatedMinutes} min";
+        }
         freshDraft.RequestedModifications = revisionNotes;
         freshDraft.Status = SeoArticleDraftStatuses.PendingReview;
         freshDraft.RevisionNumber += 1;
         freshDraft.UpdatedAt = DateTimeOffset.UtcNow;
         freshDraft.UpdatedBy = request.PerformedBy;
+
+        var outcomeRow = (await freshContext.ContentStudioModelOutcomes
+            .Where(x => x.DraftId == freshDraft.Id)
+            .OrderBy(x => x.Id)
+            .ToListAsync(cancellationToken))
+            .OrderByDescending(x => x.CreatedAt)
+            .FirstOrDefault();
+        if (outcomeRow is not null)
+        {
+            outcomeRow.RevisionCount += 1;
+            outcomeRow.SeoScore = revisedVerification.Scorecard?.OverallScore ?? outcomeRow.SeoScore;
+            outcomeRow.UpdatedAt = DateTimeOffset.UtcNow;
+        }
+
+        if (request.SaveAsEditorialRule)
+        {
+            var scopePrefix = matchedSection is not null ? $"[{matchedSection.Heading}] " : string.Empty;
+            freshContext.ContentStudioEditorialMemories.Add(new ContentStudioEditorialMemory
+            {
+                Kind = ContentStudioMemoryKinds.Rule,
+                Title = $"{scopePrefix}{revisionNotes[..Math.Min(revisionNotes.Length, 64)]}",
+                TopicTags = string.Join(", ", new[] { draft.PrimaryKeyword, draft.SecondaryKeywords }.Where(s => !string.IsNullOrWhiteSpace(s))),
+                Content = revisionNotes,
+                SourceModel = "RevisionFeedback",
+                SourceDraftId = freshDraft.Id,
+                QualityScore = 95,
+                IsPinned = false,
+                IsActive = true,
+                CreatedBy = request.PerformedBy
+            });
+        }
 
         var existingPlacements = await freshContext.SeoArticleAffiliatePlacements
             .Where(x => x.SeoArticleDraftId == freshDraft.Id)
@@ -1422,6 +1582,8 @@ public sealed partial class ContentStudioService(
             await TryQueueSocialLaunchDraftAsync(article, publishTimestamp, cancellationToken);
         }
 
+        await RecordDecisionOutcomeAndDistillAsync(draft, ContentStudioOutcomeStatuses.Published, request.PerformedBy, cancellationToken);
+
         // Best-effort: only worth suggesting on the article's first publish (isNewArticle) -
         // a republish of an already-live article shouldn't churn its existing suggestions/ad
         // placements. A failed AI match here shouldn't undo a successful publish.
@@ -1909,7 +2071,8 @@ public sealed partial class ContentStudioService(
         ArticleGenerationRequest request,
         IReadOnlyCollection<ScoredAffiliateOfferView>? scoredOffers = null,
         IReadOnlyCollection<ExistingArticleLink>? existingArticles = null,
-        string? seriesContext = null)
+        string? seriesContext = null,
+        string? editorialLearningContext = null)
     {
         var affiliatePromptBlock = BuildAffiliateOfferPromptContext(scoredOffers ?? Array.Empty<ScoredAffiliateOfferView>());
         var internalLinkPromptBlock = BuildInternalLinkPromptContext(existingArticles ?? Array.Empty<ExistingArticleLink>());
@@ -1927,6 +2090,7 @@ public sealed partial class ContentStudioService(
         - Write as an authoritative mid-to-senior engineering reference guide: include concrete architectural tradeoffs, failure modes, and a concise "Quick Reference" summary.
         - If affiliate placeholders are provided below, preserve them exactly (do not rename tokens)
 
+        {{editorialLearningContext}}
         {{researchPromptBlock}}
         {{blueprintPromptBlock}}
         {{affiliatePromptBlock}}
@@ -2106,6 +2270,15 @@ public sealed partial class ContentStudioService(
         });
 
         await db.SaveChangesAsync(cancellationToken);
+
+        if (status == SeoArticleDraftStatuses.Approved)
+        {
+            await RecordDecisionOutcomeAndDistillAsync(draft, ContentStudioOutcomeStatuses.Approved, request.PerformedBy, cancellationToken);
+        }
+        else if (status == SeoArticleDraftStatuses.Rejected)
+        {
+            await RecordDecisionOutcomeAndDistillAsync(draft, ContentStudioOutcomeStatuses.Rejected, request.PerformedBy, cancellationToken);
+        }
 
         return await GetDraftAsync(draft.Id, cancellationToken);
     }
@@ -2335,6 +2508,7 @@ public sealed partial class ContentStudioService(
             RejectedAt = draft.RejectedAt,
             ScheduledPublishAt = draft.ScheduledPublishAt,
             IncludeSourceBasisOnPublish = draft.IncludeSourceBasisOnPublish,
+            WriterModelUsed = draft.WriterModelUsed,
             ResearchContext = ContentStudioJson.Deserialize<ArticleResearchContext>(draft.ResearchContextJson),
             VerificationReport = ContentStudioJson.Deserialize<ArticleVerificationReport>(draft.VerificationReportJson),
             VisualAssets = ContentStudioJson.Deserialize<List<ArticleVisualAsset>>(draft.VisualAssetsJson) ?? [],

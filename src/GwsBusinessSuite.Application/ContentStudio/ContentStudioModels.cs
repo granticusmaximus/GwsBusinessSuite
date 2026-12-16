@@ -31,6 +31,10 @@ public sealed class DraftRevisionRequest
     public string RequestedModifications { get; init; } = string.Empty;
     public string PerformedBy { get; init; } = "content-studio";
     public string? Model { get; init; }
+    public string? CoderModel { get; init; }
+    public string? TargetSectionHeading { get; init; }
+    public string? CurrentMarkdownOverride { get; init; }
+    public bool SaveAsEditorialRule { get; init; }
 }
 
 public sealed class DraftMarkdownUpdateRequest
@@ -118,6 +122,7 @@ public sealed class ArticleGenerationResult
     public DateTimeOffset? RejectedAt { get; init; }
     public DateTimeOffset? ScheduledPublishAt { get; init; }
     public bool IncludeSourceBasisOnPublish { get; init; } = true;
+    public string WriterModelUsed { get; init; } = string.Empty;
     public ArticleResearchContext? ResearchContext { get; init; }
     public ArticleVerificationReport? VerificationReport { get; init; }
     public IReadOnlyList<ArticleVisualAsset> VisualAssets { get; init; } = Array.Empty<ArticleVisualAsset>();

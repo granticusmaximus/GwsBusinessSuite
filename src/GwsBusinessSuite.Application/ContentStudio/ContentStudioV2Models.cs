@@ -14,7 +14,8 @@ public sealed record ContentStudioModelPlan(
     string? ImageModel,
     IReadOnlyList<string> TextModels,
     IReadOnlyList<string> ImageModels,
-    IReadOnlyList<string> EmbeddingModels);
+    IReadOnlyList<string> EmbeddingModels,
+    string RoutingReason = "");
 
 /// <summary>
 /// Routes Content Studio tasks across the Ollama models installed on the user's Mac by capability
@@ -101,7 +102,9 @@ public static class ContentStudioModelRouter
     public static ContentStudioModelPlan Resolve(
         IReadOnlyList<LocalOllamaModelInfo> models,
         string? preferredWriterModel = null,
-        string? preferredImageModel = null)
+        string? preferredImageModel = null,
+        IReadOnlyList<ModelOutcomeSummary>? historicalOutcomes = null,
+        string? topicHint = null)
     {
         var distinct = models
             .Where(m => !string.IsNullOrWhiteSpace(m.Name))
@@ -127,16 +130,64 @@ public static class ContentStudioModelRouter
             .Where(m => !IsImageModel(m) && !IsEmbeddingModel(m))
             .ToList();
 
+        var outcomeLookup = (historicalOutcomes ?? Array.Empty<ModelOutcomeSummary>())
+            .Where(o => !string.IsNullOrWhiteSpace(o.ModelName) && o.DraftsGenerated >= 2)
+            .GroupBy(o => o.ModelName.Trim(), StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+
+        var isCodeHeavyTopic = !string.IsNullOrWhiteSpace(topicHint) &&
+            (topicHint.Contains("C#", StringComparison.OrdinalIgnoreCase)
+             || topicHint.Contains("EF Core", StringComparison.OrdinalIgnoreCase)
+             || topicHint.Contains("SQL", StringComparison.OrdinalIgnoreCase)
+             || topicHint.Contains("async", StringComparison.OrdinalIgnoreCase)
+             || topicHint.Contains("Roslyn", StringComparison.OrdinalIgnoreCase)
+             || topicHint.Contains("benchmark", StringComparison.OrdinalIgnoreCase)
+             || topicHint.Contains("API", StringComparison.OrdinalIgnoreCase));
+
+        double ScoreWriterCandidate(LocalOllamaModelInfo candidate)
+        {
+            var baseIdx = PriorityIndex(candidate.Name, WriterPriorityPrefixes);
+            var baseScore = Math.Max(10.0, 100.0 - baseIdx * 6.0);
+            if (!outcomeLookup.TryGetValue(candidate.Name, out var stats))
+            {
+                return baseScore;
+            }
+
+            var roslynWeight = isCodeHeavyTopic ? 1.25 : 1.0;
+            var outcomeBoost = (stats.CompositeScore - 65.0) * 1.4
+                + (stats.FirstPassRoslynRate * 100.0 - 70.0) * 0.25 * roslynWeight;
+            return baseScore + outcomeBoost;
+        }
+
         var textModels = textCandidates
-            .OrderBy(m => PriorityIndex(m.Name, WriterPriorityPrefixes))
+            .OrderByDescending(ScoreWriterCandidate)
             .ThenByDescending(m => m.SizeBytes)
             .ThenBy(m => m.Name, StringComparer.OrdinalIgnoreCase)
             .Select(m => m.Name)
             .ToList();
 
-        var writerModel = PickPreferredOrBest(textCandidates, preferredWriterModel, WriterPriorityPrefixes)
-            ?? textModels.FirstOrDefault()
-            ?? string.Empty;
+        string writerModel;
+        string routingReason;
+        if (!string.IsNullOrWhiteSpace(preferredWriterModel) &&
+            textCandidates.Any(m => string.Equals(m.Name, preferredWriterModel.Trim(), StringComparison.OrdinalIgnoreCase)))
+        {
+            writerModel = textCandidates.First(m => string.Equals(m.Name, preferredWriterModel.Trim(), StringComparison.OrdinalIgnoreCase)).Name;
+            routingReason = outcomeLookup.TryGetValue(writerModel, out var prefStats)
+                ? $"Selected {writerModel} (history: {prefStats.DraftsGenerated} draft(s), {prefStats.FirstPassRoslynRate * 100:0}% 1st-pass compile, {prefStats.AverageSeoScore:0} avg SEO)."
+                : $"Using selected writer model {writerModel}.";
+        }
+        else if (textModels.Count > 0)
+        {
+            writerModel = textModels[0];
+            routingReason = outcomeLookup.TryGetValue(writerModel, out var winStats)
+                ? $"Outcome-smart pick: {writerModel} (score {winStats.CompositeScore:0}, {winStats.FirstPassRoslynRate * 100:0}% 1st-pass compile, {winStats.AverageSeoScore:0} avg SEO across {winStats.DraftsGenerated} draft(s))."
+                : $"Capability-smart pick: {writerModel} (strongest installed Mac writer model).";
+        }
+        else
+        {
+            writerModel = string.Empty;
+            routingReason = "No local text models detected.";
+        }
 
         var coderModel = PickBest(textCandidates, CoderPriorityPrefixes)
             ?? writerModel;
@@ -156,7 +207,8 @@ public static class ContentStudioModelRouter
             ImageModel: imageModel,
             TextModels: textModels,
             ImageModels: imageModels,
-            EmbeddingModels: embeddingModels);
+            EmbeddingModels: embeddingModels,
+            RoutingReason: routingReason);
     }
 
     public static ContentStudioModelPlan ResolveFromNames(
@@ -188,24 +240,6 @@ public static class ContentStudioModelRouter
         }
 
         return EmbeddingNameTokens.Any(token => model.Name.Contains(token, StringComparison.OrdinalIgnoreCase));
-    }
-
-    private static string? PickPreferredOrBest(
-        IReadOnlyList<LocalOllamaModelInfo> candidates,
-        string? preferred,
-        string[] priorities)
-    {
-        if (!string.IsNullOrWhiteSpace(preferred))
-        {
-            var match = candidates.FirstOrDefault(m =>
-                string.Equals(m.Name, preferred.Trim(), StringComparison.OrdinalIgnoreCase));
-            if (match is not null)
-            {
-                return match.Name;
-            }
-        }
-
-        return PickBest(candidates, priorities);
     }
 
     private static string? PickBest(IReadOnlyList<LocalOllamaModelInfo> candidates, string[] priorities)
@@ -424,6 +458,49 @@ public sealed record InlineImageGenerationResult(
     ArticleVisualAsset Asset,
     string MarkdownSnippet,
     ArticleGenerationResult Draft);
+
+public sealed record MarkdownSectionSpan(
+    string Heading,
+    int StartIndex,
+    int Length,
+    string Content);
+
+public sealed record ModelOutcomeSummary(
+    string ModelName,
+    int DraftsGenerated,
+    int ApprovedCount,
+    int RejectedCount,
+    double ApprovalRate,
+    double FirstPassRoslynRate,
+    double AverageSeoScore,
+    double AverageEditDistance,
+    double CompositeScore);
+
+public sealed record EditorialMemoryView(
+    Guid Id,
+    string Kind,
+    string Title,
+    string TopicTags,
+    string Content,
+    string SourceModel,
+    Guid? SourceDraftId,
+    int QualityScore,
+    bool IsPinned,
+    bool IsActive,
+    int TimesApplied,
+    DateTimeOffset CreatedAt);
+
+public sealed record CreateEditorialRuleRequest(
+    string Title,
+    string Content,
+    string TopicTags,
+    bool IsPinned,
+    string PerformedBy);
+
+public sealed record TrainingDatasetExportResult(
+    int SampleCount,
+    string JsonlContent,
+    string FileName);
 
 public static class ContentStudioJson
 {

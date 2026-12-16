@@ -754,6 +754,229 @@ public sealed class ContentStudioEngineV2Tests : IDisposable
         html.Should().Contain("All published parts (3)");
     }
 
+    [Fact]
+    public void ModelRouter_ShouldPreferHistoricallyHigherScoringInstalledModel_WithClearRoutingReason()
+    {
+        var installed = new List<LocalOllamaModelInfo>
+        {
+            new("qwen3.6:latest", 23_000_000_000, ["completion"]),
+            new("phi4:latest", 14_700_000_000, ["completion"]),
+            new("qwen2.5-coder:latest", 4_700_000_000, ["completion"]),
+            new("x/z-image-turbo:latest", 12_700_000_000, ["image"])
+        };
+
+        var outcomes = new List<ModelOutcomeSummary>
+        {
+            new("qwen3.6:latest", DraftsGenerated: 4, ApprovedCount: 1, RejectedCount: 3, ApprovalRate: 0.25, FirstPassRoslynRate: 0.25, AverageSeoScore: 68, AverageEditDistance: 0.65, CompositeScore: 42.0),
+            new("phi4:latest", DraftsGenerated: 4, ApprovedCount: 4, RejectedCount: 0, ApprovalRate: 1.0, FirstPassRoslynRate: 1.0, AverageSeoScore: 95, AverageEditDistance: 0.08, CompositeScore: 95.8)
+        };
+
+        var plan = ContentStudioModelRouter.Resolve(installed, historicalOutcomes: outcomes, topicHint: "C# EF Core API benchmarks");
+
+        plan.WriterModel.Should().Be("phi4:latest");
+        plan.RoutingReason.Should().Contain("Outcome-smart pick: phi4:latest");
+        plan.RoutingReason.Should().Contain("100% 1st-pass compile");
+    }
+
+    [Fact]
+    public async Task RequestRevision_ShouldSupportSurgicalSectionEditing_InPlaceFullEditing_AndRuleCapture()
+    {
+        await using var context = new ApplicationDbContext(_dbOptions);
+        const string initialDraft = """
+            # Blazor YARP Gateway Guide
+
+            ## Architecture
+
+            Core architecture notes with ![Gateway diagram](/media/diagram-1).
+
+            ## Common Pitfalls
+
+            Watch out for default timeouts.
+            """;
+
+        var scripted = new ScriptedOllamaService(
+            streamReply: initialDraft,
+            generateReplies:
+            [
+                """
+                ## Common Pitfalls
+
+                Watch out for default timeouts and configure explicit Polly timeout handlers.
+
+                ```csharp
+                var timeout = TimeSpan.FromSeconds(15);
+                ```
+                """,
+                """
+                # Blazor YARP Gateway Guide
+
+                ## Architecture
+
+                UNSAVED_MANUAL_TWEAK architecture notes.
+
+                ## Common Pitfalls
+
+                Updated full-article pitfalls with SignalR reconnect guidance.
+                """
+            ]);
+
+        var studio = new ContentStudioService(
+            context,
+            _dbFactory,
+            scripted,
+            new EmptyOfferScoringService(),
+            new NoOpAffiliateSuggestionService(),
+            new StubSiteSettingsService(),
+            Options.Create(new ContentStudioOptions()),
+            NullLogger<ContentStudioService>.Instance);
+
+        ArticleGenerationResult? generated = null;
+        await foreach (var chunk in studio.GenerateArticleStreamAsync(
+            new ArticleGenerationRequest
+            {
+                Topic = "Blazor YARP Gateway Guide",
+                PrimaryKeyword = "Blazor YARP Gateway",
+                TargetAudience = "Senior .NET engineers",
+                Model = "qwen3.6:latest",
+                CoderModel = "qwen2.5-coder:latest"
+            },
+            scripted))
+        {
+            if (chunk.CompletedDraft is not null) generated = chunk.CompletedDraft;
+        }
+        generated.Should().NotBeNull();
+        generated!.WriterModelUsed.Should().Be("qwen3.6:latest");
+
+        // 1) Section-targeted surgical revision preserves unsaved edits in ## Architecture and inline media.
+        var editedLocally = generated.Markdown.Replace("Core architecture notes", "UNSAVED_MANUAL_TWEAK architecture notes");
+        var sectionRevised = await studio.RequestRevisionAsync(new DraftRevisionRequest
+        {
+            DraftId = generated.DraftId,
+            RequestedModifications = "Add explicit Polly timeout code example.",
+            TargetSectionHeading = "Common Pitfalls",
+            CurrentMarkdownOverride = editedLocally,
+            Model = "qwen3.6:latest",
+            CoderModel = "qwen2.5-coder:latest",
+            SaveAsEditorialRule = true,
+            PerformedBy = "grant"
+        }, scripted);
+
+        sectionRevised.Should().NotBeNull();
+        scripted.GenerateCalls[0].UserPrompt.Should().Contain("Current section Markdown to edit in place");
+        scripted.GenerateCalls[0].UserPrompt.Should().NotContain("UNSAVED_MANUAL_TWEAK");
+        sectionRevised!.Markdown.Should().Contain("UNSAVED_MANUAL_TWEAK architecture notes");
+        sectionRevised.Markdown.Should().Contain("![Gateway diagram](/media/diagram-1)");
+        sectionRevised.Markdown.Should().Contain("Polly timeout handlers");
+        sectionRevised.VerificationReport.Should().NotBeNull();
+
+        var memories = await studio.ListEditorialMemoriesAsync();
+        memories.Should().ContainSingle(m => m.Kind == ContentStudioMemoryKinds.Rule && m.Content.Contains("Polly timeout"));
+
+        // 2) Full-article in-place revision sends actual existing markdown AND preserves dropped /media/ links.
+        var fullRevised = await studio.RequestRevisionAsync(new DraftRevisionRequest
+        {
+            DraftId = generated.DraftId,
+            RequestedModifications = "Add SignalR reconnect guidance to Common Pitfalls.",
+            Model = "qwen3.6:latest",
+            PerformedBy = "grant"
+        }, scripted);
+
+        fullRevised.Should().NotBeNull();
+        scripted.GenerateCalls[1].UserPrompt.Should().Contain("Existing article Markdown to revise in place:");
+        scripted.GenerateCalls[1].UserPrompt.Should().Contain("UNSAVED_MANUAL_TWEAK");
+        fullRevised!.Markdown.Should().Contain("SignalR reconnect guidance");
+        fullRevised.Markdown.Should().Contain("![Gateway diagram](/media/diagram-1)");
+    }
+
+    [Fact]
+    public async Task TeacherToStudentLearning_ShouldDistillApprovedExemplar_InjectIntoSentinelGpt_AndExportJsonl()
+    {
+        await using var context = new ApplicationDbContext(_dbOptions);
+        const string teacherArticle = """
+            # Resilient EF Core SQLite Patterns
+
+            Production .NET 10 services using Resilient EF Core SQLite patterns need WAL mode and strict cancellation handling.
+
+            ## Core Implementation
+
+            ```csharp
+            public sealed record SqliteWritePolicy(TimeSpan LockTimeout);
+            ```
+            """;
+
+        var teacherOllama = new CapturingOllamaService(teacherArticle);
+        var studio = new ContentStudioService(
+            context,
+            _dbFactory,
+            teacherOllama,
+            new EmptyOfferScoringService(),
+            new NoOpAffiliateSuggestionService(),
+            new StubSiteSettingsService(),
+            Options.Create(new ContentStudioOptions()),
+            NullLogger<ContentStudioService>.Instance);
+
+        // Step 1: Teacher model (qwen3.6) drafts an article and Grant approves it.
+        ArticleGenerationResult? teacherDraft = null;
+        await foreach (var chunk in studio.GenerateArticleStreamAsync(
+            new ArticleGenerationRequest
+            {
+                Topic = "Resilient EF Core SQLite Patterns",
+                PrimaryKeyword = "EF Core SQLite",
+                SecondaryKeywords = "WAL mode, CancellationToken",
+                TargetAudience = "Mid-to-senior .NET developers",
+                Model = "qwen3.6:latest"
+            },
+            teacherOllama))
+        {
+            if (chunk.CompletedDraft is not null) teacherDraft = chunk.CompletedDraft;
+        }
+
+        teacherDraft.Should().NotBeNull();
+        await studio.ApproveDraftAsync(new DraftDecisionRequest { DraftId = teacherDraft!.DraftId, PerformedBy = "grant" });
+
+        // Verify leaderboard telemetry & Golden Exemplar distillation.
+        var leaderboard = await studio.GetModelLeaderboardAsync();
+        leaderboard.Should().ContainSingle(r => r.ModelName == "qwen3.6:latest" && r.ApprovedCount == 1 && r.FirstPassRoslynRate == 1.0);
+
+        var memories = await studio.ListEditorialMemoriesAsync();
+        memories.Should().ContainSingle(m => m.Kind == ContentStudioMemoryKinds.GoldenExemplar && m.SourceModel == "qwen3.6:latest");
+
+        // Step 2: Add a pinned editorial rule.
+        await studio.AddEditorialRuleAsync(new CreateEditorialRuleRequest(
+            Title: "Always accept CancellationToken",
+            Content: "Every async repository or service method must accept CancellationToken cancellationToken = default.",
+            TopicTags: "EF Core, SQLite, C#",
+            IsPinned: true,
+            PerformedBy: "grant"));
+
+        // Step 3: Student model (sentinelgpt:latest) writes a new article and receives BOTH the rule & teacher exemplar!
+        var studentOllama = new CapturingOllamaService("# EF Core SQLite Concurrency\n\nBody.\n\n```csharp\nvar n = 1;\n```\n");
+        await foreach (var _ in studio.GenerateArticleStreamAsync(
+            new ArticleGenerationRequest
+            {
+                Topic = "EF Core SQLite Concurrency",
+                PrimaryKeyword = "EF Core SQLite concurrency",
+                TargetAudience = "Mid-to-senior .NET developers",
+                Model = "sentinelgpt:latest"
+            },
+            studentOllama))
+        {
+        }
+
+        studentOllama.LastUserPrompt.Should().Contain("Every async repository or service method must accept CancellationToken");
+        studentOllama.LastUserPrompt.Should().Contain("from qwen3.6:latest");
+        studentOllama.LastUserPrompt.Should().Contain("SqliteWritePolicy");
+
+        var updatedMemories = await studio.ListEditorialMemoriesAsync();
+        updatedMemories.Should().OnlyContain(m => m.TimesApplied >= 1);
+
+        // Step 4: Export approved MLX LoRA training dataset JSONL.
+        var export = await studio.ExportApprovedTrainingDatasetJsonlAsync();
+        export.SampleCount.Should().Be(1);
+        export.JsonlContent.Should().Contain("\"messages\"");
+        export.JsonlContent.Should().Contain("SqliteWritePolicy");
+    }
+
     private static byte[] CreateSolidPngBytes(int width, int height, SKColor color)
     {
         using var surface = SKSurface.Create(new SKImageInfo(width, height, SKColorType.Rgba8888, SKAlphaType.Premul));

@@ -355,7 +355,7 @@
                     }
                     else
                     {
-                        <span>Connected directly to this Mac's local Ollama (filtered to text models only).</span>
+                        <span>@(_modelPlan?.RoutingReason ?? "Connected directly to this Mac's local Ollama (filtered to text models only).")</span>
                     }
                 </div>
             </div>
@@ -935,6 +935,142 @@
         </div>
     </div>
 
+<div class="card border-0 shadow-sm mb-4">
+    <div class="card-header border-bottom py-3 d-flex align-items-center justify-content-between gap-2 flex-wrap">
+        <div class="d-flex align-items-center gap-2">
+            <span class="badge text-bg-secondary rounded-pill">5</span>
+            <i class="bi bi-mortarboard" aria-hidden="true"></i>
+            <span class="fw-semibold">Model Performance Leaderboard &amp; SentinelGPT Editorial Learning Loop</span>
+        </div>
+        <a class="btn btn-sm btn-outline-primary d-inline-flex align-items-center gap-1"
+           href="/admin/api/content-studio/training-dataset.jsonl" download>
+            <i class="bi bi-download"></i>
+            <span>Export Approved MLX Training JSONL</span>
+        </a>
+    </div>
+    <div class="card-body">
+        <p class="text-secondary small mb-3">
+            Tracks real generation outcomes per Mac model (first-pass Roslyn compile rate, SEO Reference Score, edit friction, and approval rate)
+            to steer auto-routing automatically. Approved drafts written by stronger models (e.g. <code>qwen3.6</code>) are distilled into
+            <strong>Golden Exemplars</strong> and combined with your <strong>Editorial Rules</strong> so <code>sentinelgpt</code> improves over time.
+        </p>
+
+        <div class="row g-4">
+            <div class="col-lg-6">
+                <div class="fw-semibold small mb-2"><i class="bi bi-trophy text-warning me-1"></i>Local Model Outcome Leaderboard</div>
+                @if (ModelLeaderboard.Count == 0)
+                {
+                    <div class="border rounded-3 p-3 small text-secondary">
+                        No model outcomes recorded yet. Generate and review drafts to build automatic outcome-smart routing telemetry.
+                    </div>
+                }
+                else
+                {
+                    <div class="table-responsive">
+                        <table class="table table-sm align-middle mb-0 small">
+                            <thead>
+                                <tr>
+                                    <th>Model</th>
+                                    <th class="text-end">Drafts</th>
+                                    <th class="text-end">Roslyn 1st</th>
+                                    <th class="text-end">Avg SEO</th>
+                                    <th class="text-end">Edit %</th>
+                                    <th class="text-end">Score</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var row in ModelLeaderboard)
+                                {
+                                    <tr>
+                                        <td class="fw-semibold">@row.ModelName</td>
+                                        <td class="text-end">@row.DraftsGenerated</td>
+                                        <td class="text-end">@($"{Math.Round(row.FirstPassRoslynRate * 100)}%")</td>
+                                        <td class="text-end">@($"{Math.Round(row.AverageSeoScore)}")</td>
+                                        <td class="text-end">@($"{Math.Round(row.AverageEditDistance * 100)}%")</td>
+                                        <td class="text-end"><span class="badge text-bg-primary">@row.CompositeScore.ToString("0.0")</span></td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                }
+            </div>
+
+            <div class="col-lg-6">
+                <div class="fw-semibold small mb-2"><i class="bi bi-book text-primary me-1"></i>SentinelGPT Editorial Playbook &amp; Teacher Exemplars (@EditorialMemories.Count)</div>
+                <div class="row g-2 align-items-end mb-3">
+                    <div class="col-md-5">
+                        <label class="form-label small text-secondary mb-1" for="newRuleContentInput">Add Editorial Rule</label>
+                        <input id="newRuleContentInput" class="form-control form-control-sm" @bind="NewEditorialRuleContent" @bind:event="oninput"
+                               placeholder="e.g. Always pass CancellationToken in async .NET snippets" />
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label small text-secondary mb-1" for="newRuleTagsInput">Topic Tags (optional)</label>
+                        <input id="newRuleTagsInput" class="form-control form-control-sm" @bind="NewEditorialRuleTags" @bind:event="oninput"
+                               placeholder="C#, Blazor, EF Core" />
+                    </div>
+                    <div class="col-md-3">
+                        <button type="button" class="btn btn-sm btn-primary w-100"
+                                @onclick="AddEditorialRuleAsync"
+                                disabled="@(IsBusy || string.IsNullOrWhiteSpace(NewEditorialRuleContent))">
+                            <i class="bi bi-plus-circle me-1"></i>Add Rule
+                        </button>
+                    </div>
+                </div>
+
+                @if (EditorialMemories.Count == 0)
+                {
+                    <div class="border rounded-3 p-3 small text-secondary">
+                        Approve a draft (or check "Save as Editorial Rule" during a revision) to start teaching SentinelGPT your house style and teacher exemplars.
+                    </div>
+                }
+                else
+                {
+                    <div class="d-flex flex-column gap-2" style="max-height: 290px; overflow-y: auto;">
+                        @foreach (var memory in EditorialMemories)
+                        {
+                            <div class="border rounded-2 p-2 small @(memory.IsActive ? "" : "opacity-50")">
+                                <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-1">
+                                    <div class="d-flex flex-wrap align-items-center gap-1">
+                                        <span class="badge @(memory.Kind == ContentStudioMemoryKinds.GoldenExemplar ? "text-bg-success" : "text-bg-info")">
+                                            @(memory.Kind == ContentStudioMemoryKinds.GoldenExemplar ? "Teacher Exemplar" : "Editorial Rule")
+                                        </span>
+                                        @if (!string.IsNullOrWhiteSpace(memory.SourceModel))
+                                        {
+                                            <span class="badge text-bg-light border text-secondary">@memory.SourceModel</span>
+                                        }
+                                        @if (memory.IsPinned)
+                                        {
+                                            <span class="badge text-bg-warning">Pinned</span>
+                                        }
+                                        <span class="text-secondary">Applied @memory.TimesApplied×</span>
+                                    </div>
+                                    <div class="d-inline-flex gap-1">
+                                        <button type="button" class="btn btn-sm btn-outline-secondary py-0 px-1" title="Toggle Pin"
+                                                @onclick="() => ToggleMemoryPinAsync(memory)" disabled="@IsBusy">
+                                            <i class="bi @(memory.IsPinned ? "bi-pin-angle-fill" : "bi-pin-angle")"></i>
+                                        </button>
+                                        <button type="button" class="btn btn-sm btn-outline-secondary py-0 px-1" title="@(memory.IsActive ? "Disable" : "Enable")"
+                                                @onclick="() => ToggleMemoryActiveAsync(memory)" disabled="@IsBusy">
+                                            <i class="bi @(memory.IsActive ? "bi-eye-fill" : "bi-eye-slash")"></i>
+                                        </button>
+                                        <button type="button" class="btn btn-sm btn-outline-danger py-0 px-1" title="Delete memory"
+                                                @onclick="() => DeleteMemoryAsync(memory)" disabled="@IsBusy">
+                                            <i class="bi bi-trash3"></i>
+                                        </button>
+                                    </div>
+                                </div>
+                                <div class="fw-semibold">@memory.Title</div>
+                                <div class="text-secondary">@memory.Content</div>
+                            </div>
+                        }
+                    </div>
+                }
+            </div>
+        </div>
+    </div>
+</div>
+
 <ConfirmModal Show="PendingDeleteDraft.HasValue" Title="Delete draft" Message="@($"Permanently delete draft '{PendingDeleteDraft?.Topic}'? This cannot be undone.")"
               ConfirmText="Delete" OnConfirm="ConfirmDeleteDraftAsync" OnCancel="() => PendingDeleteDraft = null" />
 
@@ -975,6 +1111,10 @@
     private bool SeriesAutoApprovePending { get; set; } = true;
     private bool SeriesQueueSocialDrafts { get; set; }
     private List<SeriesSchedulePreviewItem> SchedulePreviewItems { get; set; } = new();
+    private List<ModelOutcomeSummary> ModelLeaderboard { get; set; } = new();
+    private List<EditorialMemoryView> EditorialMemories { get; set; } = new();
+    private string NewEditorialRuleContent { get; set; } = string.Empty;
+    private string NewEditorialRuleTags { get; set; } = string.Empty;
 
     private string TrendFocusArea { get; set; } = string.Empty;
     private bool TrendForceRefresh { get; set; }
@@ -1022,6 +1162,7 @@
         await RefreshDrafts();
         await RefreshSeriesAsync();
         await RefreshJobsAsync();
+        await RefreshLearningStateAsync();
         if (QuerySeriesId is { } querySeriesId && Series.FirstOrDefault(x => x.SeriesId == querySeriesId) is { } matched)
         {
             StartNextArticle(matched);
@@ -1038,6 +1179,61 @@
         {
             Logger.LogWarning(ex, "Unable to load Content Studio batch jobs.");
         }
+    }
+
+    private async Task RefreshLearningStateAsync()
+    {
+        try
+        {
+            ModelLeaderboard = (await ContentStudioService.GetModelLeaderboardAsync()).ToList();
+            EditorialMemories = (await ContentStudioService.ListEditorialMemoriesAsync()).ToList();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "Unable to load Content Studio model leaderboard and editorial memories.");
+        }
+    }
+
+    private async Task AddEditorialRuleAsync()
+    {
+        if (string.IsNullOrWhiteSpace(NewEditorialRuleContent)) return;
+        ErrorMessage = string.Empty;
+        try
+        {
+            await ContentStudioService.AddEditorialRuleAsync(new CreateEditorialRuleRequest(
+                Title: NewEditorialRuleContent.Trim()[..Math.Min(NewEditorialRuleContent.Trim().Length, 64)],
+                Content: NewEditorialRuleContent,
+                TopicTags: NewEditorialRuleTags,
+                IsPinned: true,
+                PerformedBy: await CurrentUserNameAsync()));
+            NewEditorialRuleContent = string.Empty;
+            NewEditorialRuleTags = string.Empty;
+            await RefreshLearningStateAsync();
+            StatusMessage = "Editorial rule added and pinned to SentinelGPT's Playbook.";
+        }
+        catch (Exception ex)
+        {
+            ErrorMessage = $"Unable to save editorial rule. {ex.Message}";
+        }
+    }
+
+    private async Task ToggleMemoryPinAsync(EditorialMemoryView memory)
+    {
+        await ContentStudioService.UpdateEditorialMemoryAsync(memory.Id, isActive: null, isPinned: !memory.IsPinned);
+        await RefreshLearningStateAsync();
+    }
+
+    private async Task ToggleMemoryActiveAsync(EditorialMemoryView memory)
+    {
+        await ContentStudioService.UpdateEditorialMemoryAsync(memory.Id, isActive: !memory.IsActive, isPinned: null);
+        await RefreshLearningStateAsync();
+    }
+
+    private async Task DeleteMemoryAsync(EditorialMemoryView memory)
+    {
+        await ContentStudioService.DeleteEditorialMemoryAsync(memory.Id);
+        await RefreshLearningStateAsync();
+        StatusMessage = $"Removed '{memory.Title}' from Editorial Playbook.";
     }
 
     private void PrefillSeriesArchitectFromBrief()
@@ -1383,7 +1579,9 @@
             {
                 _modelPlan = _localModels.ResolveModelPlan(
                     string.IsNullOrWhiteSpace(SelectedModel) ? null : SelectedModel,
-                    string.IsNullOrWhiteSpace(SelectedImageModel) ? null : SelectedImageModel);
+                    string.IsNullOrWhiteSpace(SelectedImageModel) ? null : SelectedImageModel,
+                    ModelLeaderboard,
+                    Topic);
 
                 LocalModels = _modelPlan.TextModels.Count > 0
                     ? _modelPlan.TextModels.ToList()
