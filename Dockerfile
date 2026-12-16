@@ -28,15 +28,18 @@ COPY src/GwsBusinessSuite.WorldNewsKit/ src/GwsBusinessSuite.WorldNewsKit/
 COPY src/GwsBusinessSuite.Web/ src/GwsBusinessSuite.Web/
 # The deploy passes the commit it builds (the image has no .git to read it from), so the logs'
 # Release property and the shell's status strip name it. Empty for a local build.
-# Cap MSBuild/Roslyn memory and parallelism (15-12-26): deploys pre-build on the live droplet
-# alongside gwssuite, libretranslate, and cloudflared, so unbounded parallel compilation caused
-# 502/530 outages during Pre-build. Only set in the build stage, never in the final runtime image.
+# Reduce MSBuild/Roslyn memory amplification and CPU starvation (15-12-26): deploys pre-build on
+# the live droplet alongside gwssuite, libretranslate, and cloudflared. Use Workstation GC, a
+# single MSBuild node without persistent build servers, skip duplicate analyzer passes (CI already
+# ran full analyzers with TreatWarningsAsErrors), and run publish at low CPU priority (nice -n 15)
+# so live requests stay responsive. Never set a tight DOTNET_GCHeapHardLimit (1-2 GB OOMs Roslyn
+# on GwsBusinessSuite.Infrastructure's EF migrations). Only applies in the build stage.
 ARG SOURCE_COMMIT=
-ENV DOTNET_GCHeapHardLimit=0x40000000
-RUN dotnet publish src/GwsBusinessSuite.Web/GwsBusinessSuite.Web.csproj \
+ENV DOTNET_GCServer=0
+RUN nice -n 15 dotnet publish src/GwsBusinessSuite.Web/GwsBusinessSuite.Web.csproj \
     -c Release -o /app/publish --no-restore --disable-build-servers -m:1 \
-    -p:UseSharedCompilation=false -p:SourceRevisionId="$SOURCE_COMMIT" \
-    && grep -q '"_framework/blazor.web' /app/publish/GwsBusinessSuite.Web.staticwebassets.endpoints.json \
+    -p:UseSharedCompilation=false -p:RunAnalyzers=false -p:SourceRevisionId="$SOURCE_COMMIT"
+RUN grep -q '"_framework/blazor.web' /app/publish/GwsBusinessSuite.Web.staticwebassets.endpoints.json \
     || { echo "Publish has no _framework/blazor.web.js - every button would be dead. See RequiresAspNetWebAssets in GwsBusinessSuite.Web.csproj." >&2; exit 1; }
 
 # ─────────────────────────────────────────────

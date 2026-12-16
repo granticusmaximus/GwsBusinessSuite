@@ -21,6 +21,7 @@ public sealed class CameraSourceReviewService(
     private volatile HashSet<string> _off = new(StringComparer.OrdinalIgnoreCase);
     private DateTimeOffset _readAt = DateTimeOffset.MinValue;
     private int _refreshing;
+    private long _writeVersion;
 
     public bool IsOff(string sourceName)
     {
@@ -33,10 +34,14 @@ public sealed class CameraSourceReviewService(
     {
         try
         {
+            var versionBefore = Volatile.Read(ref _writeVersion);
             await using var db = await contexts.CreateDbContextAsync();
             var off = await db.CameraSourceReviews.AsNoTracking().Where(r => r.IsOff).Select(r => r.SourceName).ToListAsync();
-            _off = new HashSet<string>(off, StringComparer.OrdinalIgnoreCase);
-            _readAt = _time.GetUtcNow();
+            if (Volatile.Read(ref _writeVersion) == versionBefore)
+            {
+                _off = new HashSet<string>(off, StringComparer.OrdinalIgnoreCase);
+                _readAt = _time.GetUtcNow();
+            }
         }
         catch (Exception ex) when (ex is InvalidOperationException or Microsoft.Data.Sqlite.SqliteException)
         {
@@ -65,6 +70,7 @@ public sealed class CameraSourceReviewService(
     public async Task SetOffAsync(string sourceName, bool off, string username, CancellationToken ct = default)
     {
         await ChangeAsync(sourceName, username, review => review.IsOff = off, ct);
+        Interlocked.Increment(ref _writeVersion);
         var next = new HashSet<string>(_off, StringComparer.OrdinalIgnoreCase);
         if (off) next.Add(sourceName); else next.Remove(sourceName);
         _off = next;
