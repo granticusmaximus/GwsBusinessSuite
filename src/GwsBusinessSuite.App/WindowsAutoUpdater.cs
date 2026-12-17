@@ -1,11 +1,13 @@
+using System.Diagnostics;
 using System.Text.Json;
 
 namespace GwsBusinessSuite.App;
 
-// Windows desktop auto-update check (15-12-26).
-// Checks a GitHub Releases latest-release payload for a newer version carrying the per-user
-// Windows installer (GWS-Business-Suite-Setup-x64.exe) and validates that download URLs stay on
-// trusted HTTPS GitHub hosts before offering an upgrade prompt.
+// Windows desktop auto-update check & installer handoff (15-12-26, wired 17-12-26).
+// Checks the GitHub Releases latest-release payload for a newer version carrying the per-user
+// Windows installer (GWS-Business-Suite-Setup-x64.exe), validates that download URLs stay on
+// trusted HTTPS GitHub hosts, downloads to a local staging directory, and launches Inno Setup
+// silently so running GWS apps close and restart cleanly on the new version.
 
 public sealed record WindowsUpdateCheckResult(
     bool UpdateAvailable,
@@ -18,8 +20,18 @@ public sealed record WindowsUpdateCheckResult(
 
 internal static class WindowsAutoUpdater
 {
+    public const string Repository = "granticusmaximus/GwsBusinessSuite";
+    public const string LatestReleaseApiUrl = $"https://api.github.com/repos/{Repository}/releases/latest";
     public const string ExpectedInstallerAssetName = "GWS-Business-Suite-Setup-x64.exe";
-    private static readonly string[] AllowedHosts = ["github.com", "objects.githubusercontent.com", "release-assets.githubusercontent.com"];
+    public const string SilentInstallArguments = "/SILENT /CLOSEAPPLICATIONS /RESTARTAPPLICATIONS";
+
+    private static readonly string[] AllowedHosts =
+    [
+        "github.com",
+        "objects.githubusercontent.com",
+        "release-assets.githubusercontent.com",
+        "github-releases.githubusercontent.com"
+    ];
 
     public static bool TryParseSemanticVersion(string? raw, out Version version)
     {
@@ -80,6 +92,12 @@ internal static class WindowsAutoUpdater
         {
             using var doc = JsonDocument.Parse(releaseJson);
             var root = doc.RootElement;
+            if ((root.TryGetProperty("draft", out var draftProp) && draftProp.ValueKind == JsonValueKind.True)
+                || (root.TryGetProperty("prerelease", out var prereleaseProp) && prereleaseProp.ValueKind == JsonValueKind.True))
+            {
+                return new WindowsUpdateCheckResult(false, current, null, null, null, null, "Latest release is not a stable build.");
+            }
+
             var tag = root.TryGetProperty("tag_name", out var tagProp) ? tagProp.GetString() : null;
             var htmlUrl = root.TryGetProperty("html_url", out var htmlProp) ? htmlProp.GetString() : null;
             var body = root.TryGetProperty("body", out var bodyProp) ? bodyProp.GetString() : null;
@@ -91,6 +109,12 @@ internal static class WindowsAutoUpdater
                 {
                     var name = asset.TryGetProperty("name", out var nameProp) ? nameProp.GetString() : null;
                     var download = asset.TryGetProperty("browser_download_url", out var dlProp) ? dlProp.GetString() : null;
+                    if (asset.TryGetProperty("state", out var stateProp)
+                        && stateProp.ValueKind == JsonValueKind.String
+                        && !string.Equals(stateProp.GetString(), "uploaded", StringComparison.OrdinalIgnoreCase))
+                    {
+                        continue;
+                    }
                     if (string.Equals(name, ExpectedInstallerAssetName, StringComparison.OrdinalIgnoreCase)
                         && IsTrustedDownloadUrl(download))
                     {
@@ -162,5 +186,76 @@ internal static class WindowsAutoUpdater
 
         var json = await response.Content.ReadAsStringAsync(cancellationToken);
         return EvaluateReleaseJson(currentVersion, json);
+    }
+
+    public static async Task<string> DownloadInstallerAsync(
+        HttpClient httpClient,
+        string installerUrl,
+        string destinationDirectory,
+        CancellationToken cancellationToken = default)
+    {
+        if (!IsTrustedDownloadUrl(installerUrl))
+        {
+            throw new InvalidOperationException("Refusing to download installer from an untrusted URL.");
+        }
+
+        if (string.IsNullOrWhiteSpace(destinationDirectory))
+        {
+            throw new ArgumentException("Destination directory is required.", nameof(destinationDirectory));
+        }
+
+        Directory.CreateDirectory(destinationDirectory);
+        var targetPath = Path.Combine(destinationDirectory, ExpectedInstallerAssetName);
+        var tempPath = $"{targetPath}.{Guid.NewGuid():N}.part";
+
+        try
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(installerUrl.Trim()));
+            request.Headers.UserAgent.ParseAdd("GwsBusinessSuite-WindowsUpdater/1.0");
+            using var response = await httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+            response.EnsureSuccessStatusCode();
+
+            var finalUri = response.RequestMessage?.RequestUri;
+            if (finalUri is not null && !IsTrustedDownloadUrl(finalUri.AbsoluteUri))
+            {
+                throw new InvalidOperationException("Installer download redirected to an untrusted host.");
+            }
+
+            await using (var source = await response.Content.ReadAsStreamAsync(cancellationToken))
+            await using (var destination = new FileStream(tempPath, FileMode.Create, FileAccess.Write, FileShare.None, 81920, useAsync: true))
+            {
+                await source.CopyToAsync(destination, cancellationToken);
+            }
+
+            File.Move(tempPath, targetPath, overwrite: true);
+            return targetPath;
+        }
+        catch
+        {
+            try
+            {
+                if (File.Exists(tempPath)) File.Delete(tempPath);
+            }
+            catch
+            {
+                // Ignore best-effort temp cleanup failure.
+            }
+            throw;
+        }
+    }
+
+    public static ProcessStartInfo BuildSilentInstallStartInfo(string installerPath)
+    {
+        if (string.IsNullOrWhiteSpace(installerPath))
+        {
+            throw new ArgumentException("Installer path is required.", nameof(installerPath));
+        }
+
+        return new ProcessStartInfo
+        {
+            FileName = installerPath,
+            Arguments = SilentInstallArguments,
+            UseShellExecute = true
+        };
     }
 }

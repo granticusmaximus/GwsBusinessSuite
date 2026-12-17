@@ -33,6 +33,10 @@ public class AppDelegate : MauiUIApplicationDelegate
 			_quitOnTerm.SetEventHandler(() => Microsoft.Maui.Controls.Application.Current?.Quit());
 			_quitOnTerm.Resume();
 		}
+		if (App.StandaloneKind is null)
+		{
+			_ = CheckForUpdatesOnLaunchAsync();
+		}
 		return base.FinishedLaunching(application, launchOptions);
 	}
 
@@ -277,14 +281,23 @@ public class AppDelegate : MauiUIApplicationDelegate
 	});
 
 	[Export("gwsCheckForUpdates:")]
-	public void CheckForUpdates(NSObject sender) => MainThread.BeginInvokeOnMainThread(async () => await CheckForUpdatesAsync());
+	public void CheckForUpdates(NSObject sender) => MainThread.BeginInvokeOnMainThread(async () => await CheckForUpdatesAsync(interactive: true));
 
 	private static Page? CurrentSettingsPage => (Page?)WorkspacePage
 		?? Microsoft.Maui.Controls.Application.Current?.Windows.FirstOrDefault()?.Page;
 	private static readonly HttpClient ReleaseClient = new() { Timeout = TimeSpan.FromSeconds(15) };
 	private static bool _checkingRelease;
+	private static int _launchUpdateCheckStarted;
+	private static Version? _promptedReleaseVersion;
 
-	private static async Task CheckForUpdatesAsync()
+	private static async Task CheckForUpdatesOnLaunchAsync()
+	{
+		if (Interlocked.Exchange(ref _launchUpdateCheckStarted, 1) != 0) return;
+		await Task.Delay(TimeSpan.FromSeconds(5));
+		await MainThread.InvokeOnMainThreadAsync(() => CheckForUpdatesAsync(interactive: false));
+	}
+
+	private static async Task CheckForUpdatesAsync(bool interactive = true)
 	{
 		var page = CurrentSettingsPage;
 		if (page is null || _checkingRelease) return;
@@ -300,24 +313,32 @@ public class AppDelegate : MauiUIApplicationDelegate
 			var release = MacReleaseCatalog.Latest(releases.RootElement);
 			if (release is null)
 			{
-				await page.DisplayAlertAsync("Check for Updates", "There is no published Mac installer on GitHub yet.", "OK");
+				if (interactive)
+					await page.DisplayAlertAsync("Check for Updates", "There is no published Mac installer on GitHub yet.", "OK");
 				return;
 			}
 			var installed = AppInfo.Current.Version;
 			if (!MacReleaseCatalog.IsNewer(release.Version, installed))
 			{
-				await page.DisplayAlertAsync("Check for Updates", $"Version {installed} is up to date.", "OK");
+				if (interactive)
+					await page.DisplayAlertAsync("Check for Updates", $"Version {installed} is up to date.", "OK");
 				return;
 			}
+			if (!interactive && _promptedReleaseVersion == release.Version) return;
+			_promptedReleaseVersion = release.Version;
+
+			var targetUrl = release.DownloadUrl ?? release.Page;
+			var assetLabel = release.AssetName ?? "the installer";
 			if (await page.DisplayAlertAsync("Mac update available",
-					$"Version {release.Version} is available. Open GitHub to download the installer, then quit the GWS apps before running it.",
-					"Open GitHub", "Later"))
-				await Launcher.Default.OpenAsync(release.Page);
+					$"Version {release.Version} is available (currently {installed}). Download {assetLabel}, then quit the GWS apps before running it.",
+					"Download Installer", "Later"))
+				await Launcher.Default.OpenAsync(targetUrl);
 		}
 		catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException
 			or InvalidOperationException or KeyNotFoundException)
 		{
-			await page.DisplayAlertAsync("Check for Updates", "GitHub’s Mac release information couldn’t be loaded. Try again in a moment.", "OK");
+			if (interactive)
+				await page.DisplayAlertAsync("Check for Updates", "GitHub’s Mac release information couldn’t be loaded. Try again in a moment.", "OK");
 		}
 		finally
 		{

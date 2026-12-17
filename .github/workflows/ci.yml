@@ -252,3 +252,14 @@ jobs:
             -f rehearse_migration_copy=false \
             -f measure_sentinel_latency=false
           echo "Dispatched Deploy to DigitalOcean for main (${merge_sha})." | tee -a "$GITHUB_STEP_SUMMARY"
+
+          # Publish updated desktop installers (macOS .pkg/.dmg + Windows .exe/.zip, no mobile)
+          # whenever desktop/shared files change or no GitHub Release exists yet.
+          desktop_changed="$(jq -r '.files[]?.filename // empty' <<<"$compare_json" | grep -E '^(src/GwsBusinessSuite\.(App|Application|Domain|OllamaKit|SentinelAgentKit)/|scripts/windows/|scripts/install-gws-workspaces\.sh$|scripts/workspace-icons/|Directory\.Build\.props$|\.github/workflows/desktop-release\.yml$)' || true)"
+          release_count="$(gh api "repos/${REPO}/releases?per_page=1" --jq 'length' || echo "0")"
+          if [ -n "$desktop_changed" ] || [ "$release_count" = "0" ]; then
+            gh workflow run desktop-release.yml \
+              --repo "$REPO" \
+              --ref main
+            echo "Dispatched Desktop Releases (macOS & Windows installers) for main (${merge_sha})." | tee -a "$GITHUB_STEP_SUMMARY"
+          fi

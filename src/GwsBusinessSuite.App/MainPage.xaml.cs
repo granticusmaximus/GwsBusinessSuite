@@ -1,6 +1,8 @@
 #if MACCATALYST
 using Foundation;
 using WebKit;
+#elif WINDOWS
+using System.Diagnostics;
 #endif
 
 namespace GwsBusinessSuite.App;
@@ -166,6 +168,8 @@ public partial class MainPage : ContentPage
 #if MACCATALYST
             // Overwatch camera watch runs on this Mac's own Ollama, using the Workspace session.
             if (!IsWorkspaceWindow) _cameraWatcher.Start();
+#elif WINDOWS
+            if (!IsWorkspaceWindow) _ = CheckForWindowsUpdateOnLaunchAsync();
 #endif
         }
     }
@@ -903,4 +907,77 @@ public partial class MainPage : ContentPage
         SlowNavigationNotice.IsVisible = false;
         LoadingOverlay.IsVisible = true;
     }
+
+#if WINDOWS
+    private static int _windowsUpdateCheckStarted;
+
+    private async Task CheckForWindowsUpdateOnLaunchAsync()
+    {
+        if (Interlocked.Exchange(ref _windowsUpdateCheckStarted, 1) != 0) return;
+
+        try
+        {
+            await Task.Delay(TimeSpan.FromSeconds(4));
+            using var metadataClient = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
+            var result = await WindowsAutoUpdater.CheckForUpdateAsync(
+                metadataClient,
+                WindowsAutoUpdater.LatestReleaseApiUrl,
+                AppInfo.Current.VersionString);
+
+            if (!result.UpdateAvailable || string.IsNullOrWhiteSpace(result.InstallerDownloadUrl)) return;
+
+            var installNow = await MainThread.InvokeOnMainThreadAsync(() =>
+                DisplayAlertAsync(
+                    "Update Available",
+                    $"GWS Business Suite {result.LatestVersion} is available (currently {result.CurrentVersion}). Download and install it now? The app will close and restart automatically.",
+                    "Install Update",
+                    "Later"));
+
+            if (!installNow) return;
+
+            try
+            {
+                var stagingDir = Path.Combine(Path.GetTempPath(), "GWSBusinessSuite-Updates");
+                using var downloadClient = new HttpClient { Timeout = TimeSpan.FromMinutes(10) };
+                var installerPath = await WindowsAutoUpdater.DownloadInstallerAsync(
+                    downloadClient,
+                    result.InstallerDownloadUrl,
+                    stagingDir);
+
+                Process.Start(WindowsAutoUpdater.BuildSilentInstallStartInfo(installerPath))?.Dispose();
+                await MainThread.InvokeOnMainThreadAsync(() => Microsoft.Maui.Controls.Application.Current?.Quit());
+            }
+            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidOperationException or IOException or System.ComponentModel.Win32Exception)
+            {
+                DebugLog($"Windows auto-update download/install failed: {ex.Message}");
+                if (!string.IsNullOrWhiteSpace(result.ReleasePageUrl)
+                    && Uri.TryCreate(result.ReleasePageUrl, UriKind.Absolute, out var releaseUri))
+                {
+                    var openBrowser = await MainThread.InvokeOnMainThreadAsync(() =>
+                        DisplayAlertAsync(
+                            "Update Download Failed",
+                            "The installer could not be downloaded automatically. Open the GitHub Releases page to download it manually?",
+                            "Open GitHub",
+                            "Cancel"));
+                    if (openBrowser)
+                    {
+                        await Launcher.Default.OpenAsync(releaseUri);
+                    }
+                }
+                else
+                {
+                    await MainThread.InvokeOnMainThreadAsync(() =>
+                        DisplayAlertAsync(
+                            "Update Download Failed",
+                            "The installer could not be downloaded right now. Try again on the next launch.",
+                            "OK"));
+                }
+            }
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidOperationException or IOException)
+        {
+            DebugLog($"Windows auto-update check skipped: {ex.Message}");
+        }
+    }
+#endif
 }

@@ -1,0 +1,369 @@
+name: Desktop Releases
+
+# Publishes signed/ad-hoc desktop installers ONLY (macOS arm64 .pkg + .dmg, Windows x64 .exe + .zip)
+# to GitHub Releases so the macOS and Windows desktop apps can auto-update.
+# Mobile packages (Android / iOS) are intentionally excluded.
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Semantic version (X.Y.Z, e.g. 1.0.1). Leave blank to auto-increment from the latest release."
+        required: false
+        default: ""
+        type: string
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    name: Resolve Release Version
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      version: ${{ steps.resolve.outputs.version }}
+      tag: ${{ steps.resolve.outputs.tag }}
+      build_number: ${{ steps.resolve.outputs.build_number }}
+    steps:
+      - name: Determine semantic version and release tag
+        id: resolve
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_VERSION: ${{ inputs.version }}
+          RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          set -euo pipefail
+
+          if [ "$EVENT_NAME" = "push" ] && [[ "$REF_NAME" == v* ]]; then
+            version="${REF_NAME#v}"
+          elif [ -n "${INPUT_VERSION}" ]; then
+            version="${INPUT_VERSION#v}"
+          else
+            latest_tag="$(gh api "repos/${REPO}/releases?per_page=100" --jq '[.[] | select(.draft == false and .prerelease == false) | .tag_name | select(test("^v[0-9]+\\.[0-9]+\\.[0-9]+$"))] | map(ltrimstr("v") | split(".") | map(tonumber)) | sort | last | if . then "v\(.[0]).\(.[1]).\(.[2])" else empty end' || true)"
+            if [ -n "$latest_tag" ]; then
+              IFS='.' read -r maj min pat <<< "${latest_tag#v}"
+              version="${maj}.${min}.$((pat + 1))"
+            else
+              version="1.0.1"
+            fi
+          fi
+
+          if [[ ! "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo "::error::Invalid semantic version '${version}'. Expected X.Y.Z (for example 1.0.1)."
+            exit 1
+          fi
+
+          tag="v${version}"
+          {
+            echo "version=${version}"
+            echo "tag=${tag}"
+            echo "build_number=${RUN_NUMBER}"
+          } >> "$GITHUB_OUTPUT"
+
+          echo "Prepared desktop release **${tag}** (build ${RUN_NUMBER}) for macOS and Windows." >> "$GITHUB_STEP_SUMMARY"
+
+  macos-installer:
+    name: macOS Installers (.pkg & .dmg)
+    needs: [prepare]
+    # setup-dotnet's current 10.0.x workload resolves Apple SDK 27.0.10722, which requires Xcode 27
+    # on GitHub's xcode-27 runner (matching clients.yml).
+    runs-on: xcode-27
+    timeout-minutes: 45
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.0.app/Contents/Developer
+      RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
+      BUILD_NUMBER: ${{ needs.prepare.outputs.build_number }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: "10.0.x"
+      - name: Use the .NET 10 SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk="$(dotnet --list-sdks | awk '/^10\./ { print $1 }' | sort -V | tail -n 1)"
+          test -n "$sdk"
+          printf '{ "sdk": { "version": "%s", "rollForward": "disable" } }\n' "$sdk" > global.json
+          dotnet --version
+      - name: Install pinned MAUI workload for Xcode 27.0
+        run: dotnet workload install maui --version 10.0.402
+      - name: Restore macOS application
+        run: |
+          dotnet restore src/GwsBusinessSuite.App/GwsBusinessSuite.App.csproj \
+            -p:Configuration=Release \
+            -p:GwsClientTargetFramework=net10.0-maccatalyst \
+            -p:RuntimeIdentifier=maccatalyst-arm64
+      - name: Build macOS application
+        run: |
+          dotnet build src/GwsBusinessSuite.App/GwsBusinessSuite.App.csproj \
+            -f net10.0-maccatalyst \
+            -c Release \
+            --no-restore \
+            -p:GwsClientTargetFramework=net10.0-maccatalyst \
+            -p:RuntimeIdentifier=maccatalyst-arm64 \
+            -p:EnableCodeSigning=false \
+            -p:ApplicationDisplayVersion="${RELEASE_VERSION}" \
+            -p:ApplicationVersion="${BUILD_NUMBER}" \
+            -p:Version="${RELEASE_VERSION}" \
+            -p:FileVersion="${RELEASE_VERSION}.0" \
+            -p:AssemblyVersion="${RELEASE_VERSION}.0" \
+            -p:IncludeSourceRevisionInInformationalVersion=false
+      - name: Package macOS .pkg and .dmg installers
+        shell: bash
+        run: |
+          set -euo pipefail
+          mac_app_path="$(find src/GwsBusinessSuite.App/bin/Release/net10.0-maccatalyst -type d -name '*.app' -print -quit)"
+          test -n "$mac_app_path"
+
+          plist="$mac_app_path/Contents/Info.plist"
+          actual_version="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$plist")"
+          echo "Built macOS bundle version: ${actual_version} (expected ${RELEASE_VERSION})"
+          test "$actual_version" = "$RELEASE_VERSION"
+
+          work="$(mktemp -d "${TMPDIR:-/tmp}/gws-mac-release.XXXXXX")"
+          trap 'rm -rf "$work"' EXIT
+
+          mkdir -p "$work/pkg-root" "$work/dmg-root" artifacts/macos
+          app_bundle="$work/pkg-root/GWS Business Suite.app"
+          /usr/bin/ditto "$mac_app_path" "$app_bundle"
+          /usr/bin/xattr -cr "$app_bundle"
+          /usr/bin/plutil -convert xml1 -o "$work/entitlements.plist" src/GwsBusinessSuite.App/Platforms/MacCatalyst/Entitlements.plist
+
+          # Inside-out ad-hoc signing so Apple Silicon Macs and install-gws-workspaces.sh accept
+          # the bundle cleanly without a paid Developer ID certificate.
+          find "$app_bundle/Contents" -type f \( -name '*.dylib' -o -name '*.so' \) -print0 | while IFS= read -r -d '' bin; do
+            /usr/bin/codesign --force --sign - --timestamp=none "$bin"
+          done
+          if [ -d "$app_bundle/Contents/Frameworks" ]; then
+            find "$app_bundle/Contents/Frameworks" -maxdepth 1 \( -name '*.framework' -o -name '*.dylib' \) -print0 | while IFS= read -r -d '' fw; do
+              /usr/bin/codesign --force --sign - --timestamp=none "$fw"
+            done
+          fi
+          /usr/bin/codesign --force --sign - --entitlements "$work/entitlements.plist" --timestamp=none "$app_bundle"
+          /usr/bin/codesign --verify --deep --strict "$app_bundle"
+
+          # Generate standalone workspace apps (Sentinel, Kanban, Overwatch, World News, Threat Intelligence).
+          bash scripts/install-gws-workspaces.sh "$app_bundle" "$work/pkg-root" --no-register
+
+          # Build GWS-Business-Suite-macOS-arm64.pkg (installs GWS Business Suite + workspace apps to /Applications).
+          components="$work/components.plist"
+          pkgbuild --analyze --root "$work/pkg-root" "$components"
+          idx=0
+          while /usr/libexec/PlistBuddy -c "Print :${idx}" "$components" >/dev/null 2>&1; do
+            /usr/libexec/PlistBuddy -c "Delete :${idx}:BundleIsRelocatable" "$components" 2>/dev/null || true
+            /usr/libexec/PlistBuddy -c "Add :${idx}:BundleIsRelocatable bool false" "$components"
+            idx=$((idx + 1))
+          done
+          pkgbuild \
+            --root "$work/pkg-root" \
+            --component-plist "$components" \
+            --install-location /Applications \
+            --identifier net.gwsapp.businesssuite.installer \
+            --version "${RELEASE_VERSION}" \
+            artifacts/macos/GWS-Business-Suite-macOS-arm64.pkg
+
+          # Build GWS-Business-Suite-macOS-arm64.dmg (drag-and-drop installer for GWS Business Suite.app).
+          /usr/bin/ditto "$app_bundle" "$work/dmg-root/GWS Business Suite.app"
+          ln -s /Applications "$work/dmg-root/Applications"
+          hdiutil create \
+            -volname "GWS Business Suite ${RELEASE_VERSION}" \
+            -srcfolder "$work/dmg-root" \
+            -ov \
+            -format UDZO \
+            artifacts/macos/GWS-Business-Suite-macOS-arm64.dmg
+
+          ls -lh artifacts/macos/
+      - name: Upload macOS release artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: gws-macos-release
+          path: artifacts/macos
+          if-no-files-found: error
+          retention-days: 7
+
+  windows-installer:
+    name: Windows Installers (.exe & .zip)
+    needs: [prepare]
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      WINDOWS_TFM: net10.0-windows10.0.19041.0
+      RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
+      BUILD_NUMBER: ${{ needs.prepare.outputs.build_number }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: "10.0.x"
+      - name: Use the .NET 10 SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk="$(dotnet --list-sdks | awk '/^10\./ { print $1 }' | sort -V | tail -n 1)"
+          test -n "$sdk"
+          printf '{ "sdk": { "version": "%s", "rollForward": "disable" } }\n' "$sdk" > global.json
+          dotnet --version
+      - name: Install Windows MAUI workload
+        run: dotnet workload install maui-windows
+      - name: Restore Windows application
+        run: dotnet restore src/GwsBusinessSuite.App/GwsBusinessSuite.App.csproj -p:GwsClientTargetFramework=${{ env.WINDOWS_TFM }} -r win-x64
+      - name: Build unpackaged Windows application
+        shell: pwsh
+        run: |
+          dotnet build src/GwsBusinessSuite.App/GwsBusinessSuite.App.csproj `
+            -f ${{ env.WINDOWS_TFM }} `
+            -c Release `
+            --no-restore `
+            -r win-x64 `
+            -p:GwsClientTargetFramework=${{ env.WINDOWS_TFM }} `
+            -p:WindowsAppSDKSelfContained=true `
+            -p:ApplicationDisplayVersion=${{ env.RELEASE_VERSION }} `
+            -p:ApplicationVersion=${{ env.BUILD_NUMBER }} `
+            -p:Version=${{ env.RELEASE_VERSION }} `
+            -p:FileVersion=${{ env.RELEASE_VERSION }}.0 `
+            -p:AssemblyVersion=${{ env.RELEASE_VERSION }}.0 `
+            -p:IncludeSourceRevisionInInformationalVersion=false
+      - name: Package Windows .exe installer and .zip archive
+        shell: pwsh
+        run: |
+          $windows_executable = Get-ChildItem src/GwsBusinessSuite.App/bin/Release -Recurse -Filter GwsBusinessSuite.App.exe | Select-Object -First 1
+          if ($null -eq $windows_executable) { throw "Windows application executable was not produced." }
+          foreach ($icon in "sentinel", "kanban") {
+            if (-not (Test-Path (Join-Path $windows_executable.Directory.FullName "WorkspaceIcons/$icon.ico"))) {
+              throw "WorkspaceIcons/$icon.ico is missing from the build."
+            }
+          }
+
+          New-Item -ItemType Directory -Force artifacts/windows | Out-Null
+          Compress-Archive -Path "$($windows_executable.Directory.FullName)/*" -DestinationPath artifacts/windows/GWS-Business-Suite-windows-x64.zip -Force
+
+          $iscc = Join-Path ${env:ProgramFiles(x86)} "Inno Setup 6/ISCC.exe"
+          if (-not (Test-Path $iscc)) {
+            choco install innosetup --no-progress -y | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw "Inno Setup didn't install." }
+          }
+          & $iscc "/DAppVersion=${env:RELEASE_VERSION}" "/DSourceDir=$($windows_executable.Directory.FullName)" "/O$(Resolve-Path artifacts/windows)" scripts/windows/gws-business-suite.iss
+          if ($LASTEXITCODE -ne 0) { throw "The Windows installer didn't build." }
+
+          Get-ChildItem artifacts/windows | Format-Table Name, Length
+      - name: Upload Windows release artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: gws-windows-release
+          path: artifacts/windows
+          if-no-files-found: error
+          retention-days: 7
+
+  publish-release:
+    name: Publish GitHub Release
+    needs: [prepare, macos-installer, windows-installer]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - name: Download macOS installers
+        uses: actions/download-artifact@v7
+        with:
+          name: gws-macos-release
+          path: release-assets
+      - name: Download Windows installers
+        uses: actions/download-artifact@v7
+        with:
+          name: gws-windows-release
+          path: release-assets
+      - name: Verify desktop assets and generate SHA-256 checksums
+        shell: bash
+        run: |
+          set -euo pipefail
+          for required in \
+            GWS-Business-Suite-macOS-arm64.pkg \
+            GWS-Business-Suite-macOS-arm64.dmg \
+            GWS-Business-Suite-Setup-x64.exe \
+            GWS-Business-Suite-windows-x64.zip; do
+            test -s "release-assets/${required}"
+          done
+
+          # Explicitly enforce the desktop-only scope (no Android or iOS assets).
+          if find release-assets -maxdepth 1 \( -iname '*.apk' -o -iname '*.aab' -o -iname '*.ipa' -o -iname '*ios*' -o -iname '*android*' \) | grep -q .; then
+            echo "::error::Mobile packages must not be published in desktop releases."
+            exit 1
+          fi
+
+          (
+            cd release-assets
+            sha256sum \
+              GWS-Business-Suite-macOS-arm64.pkg \
+              GWS-Business-Suite-macOS-arm64.dmg \
+              GWS-Business-Suite-Setup-x64.exe \
+              GWS-Business-Suite-windows-x64.zip > SHA256SUMS.txt
+          )
+          cat release-assets/SHA256SUMS.txt
+      - name: Create or update GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+          TARGET_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          notes_file="$(mktemp)"
+          {
+            printf '## GWS Business Suite Desktop %s\n\n' "$TAG"
+            cat <<'EOF'
+          Desktop installers for **macOS (Apple Silicon)** and **Windows (x64)**.
+          Android and iOS packages are intentionally excluded from GitHub Releases.
+
+          ### Downloads
+          - **macOS full suite installer (`.pkg`)**: `GWS-Business-Suite-macOS-arm64.pkg` — installs GWS Business Suite plus the standalone Sentinel, Kanban, Overwatch, World News, and Threat Intelligence workspace apps into `/Applications`.
+          - **macOS disk image (`.dmg`)**: `GWS-Business-Suite-macOS-arm64.dmg` — drag **GWS Business Suite.app** into **Applications**.
+          - **Windows installer (`.exe`)**: `GWS-Business-Suite-Setup-x64.exe` — per-user installer (no administrator rights required) with GWS Business Suite, GWS Sentinel, and GWS Kanban shortcuts. Used automatically by the built-in Windows auto-updater.
+          - **Windows portable archive (`.zip`)**: `GWS-Business-Suite-windows-x64.zip` — self-contained x64 folder.
+
+          ### First-run note (unsigned builds)
+          - **macOS**: If Gatekeeper warns about an unidentified developer, right-click the installer/app and choose **Open**, or allow it under **System Settings → Privacy & Security**.
+          - **Windows**: If SmartScreen prompts, choose **More info → Run anyway**.
+
+          ### SHA-256 Checksums
+          ```text
+          EOF
+            cat release-assets/SHA256SUMS.txt
+            printf '```\n'
+          } > "$notes_file"
+
+          assets=(
+            release-assets/GWS-Business-Suite-macOS-arm64.pkg
+            release-assets/GWS-Business-Suite-macOS-arm64.dmg
+            release-assets/GWS-Business-Suite-Setup-x64.exe
+            release-assets/GWS-Business-Suite-windows-x64.zip
+            release-assets/SHA256SUMS.txt
+          )
+
+          if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
+            gh release upload "$TAG" "${assets[@]}" --repo "$REPO" --clobber
+            gh release edit "$TAG" --repo "$REPO" --title "GWS Business Suite ${TAG}" --notes-file "$notes_file" --latest
+          else
+            gh release create "$TAG" "${assets[@]}" \
+              --repo "$REPO" \
+              --target "$TARGET_SHA" \
+              --title "GWS Business Suite ${TAG}" \
+              --notes-file "$notes_file" \
+              --latest
+          fi
+
+          echo "Published desktop release **${TAG}** to https://github.com/${REPO}/releases/tag/${TAG}" >> "$GITHUB_STEP_SUMMARY"
