@@ -61,6 +61,23 @@ public sealed class DeployDiskCleanupTests
         ci.Should().NotContain("--squash")
             .And.NotContain("--rebase")
             .And.NotContain("--delete-branch");
+        ci.Should().Contain("gh workflow run desktop-release.yml");
+    }
+
+    [Fact]
+    public void DesktopReleaseWorkflow_ShouldPublishMacAndWindowsOnly_AndExcludeMobile()
+    {
+        var workflow = Read(".github/workflows/desktop-release.yml");
+        workflow.Should().Contain("GWS-Business-Suite-macOS-arm64.pkg")
+            .And.Contain("GWS-Business-Suite-macOS-arm64.dmg")
+            .And.Contain("GWS-Business-Suite-Setup-x64.exe")
+            .And.Contain("GWS-Business-Suite-windows-x64.zip")
+            .And.Contain("SHA256SUMS.txt")
+            .And.Contain("ApplicationDisplayVersion")
+            .And.Contain("gh release create")
+            .And.NotContain("net10.0-android")
+            .And.NotContain("net10.0-ios")
+            .And.NotContain("toJSON(secrets)");
     }
 
     // 15-12-26: pre-building on the live droplet alongside gwssuite, libretranslate, and cloudflared

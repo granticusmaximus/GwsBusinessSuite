@@ -188,5 +188,92 @@ public sealed class WindowsWorkspaceTests
             }
             """;
         WindowsAutoUpdater.EvaluateReleaseJson("1.0.0", untrustedJson).UpdateAvailable.Should().BeFalse();
+
+        var draftJson = """
+            {
+              "tag_name": "v2.0.0",
+              "draft": true,
+              "assets": [
+                {
+                  "name": "GWS-Business-Suite-Setup-x64.exe",
+                  "state": "uploaded",
+                  "browser_download_url": "https://github.com/granticusmaximus/GwsBusinessSuite/releases/download/v2.0.0/GWS-Business-Suite-Setup-x64.exe"
+                }
+              ]
+            }
+            """;
+        WindowsAutoUpdater.EvaluateReleaseJson("1.0.0", draftJson).UpdateAvailable.Should().BeFalse();
+
+        var uploadingJson = """
+            {
+              "tag_name": "v2.0.0",
+              "assets": [
+                {
+                  "name": "GWS-Business-Suite-Setup-x64.exe",
+                  "state": "starter",
+                  "browser_download_url": "https://github.com/granticusmaximus/GwsBusinessSuite/releases/download/v2.0.0/GWS-Business-Suite-Setup-x64.exe"
+                }
+              ]
+            }
+            """;
+        WindowsAutoUpdater.EvaluateReleaseJson("1.0.0", uploadingJson).UpdateAvailable.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task WindowsAutoUpdater_ShouldDownloadTrustedInstaller_RejectUntrustedUrls_AndBuildSilentStartInfo()
+    {
+        WindowsAutoUpdater.LatestReleaseApiUrl.Should()
+            .Be("https://api.github.com/repos/granticusmaximus/GwsBusinessSuite/releases/latest");
+
+        var startInfo = WindowsAutoUpdater.BuildSilentInstallStartInfo(@"C:\Temp\GWS-Business-Suite-Setup-x64.exe");
+        startInfo.FileName.Should().Be(@"C:\Temp\GWS-Business-Suite-Setup-x64.exe");
+        startInfo.Arguments.Should().Be(WindowsAutoUpdater.SilentInstallArguments);
+        startInfo.UseShellExecute.Should().BeTrue();
+
+        var tempDir = Path.Combine(Path.GetTempPath(), "gws-win-updater-test-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            using var stubClient = new HttpClient(new StubInstallerHandler(
+                new Uri("https://objects.githubusercontent.com/github-production-release-asset/setup.exe"),
+                "MZ-stub-installer"u8.ToArray()));
+
+            await FluentActions.Awaiting(() => WindowsAutoUpdater.DownloadInstallerAsync(
+                    stubClient, "https://attacker.example/GWS-Business-Suite-Setup-x64.exe", tempDir))
+                .Should().ThrowAsync<InvalidOperationException>();
+
+            var downloaded = await WindowsAutoUpdater.DownloadInstallerAsync(
+                stubClient,
+                "https://github.com/granticusmaximus/GwsBusinessSuite/releases/download/v1.0.1/GWS-Business-Suite-Setup-x64.exe",
+                tempDir);
+            downloaded.Should().Be(Path.Combine(tempDir, WindowsAutoUpdater.ExpectedInstallerAssetName));
+            File.ReadAllBytes(downloaded).Should().Equal("MZ-stub-installer"u8.ToArray());
+            Directory.GetFiles(tempDir, "*.part").Should().BeEmpty();
+
+            using var evilRedirectClient = new HttpClient(new StubInstallerHandler(
+                new Uri("https://attacker.example/redirected.exe"),
+                "bad"u8.ToArray()));
+            await FluentActions.Awaiting(() => WindowsAutoUpdater.DownloadInstallerAsync(
+                    evilRedirectClient,
+                    "https://github.com/granticusmaximus/GwsBusinessSuite/releases/download/v1.0.1/GWS-Business-Suite-Setup-x64.exe",
+                    tempDir))
+                .Should().ThrowAsync<InvalidOperationException>();
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir)) Directory.Delete(tempDir, recursive: true);
+        }
+    }
+
+    private sealed class StubInstallerHandler(Uri finalUri, byte[] payload) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var response = new HttpResponseMessage(System.Net.HttpStatusCode.OK)
+            {
+                Content = new ByteArrayContent(payload),
+                RequestMessage = new HttpRequestMessage(HttpMethod.Get, finalUri)
+            };
+            return Task.FromResult(response);
+        }
     }
 }
