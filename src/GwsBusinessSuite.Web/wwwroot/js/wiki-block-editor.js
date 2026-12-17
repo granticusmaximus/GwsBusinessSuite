@@ -188,6 +188,7 @@ export function initialize(container, dotNetRef, initialBlocksJson, historyKey =
 
         event.preventDefault();
         event.stopPropagation();
+        if (performance.now() - (state.handleDragEndedAt || 0) < 400) return;
         const href = anchor.getAttribute('href');
         if (state.lastWikiLinkPointerNavigation?.href === href
             && performance.now() - state.lastWikiLinkPointerNavigation.at < 1000) {
@@ -216,7 +217,10 @@ export function initialize(container, dotNetRef, initialBlocksJson, historyKey =
     container.addEventListener('dragover', state.externalPageDragOverHandler = event => onExternalPageDragOver(state, event));
     container.addEventListener('dragleave', state.externalPageDragLeaveHandler = event => onExternalPageDragLeave(state, event));
     container.addEventListener('drop', state.externalPageDropHandler = event => onExternalPageDrop(state, event));
-    document.addEventListener('dragend', state.externalPageDragEndHandler = () => container.classList.remove('wiki-page-drop-active'));
+    document.addEventListener('dragend', state.externalPageDragEndHandler = () => {
+        container.classList.remove('wiki-page-drop-active');
+        clearColumnDropTargets(container);
+    });
     document.addEventListener('mousedown', state.outsideClickHandler = event => closeFloatingMenus(state, event));
     window.addEventListener('resize', state.resizeHandler = () => repositionSuggestionMenu(state));
     window.addEventListener('offline', state.offlineHandler = () => setOfflineState(state, true));
@@ -1976,7 +1980,7 @@ function createColumnsBody(block, state) {
         content.className = 'wiki-column-blocks';
         const nestedBlocks = Array.isArray(values) && values.length > 0 ? values : [emptyBlock('paragraph')];
         nestedBlocks.forEach(value => content.appendChild(createBlockElement(value, state)));
-        content.querySelector('.wiki-block-content')?.classList.add('wiki-column-content');
+        syncColumnContentClass(content);
         const addWidget = document.createElement('button');
         addWidget.type = 'button';
         addWidget.className = 'wiki-column-add-widget';
@@ -2019,6 +2023,7 @@ function createColumnsBody(block, state) {
 
 function refreshColumnControls(wrapper) {
     const columns = [...wrapper.querySelectorAll(':scope > .wiki-column-editor')];
+    wrapper.style.setProperty('--wiki-col-count', String(Math.max(1, columns.length)));
     columns.forEach((column, index) => {
         column.querySelector('[aria-label="Move column left"]').disabled = index === 0;
         column.querySelector('[aria-label="Move column right"]').disabled = index === columns.length - 1;
@@ -2026,6 +2031,56 @@ function refreshColumnControls(wrapper) {
     });
     const add = wrapper.querySelector(':scope > .wiki-column-add');
     if (add) add.disabled = columns.length >= 5;
+}
+
+function clearColumnDropTargets(container) {
+    container.querySelectorAll('.wiki-column-editor.is-drop-target')
+        .forEach(column => column.classList.remove('is-drop-target'));
+}
+
+function setColumnDropTarget(container, columnEditor) {
+    container.querySelectorAll('.wiki-column-editor.is-drop-target').forEach(column => {
+        if (column !== columnEditor) column.classList.remove('is-drop-target');
+    });
+    columnEditor?.classList.add('is-drop-target');
+}
+
+function isEmptyPlaceholderParagraph(blockEl) {
+    return Boolean(blockEl)
+        && blockEl.dataset.blockType === 'paragraph'
+        && (blockEl.querySelector('.wiki-block-content')?.textContent || '').trim().length === 0;
+}
+
+function syncColumnContentClass(columnBlocks) {
+    if (!columnBlocks) return;
+    columnBlocks.querySelectorAll('.wiki-column-content')
+        .forEach(node => node.classList.remove('wiki-column-content'));
+    const firstBlock = columnBlocks.querySelector(':scope > .wiki-block');
+    if (firstBlock && !TEXTLESS_TYPES.has(firstBlock.dataset.blockType)) {
+        firstBlock.querySelector(':scope > .wiki-block-body > .wiki-block-content')
+            ?.classList.add('wiki-column-content');
+    }
+}
+
+function ensureColumnHasBlock(columnBlocks, state) {
+    if (!columnBlocks) return;
+    if (columnBlocks.querySelectorAll(':scope > .wiki-block').length === 0) {
+        columnBlocks.appendChild(createBlockElement(emptyBlock('paragraph'), state));
+    }
+    syncColumnContentClass(columnBlocks);
+}
+
+function findColumnAtPoint(container, x, y, excludedNodes = null) {
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
+    for (const column of container.querySelectorAll('.wiki-column-editor')) {
+        if (excludedNodes && [...excludedNodes].some(node => node === column || node.contains(column))) continue;
+        const rect = column.getBoundingClientRect();
+        if (rect.width <= 0 || rect.height <= 0) continue;
+        if (x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom) {
+            return column;
+        }
+    }
+    return null;
 }
 
 function createTabsBody(block, state) {
@@ -2259,6 +2314,13 @@ function serializeTableRichText(blockEl) {
 function refreshBlockPresentation(container) {
     refreshNumberedListMarkers(container);
     refreshToggleVisibility(container);
+    container.querySelectorAll(':scope > .wiki-block > .wiki-block-body > .wiki-column-content')
+        .forEach(node => node.classList.remove('wiki-column-content'));
+    container.querySelectorAll('.wiki-column-blocks').forEach(columnBlocks => {
+        syncColumnContentClass(columnBlocks);
+        refreshNumberedListMarkers(columnBlocks);
+        refreshToggleVisibility(columnBlocks);
+    });
     refreshDateChips(container);
 }
 
@@ -4964,12 +5026,15 @@ function onExternalPageDragOver(state, event) {
     event.preventDefault();
     event.stopPropagation();
     event.dataTransfer.dropEffect = 'copy';
-    state.container.classList.add('wiki-page-drop-active');
+    const columnEditor = findColumnAtPoint(state.container, event.clientX, event.clientY);
+    setColumnDropTarget(state.container, columnEditor);
+    state.container.classList.toggle('wiki-page-drop-active', !columnEditor);
 }
 
 function onExternalPageDragLeave(state, event) {
     if (event.relatedTarget instanceof Node && state.container.contains(event.relatedTarget)) return;
     state.container.classList.remove('wiki-page-drop-active');
+    clearColumnDropTargets(state.container);
 }
 
 function onExternalPageDrop(state, event) {
@@ -4977,6 +5042,7 @@ function onExternalPageDrop(state, event) {
     event.preventDefault();
     event.stopPropagation();
     state.container.classList.remove('wiki-page-drop-active');
+    clearColumnDropTargets(state.container);
 
     let page;
     try { page = JSON.parse(event.dataTransfer.getData(SENTINEL_PAGE_DRAG_TYPE)); }
@@ -4988,18 +5054,45 @@ function onExternalPageDrop(state, event) {
         title: String(page.title || '').trim().slice(0, 500) || 'Untitled',
         icon: String(page.icon || '📄').trim().slice(0, 16) || '📄'
     };
-    insertDroppedPageLink(state, event.clientY, page);
+    insertDroppedPageLink(state, event.clientX, event.clientY, page);
 }
 
-function insertDroppedPageLink(state, clientY, page) {
+function insertDroppedPageLink(state, clientX, clientY, page) {
     const block = pageLinkBlock(page);
     const created = createBlockElement(block, state);
+    const columnEditor = findColumnAtPoint(state.container, clientX, clientY);
+    const columnBlocks = columnEditor?.querySelector(':scope > .wiki-column-blocks');
+
+    if (columnBlocks) {
+        created.dataset.indent = '0';
+        applyIndentStyle(created);
+        const colChildren = [...columnBlocks.querySelectorAll(':scope > .wiki-block')];
+        if (colChildren.length === 0) {
+            columnBlocks.appendChild(created);
+        } else if (colChildren.length === 1 && isEmptyPlaceholderParagraph(colChildren[0])) {
+            colChildren[0].replaceWith(created);
+        } else {
+            const colTarget = topLevelBlockAtY(columnBlocks, clientY);
+            if (!colTarget) {
+                columnBlocks.appendChild(created);
+            } else {
+                const rect = colTarget.getBoundingClientRect();
+                if (clientY > rect.top + (rect.height / 2)) colTarget.after(created);
+                else colTarget.before(created);
+            }
+        }
+        syncColumnContentClass(columnBlocks);
+        refreshBlockPresentation(state.container);
+        created.scrollIntoView({ block: 'nearest' });
+        notifyChanged(state);
+        return;
+    }
+
     const target = topLevelBlockAtY(state.container, clientY);
 
     if (!target) {
         state.container.appendChild(created);
-    } else if (target.dataset.blockType === 'paragraph'
-        && (target.querySelector('.wiki-block-content')?.textContent || '').trim().length === 0) {
+    } else if (isEmptyPlaceholderParagraph(target)) {
         block.indentLevel = blockIndent(target);
         created.dataset.indent = String(block.indentLevel);
         applyIndentStyle(created);
@@ -5027,6 +5120,27 @@ function insertDroppedPageLink(state, clientY, page) {
 function onHandlePointerDown(state, event) {
     if (event.button !== 0) return;
     const wikiLink = wikiLinkAnchorFromEvent(event);
+    const pageLinkCard = !state.locked ? event.target.closest?.('.wiki-page-link-card') : null;
+    if (pageLinkCard) {
+        const blockEl = pageLinkCard.closest('.wiki-block');
+        if (blockEl) {
+            const branch = getBlockBranch(blockEl);
+            const cardLink = wikiLink || pageLinkCard.querySelector('a[href^="wikilink:"]');
+            state.drag = {
+                blockEl,
+                branch,
+                pointerId: event.pointerId,
+                startX: event.clientX,
+                startY: event.clientY,
+                moved: false,
+                pendingWikiLink: cardLink
+            };
+            try { pageLinkCard.setPointerCapture(event.pointerId); } catch { /* synthetic pointer events */ }
+            event.preventDefault();
+            return;
+        }
+    }
+
     if (wikiLink) {
         event.preventDefault();
         event.stopPropagation();
@@ -5038,6 +5152,7 @@ function onHandlePointerDown(state, event) {
         return;
     }
 
+    if (state.locked) return;
     const handle = event.target.closest('.wiki-block-handle');
     if (!handle) return;
     const blockEl = handle.closest('.wiki-block');
@@ -5045,7 +5160,7 @@ function onHandlePointerDown(state, event) {
 
     const branch = getBlockBranch(blockEl);
     state.drag = { blockEl, branch, pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, moved: false };
-    handle.setPointerCapture(event.pointerId);
+    try { handle.setPointerCapture(event.pointerId); } catch { /* synthetic pointer events */ }
     event.preventDefault();
 }
 
@@ -5318,11 +5433,75 @@ function positionDragGhost(drag) {
 function updateBlockDropTarget(state) {
     const drag = state.drag;
     if (!drag || !drag.moved) return;
+    const x = drag.lastX;
     const y = drag.lastY;
     const dragged = new Set(drag.branch);
+    drag.target = null;
+
+    const canEnterColumn = !drag.branch.some(el => el.dataset.blockType === 'columns');
+    const columnEditor = canEnterColumn ? findColumnAtPoint(state.container, x, y, dragged) : null;
+    setColumnDropTarget(state.container, columnEditor);
+
+    if (columnEditor) {
+        const columnBlocks = columnEditor.querySelector(':scope > .wiki-column-blocks');
+        if (columnBlocks) {
+            const colRect = columnBlocks.getBoundingClientRect();
+            const colSiblings = [...columnBlocks.querySelectorAll(':scope > .wiki-block')]
+                .filter(el => !dragged.has(el) && !el.classList.contains('is-toggle-hidden'));
+
+            if (colSiblings.length === 0
+                || (colSiblings.length === 1 && isEmptyPlaceholderParagraph(colSiblings[0]))) {
+                const replaceEl = colSiblings.length === 1 ? colSiblings[0] : null;
+                drag.target = { kind: 'column-replace-empty', columnBlocks, columnEditor, replaceEl };
+                drag.indicator.hidden = false;
+                drag.indicator.style.left = `${Math.round(colRect.left + 6)}px`;
+                drag.indicator.style.width = `${Math.max(24, Math.round(colRect.width - 12))}px`;
+                drag.indicator.style.top = `${Math.round(colRect.top + Math.min(18, colRect.height / 2))}px`;
+                return;
+            }
+
+            let colTarget = colSiblings.find(el => {
+                const rect = el.getBoundingClientRect();
+                return y >= rect.top && y <= rect.bottom;
+            });
+            if (!colTarget) {
+                const firstTop = colSiblings[0].getBoundingClientRect().top;
+                const lastBottom = colSiblings[colSiblings.length - 1].getBoundingClientRect().bottom;
+                if (y < firstTop) colTarget = colSiblings[0];
+                else if (y > lastBottom) colTarget = colSiblings[colSiblings.length - 1];
+                else colTarget = colSiblings.reduce((best, el) => {
+                    const rect = el.getBoundingClientRect();
+                    const distance = Math.min(Math.abs(y - rect.top), Math.abs(y - rect.bottom));
+                    return !best || distance < best.distance ? { el, distance } : best;
+                }, null)?.el;
+            }
+
+            if (colTarget) {
+                const peerBranch = getBlockBranch(colTarget).filter(element => !dragged.has(element));
+                if (peerBranch.length > 0) {
+                    const firstRect = peerBranch[0].getBoundingClientRect();
+                    const lastRect = peerBranch[peerBranch.length - 1].getBoundingClientRect();
+                    const insertAfter = y > firstRect.top + ((lastRect.bottom - firstRect.top) / 2);
+                    drag.target = {
+                        kind: 'column-sibling',
+                        columnBlocks,
+                        columnEditor,
+                        peer: colTarget,
+                        last: peerBranch[peerBranch.length - 1],
+                        insertAfter
+                    };
+                    drag.indicator.hidden = false;
+                    drag.indicator.style.left = `${Math.round(colRect.left + 6)}px`;
+                    drag.indicator.style.width = `${Math.max(24, Math.round(colRect.width - 12))}px`;
+                    drag.indicator.style.top = `${Math.round(insertAfter ? lastRect.bottom : firstRect.top)}px`;
+                    return;
+                }
+            }
+        }
+    }
+
     const siblings = [...state.container.querySelectorAll(':scope > .wiki-block')]
         .filter(el => !dragged.has(el) && !el.classList.contains('is-toggle-hidden'));
-    drag.target = null;
     if (siblings.length === 0) { drag.indicator.hidden = true; return; }
     // Above the first block or below the last one still drops at that end, as in Notion.
     let target = siblings.find(el => {
@@ -5342,14 +5521,17 @@ function updateBlockDropTarget(state) {
     }
     if (!target) { drag.indicator.hidden = true; return; }
 
-    const peer = peerRootAtIndent(target, blockIndent(drag.blockEl));
+    const desiredIndent = drag.blockEl.parentElement?.classList.contains('wiki-column-blocks')
+        ? 0
+        : blockIndent(drag.blockEl);
+    const peer = peerRootAtIndent(target, desiredIndent);
     if (!peer || dragged.has(peer)) { drag.indicator.hidden = true; return; }
     const peerBranch = getBlockBranch(peer).filter(element => !dragged.has(element));
     if (peerBranch.length === 0) { drag.indicator.hidden = true; return; }
     const firstRect = peerBranch[0].getBoundingClientRect();
     const lastRect = peerBranch[peerBranch.length - 1].getBoundingClientRect();
     const insertAfter = y > firstRect.top + ((lastRect.bottom - firstRect.top) / 2);
-    drag.target = { peer, last: peerBranch[peerBranch.length - 1], insertAfter };
+    drag.target = { kind: 'top-level', peer, last: peerBranch[peerBranch.length - 1], insertAfter };
 
     const body = peer.querySelector(':scope > .wiki-block-body') || peer;
     const left = body.getBoundingClientRect().left;
@@ -5402,21 +5584,66 @@ function endBlockDrag(state, cancel) {
     if (drag.keyHandler) document.removeEventListener('keydown', drag.keyHandler, true);
     drag.ghost?.remove();
     drag.indicator?.remove();
+    clearColumnDropTargets(state.container);
     document.body.classList.remove('wiki-block-drag-active');
     drag.branch.forEach(element => element.classList.remove('is-dragging'));
     if (!drag.moved) return false;
     state.handleDragEndedAt = performance.now();
-    if (cancel || !drag.target || !drag.target.peer.isConnected) return false;
-    const before = [...state.container.children];
-    if (drag.target.insertAfter) drag.target.last.after(...drag.branch);
-    else drag.target.peer.before(...drag.branch);
-    const after = [...state.container.children];
-    return before.some((element, index) => element !== after[index]);
+    if (cancel || !drag.target) return false;
+
+    const sourceParent = drag.blockEl.parentElement;
+    const sourceNext = drag.branch[drag.branch.length - 1].nextElementSibling;
+    const sourceColumnBlocks = sourceParent?.classList.contains('wiki-column-blocks') ? sourceParent : null;
+
+    if (drag.target.kind === 'column-replace-empty') {
+        const { columnBlocks, replaceEl } = drag.target;
+        if (!columnBlocks?.isConnected) return false;
+        const rootIndent = blockIndent(drag.blockEl);
+        if (rootIndent > 0) changeBranchIndent(drag.blockEl, -rootIndent);
+        if (replaceEl && replaceEl.isConnected && !drag.branch.includes(replaceEl)) {
+            replaceEl.before(...drag.branch);
+            replaceEl.remove();
+        } else {
+            columnBlocks.append(...drag.branch);
+        }
+        syncColumnContentClass(columnBlocks);
+    } else if (drag.target.kind === 'column-sibling') {
+        const { columnBlocks, peer, last, insertAfter } = drag.target;
+        if (!columnBlocks?.isConnected || !peer?.isConnected) return false;
+        const rootIndent = blockIndent(drag.blockEl);
+        if (rootIndent > 0) changeBranchIndent(drag.blockEl, -rootIndent);
+        if (insertAfter) last.after(...drag.branch);
+        else peer.before(...drag.branch);
+        syncColumnContentClass(columnBlocks);
+    } else {
+        if (!drag.target.peer?.isConnected) return false;
+        if (drag.target.insertAfter) drag.target.last.after(...drag.branch);
+        else drag.target.peer.before(...drag.branch);
+    }
+
+    if (sourceColumnBlocks && sourceColumnBlocks.isConnected) {
+        ensureColumnHasBlock(sourceColumnBlocks, state);
+    }
+
+    const newParent = drag.blockEl.parentElement;
+    const newNext = drag.branch[drag.branch.length - 1].nextElementSibling;
+    return newParent !== sourceParent || newNext !== sourceNext;
 }
 
 function onHandlePointerUp(state, event, cancel = false) {
     if (!state.drag || state.drag.pointerId !== event.pointerId) return;
-    if (!endBlockDrag(state, cancel)) return;
+    const pendingWikiLink = !state.drag.moved && !cancel ? state.drag.pendingWikiLink : null;
+    const moved = endBlockDrag(state, cancel);
+    if (!moved) {
+        if (pendingWikiLink && pendingWikiLink.isConnected) {
+            state.lastWikiLinkPointerNavigation = {
+                href: pendingWikiLink.getAttribute('href'),
+                at: performance.now()
+            };
+            navigateToWikiLink(state, pendingWikiLink, event);
+        }
+        return;
+    }
     refreshBlockPresentation(state.container);
     notifyChanged(state);
 }
@@ -5894,10 +6121,11 @@ function handleNotionShortcut(state, blockEl, content, event) {
 }
 
 function deleteBlockAction(state, blockEl) {
+    const host = blockEl.parentElement || state.container;
     const branch = getBlockBranch(blockEl);
     const next = branch[branch.length - 1].nextElementSibling || blockEl.previousElementSibling;
-    if (state.container.children.length <= branch.length) {
-        // Mirrors setBlocks' own invariant: the editor always shows at least one block.
+    if (host.querySelectorAll(':scope > .wiki-block').length <= branch.length) {
+        // Mirrors setBlocks' own invariant: the editor (and every column) always shows at least one block.
         const empty = createBlockElement(emptyBlock('paragraph'), state);
         blockEl.before(empty);
         branch.forEach(element => element.remove());

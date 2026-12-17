@@ -849,6 +849,216 @@ public sealed class WikiBlockEditorBrowserTests(PlaywrightBrowserFixture fixture
     }
 
     [Fact]
+    public async Task Columns_ShouldAcceptDraggedLinkedPage_MoveBetweenColumns_AndStayThemedInDarkMode()
+    {
+        await using var page = await fixture.Browser.NewPageAsync();
+        await page.SetViewportSizeAsync(1200, 900);
+        await page.SetContentAsync("""
+            <div class="sentinel-workspace" style="padding: 2rem; width: 900px;">
+                <div id="editor" class="wiki-block-editor"></div>
+            </div>
+            """);
+        var cssPath = Path.GetFullPath(Path.Combine(
+            AppContext.BaseDirectory,
+            "../../../../../src/GwsBusinessSuite.Web/wwwroot/app.css"));
+        await page.AddStyleTagAsync(new PageAddStyleTagOptions { Content = await File.ReadAllTextAsync(cssPath) });
+
+        var scriptPath = Path.GetFullPath(Path.Combine(
+            AppContext.BaseDirectory,
+            "../../../../../src/GwsBusinessSuite.Web/wwwroot/js/wiki-block-editor.js"));
+        var moduleSource = await File.ReadAllTextAsync(scriptPath);
+        moduleSource = moduleSource.Replace("export function ", "function ", StringComparison.Ordinal)
+            + "\nwindow.sentinelBlockEditor = { initialize, getBlocksJson, dispose };";
+        await page.AddScriptTagAsync(new PageAddScriptTagOptions { Type = "module", Content = moduleSource });
+        await page.WaitForFunctionAsync("() => Boolean(window.sentinelBlockEditor)");
+
+        var linkedPageId = Guid.NewGuid();
+        var initialJson = WikiBlockJson.Serialize(
+        [
+            new WikiBlock(
+                Guid.NewGuid(),
+                WikiBlockTypes.Columns,
+                0,
+                [],
+                new Dictionary<string, string>
+                {
+                    ["columnLayout"] = "equal",
+                    ["columnBlocksJson"] = JsonSerializer.Serialize(new List<List<WikiBlock>>
+                    {
+                        new() { new WikiBlock(Guid.NewGuid(), WikiBlockTypes.Paragraph, 0, [], new Dictionary<string, string>()) },
+                        new() { new WikiBlock(Guid.NewGuid(), WikiBlockTypes.Paragraph, 0, [], new Dictionary<string, string>()) }
+                    }, WikiBlockJson.Options)
+                }),
+            new WikiBlock(
+                Guid.NewGuid(),
+                WikiBlockTypes.PageLink,
+                0,
+                [new WikiRichTextSpan("Science of Karma?", Link: $"wikilink:{linkedPageId:D}")],
+                new Dictionary<string, string>
+                {
+                    ["pageId"] = linkedPageId.ToString("D"),
+                    ["pageTitle"] = "Science of Karma?",
+                    ["pageIcon"] = "📄"
+                })
+        ]);
+
+        await page.EvaluateAsync(
+            """
+            json => {
+                window.__navigatedPageIds = [];
+                window.sentinelBlockEditor.initialize(
+                    document.querySelector('#editor'),
+                    {
+                        invokeMethodAsync: (method, arg) => {
+                            if (method === 'NavigateToWikiPageId') window.__navigatedPageIds.push(arg);
+                            return Promise.resolve([]);
+                        }
+                    },
+                    json);
+            }
+            """,
+            initialJson);
+
+        var columns = page.Locator(".wiki-column-editor");
+        await Expect(columns).ToHaveCountAsync(2);
+
+        // Dark-mode CSS: columns must not render with the legacy light-mode rgba(255,255,255,.55) slab,
+        // and the two columns must share the full row width with "+ Add column" below them.
+        var colBg = await columns.Nth(0).EvaluateAsync<string>("el => getComputedStyle(el).backgroundColor");
+        colBg.Should().NotBe("rgba(255, 255, 255, 0.55)");
+
+        var col0Box = (await columns.Nth(0).BoundingBoxAsync())!;
+        var col1Box = (await columns.Nth(1).BoundingBoxAsync())!;
+        var addColBox = (await page.Locator(".wiki-column-add").BoundingBoxAsync())!;
+        var editorBox = (await page.Locator("#editor").BoundingBoxAsync())!;
+        Math.Abs(col0Box.Width - col1Box.Width).Should().BeLessThan(2);
+        (col0Box.Width + col1Box.Width).Should().BeGreaterThan(editorBox.Width * 0.85f);
+        addColBox.Y.Should().BeGreaterThanOrEqualTo(col0Box.Y + col0Box.Height - 1);
+
+        // 1) Drag the linked page card directly into Column 1.
+        var cardBox = (await page.Locator(".wiki-page-link-card").BoundingBoxAsync())!;
+        await page.Mouse.MoveAsync(cardBox.X + cardBox.Width / 2, cardBox.Y + cardBox.Height / 2);
+        await page.Mouse.DownAsync();
+        await page.Mouse.MoveAsync(col0Box.X + col0Box.Width / 2, col0Box.Y + col0Box.Height / 2, new() { Steps = 12 });
+        await page.Mouse.UpAsync();
+
+        await Expect(columns.Nth(0).Locator(".wiki-block[data-block-type='page_link']")).ToContainTextAsync("Science of Karma?");
+        (await page.EvaluateAsync<string[]>("() => window.__navigatedPageIds")).Should().BeEmpty();
+
+        var afterDropIntoCol1 = await EditorBlocksAsync(page);
+        afterDropIntoCol1.Should().ContainSingle(b => b.Type == WikiBlockTypes.Columns);
+        var col1Nested = JsonSerializer.Deserialize<List<List<WikiBlock>>>(
+            afterDropIntoCol1[0].Props["columnBlocksJson"], WikiBlockJson.Options)!;
+        col1Nested[0].Should().ContainSingle(b => b.Type == WikiBlockTypes.PageLink && b.Props["pageTitle"] == "Science of Karma?");
+
+        // 2) Drag from Column 1 into Column 2; Column 1 must keep an editable paragraph.
+        var inCol1Box = (await columns.Nth(0).Locator(".wiki-page-link-card").BoundingBoxAsync())!;
+        col1Box = (await columns.Nth(1).BoundingBoxAsync())!;
+        await page.Mouse.MoveAsync(inCol1Box.X + inCol1Box.Width / 2, inCol1Box.Y + inCol1Box.Height / 2);
+        await page.Mouse.DownAsync();
+        await page.Mouse.MoveAsync(col1Box.X + col1Box.Width / 2, col1Box.Y + col1Box.Height / 2, new() { Steps = 12 });
+        await page.Mouse.UpAsync();
+
+        await Expect(columns.Nth(0).Locator(".wiki-block[data-block-type='paragraph']")).ToHaveCountAsync(1);
+        await Expect(columns.Nth(1).Locator(".wiki-block[data-block-type='page_link']")).ToContainTextAsync("Science of Karma?");
+
+        // 3) Plain click inside Column 2 still navigates to the linked page.
+        await columns.Nth(1).Locator(".wiki-page-link-card a").ClickAsync();
+        (await page.EvaluateAsync<string[]>("() => window.__navigatedPageIds"))
+            .Should().ContainSingle().Which.Should().Be(linkedPageId.ToString("D"));
+
+        // 4) Drag from Column 2 back out below the columns block.
+        var inCol2Box = (await columns.Nth(1).Locator(".wiki-page-link-card").BoundingBoxAsync())!;
+        var columnsBlockBox = (await page.Locator(".wiki-block[data-block-type='columns']").BoundingBoxAsync())!;
+        await page.Mouse.MoveAsync(inCol2Box.X + inCol2Box.Width / 2, inCol2Box.Y + inCol2Box.Height / 2);
+        await page.Mouse.DownAsync();
+        await page.Mouse.MoveAsync(columnsBlockBox.X + columnsBlockBox.Width / 2, columnsBlockBox.Y + columnsBlockBox.Height + 24, new() { Steps = 12 });
+        await page.Mouse.UpAsync();
+
+        await Expect(columns.Nth(1).Locator(".wiki-block[data-block-type='paragraph']")).ToHaveCountAsync(1);
+        var afterDragOut = await EditorBlocksAsync(page);
+        afterDragOut.Select(b => b.Type).Should().Equal(WikiBlockTypes.Columns, WikiBlockTypes.PageLink);
+    }
+
+    [Fact]
+    public async Task Columns_ShouldAcceptSidebarPageDropDirectlyIntoHoveredColumn()
+    {
+        await using var page = await fixture.Browser.NewPageAsync();
+        await page.SetViewportSizeAsync(1200, 900);
+        var droppedId = Guid.NewGuid();
+        var html = $$"""
+            <div class="sentinel-workspace" style="display: flex; gap: 1rem; padding: 2rem; width: 1100px;">
+                <aside style="width: 180px;">
+                    <div class="wiki-tree-row" draggable="true"
+                         data-sentinel-page-id="{{droppedId:D}}"
+                         data-sentinel-page-title="Religious Karma"
+                         data-sentinel-page-icon="📄"
+                         style="padding: 8px; border: 1px solid #444;">Religious Karma</div>
+                </aside>
+                <div id="editor" class="wiki-block-editor" style="flex: 1;"></div>
+            </div>
+            """;
+        await page.RouteAsync("http://localhost/**", route => route.FulfillAsync(new()
+        {
+            Status = 200,
+            ContentType = "text/html",
+            Body = html
+        }));
+        await page.GotoAsync("http://localhost/editor");
+        var cssPath = Path.GetFullPath(Path.Combine(
+            AppContext.BaseDirectory,
+            "../../../../../src/GwsBusinessSuite.Web/wwwroot/app.css"));
+        await page.AddStyleTagAsync(new PageAddStyleTagOptions { Content = await File.ReadAllTextAsync(cssPath) });
+
+        var scriptPath = Path.GetFullPath(Path.Combine(
+            AppContext.BaseDirectory,
+            "../../../../../src/GwsBusinessSuite.Web/wwwroot/js/wiki-block-editor.js"));
+        var moduleSource = await File.ReadAllTextAsync(scriptPath);
+        moduleSource = moduleSource.Replace("export function ", "function ", StringComparison.Ordinal)
+            + "\nwindow.sentinelBlockEditor = { initialize, getBlocksJson, dispose };";
+        await page.AddScriptTagAsync(new PageAddScriptTagOptions { Type = "module", Content = moduleSource });
+        await page.WaitForFunctionAsync("() => Boolean(window.sentinelBlockEditor)");
+
+        var initialJson = WikiBlockJson.Serialize(
+        [
+            new WikiBlock(
+                Guid.NewGuid(),
+                WikiBlockTypes.Columns,
+                0,
+                [],
+                new Dictionary<string, string>
+                {
+                    ["columnLayout"] = "equal",
+                    ["columnBlocksJson"] = JsonSerializer.Serialize(new List<List<WikiBlock>>
+                    {
+                        new() { new WikiBlock(Guid.NewGuid(), WikiBlockTypes.Paragraph, 0, [], new Dictionary<string, string>()) },
+                        new() { new WikiBlock(Guid.NewGuid(), WikiBlockTypes.Paragraph, 0, [], new Dictionary<string, string>()) }
+                    }, WikiBlockJson.Options)
+                })
+        ]);
+
+        await page.EvaluateAsync(
+            """
+            json => window.sentinelBlockEditor.initialize(
+                document.querySelector('#editor'),
+                { invokeMethodAsync: () => Promise.resolve([]) },
+                json)
+            """,
+            initialJson);
+
+        await page.Locator(".wiki-tree-row").DragToAsync(page.Locator(".wiki-column-editor").Nth(1));
+
+        await Expect(page.Locator(".wiki-column-editor").Nth(1)
+            .Locator(".wiki-block[data-block-type='page_link']")).ToContainTextAsync("Religious Karma");
+
+        var blocks = await EditorBlocksAsync(page);
+        blocks.Should().ContainSingle(b => b.Type == WikiBlockTypes.Columns);
+        var nested = JsonSerializer.Deserialize<List<List<WikiBlock>>>(
+            blocks[0].Props["columnBlocksJson"], WikiBlockJson.Options)!;
+        nested[1].Should().ContainSingle(b => b.Type == WikiBlockTypes.PageLink && b.Props["pageTitle"] == "Religious Karma");
+    }
+
+    [Fact]
     public async Task Tabs_ShouldSwitchRenameAddRemoveAndMoveWithoutLosingContent()
     {
         await using var page = await fixture.Browser.NewPageAsync();
