@@ -2,10 +2,34 @@ using SkiaSharp;
 
 namespace GwsBusinessSuite.Application.ContentStudio;
 
+public enum HeroBadgePosition
+{
+    BottomRight = 0,
+    BottomLeft = 1,
+    TopRight = 2,
+    None = 3
+}
+
+public sealed record HeroImagePostProcessOptions(
+    int TargetWidth = 1344,
+    int TargetHeight = 768,
+    HeroBadgePosition BadgePosition = HeroBadgePosition.BottomRight,
+    bool EncodeAsJpeg = true,
+    int JpegQuality = 90);
+
+public sealed record ProcessedHeroImage(
+    string Base64,
+    string MimeType,
+    bool BrandStamped,
+    int Width,
+    int Height);
+
 /// <summary>
 /// Deterministically stamps the official grantwatson.dev favicon badge (matching
 /// src/GwsBusinessSuite.Web/wwwroot/favicon.svg) onto every AI-generated article hero and inline
-/// image in the bottom-right corner with clean edge padding. See docs/ARTICLE_IMAGE_BRANDING.md.
+/// image in the chosen corner with clean edge padding, and optionally normalizes widescreen
+/// crop/dimensions and JPEG compression for fast blog &amp; OpenGraph delivery.
+/// See docs/ARTICLE_IMAGE_BRANDING.md.
 /// </summary>
 public static class ArticleImageBrandingService
 {
@@ -80,14 +104,126 @@ public static class ArticleImageBrandingService
         }
     }
 
-    private static void DrawCornerBadge(SKCanvas canvas, int imageWidth, int imageHeight)
+    /// <summary>
+    /// Normalizes a generated hero image to exact widescreen dimensions (center-cropping without
+    /// distortion if the model returned a different aspect ratio), stamps the grantwatson.dev
+    /// corner badge when requested, and encodes compact high-quality JPEG or lossless PNG.
+    /// Falls back safely when given synthetic non-bitmap payloads in unit tests.
+    /// </summary>
+    public static ProcessedHeroImage ProcessHeroImageBase64(string rawBase64, HeroImagePostProcessOptions? options = null)
+    {
+        if (string.IsNullOrWhiteSpace(rawBase64))
+        {
+            return new ProcessedHeroImage(string.Empty, "image/png", false, 0, 0);
+        }
+
+        var opts = options ?? new HeroImagePostProcessOptions();
+        var clean = StripDataUriPrefix(rawBase64);
+
+        try
+        {
+            var bytes = Convert.FromBase64String(clean);
+            using var bitmap = SKBitmap.Decode(bytes);
+            if (bitmap is null || bitmap.Width < 32 || bitmap.Height < 32)
+            {
+                return new ProcessedHeroImage(clean, "image/png", false, 0, 0);
+            }
+
+            var outW = opts.TargetWidth >= 64 ? opts.TargetWidth : bitmap.Width;
+            var outH = opts.TargetHeight >= 64 ? opts.TargetHeight : bitmap.Height;
+
+            var srcRect = ComputeCenterCropRect(bitmap.Width, bitmap.Height, outW, outH);
+            var info = new SKImageInfo(outW, outH, SKColorType.Rgba8888, SKAlphaType.Premul);
+            using var surface = SKSurface.Create(info);
+            if (surface is null)
+            {
+                return new ProcessedHeroImage(clean, "image/png", false, bitmap.Width, bitmap.Height);
+            }
+
+            var canvas = surface.Canvas;
+            canvas.Clear(NavyBackground);
+            using (var sourceImage = SKImage.FromBitmap(bitmap))
+            {
+                var sampling = new SKSamplingOptions(SKFilterMode.Linear, SKMipmapMode.Linear);
+                canvas.DrawImage(sourceImage, srcRect, new SKRect(0, 0, outW, outH), sampling);
+            }
+
+            var stamped = false;
+            if (opts.BadgePosition != HeroBadgePosition.None)
+            {
+                DrawCornerBadge(canvas, outW, outH, opts.BadgePosition);
+                stamped = true;
+            }
+
+            using var snapshot = surface.Snapshot();
+            var format = opts.EncodeAsJpeg ? SKEncodedImageFormat.Jpeg : SKEncodedImageFormat.Png;
+            var quality = opts.EncodeAsJpeg ? Math.Clamp(opts.JpegQuality, 65, 98) : 95;
+            using var encoded = snapshot.Encode(format, quality);
+            if (encoded is null)
+            {
+                return new ProcessedHeroImage(clean, "image/png", false, outW, outH);
+            }
+
+            return new ProcessedHeroImage(
+                Convert.ToBase64String(encoded.ToArray()),
+                opts.EncodeAsJpeg ? "image/jpeg" : "image/png",
+                stamped,
+                outW,
+                outH);
+        }
+        catch
+        {
+            return new ProcessedHeroImage(clean, "image/png", false, 0, 0);
+        }
+    }
+
+    public static string StripDataUriPrefix(string value)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return string.Empty;
+        var trimmed = value.Trim();
+        var comma = trimmed.IndexOf(',');
+        return trimmed.StartsWith("data:", StringComparison.OrdinalIgnoreCase) && comma >= 0
+            ? trimmed[(comma + 1)..].Trim()
+            : trimmed;
+    }
+
+    private static SKRect ComputeCenterCropRect(int srcW, int srcH, int targetW, int targetH)
+    {
+        var srcAspect = (float)srcW / srcH;
+        var dstAspect = (float)targetW / targetH;
+        if (Math.Abs(srcAspect - dstAspect) < 0.01f)
+        {
+            return new SKRect(0, 0, srcW, srcH);
+        }
+
+        if (srcAspect > dstAspect)
+        {
+            var cropW = srcH * dstAspect;
+            var left = (srcW - cropW) / 2f;
+            return new SKRect(left, 0, left + cropW, srcH);
+        }
+
+        var cropH = srcW / dstAspect;
+        var top = (srcH - cropH) / 2f;
+        return new SKRect(0, top, srcW, top + cropH);
+    }
+
+    private static void DrawCornerBadge(
+        SKCanvas canvas,
+        int imageWidth,
+        int imageHeight,
+        HeroBadgePosition position = HeroBadgePosition.BottomRight)
     {
         var minDim = Math.Min(imageWidth, imageHeight);
         var badgeSize = Math.Clamp(minDim * 0.095f, 36f, 68f);
         var margin = Math.Clamp(minDim * 0.035f, 12f, 32f);
 
-        var left = imageWidth - badgeSize - margin;
-        var top = imageHeight - badgeSize - margin;
+        var left = position == HeroBadgePosition.BottomLeft
+            ? margin
+            : imageWidth - badgeSize - margin;
+        var top = position == HeroBadgePosition.TopRight
+            ? margin
+            : imageHeight - badgeSize - margin;
         var scale = badgeSize / 64f;
 
         canvas.Save();

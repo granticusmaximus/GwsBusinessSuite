@@ -201,9 +201,18 @@ async function runGenerateImage(requestId, baseUrl, request, receiver, controlle
         const payload = {
             model: request.model,
             prompt: request.prompt,
-            stream: false,
-            keep_alive: "10m"
+            stream: false
         };
+        if (!String(request.model || "").startsWith("mflux/")) {
+            payload.keep_alive = "10m";
+        }
+        if (Number.isInteger(request.width) && request.width > 0) payload.width = request.width;
+        if (Number.isInteger(request.height) && request.height > 0) payload.height = request.height;
+        if (Number.isInteger(request.steps) && request.steps > 0) payload.steps = request.steps;
+        if (Number.isInteger(request.seed)) {
+            payload.seed = request.seed;
+            payload.options = { seed: request.seed };
+        }
         const response = await localFetch(`${baseUrl}/api/generate`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },

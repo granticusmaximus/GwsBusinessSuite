@@ -58,6 +58,13 @@ public sealed class DraftHeroImageGenerationRequest
     public string PerformedBy { get; init; } = "content-studio";
     public string? Model { get; init; }
     public bool BrandStamp { get; init; } = true;
+    public HeroBadgePosition? BadgePosition { get; init; }
+    public int? Width { get; init; }
+    public int? Height { get; init; }
+    public int? Steps { get; init; }
+    public int? Seed { get; init; }
+    public string? StylePresetId { get; init; }
+    public bool OptimizeAsJpeg { get; init; }
 }
 
 public sealed class DraftHeroImageUploadRequest

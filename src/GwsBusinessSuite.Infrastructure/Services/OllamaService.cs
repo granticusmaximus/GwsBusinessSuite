@@ -283,9 +283,29 @@ public sealed class OllamaService(
     // text "response" field - see Ollama's "Image Generation (Experimental)" docs. Kept
     // as its own response DTO rather than reusing OllamaGenerateResponse so text and
     // image responses aren't conflated.
-    public async Task<string> GenerateImageAsync(string model, string prompt, CancellationToken ct = default)
+    public Task<string> GenerateImageAsync(string model, string prompt, CancellationToken ct = default) =>
+        GenerateImageAsync(model, prompt, options: null, ct);
+
+    public async Task<string> GenerateImageAsync(
+        string model,
+        string prompt,
+        OllamaImageOptions? options,
+        CancellationToken ct = default)
     {
-        var payload = new { model, stream = false, prompt };
+        var payload = new Dictionary<string, object?>
+        {
+            ["model"] = model,
+            ["stream"] = false,
+            ["prompt"] = prompt
+        };
+        if (options?.Width is > 0) payload["width"] = options.Width.Value;
+        if (options?.Height is > 0) payload["height"] = options.Height.Value;
+        if (options?.Steps is > 0) payload["steps"] = options.Steps.Value;
+        if (options?.Seed is not null)
+        {
+            payload["seed"] = options.Seed.Value;
+            payload["options"] = new Dictionary<string, object> { ["seed"] = options.Seed.Value };
+        }
 
         try
         {

@@ -120,6 +120,9 @@ public sealed class BackupModelOllamaService(IOllamaService droplet, OllamaFailo
 
     public Task<string> GenerateImageAsync(string model, string prompt, CancellationToken ct = default) => droplet.GenerateImageAsync(model, prompt, ct);
 
+    public Task<string> GenerateImageAsync(string model, string prompt, OllamaImageOptions? options, CancellationToken ct = default) =>
+        droplet.GenerateImageAsync(model, prompt, options, ct);
+
     public Task<OllamaChatResponse> ChatAsync(string model, IReadOnlyList<OllamaChatMessage> messages,
         IReadOnlyList<OllamaToolDefinition>? tools = null, CancellationToken ct = default) =>
         droplet.ChatAsync(Use(model), messages, tools, ct);

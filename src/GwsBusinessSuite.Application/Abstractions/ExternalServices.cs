@@ -57,8 +57,17 @@ public interface IOllamaService
         throw new NotSupportedException("This Ollama service implementation does not support embeddings.");
 
     // Requires a model with image-generation capability (e.g. an installed Z-Image
-    // Turbo / FLUX build) - returns raw base64 PNG bytes, no data: URI prefix.
+    // Turbo / FLUX.2 Klein / mflux build) - returns raw base64 image bytes, no data: URI prefix.
     Task<string> GenerateImageAsync(string model, string prompt, CancellationToken ct = default);
+
+    // Additive overload carrying widescreen dimensions, diffusion steps, and seed for local
+    // Ollama image models and the macOS mflux MLX gate. Default body preserves source compatibility.
+    Task<string> GenerateImageAsync(
+        string model,
+        string prompt,
+        OllamaImageOptions? options,
+        CancellationToken ct = default) =>
+        GenerateImageAsync(model, prompt, ct);
 
     // Ollama's /api/chat endpoint with tool-calling support (SentinelGptToolCallLoop is the
     // first and, for now, only caller). Deliberately a separate method from GenerateAsync/
@@ -87,6 +96,14 @@ public interface IOllamaService
 
 // One piece of a streamed chat reply: text to add, or (usually last) the tool calls it asked for.
 public sealed record OllamaChatDelta(string Text, IReadOnlyList<OllamaToolCall>? ToolCalls = null);
+
+// Diffusion parameters passed to local image models (Ollama x/flux2-klein, x/z-image-turbo, and
+// mflux/* via scripts/ollama-power-gate.py). All fields optional so callers only set what matters.
+public sealed record OllamaImageOptions(
+    int? Width = null,
+    int? Height = null,
+    int? Steps = null,
+    int? Seed = null);
 
 public static class OllamaChatStreaming
 {

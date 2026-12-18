@@ -334,11 +334,18 @@ public sealed class BrowserLocalOllamaService(IJSRuntime js) : IOllamaService, I
         }
     }
 
-    public async Task<string> GenerateImageAsync(string model, string prompt, CancellationToken ct = default)
+    public Task<string> GenerateImageAsync(string model, string prompt, CancellationToken ct = default) =>
+        GenerateImageAsync(model, prompt, options: null, ct);
+
+    public async Task<string> GenerateImageAsync(
+        string model,
+        string prompt,
+        OllamaImageOptions? options,
+        CancellationToken ct = default)
     {
         if (Off || (PreferLocalWithFallback && UsingFallbackServer && Server is not null))
         {
-            return await ServerModel.GenerateImageAsync(model, prompt, ct);
+            return await ServerModel.GenerateImageAsync(model, prompt, options, ct);
         }
 
         try
@@ -356,7 +363,15 @@ public sealed class BrowserLocalOllamaService(IJSRuntime js) : IOllamaService, I
                     ct,
                     requestId,
                     BaseUrl,
-                    new { model, prompt },
+                    new
+                    {
+                        model,
+                        prompt,
+                        width = options?.Width,
+                        height = options?.Height,
+                        steps = options?.Steps,
+                        seed = options?.Seed
+                    },
                     _selfReference);
 
                 var imageBase64 = new System.Text.StringBuilder();
@@ -381,7 +396,7 @@ public sealed class BrowserLocalOllamaService(IJSRuntime js) : IOllamaService, I
         catch (Exception ex) when (PreferLocalWithFallback && Server is not null && !ct.IsCancellationRequested && ex is InvalidOperationException or JSException)
         {
             UsingFallbackServer = true;
-            return await Server.GenerateImageAsync(model, prompt, ct);
+            return await Server.GenerateImageAsync(model, prompt, options, ct);
         }
     }
 
