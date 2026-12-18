@@ -85,9 +85,13 @@ public sealed partial class PeopleSearchService
         foreach (var row in rows.EnumerateArray().Take(10))
         {
             if (!row.TryGetProperty("_source", out var src) || src.ValueKind != JsonValueKind.Object) continue;
+            var form = (Str(src, "form") ?? Str(src, "root_form"))?.Trim();
+            if (string.IsNullOrWhiteSpace(form)
+                || (!string.Equals(form, "D", StringComparison.OrdinalIgnoreCase)
+                    && !form.StartsWith("D/", StringComparison.OrdinalIgnoreCase)))
+                continue;
             var displayName = src.TryGetProperty("display_names", out var dn) && dn.ValueKind == JsonValueKind.Array && dn.GetArrayLength() > 0
                 ? dn[0].GetString() : null;
-            var form = Str(src, "form") ?? "D";
             var fileDate = Str(src, "file_date");
             DateTimeOffset? date = fileDate is { Length: >= 10 } && DateTimeOffset.TryParseExact(fileDate[..10], "yyyy-MM-dd",
                 CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var d) ? d : null;

@@ -64,7 +64,7 @@ public sealed class BlueskyWatchTests
             db.WatchedTopics.Add(new WatchedTopic { Id = TopicId, Name = "Security", Keywords = "ransomware", ColorHex = "#ff0000" });
             await db.SaveChangesAsync();
         }
-        var service = new BlueskyFirehoseService(new Factory(options), TimeProvider.System, NullLogger<BlueskyFirehoseService>.Instance);
+        var service = new BlueskyFirehoseService(new Factory(options), new FixedTime(new DateTimeOffset(2026, 12, 11, 15, 0, 0, TimeSpan.Zero)), NullLogger<BlueskyFirehoseService>.Instance);
         var post = BlueskyWatchRules.Parse(Post)!;
         var older = post with { Rkey = "older1", PostedAt = post.PostedAt.AddMinutes(-5) };
 
@@ -118,5 +118,10 @@ public sealed class BlueskyWatchTests
     {
         public Task<IAppDbContext> CreateDbContextAsync(CancellationToken cancellationToken = default) =>
             Task.FromResult<IAppDbContext>(new ApplicationDbContext(options));
+    }
+
+    private sealed class FixedTime(DateTimeOffset now) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => now;
     }
 }

@@ -1652,6 +1652,7 @@ html.gws-native-overwatch .tg-viewport::after {
 .tg-layer-row[data-tg-toggle="infrastructure"]::before { content: "\23DA"; }
 .tg-layer-row[data-tg-toggle="railways"]::before { content: "\2263"; }
 .tg-layer-row[data-tg-toggle="surveillance"]::before { content: "\29BF"; }
+.tg-layer-row[data-tg-toggle="worldmonitor-cii"]::before { content: "\25C8"; }
 
 /* Floating bits keep to the free map area. Map controls sit bottom-right of it, as in Apple Maps. */
 .tg-stage,

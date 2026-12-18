@@ -16,6 +16,7 @@ public static class OverwatchLayerCatalog
         ("city traffic", "HPMS, NYC speeds (TomTom with a key)"),
         ("world news", "World News (this app)"),
         ("convergence", "this app, from the other layers"),
+        ("worldmonitor cii", "WorldMonitor Country Instability Index (this app, from live layers)"),
         ("conflict", "GDELT and UCDP"),
         ("travel advice", "US State Department"),
         ("mapped surveillance", "OpenStreetMap volunteers (Overpass)"),

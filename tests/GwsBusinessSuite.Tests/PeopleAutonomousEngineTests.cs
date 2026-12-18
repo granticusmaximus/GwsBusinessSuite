@@ -115,6 +115,9 @@ public sealed class PeopleAutonomousEngineTests
             {"hits":{"hits":[{"_id":"adsh1","_source":{"display_names":["Northstar Capital LP"],"form":"D","file_date":"2026-09-10","ciks":["0001999999"],"adsh":"0001999999-26-000001"}}]}}
             """, "Jane Doe");
         formD.Should().ContainSingle(h => h.Organisation == "Northstar Capital LP" && h.Detail!.Contains("Form D"));
+        PeopleSearchService.ParseSecFormD("""
+            {"hits":{"hits":[{"_source":{"display_names":["Apple Inc."],"file_date":"2026-11-02"}},{"_source":{"display_names":["Apple Inc."],"form":"4","file_date":"2026-11-02"}}]}}
+            """, "Tim Cook").Should().BeEmpty("untyped and non-Form-D SEC rows must not be reported as Form D");
 
         var fcc = PeopleSearchService.ParseFccUls("""
             {"Licenses":{"License":[{"licName":"WATSON, GRANT","callsign":"W0GWS","serviceDesc":"Amateur","statusDesc":"Active","frn":"0012345678","licenseID":"42"}]}}
