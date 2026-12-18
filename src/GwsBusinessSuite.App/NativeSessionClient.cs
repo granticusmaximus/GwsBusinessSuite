@@ -85,6 +85,15 @@ public sealed class NativeSessionClient(HttpClient httpClient)
             && native.ValueKind is JsonValueKind.True;
     }
 
+    // Whether the server lets this account sign in with Touch ID (the owner, for now). False when
+    // unknown, so nothing is offered offline.
+    public async Task<bool> CanUseBiometricSignInAsync(CancellationToken cancellationToken = default)
+    {
+        var (json, error) = await GetJsonAsync("/admin/api/native/session", cancellationToken);
+        return error is null && json is { ValueKind: JsonValueKind.Object } body
+            && body.TryGetProperty("biometricSignIn", out var allowed) && allowed.ValueKind is JsonValueKind.True;
+    }
+
     internal static void ApplyWebThemePreference(string? theme)
     {
         var desired = theme?.Trim().ToLowerInvariant() switch

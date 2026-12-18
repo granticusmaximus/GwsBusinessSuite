@@ -41,6 +41,20 @@
             <div class="alert alert-success" role="status">Your password is set. Sign in with it.</div>
         }
 
+        @* Touch ID / Face ID first (18-12-26), password underneath as the fallback.
+           js/biometric-login.js shows it only where this device can use it. *@
+        <section class="gws-biometric" id="gws-biometric" data-state="idle" data-return-url="@ResolvedReturnUrl" hidden>
+            <button type="button" class="btn btn-primary w-100 gws-biometric-button" id="gws-biometric-here" hidden>
+                <i class="bi bi-fingerprint" aria-hidden="true"></i> <span id="gws-biometric-label">Sign in with Touch ID</span>
+            </button>
+            @* The Mac app handles gws-native:// itself (MainPage.OnWorkspaceNavigating). *@
+            <a class="btn btn-primary w-100 gws-biometric-button" id="gws-biometric-app" href="gws-native://signin" hidden>
+                <i class="bi bi-fingerprint" aria-hidden="true"></i> Sign in with Touch ID
+            </a>
+            <div class="gws-biometric-status" id="gws-biometric-status" role="status" aria-live="polite"></div>
+        </section>
+        <div class="gws-login-divider" id="gws-biometric-divider" hidden><span>or use your password</span></div>
+
         <form method="post" action="auth/login">
             <AntiforgeryToken />
             <input type="hidden" name="returnUrl" value="@ResolvedReturnUrl" />
@@ -77,6 +91,7 @@
 </div>
 
 <script src="js/login-tab-focus.js"></script>
+<script type="module" src="js/biometric-login.js?v=1"></script>
 
 @code {
     [SupplyParameterFromQuery(Name = "error")]
@@ -143,6 +158,10 @@
         else if (string.Equals(Error, "device", StringComparison.OrdinalIgnoreCase))
         {
             ErrorMessage = "The app's sign-in didn't carry over (it may have taken over a minute) - sign in here instead.";
+        }
+        else if (string.Equals(Error, "touchid", StringComparison.OrdinalIgnoreCase))
+        {
+            ErrorMessage = GwsBusinessSuite.Web.Security.BiometricSignIn.Refused;
         }
         else if (string.Equals(Error, "mfa_required", StringComparison.OrdinalIgnoreCase))
         {
@@ -245,6 +264,22 @@
     .gws-login-sub { margin: 0 0 1.6rem; color: var(--gws-text-soft); font-size: .85rem; }
 
     .gws-login-submit { font-weight: 700; }
+
+    .gws-biometric-button { display: inline-flex; align-items: center; justify-content: center; gap: .5rem; font-weight: 700; }
+    .gws-biometric-button .bi { font-size: 1.15rem; }
+    .gws-biometric-status { min-height: 1.1rem; margin-top: .45rem; color: var(--gws-text-soft); font-size: .8rem; text-align: center; }
+    .gws-biometric[data-state="error"] .gws-biometric-status { color: var(--bs-danger); }
+    .gws-login-divider {
+        display: flex;
+        align-items: center;
+        gap: .75rem;
+        margin: .9rem 0 1rem;
+        color: var(--gws-text-soft);
+        font-size: .75rem;
+        letter-spacing: .04em;
+        text-transform: uppercase;
+    }
+    .gws-login-divider::before, .gws-login-divider::after { content: ""; flex: 1; border-top: 1px solid var(--gws-panel-border); }
 
     .gws-login-note {
         display: flex;

@@ -18,7 +18,9 @@ public sealed class SentinelWindowTests
     [InlineData("/admin/login", (int)SentinelWindowDestination.Allow)]
     [InlineData("/auth/login", (int)SentinelWindowDestination.Allow)]
     [InlineData("/admin/login/mfa", (int)SentinelWindowDestination.External)]
-    [InlineData("/auth/touchid/web-login", (int)SentinelWindowDestination.External)]
+    [InlineData("/auth/touchid/web-login", (int)SentinelWindowDestination.Allow)]
+    [InlineData("/auth/passkey/login", (int)SentinelWindowDestination.Allow)]
+    [InlineData("/auth/mac-approval/start", (int)SentinelWindowDestination.External)]
     [InlineData("/admin/osint", (int)SentinelWindowDestination.External)]
     [InlineData("/admin/sentinel/window-other", (int)SentinelWindowDestination.External)]
     public void Navigation_StaysInSentinel_AndAllowsSignIn(string path, int expected)

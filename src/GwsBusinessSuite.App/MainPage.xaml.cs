@@ -65,18 +65,30 @@ public partial class MainPage : ContentPage
     private bool _promptedDeviceLoginOnCurrentLogin;
     private bool _attemptedDeviceAttestOnSession;
     private bool _deviceLoginInFlight;
+    // Touch ID sign-in: asked once per visit to the sign-in page (and not after signing out).
+    private bool _promptedTouchIdOnCurrentLogin;
+    // Set on the sign-in page: the next workspace page is right after a sign-in.
+    private bool _cameFromSignInPage;
 #endif
 
     private readonly CameraWatcher _cameraWatcher;
 
     private readonly TouchIdLockService _touchIdLock;
+#if MACCATALYST
+    private readonly TouchIdKeyStore _touchIdKeys;
+#endif
     private readonly NativeSessionClient _session;
 
     public MainPage(DeviceSecretStore deviceSecretStore, NativeAppAuthService nativeAppAuthService, CameraWatcher cameraWatcher,
-        TouchIdLockService touchIdLock, NativeSessionClient session)
+        TouchIdLockService touchIdLock, TouchIdKeyStore touchIdKeys, NativeSessionClient session)
     {
         _session = session;
         _touchIdLock = touchIdLock;
+#if MACCATALYST
+        _touchIdKeys = touchIdKeys;
+#else
+        _ = touchIdKeys;
+#endif
         InitializeComponent();
         _deviceSecretStore = deviceSecretStore;
         _nativeAppAuthService = nativeAppAuthService;
@@ -98,6 +110,8 @@ public partial class MainPage : ContentPage
     internal void SignOutWorkspace()
     {
         _attemptedDeviceAttestOnSession = false;
+        // Signing out on purpose: no Touch ID sheet on the sign-in page that follows.
+        _promptedTouchIdOnCurrentLogin = true;
         BeginBlockingNavigation();
         WorkspaceView.Source = AppEndpoints.BaseUrl + "/auth/logout";
     }
@@ -630,6 +644,16 @@ public partial class MainPage : ContentPage
 #endif
             return;
         }
+#if MACCATALYST
+        // The sign-in page's "Sign in with Touch ID" button (js/biometric-login.js).
+        if (action == "signin")
+        {
+            _promptedTouchIdOnCurrentLogin = true;
+            if (await TrySignInWithTouchIdAsync(CurrentWorkspaceLocation) is { } problem)
+                await DisplayAlertAsync("Sign In with Touch ID", problem, "OK");
+            return;
+        }
+#endif
         var (ok, message) = action switch
         {
             "unlock" => await _touchIdLock.UnlockAsync(),
@@ -703,6 +727,46 @@ public partial class MainPage : ContentPage
         return error;
     }
 
+#if MACCATALYST
+    // Each Mac app keeps its own Touch ID key (its own sandbox), the standalone Sentinel, Kanban,
+    // Overwatch, World News and Threat Intelligence apps included. So after the first password
+    // sign-in in an app without one, offer once to set it up, for an account allowed to sign in
+    // with Touch ID. Later: GWS Business Suite > Configure Mac Access.
+    private const string TouchIdOfferedKey = "touchid-signin-offered";
+
+    private async Task OfferTouchIdOnceAsync()
+    {
+        if (_touchIdLock.IsSetUp || Preferences.Default.Get(TouchIdOfferedKey, false)) return;
+        if (IsWorkspaceWindow && App.StandaloneKind is null) return;
+        if (!await _session.CanUseBiometricSignInAsync()) return;
+        Preferences.Default.Set(TouchIdOfferedKey, true);
+        var setUp = await DisplayAlertAsync("Sign In with Touch ID?",
+            "Set up Touch ID for this app and it signs you in with your fingerprint when your session runs out - no password or code. Your password still works as a fallback. You can do it later from the app menu: Configure Mac Access.",
+            "Set Up Touch ID", "Not Now");
+        if (!setUp) return;
+        var (ok, message) = await EnrollTouchIdAsync();
+        DebugLog($"Touch ID sign-in set-up: ok={ok} message={message}");
+        await DisplayAlertAsync("Touch ID", ok ? $"{message} Next time this app signs you in with Touch ID." : message, "OK");
+    }
+
+    // Signs the web view in with this Mac's Touch ID key: Touch ID and the signature here, then the
+    // web view opens the one-time sign-in address so the cookie lands in its own store. The key
+    // proves this Mac, so AI Studio and the other Mac-only tools come with it. Null once the
+    // sign-in is under way, else why it didn't start (logged; the password form stays up).
+    private async Task<string?> TrySignInWithTouchIdAsync(string? loginUrl)
+    {
+        if (!_touchIdLock.IsSetUp)
+            return "Touch ID isn't set up on this Mac yet. Sign in with your password, then choose Configure Mac Access.";
+        var (url, error) = await _nativeAppAuthService.PrepareTouchIdWebSignInAsync(_touchIdKeys, MacWorkspaceNavigation.LoginReturnPath(loginUrl));
+        DebugLog($"Touch ID sign-in: prepared={url is not null} error={error ?? "none"}");
+        if (url is null) return error ?? "Touch ID sign-in didn't work.";
+        _attemptedDeviceAttestOnSession = true;
+        BeginBlockingNavigation();
+        WorkspaceView.Source = url;
+        return null;
+    }
+#endif
+
     private async void OnWorkspaceNavigated(object? sender, WebNavigatedEventArgs args)
     {
         DebugLog($"OnWorkspaceNavigated url={args.Url} result={args.Result}");
@@ -733,6 +797,12 @@ public partial class MainPage : ContentPage
                     && !navigatedUri.AbsolutePath.TrimEnd('/').Equals("/admin/login", StringComparison.OrdinalIgnoreCase))
                 {
                     _promptedDeviceLoginOnCurrentLogin = false;
+                    _promptedTouchIdOnCurrentLogin = false;
+                    if (_cameFromSignInPage)
+                    {
+                        _cameFromSignInPage = false;
+                        _ = OfferTouchIdOnceAsync();
+                    }
                     // Right after password/MFA sign-in inside the Mac app, silently attest this
                     // Mac's registered ECDSA key so Mac-only tools like AI Studio unlock without
                     // requiring a separate manual device secret.
@@ -767,8 +837,25 @@ public partial class MainPage : ContentPage
                 else
                 {
                     _attemptedDeviceAttestOnSession = false;
+                    _cameFromSignInPage = true;
                     if (!_deviceLoginInFlight && (!IsWorkspaceWindow || App.StandaloneKind is not null))
                     {
+                        // Sign in with Touch ID first (18-12-26): the session expired, so Touch ID
+                        // comes up straight away. Cancelled or refused, the password form is there.
+                        if (MacWorkspaceNavigation.ShouldPromptTouchIdOnLoginPage(AppEndpoints.BaseUrl, args.Url, _touchIdLock.IsSetUp, _promptedTouchIdOnCurrentLogin))
+                        {
+                            _promptedTouchIdOnCurrentLogin = true;
+                            _deviceLoginInFlight = true;
+                            try
+                            {
+                                await TrySignInWithTouchIdAsync(args.Url);
+                            }
+                            finally
+                            {
+                                _deviceLoginInFlight = false;
+                            }
+                            return;
+                        }
                         var deviceSecret = await _deviceSecretStore.GetAsync();
                         if (ShouldPromptDeviceLoginOnLoginPage(args.Url, !string.IsNullOrWhiteSpace(deviceSecret), _promptedDeviceLoginOnCurrentLogin))
                         {

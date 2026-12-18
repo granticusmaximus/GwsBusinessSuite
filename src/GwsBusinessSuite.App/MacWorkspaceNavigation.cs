@@ -156,6 +156,35 @@ internal static class MacWorkspaceNavigation
     public static bool ShouldReturnAfterSignIn(string baseUrl, Uri current, Uri destination) =>
         IsSignInDashboard(baseUrl, current) && !IsSignInDashboard(baseUrl, destination);
 
+    // Sign in with Touch ID (18-12-26, Grant: "automatically pop Touch ID right away" when the
+    // session has expired). Once per visit to the sign-in page, on this server, with Touch ID set
+    // up, and not straight after Touch ID itself was refused (error=touchid) or the app's own
+    // hand-off failed (error=device): then the password form is the way in.
+    public static bool ShouldPromptTouchIdOnLoginPage(string baseUrl, string? url, bool touchIdSetUp, bool alreadyPrompted) =>
+        touchIdSetUp
+        && !alreadyPrompted
+        && Uri.TryCreate(url, UriKind.Absolute, out var uri)
+        && IsSameOrigin(baseUrl, uri)
+        && uri.AbsolutePath.TrimEnd('/').Equals("/admin/login", StringComparison.OrdinalIgnoreCase)
+        && !uri.Query.Contains("error=touchid", StringComparison.OrdinalIgnoreCase)
+        && !uri.Query.Contains("error=device", StringComparison.OrdinalIgnoreCase);
+
+    // Where the sign-in page was sending the person (its ReturnUrl), when that's a local path.
+    public static string? LoginReturnPath(string? url)
+    {
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri)) return null;
+        foreach (var pair in uri.Query.TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var separator = pair.IndexOf('=');
+            if (separator <= 0 || !pair[..separator].Equals("returnUrl", StringComparison.OrdinalIgnoreCase)) continue;
+            var value = Uri.UnescapeDataString(pair[(separator + 1)..].Replace('+', ' '));
+            return value.StartsWith('/') && !value.StartsWith("//", StringComparison.Ordinal) && !value.StartsWith("/\\", StringComparison.Ordinal)
+                ? value
+                : null;
+        }
+        return null;
+    }
+
     public static string? SafeLocation(string baseUrl, MacWorkspaceKind kind, string? location)
     {
         if (!Uri.TryCreate(location, UriKind.Absolute, out var uri) || !IsSameOrigin(baseUrl, uri))

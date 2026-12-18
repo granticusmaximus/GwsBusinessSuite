@@ -7,7 +7,9 @@ public static class StandaloneWorkspaceRoutes
 {
     public const string UserAgentPrefix = "GWSStandalone/";
     private const string Id = "[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}";
-    private const string SignIn = "admin/(?:login|access-denied)|auth/(?:login|logout|device-login(?:/web)?)";
+    // Touch ID / Face ID sign-in is back (18-12-26): the Mac app's key and a passkey.
+    private const string SignIn = "admin/(?:login|access-denied)"
+        + "|auth/(?:login|logout|device-login(?:/web)?|touchid/(?:challenge|web-login)|passkey/(?:options|login))";
 
     public static string? Home(string key) => key switch
     {
