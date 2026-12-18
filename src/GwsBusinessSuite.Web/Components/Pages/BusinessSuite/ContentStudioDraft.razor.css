@@ -1,0 +1,94 @@
+.hero-studio-card {
+    border: 1px solid var(--gws-panel-border);
+    border-radius: var(--gws-radius-md);
+    background: var(--gws-panel-bg);
+}
+
+.hero-blog-frame {
+    overflow: hidden;
+    border: 1px solid var(--gws-panel-border);
+    border-radius: var(--gws-radius-md);
+    background: var(--gws-panel-bg-2);
+    aspect-ratio: 16 / 9;
+}
+
+.hero-blog-frame .hero-preview-image {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+.hero-og-card {
+    max-width: 34rem;
+    overflow: hidden;
+    border: 1px solid var(--gws-panel-border);
+    border-radius: var(--gws-radius-md);
+    background: var(--gws-panel-bg);
+}
+
+.hero-og-media {
+    width: 100%;
+    aspect-ratio: 1200 / 630;
+    overflow: hidden;
+    background: var(--gws-panel-bg-2);
+}
+
+.hero-og-media img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+.hero-og-meta {
+    padding: var(--gws-step-3) var(--gws-step-4);
+    border-top: 1px solid var(--gws-panel-border);
+}
+
+.hero-og-domain {
+    color: var(--gws-text-soft);
+    font-size: var(--gws-type-xs);
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+}
+
+.hero-og-title {
+    color: var(--gws-text-strong);
+    font-size: var(--gws-type-md);
+    font-weight: 600;
+    line-height: 1.3;
+    margin-top: var(--gws-step-1);
+}
+
+.hero-og-desc {
+    color: var(--gws-text-soft);
+    font-size: var(--gws-type-xs);
+    margin-top: var(--gws-step-1);
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+}
+
+.hero-variant-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+    gap: var(--gws-step-3);
+}
+
+.hero-variant-card {
+    border: 1px solid var(--gws-panel-border);
+    border-radius: var(--gws-radius-sm);
+    background: var(--gws-panel-bg-2);
+    display: flex;
+    flex-direction: column;
+}
+
+.hero-variant-thumb {
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    object-fit: cover;
+    border-radius: var(--gws-radius-xs);
+    background: var(--gws-panel-bg);
+}

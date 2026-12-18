@@ -36,8 +36,11 @@ public static class ContentStudioModelRouter
 
     private static readonly string[] ImageNameTokens =
     [
+        "mflux/",
         "z-image",
+        "flux2",
         "flux",
+        "qwen-image",
         "sdxl",
         "stable-diffusion",
         "imagen",
@@ -92,12 +95,38 @@ public static class ContentStudioModelRouter
 
     private static readonly string[] ImagePriorityPrefixes =
     [
+        "mflux/flux2-klein-4b",
+        "x/flux2-klein:4b",
+        "x/flux2-klein",
+        "mflux/z-image-turbo",
         "x/z-image-turbo",
         "z-image-turbo",
         "z-image",
+        "mflux/flux-schnell",
         "x/flux",
         "flux"
     ];
+
+    public static int RecommendedStepsForImageModel(string? modelName)
+    {
+        if (string.IsNullOrWhiteSpace(modelName)) return 4;
+        var lower = modelName.Trim().ToLowerInvariant();
+        if (lower.Contains("z-image", StringComparison.Ordinal)) return 8;
+        if (lower.Contains("klein", StringComparison.Ordinal) || lower.Contains("schnell", StringComparison.Ordinal)) return 4;
+        return 8;
+    }
+
+    public static string? PickVisionQaModel(IEnumerable<string> availableTextModels)
+    {
+        string[] visionPrefixes = ["gemma4", "qwen3-vl", "qwen2.5vl", "qwen2-vl", "llama3.2-vision", "llava", "minicpm-v", "moondream"];
+        var list = availableTextModels.Where(m => !string.IsNullOrWhiteSpace(m)).ToList();
+        foreach (var prefix in visionPrefixes)
+        {
+            var match = list.FirstOrDefault(m => m.StartsWith(prefix, StringComparison.OrdinalIgnoreCase));
+            if (match is not null) return match;
+        }
+        return null;
+    }
 
     public static ContentStudioModelPlan Resolve(
         IReadOnlyList<LocalOllamaModelInfo> models,
@@ -501,6 +530,110 @@ public sealed record TrainingDatasetExportResult(
     int SampleCount,
     string JsonlContent,
     string FileName);
+
+// Local Hero Image Studio presets, Art Director concepts, and Vision QA critic models (17-12-26).
+public sealed record HeroImageStylePreset(
+    string Id,
+    string Label,
+    string Summary,
+    string ArtDirectionClause);
+
+public sealed record HeroImageAspectPreset(
+    string Id,
+    string Label,
+    int Width,
+    int Height);
+
+public sealed record HeroImageRefinementChip(
+    string Id,
+    string Label,
+    string SteeringInstruction);
+
+public sealed record HeroImageConceptDraft(
+    string Label,
+    string StylePresetId,
+    string Prompt,
+    int Seed,
+    string Rationale);
+
+public sealed record HeroImageVisionQaReport(
+    bool Evaluated,
+    bool Passed,
+    int Score,
+    bool HasUnwantedText,
+    bool BadgeCornerClear,
+    string Summary,
+    string SuggestedFix,
+    string ModelUsed);
+
+public sealed record HeroImageVariantResult(
+    string Label,
+    string StylePresetId,
+    string Prompt,
+    string DataUri,
+    int Seed,
+    int Width,
+    int Height,
+    string Model,
+    HeroImageVisionQaReport? VisionQa = null);
+
+public static class HeroImageStudioPresets
+{
+    public const string DefaultStyleId = "editorial-architectural";
+    public const string DefaultAspectId = "blog-16-9";
+
+    public static readonly IReadOnlyList<HeroImageStylePreset> Styles =
+    [
+        new(
+            "editorial-architectural",
+            "Editorial Architectural",
+            "Isometric precision hardware & glass data-flow sculpture",
+            "modern architectural editorial illustration with finely machined brushed steel, smoked glass conduits, deep midnight slate navy atmosphere, cool steel blue key lighting, subtle warm amber rim light, shallow depth of field, clean studio composition"),
+        new(
+            "dark-studio-hardware",
+            "Dark Studio Hardware",
+            "Moody macro product photography of dark metal & optical glass",
+            "cinematic macro product photography on matte dark charcoal anodized aluminum, precision optical prisms and subtle warm amber edge glow, cool slate directional rim lighting, crisp studio bokeh, Leica editorial aesthetic"),
+        new(
+            "minimalist-geometry",
+            "Minimalist Geometry",
+            "Calm high-contrast Swiss geometric abstraction",
+            "minimalist Swiss-inspired abstract 3D sculpture, layered matte slate and translucent frosted blue geometric planes intersecting cleanly with one restrained warm amber focal accent, soft architectural shadow play, generous calm negative space"),
+        new(
+            "photorealistic-environment",
+            "Photorealistic Environment",
+            "Atmospheric real-world engineering studio or server room",
+            "photorealistic editorial photography of a refined modern software engineering environment at twilight, warm amber desk accent against deep slate blue glass reflections, natural depth of field, crisp 35mm architectural framing"),
+        new(
+            "technical-blueprint",
+            "Technical Blueprint",
+            "Clean illuminated CAD-style system topography without text",
+            "clean tactile industrial design elevation and layered isometric topography rendered on deep midnight navy architectural vellum, luminous steel-blue structural lines and subtle warm amber energy paths, gallery-grade graphic print quality")
+    ];
+
+    public static readonly IReadOnlyList<HeroImageAspectPreset> Aspects =
+    [
+        new("blog-16-9", "Blog Hero (16:9 · 1344×768)", 1344, 768),
+        new("og-card", "Social / OG Card (1200×624)", 1200, 624),
+        new("inline-4-3", "Feature Card (4:3 · 1152×864)", 1152, 864),
+        new("square-1-1", "Square (1:1 · 1024×1024)", 1024, 1024)
+    ];
+
+    public static readonly IReadOnlyList<HeroImageRefinementChip> Refinements =
+    [
+        new("more-minimal", "More minimal", "Simplify the scene dramatically with fewer objects, cleaner surfaces, and more calm negative space."),
+        new("warmer-amber", "Warmer amber accent", "Introduce a richer warm amber rim light as a focal point contrasting against deep midnight slate shadows."),
+        new("cleaner-corner", "Cleaner badge corner", "Keep the bottom-right corner calm, dark, and completely uncluttered so a small corner monogram stands out cleanly."),
+        new("closer-framing", "Closer hero framing", "Move the camera closer onto the primary visual metaphor with shallower depth of field and stronger foreground detail."),
+        new("wider-angle", "Wider architectural view", "Pull back to a wider, dramatic architectural three-quarter perspective showing clear spatial depth.")
+    ];
+
+    public static HeroImageStylePreset GetStyle(string? id) =>
+        Styles.FirstOrDefault(s => string.Equals(s.Id, id, StringComparison.OrdinalIgnoreCase)) ?? Styles[0];
+
+    public static HeroImageAspectPreset GetAspect(string? id) =>
+        Aspects.FirstOrDefault(a => string.Equals(a.Id, id, StringComparison.OrdinalIgnoreCase)) ?? Aspects[0];
+}
 
 public static class ContentStudioJson
 {

@@ -903,7 +903,7 @@ public sealed partial class ContentStudioService(
         }
 
         var prompt = string.IsNullOrWhiteSpace(request.Prompt)
-            ? (allowCallerModel ? BuildDefaultHeroImagePrompt(draft.Title, draft.PrimaryKeyword) : draft.Title)
+            ? (allowCallerModel ? BuildDefaultHeroImagePrompt(draft.Title, draft.PrimaryKeyword, request.StylePresetId) : draft.Title)
             : request.Prompt.Trim();
         if (string.IsNullOrWhiteSpace(prompt))
         {
@@ -915,22 +915,62 @@ public sealed partial class ContentStudioService(
             : await GetEffectiveImageModelAsync(cancellationToken);
         if (string.IsNullOrWhiteSpace(configuredModel))
         {
-            throw new InvalidOperationException("No hero image model is selected or configured. Select a local Mac image model (e.g. x/z-image-turbo:latest) or set one in Settings > SentinelGPT.");
+            throw new InvalidOperationException("No hero image model is selected or configured. Select a local Mac image model (e.g. mflux/flux2-klein-4b or x/z-image-turbo:latest) or set one in Settings > SentinelGPT.");
         }
 
         var timeout = await GetEffectiveTimeoutAsync(cancellationToken);
+        var imageOptions = request.Width.HasValue || request.Height.HasValue || request.Steps.HasValue || request.Seed.HasValue
+            ? new OllamaImageOptions(
+                request.Width,
+                request.Height,
+                request.Steps ?? ContentStudioModelRouter.RecommendedStepsForImageModel(configuredModel),
+                request.Seed)
+            : (allowCallerModel
+                ? new OllamaImageOptions(1344, 768, ContentStudioModelRouter.RecommendedStepsForImageModel(configuredModel), null)
+                : null);
 
         using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeoutCts.CancelAfter(timeout);
-        var imageBase64 = await modelRuntime.GenerateImageAsync(configuredModel, prompt, timeoutCts.Token);
+        var imageBase64 = imageOptions is not null
+            ? await modelRuntime.GenerateImageAsync(configuredModel, prompt, imageOptions, timeoutCts.Token)
+            : await modelRuntime.GenerateImageAsync(configuredModel, prompt, timeoutCts.Token);
         if (string.IsNullOrWhiteSpace(imageBase64))
         {
             throw new InvalidOperationException("SentinelGPT returned no image data.");
         }
 
-        var (finalBase64, brandStamped) = request.BrandStamp
-            ? ArticleImageBrandingService.StampBrandBadgeBase64(imageBase64)
-            : (imageBase64, false);
+        var badgePosition = request.BrandStamp
+            ? (request.BadgePosition ?? HeroBadgePosition.BottomRight)
+            : HeroBadgePosition.None;
+
+        string finalBase64;
+        string finalMime;
+        bool brandStamped;
+        if (request.Width.HasValue || request.Height.HasValue || request.OptimizeAsJpeg || request.BadgePosition.HasValue)
+        {
+            var processed = ArticleImageBrandingService.ProcessHeroImageBase64(
+                imageBase64,
+                new HeroImagePostProcessOptions(
+                    TargetWidth: request.Width ?? 1344,
+                    TargetHeight: request.Height ?? 768,
+                    BadgePosition: badgePosition,
+                    EncodeAsJpeg: request.OptimizeAsJpeg,
+                    JpegQuality: 90));
+            finalBase64 = processed.Base64;
+            finalMime = processed.MimeType;
+            brandStamped = processed.BrandStamped;
+        }
+        else if (request.BrandStamp)
+        {
+            (finalBase64, brandStamped) = ArticleImageBrandingService.StampBrandBadgeBase64(imageBase64);
+            finalMime = "image/png";
+        }
+        else
+        {
+            finalBase64 = ArticleImageBrandingService.StripDataUriPrefix(imageBase64);
+            finalMime = "image/png";
+            brandStamped = false;
+        }
 
         await using var freshContext = await dbContextFactory.CreateDbContextAsync(cancellationToken);
 
@@ -940,11 +980,13 @@ public sealed partial class ContentStudioService(
             return null;
         }
 
-        var dataUri = $"data:image/png;base64,{finalBase64}";
+        var dataUri = $"data:{finalMime};base64,{finalBase64}";
         freshDraft.HeroImageDataUri = dataUri;
         freshDraft.HeroImagePrompt = prompt;
         freshDraft.HeroImageAltText = freshDraft.Title;
-        freshDraft.HeroImageProvider = allowCallerModel ? "LocalMacOllama" : "SentinelGPT";
+        freshDraft.HeroImageProvider = configuredModel.StartsWith("mflux/", StringComparison.OrdinalIgnoreCase)
+            ? "LocalMacMflux"
+            : (allowCallerModel ? "LocalMacOllama" : "SentinelGPT");
         freshDraft.HeroImageConfiguredModel = configuredModel;
         freshDraft.IsHeroImageGeneratedByOllama = true;
         freshDraft.UpdatedAt = DateTimeOffset.UtcNow;
@@ -1002,7 +1044,8 @@ public sealed partial class ContentStudioService(
         using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeoutCts.CancelAfter(timeout);
 
-        var rawBase64 = await modelRuntime.GenerateImageAsync(model, request.Prompt.Trim(), timeoutCts.Token);
+        var inlineOptions = new OllamaImageOptions(1152, 864, ContentStudioModelRouter.RecommendedStepsForImageModel(model), null);
+        var rawBase64 = await modelRuntime.GenerateImageAsync(model, request.Prompt.Trim(), inlineOptions, timeoutCts.Token);
         if (string.IsNullOrWhiteSpace(rawBase64))
         {
             throw new InvalidOperationException("Image model returned no image data.");
@@ -2043,12 +2086,19 @@ public sealed partial class ContentStudioService(
         };
     }
 
-    public static string BuildDefaultHeroImagePrompt(string title, string primaryKeyword)
+    public static string BuildDefaultHeroImagePrompt(
+        string title,
+        string primaryKeyword,
+        string? stylePresetId = null,
+        string? steeringInstruction = null)
     {
         var subject = string.IsNullOrWhiteSpace(primaryKeyword) ? title : $"{title} ({primaryKeyword})";
-        return $"Clean editorial isometric software architecture illustration representing {subject}, " +
-               "deep slate-navy (#17243A) and cool steel-blue (#4F72A8) geometric data-flow nodes with subtle warm amber (#F59E0B) signal accents, " +
-               "modern technical engineering diagram aesthetic, crisp lighting, generous negative space in bottom-right corner, strictly no text, no letters, no watermarks.";
+        var preset = HeroImageStudioPresets.GetStyle(stylePresetId);
+        var steering = string.IsNullOrWhiteSpace(steeringInstruction)
+            ? string.Empty
+            : $" {steeringInstruction.Trim()}";
+        return $"Widescreen editorial visual metaphor representing {subject}, {preset.ArtDirectionClause}.{steering} " +
+               "Calm uncluttered dark negative space in the bottom-right corner, strictly no text, no letters, no labels, no logos, no watermarks.";
     }
 
     private static string ExtractJsonObject(string raw)

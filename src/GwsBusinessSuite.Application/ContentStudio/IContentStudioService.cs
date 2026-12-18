@@ -181,4 +181,29 @@ public interface IContentStudioService
 
     Task<TrainingDatasetExportResult> ExportApprovedTrainingDatasetJsonlAsync(CancellationToken cancellationToken = default) =>
         throw new NotSupportedException("This Content Studio implementation does not support training dataset export.");
+
+    // Local Hero Image Studio: Art Director prompt architect, 3-concept generator, and local Vision QA.
+    Task<string> CraftHeroImageBriefAsync(
+        Guid draftId,
+        string? stylePresetId,
+        string? steeringInstruction,
+        string? textModel,
+        IOllamaService modelRuntime,
+        CancellationToken cancellationToken = default) =>
+        throw new NotSupportedException("This Content Studio implementation does not support Art Director image briefs.");
+
+    Task<IReadOnlyList<HeroImageConceptDraft>> CraftHeroConceptSetAsync(
+        Guid draftId,
+        string? textModel,
+        IOllamaService modelRuntime,
+        CancellationToken cancellationToken = default) =>
+        throw new NotSupportedException("This Content Studio implementation does not support Art Director concept sets.");
+
+    Task<HeroImageVisionQaReport> EvaluateHeroImageQualityAsync(
+        string base64OrDataUri,
+        string articleTitle,
+        string? visionModel,
+        IOllamaService modelRuntime,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult(new HeroImageVisionQaReport(false, true, 0, false, true, "Vision QA not configured.", string.Empty, string.Empty));
 }

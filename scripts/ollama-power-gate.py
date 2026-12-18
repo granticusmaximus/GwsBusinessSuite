@@ -17,12 +17,15 @@ fails over to the AI droplet; the Mac's own apps are always served. Battery alon
 
 from __future__ import annotations
 
+import base64
 import http.client
 import http.server
 import json
 import os
+import random
 import shutil
 import subprocess
+import tempfile
 import threading
 import time
 
@@ -87,10 +90,216 @@ def gate_log(message: str):
 
 
 _server_lock = threading.Lock()
+_mflux_lock = threading.Lock()
 _managed: subprocess.Popen | None = None
 _local_bound = False
 _inflight = 0
 _last_activity = time.monotonic()
+
+# Local Apple Silicon MLX image generation (mflux, MIT license, zero idle RAM).
+# Only Apache 2.0 commercial-safe models are exposed by default so every generated blog hero is
+# cleared for commercial publication on grantwatson.dev.
+MFLUX_SEARCH_DIRS = [
+    os.environ.get("MFLUX_BIN_DIR", ""),
+    os.path.expanduser("~/.local/share/gws-mflux/venv/bin"),
+    os.path.expanduser("~/.local/bin"),
+    "/opt/homebrew/bin",
+    "/usr/local/bin",
+]
+
+MFLUX_MODELS: dict[str, dict[str, object]] = {
+    "mflux/flux2-klein-4b": {
+        "binary": "mflux-generate-flux2",
+        "model_arg": "flux2-klein-4b",
+        "default_steps": 4,
+        "size_bytes": 4_400_000_000,
+        "family": "flux2-klein",
+    },
+    "mflux/z-image-turbo": {
+        "binary": "mflux-generate-z-image-turbo",
+        "model_arg": None,
+        "default_steps": 8,
+        "size_bytes": 5_800_000_000,
+        "family": "z-image-turbo",
+    },
+    "mflux/flux-schnell": {
+        "binary": "mflux-generate",
+        "model_arg": "schnell",
+        "default_steps": 4,
+        "size_bytes": 6_900_000_000,
+        "family": "flux-schnell",
+    },
+}
+
+
+def _find_mflux_binary(binary_name: str) -> str | None:
+    for directory in MFLUX_SEARCH_DIRS:
+        if not directory:
+            continue
+        candidate = os.path.join(directory, binary_name)
+        if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
+            return candidate
+    return shutil.which(binary_name)
+
+
+def available_mflux_models() -> list[dict[str, object]]:
+    found: list[dict[str, object]] = []
+    for name, spec in MFLUX_MODELS.items():
+        binary = _find_mflux_binary(str(spec["binary"]))
+        if binary:
+            found.append({"name": name, "binary": binary, **spec})
+    return found
+
+
+def _default_mflux_quantize() -> int:
+    override = os.environ.get("MFLUX_QUANTIZE", "").strip()
+    if override in ("4", "6", "8"):
+        return int(override)
+    try:
+        mem_bytes = int(subprocess.check_output(["sysctl", "-n", "hw.memsize"], text=True, timeout=2).strip())
+        # 24 GB+ unified memory Macs comfortably handle 8-bit FLUX.2 Klein (~4.4 GB) with higher fidelity.
+        if mem_bytes >= 24 * 1024 * 1024 * 1024:
+            return 8
+    except Exception:
+        pass
+    return 4
+
+
+def _clamp_dimension(value: object, fallback: int) -> int:
+    try:
+        n = int(value) if value is not None else fallback
+    except (TypeError, ValueError):
+        n = fallback
+    n = max(256, min(1536, n))
+    return max(256, (n // 16) * 16)
+
+
+def _clamp_steps(value: object, fallback: int) -> int:
+    try:
+        n = int(value) if value is not None else fallback
+    except (TypeError, ValueError):
+        n = fallback
+    return max(1, min(30, n))
+
+
+def merge_mflux_tags(raw_tags_body: bytes) -> bytes:
+    """Append locally available mflux Apple MLX image models into an Ollama /api/tags payload."""
+    installed = available_mflux_models()
+    if not installed:
+        return raw_tags_body
+    try:
+        parsed = json.loads(raw_tags_body.decode("utf-8"))
+        if not isinstance(parsed, dict):
+            parsed = {"models": []}
+    except Exception:
+        parsed = {"models": []}
+    models = parsed.get("models")
+    if not isinstance(models, list):
+        models = []
+        parsed["models"] = models
+    existing = {str(m.get("name", "")).lower() for m in models if isinstance(m, dict)}
+    quant = _default_mflux_quantize()
+    for spec in installed:
+        name = str(spec["name"])
+        if name.lower() in existing:
+            continue
+        models.append({
+            "name": name,
+            "model": name,
+            "size": int(spec["size_bytes"]),
+            "digest": f"mflux-{spec['family']}-q{quant}",
+            "details": {
+                "format": "mlx",
+                "family": str(spec["family"]),
+                "families": [str(spec["family"]), "image"],
+                "quantization_level": f"Q{quant}",
+            },
+        })
+    return json.dumps(parsed).encode("utf-8")
+
+
+def run_mflux_generate(payload: dict) -> tuple[int, bytes]:
+    model_name = str(payload.get("model") or "").strip()
+    spec = MFLUX_MODELS.get(model_name)
+    if spec is None:
+        return 404, json.dumps({"error": f"Unknown mflux model '{model_name}'."}).encode("utf-8")
+    binary = _find_mflux_binary(str(spec["binary"]))
+    if not binary:
+        return 404, json.dumps({
+            "error": f"'{spec['binary']}' is not installed on this Mac. Install mflux into ~/.local/share/gws-mflux/venv."
+        }).encode("utf-8")
+
+    prompt = str(payload.get("prompt") or "").strip()
+    if not prompt:
+        return 400, json.dumps({"error": "Image generation prompt is required."}).encode("utf-8")
+
+    options = payload.get("options") if isinstance(payload.get("options"), dict) else {}
+    width = _clamp_dimension(payload.get("width", options.get("width")), 1344)
+    height = _clamp_dimension(payload.get("height", options.get("height")), 768)
+    steps = _clamp_steps(payload.get("steps", options.get("steps")), int(spec["default_steps"]))
+    raw_seed = payload.get("seed", options.get("seed"))
+    try:
+        seed = int(raw_seed) if raw_seed is not None else random.randint(1, 2_147_483_647)
+    except (TypeError, ValueError):
+        seed = random.randint(1, 2_147_483_647)
+    quant = _default_mflux_quantize()
+
+    tmp_dir = tempfile.mkdtemp(prefix="gws-mflux-")
+    output_path = os.path.join(tmp_dir, "hero.png")
+    cmd = [binary]
+    if spec.get("model_arg"):
+        cmd.extend(["--model", str(spec["model_arg"])])
+    cmd.extend([
+        "--prompt", prompt,
+        "--width", str(width),
+        "--height", str(height),
+        "--steps", str(steps),
+        "--seed", str(seed),
+        "--quantize", str(quant),
+        "--output", output_path,
+    ])
+
+    started = time.monotonic()
+    try:
+        with _mflux_lock:
+            gate_log(f"Running {model_name} ({width}x{height}, {steps} steps, q{quant}, seed={seed}).")
+            proc = subprocess.run(
+                cmd,
+                capture_output=True,
+                text=True,
+                timeout=600,
+                env=dict(os.environ, TOKENIZERS_PARALLELISM="false"),
+            )
+            if proc.returncode != 0 or not os.path.isfile(output_path):
+                detail = (proc.stderr or proc.stdout or "").strip()
+                if len(detail) > 600:
+                    detail = detail[-600:]
+                gate_log(f"mflux failed ({proc.returncode}): {detail}")
+                return 500, json.dumps({
+                    "error": f"mflux ({model_name}) failed (exit {proc.returncode}): {detail}"
+                }).encode("utf-8")
+            with open(output_path, "rb") as img_file:
+                img_b64 = base64.b64encode(img_file.read()).decode("ascii")
+        elapsed_ms = int((time.monotonic() - started) * 1000)
+        gate_log(f"Rendered {model_name} ({width}x{height}) in {elapsed_ms} ms.")
+        return 200, json.dumps({
+            "model": model_name,
+            "image": img_b64,
+            "done": True,
+            "seed": seed,
+            "width": width,
+            "height": height,
+            "steps": steps,
+            "total_duration": elapsed_ms * 1_000_000,
+        }).encode("utf-8")
+    except subprocess.TimeoutExpired:
+        gate_log(f"mflux timed out after 600s for {model_name}.")
+        return 504, json.dumps({"error": f"mflux ({model_name}) timed out after 10 minutes."}).encode("utf-8")
+    except Exception as exc:
+        gate_log(f"mflux error for {model_name}: {exc}")
+        return 500, json.dumps({"error": f"mflux error: {exc}"}).encode("utf-8")
+    finally:
+        shutil.rmtree(tmp_dir, ignore_errors=True)
 
 
 def _answers(port: int) -> bool:
@@ -162,8 +371,11 @@ def gate_status() -> bytes:
     except OSError:
         free = 0
     allow, reason = check_power_state()
+    mflux_list = [str(m["name"]) for m in available_mflux_models()]
     return json.dumps({"running": running_port() is not None, "onCharge": on_charge,
-                       "freeBytes": free, "serving": allow, "reason": reason}).encode("utf-8")
+                       "freeBytes": free, "serving": allow, "reason": reason,
+                       "mflux": {"installed": len(mflux_list) > 0, "models": mflux_list,
+                                 "quantize": _default_mflux_quantize()}}).encode("utf-8")
 
 
 def _reap_idle():
@@ -214,14 +426,38 @@ class PowerGateHandler(http.server.BaseHTTPRequestHandler):
         # Quiet unless debugging
         pass
 
+    def _cors_origin(self) -> str | None:
+        origin = (self.headers.get("Origin") or "").strip()
+        if not origin:
+            return None
+        if origin in ("https://admin.gwsapp.net", "https://gwsapp.net") or origin.startswith(("http://localhost:", "http://127.0.0.1:", "https://localhost:")):
+            return origin
+        return None
+
     def _reply(self, status: int, body: bytes):
         self.send_response(status)
         self.send_header("Content-Type", "application/json")
+        cors = self._cors_origin()
+        if cors:
+            self.send_header("Access-Control-Allow-Origin", cors)
+            self.send_header("Access-Control-Allow-Headers", "Content-Type")
+            self.send_header("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Connection", "close")
         self.end_headers()
         if self.command != "HEAD":
             self.wfile.write(body)
+
+    def do_OPTIONS(self):
+        self.send_response(204)
+        cors = self._cors_origin()
+        if cors:
+            self.send_header("Access-Control-Allow-Origin", cors)
+            self.send_header("Access-Control-Allow-Headers", "Content-Type")
+            self.send_header("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
+        self.send_header("Content-Length", "0")
+        self.send_header("Connection", "close")
+        self.end_headers()
 
     def _handle_request(self):
         global _inflight, _last_activity, _cached_version
@@ -233,7 +469,7 @@ class PowerGateHandler(http.server.BaseHTTPRequestHandler):
             if path == "/api/tags":
                 try:
                     with open(TAGS_CACHE, "rb") as cached:
-                        return self._reply(200, cached.read())
+                        return self._reply(200, merge_mflux_tags(cached.read()))
                 except OSError:
                     passive = False  # No list saved yet: start the server once to get one.
             elif path == "/api/ps":
@@ -252,6 +488,26 @@ class PowerGateHandler(http.server.BaseHTTPRequestHandler):
             return
 
         req_body = _read_request_body(self.rfile, self.headers)
+
+        # Serve virtual mflux/* Apple MLX image models directly without waking Ollama.
+        if self.command == "POST" and path in ("/api/generate", "/api/show") and req_body:
+            try:
+                parsed_req = json.loads(req_body.decode("utf-8"))
+            except Exception:
+                parsed_req = None
+            if isinstance(parsed_req, dict):
+                requested_model = str(parsed_req.get("model") or parsed_req.get("name") or "").strip()
+                if requested_model.startswith("mflux/"):
+                    if path == "/api/show":
+                        spec = MFLUX_MODELS.get(requested_model)
+                        if spec is None:
+                            return self._reply(404, json.dumps({"error": f"Unknown model '{requested_model}'."}).encode("utf-8"))
+                        return self._reply(200, json.dumps({
+                            "capabilities": ["image"],
+                            "details": {"format": "mlx", "family": str(spec["family"]), "quantization_level": f"Q{_default_mflux_quantize()}"},
+                        }).encode("utf-8"))
+                    status_code, reply_body = run_mflux_generate(parsed_req)
+                    return self._reply(status_code, reply_body)
 
         forward_headers = {}
         for k, v in self.headers.items():
@@ -277,37 +533,45 @@ class PowerGateHandler(http.server.BaseHTTPRequestHandler):
             conn.request(self.command, self.path, body=req_body, headers=forward_headers)
             resp = conn.getresponse()
 
-            self.send_response(resp.status, resp.reason)
-            is_chunked = False
-            for k, v in resp.getheaders():
-                kl = k.lower()
-                if kl in ("connection", "keep-alive", "transfer-encoding"):
-                    if kl == "transfer-encoding" and "chunked" in v.lower():
-                        is_chunked = True
-                    continue
-                self.send_header(k, v)
-            self.send_header("Connection", "close")
-            self.end_headers()
-
-            while True:
-                chunk = resp.read(8192)
-                if not chunk:
-                    break
-                self.wfile.write(chunk)
+            if self.command == "GET" and path == "/api/tags" and resp.status == 200:
+                raw_tags = resp.read()
+                try:
+                    with open(TAGS_CACHE + ".tmp", "wb") as out:
+                        out.write(raw_tags)
+                    os.replace(TAGS_CACHE + ".tmp", TAGS_CACHE)
+                except OSError:
+                    pass
+                merged = merge_mflux_tags(raw_tags)
+                self.send_response(resp.status, resp.reason)
+                for k, v in resp.getheaders():
+                    if k.lower() in ("connection", "keep-alive", "transfer-encoding", "content-length"):
+                        continue
+                    self.send_header(k, v)
+                self.send_header("Content-Length", str(len(merged)))
+                self.send_header("Connection", "close")
+                self.end_headers()
+                self.wfile.write(merged)
                 self.wfile.flush()
-                if captured is not None:
-                    captured.append(chunk)
-            if captured is not None and resp.status == 200:
-                data = b"".join(captured)
-                if path == "/api/version":
-                    _cached_version = data
-                else:
-                    try:
-                        with open(TAGS_CACHE + ".tmp", "wb") as out:
-                            out.write(data)
-                        os.replace(TAGS_CACHE + ".tmp", TAGS_CACHE)
-                    except OSError:
-                        pass
+            else:
+                self.send_response(resp.status, resp.reason)
+                for k, v in resp.getheaders():
+                    kl = k.lower()
+                    if kl in ("connection", "keep-alive", "transfer-encoding"):
+                        continue
+                    self.send_header(k, v)
+                self.send_header("Connection", "close")
+                self.end_headers()
+
+                while True:
+                    chunk = resp.read(8192)
+                    if not chunk:
+                        break
+                    self.wfile.write(chunk)
+                    self.wfile.flush()
+                    if captured is not None:
+                        captured.append(chunk)
+                if captured is not None and resp.status == 200 and path == "/api/version":
+                    _cached_version = b"".join(captured)
         except Exception as exc:
             err = json.dumps({"error": f"Upstream Ollama unreachable: {exc}"}).encode("utf-8")
             try:

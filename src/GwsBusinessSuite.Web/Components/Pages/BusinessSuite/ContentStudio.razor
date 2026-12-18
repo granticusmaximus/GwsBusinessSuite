@@ -360,11 +360,11 @@
                 </div>
             </div>
             <div class="col-md-6">
-                <label class="form-label fw-semibold small" for="localImageModelSelect">Hero &amp; Inline Image Model (Mac Ollama)</label>
+                <label class="form-label fw-semibold small" for="localImageModelSelect">Hero &amp; Inline Image Engine (Apple MLX &amp; Ollama)</label>
                 <select id="localImageModelSelect" class="form-select" @bind="SelectedImageModel" disabled="@(_localModelsLoading || LocalImageModels.Count == 0)">
                     @if (LocalImageModels.Count == 0)
                     {
-                        <option value="">No local image model detected (install x/z-image-turbo)</option>
+                        <option value="">No local image model detected (install mflux or x/flux2-klein:4b)</option>
                     }
                     else
                     {
@@ -375,7 +375,7 @@
                     }
                 </select>
                 <div class="form-text">
-                    Auto-detected via Ollama image capability. Branded with the grantwatson.dev corner mark on generation.
+                    Auto-detects local Apple MLX (<code>mflux/flux2-klein-4b</code>) and Ollama image models. Renders native 16:9 heroes branded with the grantwatson.dev corner mark.
                 </div>
             </div>
             @if (Series.Count > 0)
@@ -1997,15 +1997,34 @@
             {
                 try
                 {
-                    StatusMessage = $"Article written — generating branded hero image on {SelectedImageModel}…";
+                    var heroPrompt = CurrentBlueprint?.PlannedHeroImagePrompt ?? string.Empty;
+                    if (string.IsNullOrWhiteSpace(heroPrompt) && !string.IsNullOrWhiteSpace(_modelPlan?.FastModel ?? SelectedModel))
+                    {
+                        StatusMessage = "Article written — Art Director is crafting a visual brief…";
+                        await InvokeAsync(StateHasChanged);
+                        heroPrompt = await ContentStudioService.CraftHeroImageBriefAsync(
+                            result.DraftId,
+                            HeroImageStudioPresets.DefaultStyleId,
+                            steeringInstruction: null,
+                            _modelPlan?.FastModel ?? SelectedModel,
+                            _localModels);
+                    }
+                    var steps = ContentStudioModelRouter.RecommendedStepsForImageModel(SelectedImageModel);
+                    StatusMessage = $"Article written — rendering 1344×768 branded hero image on {SelectedImageModel} ({steps} steps)…";
                     await InvokeAsync(StateHasChanged);
                     await ContentStudioService.GenerateHeroImageAsync(
                         new DraftHeroImageGenerationRequest
                         {
                             DraftId = result.DraftId,
-                            Prompt = CurrentBlueprint?.PlannedHeroImagePrompt ?? string.Empty,
+                            Prompt = heroPrompt,
                             Model = SelectedImageModel,
                             BrandStamp = true,
+                            BadgePosition = HeroBadgePosition.BottomRight,
+                            Width = 1344,
+                            Height = 768,
+                            Steps = steps,
+                            StylePresetId = HeroImageStudioPresets.DefaultStyleId,
+                            OptimizeAsJpeg = true,
                             PerformedBy = await CurrentUserNameAsync()
                         },
                         _localModels);

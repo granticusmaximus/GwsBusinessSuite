@@ -356,6 +356,13 @@ public sealed class FailoverOllamaService(
     public Task<string> GenerateImageAsync(string model, string prompt, CancellationToken ct = default) =>
         MacFirstAsync("image", model, (ollama, token) => ollama.GenerateImageAsync(model, prompt, token), ct);
 
+    public Task<string> GenerateImageAsync(
+        string model,
+        string prompt,
+        OllamaImageOptions? options,
+        CancellationToken ct = default) =>
+        MacFirstAsync("image", model, (ollama, token) => ollama.GenerateImageAsync(model, prompt, options, token), ct);
+
     public Task<OllamaChatResponse> ChatAsync(string model, IReadOnlyList<OllamaChatMessage> messages,
         IReadOnlyList<OllamaToolDefinition>? tools = null, CancellationToken ct = default) =>
         MacFirstAsync("chat", model, (ollama, token) => ollama.ChatAsync(model, messages, tools, token), ct);
