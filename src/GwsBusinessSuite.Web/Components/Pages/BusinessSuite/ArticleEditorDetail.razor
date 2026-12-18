@@ -2,9 +2,13 @@
 @rendermode AdminRenderMode.Interactive
 @attribute [Authorize(Policy = "ContentAccess")]
 @using Microsoft.AspNetCore.Authorization
+@using GwsBusinessSuite.Application.Abstractions
 @using GwsBusinessSuite.Application.AffiliateSuggestions
 @using GwsBusinessSuite.Application.Articles
+@using GwsBusinessSuite.Application.CmsBuilder
 @using GwsBusinessSuite.Application.ContentStudio
+@using GwsBusinessSuite.Application.Localization
+@using GwsBusinessSuite.Application.SeoAudit
 @using GwsBusinessSuite.Application.Settings
 @using GwsBusinessSuite.Domain.Entities
 @using GwsBusinessSuite.Infrastructure.Data
@@ -16,308 +20,612 @@
 @inject ISiteSettingsService SiteSettingsService
 @inject IContentStudioService ContentStudioService
 @inject IAffiliateSuggestionService AffiliateSuggestionService
+@inject IArticleWorkbenchService WorkbenchService
+@inject IMediaLibraryService MediaLibraryService
+@inject IContentLocalizationService LocalizationService
+@inject ICurrentUserAccessor CurrentUserAccessor
 @inject NavigationManager Navigation
 @inject ILogger<ArticleEditorDetail> Logger
 @inject IJSRuntime JS
 @inject Microsoft.Extensions.Options.IOptions<ServerAiOptions> ServerAi
 @inject IOllamaService ServerModel
 
-<PageTitle>@(CurrentArticle?.Title ?? "Article Editor")</PageTitle>
+<PageTitle>@(string.IsNullOrWhiteSpace(Title) ? "Article Editor" : Title)</PageTitle>
 
-<PageHeader Record="true" Title="@(CurrentArticle?.Title ?? "Article")" Icon="bi-pencil" ParentLabel="Article Editor" ParentHref="/admin/article-editor">
-    <Meta>
-        @if (CurrentArticle is not null)
-        {
-            <div class="d-flex align-items-center gap-2 mt-1 flex-wrap">
-                <StatusPill Tone="StatusTones.ForArticle(CurrentArticle.Status)">@CurrentArticle.Status</StatusPill>
-                <span class="badge text-bg-light">@FormatSource(CurrentArticle.Source)</span>
-                @if (CurrentArticle.PublishedAt.HasValue)
-                {
-                    <span class="small text-secondary">@(IsScheduledArticle(CurrentArticle) ? "Scheduled" : "Published") @FormatDate(CurrentArticle.PublishedAt.Value)</span>
-                }
-                @if (CurrentArticle.SourceDraftId.HasValue)
-                {
-                    <AuthorizeView Policy="NativeContentStudioAccess">
-                        <Authorized>
-                            <a href="/admin/content-studio/draft/@CurrentArticle.SourceDraftId" class="small">
-                                <i class="bi bi-box-arrow-up-right me-1"></i>View SentinelGPT Draft
-                            </a>
-                        </Authorized>
-                    </AuthorizeView>
-                }
-            </div>
-        }
-    </Meta>
-    <Actions>
-        @if (CurrentArticle?.SourceDraftId is not null)
-        {
-            <AuthorizeView Policy="NativeContentStudioAccess">
-                <Authorized>
-                    <button type="button" class="btn btn-outline-primary" @onclick="ToggleReviseWithAiPanel" disabled="@IsBusy">
-                        <i class="bi bi-magic me-1" aria-hidden="true"></i>Revise with SentinelGPT
-                    </button>
-                </Authorized>
-            </AuthorizeView>
-        }
-    </Actions>
-</PageHeader>
-
-@if (ShowReviseWithAiPanel && CurrentArticle is not null)
-{
-    <div class="card border-0 shadow-sm mb-4 border-start border-info border-3">
-        <div class="card-header bg-white border-bottom py-3">
-            <span class="fw-semibold"><i class="bi bi-magic me-1 text-secondary"></i>Revise with SentinelGPT</span>
-            <div class="small text-secondary">SentinelGPT regenerates the article from your notes, then republishes it live in place.</div>
-        </div>
-        <div class="card-body">
-            <label class="form-label fw-semibold small">Revision notes</label>
-            <ProfessionalWysiwygEditor @bind-Value="ReviseWithAiNotes" Compact="true" MinHeight="110px" CssClass="mb-3"
-                                       Placeholder="e.g. Make the introduction shorter and add a section on error handling."
-                                       AriaLabel="AI revision notes" />
-            @if (!string.IsNullOrWhiteSpace(ReviseWithAiError))
+<div class="ew-shell">
+    <header class="ew-topbar" aria-label="Editorial studio command bar">
+        <div class="ew-topbar-left">
+            <a class="btn btn-sm btn-outline-secondary" href="/admin/article-editor" title="Back to all posts">
+                <i class="bi bi-arrow-left me-1" aria-hidden="true"></i>Posts
+            </a>
+            @if (CurrentArticle is not null)
             {
-                <div class="alert alert-danger py-2 small mb-3">@ReviseWithAiError</div>
+                <StatusPill Tone="@(IsScheduledArticle(CurrentArticle) ? StatusTone.Info : StatusTones.ForArticle(CurrentArticle.Status))">
+                    @(IsScheduledArticle(CurrentArticle) ? "Scheduled" : CurrentArticle.Status)
+                </StatusPill>
+                <span class="ew-save-dot" title="Auto-saves drafts automatically after you pause typing">
+                    <span class="ew-dot @(_isDirty ? "is-dirty" : "")" aria-hidden="true"></span>
+                    <span>@SaveStateLabel</span>
+                </span>
             }
-            <div class="d-flex gap-2">
-                <button class="btn btn-primary" @onclick="ReviseWithAiAsync" disabled="@(IsBusy || string.IsNullOrWhiteSpace(ReviseWithAiNotes))">
-                    @if (IsBusy)
+        </div>
+
+        <div class="ew-topbar-center">
+            <div class="ew-mode-switch" role="group" aria-label="Editor layout mode">
+                <button type="button" class="ew-mode-btn @(_viewMode == "write" ? "is-active" : "")" @onclick='() => _viewMode = "write"'>Write</button>
+                <button type="button" class="ew-mode-btn @(_viewMode == "split" ? "is-active" : "")" @onclick='() => _viewMode = "split"'>Split</button>
+                <button type="button" class="ew-mode-btn @(_viewMode == "preview" ? "is-active" : "")" @onclick='() => _viewMode = "preview"'>Preview</button>
+            </div>
+            @if (CurrentArticle is not null)
+            {
+                var seo = LiveSeo;
+                <button type="button" class="ew-seo-pill @SeoToneClass(seo.Score)" @onclick='() => OpenInspectorTab("seo")' title="Open live SEO & SERP inspector">
+                    <i class="bi bi-speedometer2" aria-hidden="true"></i>
+                    <span>SEO @seo.Score</span>
+                </button>
+                <span class="ew-save-dot">@seo.WordCount words · @seo.EstimatedReadingTime</span>
+            }
+        </div>
+
+        <div class="ew-topbar-right">
+            @if (CurrentArticle is not null)
+            {
+                <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="SaveDraft" disabled="@IsBusy">
+                    <i class="bi bi-floppy me-1" aria-hidden="true"></i>Save
+                </button>
+                <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => _inspectorOpen = !_inspectorOpen"
+                        title="@(_inspectorOpen ? "Hide inspector drawer" : "Show inspector drawer")" aria-pressed="@_inspectorOpen">
+                    <i class="bi bi-layout-sidebar-inset-reverse" aria-hidden="true"></i>
+                </button>
+                @if (CurrentArticle.Status == ArticleStatuses.Published && !IsScheduledArticle(CurrentArticle))
+                {
+                    <a class="btn btn-sm btn-outline-secondary" href="/blog/@Slug" target="_blank" rel="noopener noreferrer" title="View live post">
+                        <i class="bi bi-box-arrow-up-right" aria-hidden="true"></i>
+                    </a>
+                }
+                <button type="button" class="btn btn-sm btn-primary" @onclick="OpenPublishSheet" disabled="@IsBusy">
+                    <i class="bi bi-send-check me-1" aria-hidden="true"></i>@(CurrentArticle.Status == ArticleStatuses.Draft ? "Publish…" : "Update & distribute…")
+                </button>
+            }
+        </div>
+    </header>
+
+    @if (!string.IsNullOrWhiteSpace(ErrorMessage))
+    {
+        <div class="alert alert-danger d-flex align-items-start gap-2 mb-0" role="alert">
+            <i class="bi bi-exclamation-triangle-fill mt-1 flex-shrink-0"></i>
+            <div class="flex-grow-1">@ErrorMessage</div>
+            <button type="button" class="btn-close" aria-label="Dismiss" @onclick="() => ErrorMessage = string.Empty"></button>
+        </div>
+    }
+
+    @if (!string.IsNullOrWhiteSpace(StatusMessage))
+    {
+        <div class="alert alert-info d-flex align-items-center gap-2 mb-0" role="status">
+            <i class="bi bi-check-circle-fill flex-shrink-0"></i>
+            <div class="flex-grow-1">@StatusMessage</div>
+            <button type="button" class="btn-close" aria-label="Dismiss" @onclick="() => StatusMessage = string.Empty"></button>
+        </div>
+    }
+
+    @if (CurrentArticle is null)
+    {
+        <div class="ew-canvas-card">
+            <p class="text-secondary mb-0">Article not found.</p>
+        </div>
+    }
+    else
+    {
+        var seo = LiveSeo;
+        <div class="ew-workspace @(_inspectorOpen ? "has-inspector" : "")">
+            <main class="ew-canvas-card">
+                <div class="ew-canvas-inner @(_viewMode == "split" ? "is-split" : "")">
+                    <input class="ew-title-input" value="@Title" @oninput="OnTitleInput" placeholder="Untitled engineering guide…" aria-label="Article title" />
+
+                    <div class="ew-slug-row">
+                        <span>/blog/</span>
+                        <input class="ew-slug-input" value="@Slug" @oninput="OnSlugInput" placeholder="url-friendly-slug" aria-label="URL slug" />
+                        @if (CurrentArticle.SourceDraftId.HasValue)
+                        {
+                            <AuthorizeView Policy="NativeContentStudioAccess">
+                                <Authorized>
+                                    <a href="/admin/content-studio/draft/@CurrentArticle.SourceDraftId" class="small">
+                                        <i class="bi bi-stars me-1" aria-hidden="true"></i>AI Studio Draft
+                                    </a>
+                                </Authorized>
+                            </AuthorizeView>
+                        }
+                    </div>
+
+                    <div class="ew-hero-strip">
+                        @if (!string.IsNullOrWhiteSpace(EffectiveHeroPreview))
+                        {
+                            <img class="ew-hero-thumb" src="@EffectiveHeroPreview" alt="@HeroImageAltText" />
+                        }
+                        else
+                        {
+                            <img class="ew-hero-thumb" src="/og-card/blog/@Slug" alt="Auto-generated OpenGraph social cover preview" />
+                        }
+                        <div class="flex-grow-1">
+                            <div class="small fw-semibold">
+                                @(string.IsNullOrWhiteSpace(EffectiveHeroPreview) ? "Hero image (using automatic OG cover card)" : "Hero image")
+                            </div>
+                            <div class="small text-secondary">
+                                Pick from Media Library or upload directly as a responsive WebP <code>/media/</code> asset.
+                            </div>
+                            @if (!string.IsNullOrWhiteSpace(HeroUploadError))
+                            {
+                                <div class="text-danger small mt-1">@HeroUploadError</div>
+                            }
+                        </div>
+                        <div class="d-flex flex-wrap gap-2">
+                            <button type="button" class="btn btn-sm btn-outline-primary" @onclick="OpenHeroMediaPicker" disabled="@IsBusy">
+                                <i class="bi bi-images me-1" aria-hidden="true"></i>Media Library
+                            </button>
+                            <span class="btn btn-sm btn-outline-secondary ew-upload-btn">
+                                <i class="bi bi-cloud-upload me-1" aria-hidden="true"></i>Upload
+                                <InputFile OnChange="HandleHeroImageUpload" accept="image/*" />
+                            </span>
+                            @if (!string.IsNullOrWhiteSpace(EffectiveHeroPreview))
+                            {
+                                <button type="button" class="btn btn-sm btn-outline-danger" @onclick="ClearHeroImage" title="Clear hero image" disabled="@IsBusy">
+                                    <i class="bi bi-x-lg" aria-hidden="true"></i>
+                                </button>
+                            }
+                        </div>
+                    </div>
+
+                    <div class="ew-editor-toolbar">
+                        <div class="d-flex flex-wrap gap-2 align-items-center">
+                            <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="OpenInlineMediaPicker" disabled="@IsBusy" title="Insert image from Media Library into article body">
+                                <i class="bi bi-image me-1" aria-hidden="true"></i>Insert media
+                            </button>
+                            <button type="button" class="btn btn-sm btn-outline-secondary" @onclick='() => OpenInspectorTab("ai")' disabled="@IsBusy">
+                                <i class="bi bi-magic me-1" aria-hidden="true"></i>SentinelGPT
+                            </button>
+                            <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="SaveManualSnapshotAsync" disabled="@IsBusy" title="Create a named revision snapshot">
+                                <i class="bi bi-clock-history me-1" aria-hidden="true"></i>Snapshot
+                            </button>
+                        </div>
+                        <div class="d-flex align-items-center gap-2 small text-secondary">
+                            @if (seo.PrePublishIssues.Count > 0)
+                            {
+                                <button type="button" class="btn btn-xs btn-link p-0 text-warning" @onclick='() => OpenInspectorTab("seo")'>
+                                    <i class="bi bi-exclamation-circle me-1" aria-hidden="true"></i>@seo.PrePublishIssues.Count check@(seo.PrePublishIssues.Count == 1 ? "" : "s") before publish
+                                </button>
+                            }
+                            else
+                            {
+                                <span class="text-success"><i class="bi bi-check-circle me-1" aria-hidden="true"></i>Ready to publish</span>
+                            }
+                        </div>
+                    </div>
+
+                    @if (_viewMode == "write")
                     {
-                        <InlineProgress CssClass="me-1" />
-                        <span>Regenerating…</span>
+                        <ProfessionalWysiwygEditor @ref="_bodyEditor" Value="@BodyMarkdown" ValueChanged="OnBodyChanged" MinHeight="560px"
+                                                   AriaLabel="Article body" Placeholder="Start writing in Markdown… Use > [!TIP] for callouts and fenced code blocks for examples." />
+                    }
+                    else if (_viewMode == "preview")
+                    {
+                        <div class="ew-preview-pane">
+                            @((MarkupString)RenderedBodyHtml)
+                        </div>
                     }
                     else
                     {
-                        <span>Regenerate &amp; Republish</span>
-                    }
-                </button>
-                <button class="btn btn-outline-secondary" @onclick="ToggleReviseWithAiPanel" disabled="@IsBusy">Cancel</button>
-            </div>
-        </div>
-    </div>
-}
-
-@if (!string.IsNullOrWhiteSpace(ErrorMessage))
-{
-    <div class="alert alert-danger d-flex align-items-start gap-2 mb-4" role="alert">
-        <i class="bi bi-exclamation-triangle-fill mt-1 flex-shrink-0"></i>
-        <div>@ErrorMessage</div>
-    </div>
-}
-
-@if (!string.IsNullOrWhiteSpace(StatusMessage))
-{
-    <div class="alert alert-info d-flex align-items-center gap-2 mb-4" role="alert">
-        <i class="bi bi-check-circle-fill flex-shrink-0"></i>
-        <div>@StatusMessage</div>
-    </div>
-}
-
-@if (CurrentArticle is null)
-{
-    <div class="card border-0 shadow-sm"><div class="card-body"><p class="text-secondary mb-0">Article not found.</p></div></div>
-}
-else
-{
-    <RecordSection Title="Metadata" Description="Search, publishing, taxonomy, and hero-image details." Icon="bi-card-text">
-            <div class="row g-3">
-                <div class="col-md-8">
-                    <label class="form-label fw-semibold small">Title</label>
-                    <input class="form-control" value="@Title"
-                           @oninput="OnTitleInput" placeholder="Article title" />
-                </div>
-                <div class="col-md-4">
-                    <label class="form-label fw-semibold small">Author</label>
-                    <input class="form-control" @bind="Author" placeholder="Grant Watson" />
-                </div>
-                <div class="col-md-6">
-                    <label class="form-label fw-semibold small">
-                        Slug
-                        @if (!SlugManuallyEdited)
-                        {
-                            <span class="text-secondary small fw-normal ms-1">(auto)</span>
-                        }
-                    </label>
-                    <input class="form-control font-monospace" value="@Slug"
-                           @oninput="OnSlugInput" placeholder="url-friendly-slug" />
-                </div>
-                <div class="col-md-6">
-                    <label class="form-label fw-semibold small">Topic</label>
-                    <input class="form-control" @bind="Topic" placeholder="e.g. ASP.NET Core, Blazor" />
-                </div>
-                <div class="col-md-6">
-                    <label class="form-label fw-semibold small">Primary keyword</label>
-                    <input class="form-control" @bind="PrimaryKeyword" placeholder="e.g. blazor server tutorial" />
-                </div>
-                <div class="col-md-6">
-                    <label class="form-label fw-semibold small">Secondary keywords</label>
-                    <input class="form-control" @bind="SecondaryKeywords" placeholder="comma-separated" />
-                </div>
-                <div class="col-md-6">
-                    <label class="form-label fw-semibold small">Category</label>
-                    <select class="form-select" @bind="CategoryId">
-                        <option value="">Uncategorized</option>
-                        @foreach (var cat in Categories)
-                        {
-                            <option value="@cat.Id">@cat.Name</option>
-                        }
-                    </select>
-                </div>
-                <div class="col-md-6">
-                    <label class="form-label fw-semibold small">Tags</label>
-                    <input class="form-control" @bind="Tags" placeholder="comma-separated, e.g. dotnet, blazor, tutorial" />
-                </div>
-                <div class="col-12">
-                    <label class="form-label fw-semibold small">Meta description</label>
-                    <input class="form-control" @bind="MetaDescription" maxlength="320"
-                           placeholder="Short description for search engine results (150–160 chars)" />
-                    <div class="form-text">@MetaDescription.Length / 160 characters</div>
-                </div>
-                <div class="col-md-4">
-                    <label class="form-label fw-semibold small">Estimated reading time</label>
-                    <input class="form-control" @bind="EstimatedReadingTime" placeholder="e.g. 6 min read" />
-                </div>
-                <div class="col-md-4">
-                    <label class="form-label fw-semibold small">Publish at</label>
-                    <input class="form-control" type="datetime-local" value="@PublishedAtInput" @onchange="OnPublishedAtChanged" />
-                    <div class="form-text">Future dates keep the article scheduled until that time.</div>
-                </div>
-                <div class="col-12">
-                    <label class="form-label fw-semibold small">Hero image</label>
-                    @if (!string.IsNullOrWhiteSpace(HeroImageDataUri))
-                    {
-                        <img class="hero-preview-image mb-2" src="@HeroImageDataUri" alt="@HeroImageAltText" />
-                    }
-                    else if (!string.IsNullOrWhiteSpace(HeroImageUrl))
-                    {
-                        <img class="hero-preview-image mb-2" src="@HeroImageUrl" alt="@HeroImageAltText" />
-                    }
-                    <div class="upload-drop-zone mb-2">
-                        <InputFile OnChange="HandleHeroImageUpload" accept="image/*" class="upload-input" />
-                        <div class="upload-prompt">
-                            <i class="bi bi-cloud-upload fs-4 mb-1"></i>
-                            <span>@(string.IsNullOrWhiteSpace(HeroImageDataUri) && string.IsNullOrWhiteSpace(HeroImageUrl) ? "Upload hero image" : "Replace hero image")</span>
-                            <small class="text-secondary">PNG, JPG, WebP · max @MaxUploadSizeMb MB · drag &amp; drop or click</small>
+                        <div class="ew-split-grid">
+                            <ProfessionalWysiwygEditor @ref="_bodyEditor" Value="@BodyMarkdown" ValueChanged="OnBodyChanged" MinHeight="560px"
+                                                       AriaLabel="Article body" Placeholder="Write or paste Markdown…" />
+                            <div class="ew-preview-pane">
+                                @((MarkupString)RenderedBodyHtml)
+                            </div>
                         </div>
-                    </div>
-                    @if (!string.IsNullOrWhiteSpace(HeroUploadError))
-                    {
-                        <div class="text-danger small mb-1">@HeroUploadError</div>
                     }
-                    <label class="form-label fw-semibold small mt-1">Hero image URL <span class="text-secondary fw-normal">(optional — overrides upload)</span></label>
-                    <input class="form-control" @bind="HeroImageUrl" placeholder="https://..." />
                 </div>
-                <div class="col-md-6">
-                    <label class="form-label fw-semibold small">Hero image alt text</label>
-                    <input class="form-control" @bind="HeroImageAltText" placeholder="Descriptive alt text" />
-                </div>
-                <div class="col-md-6">
-                    <label class="form-label fw-semibold small">Hero image caption</label>
-                    <input class="form-control" @bind="HeroImageCaption" placeholder="Optional caption" />
-                </div>
-            </div>
-    </RecordSection>
+            </main>
 
-    <RecordSection Title="Article body" Description="Edit the source and review the rendered result side by side." Icon="bi-file-richtext">
-            <div class="row g-4">
-                <div class="col-xl-6">
-                    <label class="form-label fw-semibold small">Markdown</label>
-                    <ProfessionalWysiwygEditor @ref="_bodyEditor" @bind-Value="BodyMarkdown" MinHeight="460px"
-                                               AriaLabel="Article body" Placeholder="Write or paste Markdown…" />
-                </div>
-                <div class="col-xl-6">
-                    <label class="form-label fw-semibold small">Preview</label>
-                    <div class="article-preview surface-panel">
-                        @((MarkupString)RenderedBodyHtml)
+            @if (_inspectorOpen)
+            {
+                <aside class="ew-inspector" aria-label="Article inspector">
+                    <div class="ew-inspector-tabs" role="tablist">
+                        <button type="button" class="ew-itab @(_inspectorTab == "seo" ? "is-active" : "")" @onclick='() => _inspectorTab = "seo"' role="tab">
+                            <i class="bi bi-speedometer2" aria-hidden="true"></i><span>SEO</span>
+                        </button>
+                        <button type="button" class="ew-itab @(_inspectorTab == "meta" ? "is-active" : "")" @onclick='() => _inspectorTab = "meta"' role="tab">
+                            <i class="bi bi-sliders" aria-hidden="true"></i><span>Meta</span>
+                        </button>
+                        <button type="button" class="ew-itab @(_inspectorTab == "ai" ? "is-active" : "")" @onclick='() => _inspectorTab = "ai"' role="tab">
+                            <i class="bi bi-magic" aria-hidden="true"></i><span>AI</span>
+                        </button>
+                        <button type="button" class="ew-itab @(_inspectorTab == "ads" ? "is-active" : "")" @onclick='() => _inspectorTab = "ads"' role="tab">
+                            <i class="bi bi-badge-ad" aria-hidden="true"></i><span>Ads</span>
+                        </button>
+                        <button type="button" class="ew-itab @(_inspectorTab == "lang" ? "is-active" : "")" @onclick="OpenLangTabAsync" role="tab">
+                            <i class="bi bi-translate" aria-hidden="true"></i><span>Lang</span>
+                        </button>
+                        <button type="button" class="ew-itab @(_inspectorTab == "rev" ? "is-active" : "")" @onclick="OpenRevTabAsync" role="tab">
+                            <i class="bi bi-clock-history" aria-hidden="true"></i><span>Rev</span>
+                        </button>
                     </div>
-                </div>
-            </div>
-    </RecordSection>
 
-    <RecordSection Title="CJ ad placements" Description="Sponsored placements inserted into the article body." Icon="bi-badge-ad" Flush="true">
-        <Actions>
-            <button class="btn btn-sm btn-outline-primary d-inline-flex align-items-center gap-1"
-                    @onclick="() => OpenPlacementModal(null)" disabled="@IsBusy">
-                <i class="bi bi-plus-circle"></i>
-                <span>Add placement</span>
-            </button>
-        </Actions>
-        <ChildContent>
-        <div class="p-3">
-            @if (Placements.Count == 0)
-            {
-                <EmptyState Icon="bi-badge-ad" Title="No ad placements" Message="Add a placement, then insert its token into the article body." CssClass="py-3" />
-            }
-            else
-            {
-                <div class="table-responsive">
-                    <table class="table align-middle mb-0">
-                        <thead>
-                            <tr>
-                                <th>Advertiser</th>
-                                <th>CTA Text</th>
-                                <th>Slot Token</th>
-                                <th class="text-end">Actions</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            @foreach (var placement in Placements)
+                    <div class="ew-inspector-body">
+                        @if (_inspectorTab == "seo")
+                        {
+                            var dashOffset = 188.5 - (188.5 * Math.Clamp(seo.Score, 0, 100) / 100.0);
+                            <div class="ew-gauge-wrap">
+                                <svg class="ew-gauge-svg" viewBox="0 0 72 72" aria-hidden="true">
+                                    <circle class="ew-gauge-track" cx="36" cy="36" r="30" />
+                                    <circle class="ew-gauge-fill @SeoToneClass(seo.Score)" cx="36" cy="36" r="30"
+                                            stroke-dasharray="188.5" stroke-dashoffset="@dashOffset.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)" />
+                                    @((MarkupString)$"<text x=\"36\" y=\"41\" text-anchor=\"middle\" fill=\"currentColor\" font-size=\"16\" font-weight=\"700\">{seo.Score}</text>")
+                                </svg>
+                                <div>
+                                    <div class="fw-semibold small">Live SEO Score</div>
+                                    <div class="small text-secondary">@seo.WordCount words · @seo.EstimatedReadingTime</div>
+                                    <button type="button" class="btn btn-xs btn-outline-primary mt-1" @onclick='() => RunAiAssistAsync(ArticleInlineAssistModes.MetaDescription)' disabled="@_aiBusy">
+                                        <i class="bi bi-stars me-1" aria-hidden="true"></i>AI Meta Description
+                                    </button>
+                                </div>
+                            </div>
+
+                            <div>
+                                <div class="small fw-semibold mb-1">Google SERP Preview</div>
+                                <div class="ew-serp-card">
+                                    <div class="ew-serp-url">@seo.SerpPreview.DisplayUrl</div>
+                                    <div class="ew-serp-title">@seo.SerpPreview.DisplayTitle</div>
+                                    <div class="ew-serp-desc">@seo.SerpPreview.DisplayDescription</div>
+                                </div>
+                            </div>
+
+                            <div class="d-flex flex-column gap-2">
+                                @foreach (var cat in seo.Categories)
+                                {
+                                    <div>
+                                        <div class="d-flex justify-content-between small">
+                                            <span>@cat.Name</span>
+                                            <span class="fw-semibold">@cat.Percent%</span>
+                                        </div>
+                                        <div class="ew-cat-bar">
+                                            <div class="ew-cat-fill" style="width:@cat.Percent%"></div>
+                                        </div>
+                                    </div>
+                                }
+                            </div>
+
+                            <div>
+                                <div class="small fw-semibold mb-1">Checklist</div>
+                                @foreach (var f in seo.Findings)
+                                {
+                                    <div class="ew-list-row">
+                                        <div class="d-flex justify-content-between align-items-center gap-2">
+                                            <span class="small fw-semibold">@f.Category</span>
+                                            <StatusPill Tone="StatusTones.ForSeoFinding(f.Status)">@f.Status</StatusPill>
+                                        </div>
+                                        <div class="small text-secondary">@f.Message</div>
+                                    </div>
+                                }
+                            </div>
+                        }
+                        else if (_inspectorTab == "meta")
+                        {
+                            <div>
+                                <label class="form-label fw-semibold small mb-1">Meta description (@MetaDescription.Length / 160)</label>
+                                <textarea class="form-control form-control-sm" rows="3" maxlength="320" @bind="MetaDescription" @bind:event="oninput" @bind:after="MarkDirty"
+                                          placeholder="Concise summary for search snippets (120–160 chars)"></textarea>
+                            </div>
+                            <div>
+                                <label class="form-label fw-semibold small mb-1">Primary keyword</label>
+                                <input class="form-control form-control-sm" @bind="PrimaryKeyword" @bind:event="oninput" @bind:after="MarkDirty" placeholder="e.g. blazor server architecture" />
+                            </div>
+                            <div>
+                                <label class="form-label fw-semibold small mb-1">Secondary keywords</label>
+                                <input class="form-control form-control-sm" @bind="SecondaryKeywords" @bind:after="MarkDirty" placeholder="comma-separated" />
+                            </div>
+                            <div>
+                                <label class="form-label fw-semibold small mb-1">Category</label>
+                                <select class="form-select form-select-sm" @bind="CategoryId" @bind:after="MarkDirty">
+                                    <option value="">Uncategorized</option>
+                                    @foreach (var cat in Categories)
+                                    {
+                                        <option value="@cat.Id">@cat.Name</option>
+                                    }
+                                </select>
+                            </div>
+                            <div>
+                                <label class="form-label fw-semibold small mb-1">Tags</label>
+                                <input class="form-control form-control-sm" @bind="Tags" @bind:after="MarkDirty" placeholder="dotnet, blazor, architecture" />
+                            </div>
+                            <div>
+                                <label class="form-label fw-semibold small mb-1">Topic</label>
+                                <input class="form-control form-control-sm" @bind="Topic" @bind:after="MarkDirty" placeholder="e.g. ASP.NET Core" />
+                            </div>
+                            <div>
+                                <label class="form-label fw-semibold small mb-1">Author</label>
+                                <input class="form-control form-control-sm" @bind="Author" @bind:after="MarkDirty" placeholder="Grant Watson" />
+                            </div>
+                            <div>
+                                <label class="form-label fw-semibold small mb-1">Estimated reading time</label>
+                                <div class="input-group input-group-sm">
+                                    <input class="form-control" @bind="EstimatedReadingTime" @bind:after="MarkDirty" placeholder="@seo.EstimatedReadingTime" />
+                                    <button type="button" class="btn btn-outline-secondary" @onclick="() => { EstimatedReadingTime = seo.EstimatedReadingTime; MarkDirty(); }">Auto</button>
+                                </div>
+                            </div>
+                            <div>
+                                <label class="form-label fw-semibold small mb-1">Schedule / Publish at</label>
+                                <input class="form-control form-control-sm" type="datetime-local" value="@PublishedAtInput" @onchange="OnPublishedAtChanged" />
+                                <div class="form-text">Future dates publish and trigger alerts automatically.</div>
+                            </div>
+                            <hr class="my-1" />
+                            <div>
+                                <label class="form-label fw-semibold small mb-1">Hero image URL</label>
+                                <input class="form-control form-control-sm font-monospace" @bind="HeroImageUrl" @bind:after="MarkDirty" placeholder="/media/… or https://…" />
+                            </div>
+                            <div>
+                                <label class="form-label fw-semibold small mb-1">Hero alt text</label>
+                                <input class="form-control form-control-sm" @bind="HeroImageAltText" @bind:after="MarkDirty" placeholder="Describe the hero image" />
+                            </div>
+                            <div>
+                                <label class="form-label fw-semibold small mb-1">Hero caption</label>
+                                <input class="form-control form-control-sm" @bind="HeroImageCaption" @bind:after="MarkDirty" placeholder="Optional caption" />
+                            </div>
+                        }
+                        else if (_inspectorTab == "ai")
+                        {
+                            <div class="small text-secondary">
+                                SentinelGPT co-pilot works on every article (manual and AI-generated). A revision snapshot is saved automatically before applying changes.
+                            </div>
+                            <div class="ew-ai-chips">
+                                <button type="button" class="ew-ai-chip" @onclick='() => RunAiAssistAsync(ArticleInlineAssistModes.Tighten)' disabled="@_aiBusy">
+                                    <i class="bi bi-scissors" aria-hidden="true"></i><span>Tighten prose</span>
+                                </button>
+                                <button type="button" class="ew-ai-chip" @onclick='() => RunAiAssistAsync(ArticleInlineAssistModes.Expand)' disabled="@_aiBusy">
+                                    <i class="bi bi-arrows-expand" aria-hidden="true"></i><span>Expand depth</span>
+                                </button>
+                                <button type="button" class="ew-ai-chip" @onclick='() => RunAiAssistAsync(ArticleInlineAssistModes.SeoOutline)' disabled="@_aiBusy">
+                                    <i class="bi bi-list-nested" aria-hidden="true"></i><span>SEO outline</span>
+                                </button>
+                                <button type="button" class="ew-ai-chip" @onclick='() => RunAiAssistAsync(ArticleInlineAssistModes.CodeExample)' disabled="@_aiBusy">
+                                    <i class="bi bi-code-slash" aria-hidden="true"></i><span>Add C# example</span>
+                                </button>
+                                <button type="button" class="ew-ai-chip" @onclick='() => RunAiAssistAsync(ArticleInlineAssistModes.FixHeadings)' disabled="@_aiBusy">
+                                    <i class="bi bi-type-h2" aria-hidden="true"></i><span>Fix headings</span>
+                                </button>
+                                <button type="button" class="ew-ai-chip" @onclick='() => RunAiAssistAsync(ArticleInlineAssistModes.MetaDescription)' disabled="@_aiBusy">
+                                    <i class="bi bi-search" aria-hidden="true"></i><span>Meta summary</span>
+                                </button>
+                            </div>
+                            <div>
+                                <label class="form-label fw-semibold small mb-1">Custom revision instructions</label>
+                                <textarea class="form-control form-control-sm" rows="4" @bind="_aiInstruction" @bind:event="oninput"
+                                          placeholder="e.g. Add a section comparing EF Core split queries vs. compiled queries with benchmarks…"></textarea>
+                            </div>
+                            @if (!string.IsNullOrWhiteSpace(_aiError))
                             {
-                                <tr>
-                                    <td>
-                                        <div class="fw-semibold">@placement.AdvertiserName</div>
-                                        <div class="small text-secondary">@placement.Category</div>
-                                    </td>
-                                    <td>@placement.CallToActionText</td>
-                                    <td><code class="small">@placement.SlotToken</code></td>
-                                    <td class="text-end">
-                                        <div class="d-inline-flex gap-1">
-                                            <button class="btn btn-sm btn-outline-secondary"
-                                                    @onclick="() => InsertTokenAtCursor(placement.SlotToken)"
-                                                    title="Insert at Cursor">
-                                                <i class="bi bi-cursor-text"></i>
+                                <div class="alert alert-danger py-2 small mb-0">@_aiError</div>
+                            }
+                            <button type="button" class="btn btn-sm btn-primary w-100"
+                                    @onclick='() => RunAiAssistAsync(ArticleInlineAssistModes.Revise)'
+                                    disabled="@(_aiBusy || string.IsNullOrWhiteSpace(_aiInstruction))">
+                                @if (_aiBusy)
+                                {
+                                    <InlineProgress CssClass="me-1" />
+                                    <span>Working with SentinelGPT…</span>
+                                }
+                                else
+                                {
+                                    <i class="bi bi-magic me-1" aria-hidden="true"></i>
+                                    <span>Apply revision to draft</span>
+                                }
+                            </button>
+
+                            @if (CurrentArticle.SourceDraftId is not null)
+                            {
+                                <AuthorizeView Policy="NativeContentStudioAccess">
+                                    <Authorized>
+                                        <hr class="my-1" />
+                                        <div class="small fw-semibold">Content Studio Draft Sync</div>
+                                        <button type="button" class="btn btn-sm btn-outline-secondary w-100" @onclick="ReviseViaStudioDraftAsync"
+                                                disabled="@(_aiBusy || string.IsNullOrWhiteSpace(_aiInstruction))">
+                                            Regenerate &amp; republish via Studio draft
+                                        </button>
+                                    </Authorized>
+                                </AuthorizeView>
+                            }
+                        }
+                        else if (_inspectorTab == "ads")
+                        {
+                            <div class="d-flex justify-content-between align-items-center">
+                                <span class="small fw-semibold">CJ Ad Placements (@Placements.Count)</span>
+                                <button type="button" class="btn btn-xs btn-outline-primary" @onclick="() => OpenPlacementModal(null)" disabled="@IsBusy">
+                                    <i class="bi bi-plus-lg me-1" aria-hidden="true"></i>Add
+                                </button>
+                            </div>
+                            @if (Placements.Count == 0)
+                            {
+                                <div class="small text-secondary">No ad placements yet. Add one and insert its token into the article body.</div>
+                            }
+                            else
+                            {
+                                @foreach (var placement in Placements)
+                                {
+                                    <div class="ew-list-row">
+                                        <div class="fw-semibold small">@placement.AdvertiserName</div>
+                                        <div class="small text-secondary">@placement.CallToActionText · <code>@placement.SlotToken</code></div>
+                                        <div class="d-flex gap-1 mt-1">
+                                            <button type="button" class="btn btn-xs btn-outline-primary" @onclick="() => InsertTokenAtCursor(placement.SlotToken)">Insert</button>
+                                            <button type="button" class="btn btn-xs btn-outline-secondary" @onclick="() => OpenPlacementModal(placement)">Edit</button>
+                                            <button type="button" class="btn btn-xs btn-outline-danger" @onclick="() => DeletePlacement(placement)">Remove</button>
+                                        </div>
+                                    </div>
+                                }
+                            }
+                        }
+                        else if (_inspectorTab == "lang")
+                        {
+                            <div class="small text-secondary">Generate and publish translated copies without leaving the editor.</div>
+                            <div class="input-group input-group-sm">
+                                <select class="form-select" @bind="_newLangCode">
+                                    <option value="es">Español (es)</option>
+                                    <option value="fr">Français (fr)</option>
+                                    <option value="de">Deutsch (de)</option>
+                                    <option value="pt">Português (pt)</option>
+                                    <option value="ja">日本語 (ja)</option>
+                                    <option value="it">Italiano (it)</option>
+                                </select>
+                                <button type="button" class="btn btn-primary" @onclick="GenerateTranslationInlineAsync" disabled="@_langBusy">
+                                    @if (_langBusy) { <InlineProgress /> } else { <span>Translate</span> }
+                                </button>
+                            </div>
+                            @if (_translations.Count == 0)
+                            {
+                                <div class="small text-secondary">No translations yet for this post.</div>
+                            }
+                            else
+                            {
+                                @foreach (var loc in _translations)
+                                {
+                                    <div class="ew-list-row">
+                                        <div class="d-flex justify-content-between align-items-center">
+                                            <span class="fw-semibold small text-uppercase">@loc.LanguageCode</span>
+                                            <StatusPill Tone="@(loc.Status == ContentLocalizationStatuses.Published ? StatusTone.Success : StatusTone.Neutral)">@loc.Status</StatusPill>
+                                        </div>
+                                        <div class="small text-secondary">Updated @loc.UpdatedAt.ToLocalTime().ToString("dd-MM-yy HH:mm")</div>
+                                        <div class="d-flex gap-2 mt-1">
+                                            <button type="button" class="btn btn-xs btn-outline-primary" @onclick="() => ToggleTranslationStatusAsync(loc)" disabled="@_langBusy">
+                                                @(loc.Status == ContentLocalizationStatuses.Published ? "Unpublish" : "Publish")
                                             </button>
-                                            <button class="btn btn-sm btn-outline-secondary"
-                                                    @onclick="() => OpenPlacementModal(placement)" title="Edit">
-                                                <i class="bi bi-pencil-fill"></i>
-                                            </button>
-                                            <button class="btn btn-sm btn-outline-danger"
-                                                    @onclick="() => DeletePlacement(placement)" title="Remove">
-                                                <i class="bi bi-trash-fill"></i>
+                                            <a class="btn btn-xs btn-outline-secondary" href="/admin/localization">Open in Localization</a>
+                                        </div>
+                                    </div>
+                                }
+                            }
+                        }
+                        else if (_inspectorTab == "rev")
+                        {
+                            <div class="d-flex justify-content-between align-items-center">
+                                <span class="small fw-semibold">Revision History (@_revisions.Count)</span>
+                                <button type="button" class="btn btn-xs btn-outline-primary" @onclick="SaveManualSnapshotAsync" disabled="@IsBusy">Save snapshot</button>
+                            </div>
+                            @if (_revisions.Count == 0)
+                            {
+                                <div class="small text-secondary">Snapshots are captured automatically whenever you publish, run SentinelGPT, or click Snapshot.</div>
+                            }
+                            else
+                            {
+                                @foreach (var rev in _revisions)
+                                {
+                                    <div class="ew-list-row">
+                                        <div class="d-flex justify-content-between align-items-center">
+                                            <span class="fw-semibold small">#@rev.RevisionNumber · @rev.Summary</span>
+                                            <span class="small text-secondary">@rev.WordCount w</span>
+                                        </div>
+                                        <div class="small text-secondary">@rev.SavedBy · @rev.CreatedAt.ToLocalTime().ToString("dd-MM-yy HH:mm")</div>
+                                        <div>
+                                            <button type="button" class="btn btn-xs btn-outline-secondary mt-1" @onclick="() => RestoreRevisionAsync(rev.Id)" disabled="@IsBusy">
+                                                Restore this version
                                             </button>
                                         </div>
-                                    </td>
-                                </tr>
+                                    </div>
+                                }
                             }
-                        </tbody>
-                    </table>
-                </div>
+                        }
+                    </div>
+                </aside>
             }
         </div>
-        </ChildContent>
-    </RecordSection>
+    }
+</div>
 
-    <RecordSection Title="Publishing" Description="Save privately, publish changes, or remove the article from the public site." Icon="bi-send-check">
-        <FormActionBar Hint="Publishing changes the public article immediately unless a future date is selected.">
-            <button class="btn btn-outline-secondary d-inline-flex align-items-center gap-2"
-                    @onclick="SaveDraft" disabled="@IsBusy">
-                <i class="bi bi-floppy-fill" aria-hidden="true"></i><span>Save draft</span>
-            </button>
-            @if (CurrentArticle.Status == ArticleStatuses.Draft)
-            {
-                <button class="btn btn-primary d-inline-flex align-items-center gap-2"
-                        @onclick="SaveAndPublish" disabled="@IsBusy">
-                    <i class="bi bi-send-check-fill" aria-hidden="true"></i><span>Save &amp; publish</span>
-                </button>
-            }
-            else
-            {
-                <button class="btn btn-outline-danger d-inline-flex align-items-center gap-2"
-                        @onclick="Unpublish" disabled="@IsBusy">
-                    <i class="bi bi-arrow-down-circle-fill" aria-hidden="true"></i><span>Unpublish</span>
-                </button>
-            }
-        </FormActionBar>
-    </RecordSection>
+<MediaPickerModal Show="_showMediaPicker" Title="@(_mediaPickerTarget == "hero" ? "Choose hero image" : "Insert image into article")"
+                  OnPicked="OnMediaPickedAsync" OnClose="() => _showMediaPicker = false" />
+
+@if (_showPublishSheet && CurrentArticle is not null)
+{
+    var review = LiveSeo.PrePublishIssues;
+    <div class="modal-backdrop fade show"></div>
+    <div class="modal d-block" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="publish-sheet-title">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h2 class="modal-title h5" id="publish-sheet-title"><i class="bi bi-send-check me-2" aria-hidden="true"></i>Publish &amp; Distribute</h2>
+                    <button type="button" class="btn-close" aria-label="Close" @onclick="() => _showPublishSheet = false"></button>
+                </div>
+                <div class="modal-body d-flex flex-column gap-3">
+                    @if (review.Count > 0)
+                    {
+                        <div class="alert alert-warning py-2 small mb-0">
+                            <strong>Before publishing (@review.Count):</strong>
+                            <ul class="mb-0 mt-1 ps-3">
+                                @foreach (var issue in review.Take(4))
+                                {
+                                    <li><strong>@issue.Check:</strong> @issue.Message</li>
+                                }
+                            </ul>
+                        </div>
+                    }
+
+                    <div>
+                        <label class="form-label fw-semibold small mb-1">Timing</label>
+                        <div class="d-flex gap-3 mb-2">
+                            <div class="form-check">
+                                <input class="form-check-input" type="radio" id="pub-now" name="pubTiming" checked="@(!_schedulePublish)" @onchange="() => _schedulePublish = false" />
+                                <label class="form-check-label small" for="pub-now">Publish immediately</label>
+                            </div>
+                            <div class="form-check">
+                                <input class="form-check-input" type="radio" id="pub-later" name="pubTiming" checked="@_schedulePublish" @onchange="() => _schedulePublish = true" />
+                                <label class="form-check-label small" for="pub-later">Schedule for later</label>
+                            </div>
+                        </div>
+                        @if (_schedulePublish)
+                        {
+                            <input type="datetime-local" class="form-control form-control-sm" value="@PublishedAtInput" @onchange="OnPublishedAtChanged" />
+                        }
+                    </div>
+
+                    <div class="d-flex flex-column gap-2">
+                        <div class="small fw-semibold">Distribution actions</div>
+                        <div class="form-check">
+                            <input class="form-check-input" type="checkbox" id="dist-alert" @bind="_distQueueAlert" />
+                            <label class="form-check-label small" for="dist-alert">Notify article-alert email subscribers</label>
+                        </div>
+                        <div class="form-check">
+                            <input class="form-check-input" type="checkbox" id="dist-social" @bind="_distGenerateSocial" />
+                            <label class="form-check-label small" for="dist-social">Generate social drafts for connected channels</label>
+                        </div>
+                        <div class="form-check">
+                            <input class="form-check-input" type="checkbox" id="dist-aff" @bind="_distRefreshAffiliates" />
+                            <label class="form-check-label small" for="dist-aff">Match relevant CJ affiliate offers</label>
+                        </div>
+                        <div>
+                            <div class="small text-secondary mb-1">Also draft translations:</div>
+                            <div class="d-flex flex-wrap gap-2">
+                                @foreach (var lang in new[] { "es", "fr", "de", "pt", "ja" })
+                                {
+                                    var selected = _distLanguages.Contains(lang);
+                                    <button type="button" class="btn btn-xs @(selected ? "btn-primary" : "btn-outline-secondary")"
+                                            @onclick="() => ToggleDistLanguage(lang)">
+                                        @lang.ToUpperInvariant()
+                                    </button>
+                                }
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    @if (CurrentArticle.Status == ArticleStatuses.Published)
+                    {
+                        <button type="button" class="btn btn-sm btn-outline-danger me-auto" @onclick="Unpublish" disabled="@IsBusy">Unpublish</button>
+                    }
+                    <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => _showPublishSheet = false" disabled="@IsBusy">Cancel</button>
+                    <button type="button" class="btn btn-sm btn-primary" @onclick="ExecutePublishAndDistributeAsync" disabled="@IsBusy">
+                        @if (IsBusy) { <InlineProgress CssClass="me-1" /> <span>Publishing…</span> }
+                        else { <span>@(_schedulePublish ? "Schedule & queue" : "Publish & distribute")</span> }
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
 }
 
 @if (ShowPlacementModal)
@@ -344,8 +652,7 @@ else
                             @if (AvailableAdvertisers.Count == 0)
                             {
                                 <div class="form-text text-secondary">
-                                    No advertisers with offers found. Use "Import Offers" on the
-                                    <a href="/admin/cj-ads">CJ Ads page</a> first.
+                                    No advertisers with offers found. Use "Import Offers" on the <a href="/admin/cj-ads">CJ Ads page</a> first.
                                 </div>
                             }
                         </div>
@@ -386,8 +693,7 @@ else
               ConfirmText="Remove" Busy="IsBusy" OnConfirm="ConfirmDeletePlacementAsync" OnCancel="() => PendingDeletePlacement = null" />
 
 @code {
-    [Parameter]
-    public Guid ArticleId { get; set; }
+    [Parameter] public Guid ArticleId { get; set; }
 
     private Article? CurrentArticle { get; set; }
     private bool IsBusy { get; set; }
@@ -403,7 +709,7 @@ else
     private string SecondaryKeywords { get; set; } = string.Empty;
     private Guid? CategoryId { get; set; }
     private string Tags { get; set; } = string.Empty;
-    private List<ArticleCategory> Categories { get; set; } = new();
+    private List<ArticleCategory> Categories { get; set; } = [];
     private string MetaDescription { get; set; } = string.Empty;
     private string EstimatedReadingTime { get; set; } = string.Empty;
     private DateTimeOffset? PublishedAtValue { get; set; }
@@ -416,53 +722,77 @@ else
     private bool SlugManuallyEdited { get; set; }
     private int MaxUploadSizeMb { get; set; } = 8;
 
-    // Revise with AI (Phase 12: bridges back into the Content Studio draft this
-    // article was published from, so a live AI post can be regenerated without
-    // hunting it down in a separate list).
-    private bool ShowReviseWithAiPanel { get; set; }
-    private string ReviseWithAiNotes { get; set; } = string.Empty;
-    private string ReviseWithAiError { get; set; } = string.Empty;
+    // Studio UI state
+    private string _viewMode = "split";
+    private bool _inspectorOpen = true;
+    private string _inspectorTab = "seo";
+    private bool _isDirty;
+    private string _saveStateText = "Saved";
+    private CancellationTokenSource? _autosaveCts;
+
+    // Media picker
+    private bool _showMediaPicker;
+    private string _mediaPickerTarget = "hero";
+
+    // Inline AI co-pilot
+    private string _aiInstruction = string.Empty;
+    private string _aiError = string.Empty;
+    private bool _aiBusy;
+    private BrowserLocalOllamaService? _localModels;
+
+    // Translations & Revisions
+    private List<ContentLocalizationSummary> _translations = [];
+    private string _newLangCode = "es";
+    private bool _langBusy;
+    private List<ArticleRevisionSummary> _revisions = [];
+
+    // Publish & Distribute sheet
+    private bool _showPublishSheet;
+    private bool _schedulePublish;
+    private bool _distQueueAlert = true;
+    private bool _distGenerateSocial = true;
+    private bool _distRefreshAffiliates = true;
+    private readonly HashSet<string> _distLanguages = new(StringComparer.OrdinalIgnoreCase);
 
     private ProfessionalWysiwygEditor? _bodyEditor;
 
     // CJ ad placements
-    private List<ArticleAffiliatePlacement> Placements { get; set; } = new();
+    private List<ArticleAffiliatePlacement> Placements { get; set; } = [];
     private bool ShowPlacementModal { get; set; }
     private Guid? EditingPlacementId { get; set; }
-    private List<AffiliateOffer> AllOffers { get; set; } = new();
+    private List<AffiliateOffer> AllOffers { get; set; } = [];
     private string SelectedAdvertiserId { get; set; } = string.Empty;
     private string SelectedOfferId { get; set; } = string.Empty;
     private string PlacementCallToActionText { get; set; } = "Explore Offer";
     private string PlacementMessage { get; set; } = string.Empty;
     private bool PlacementMessageIsError { get; set; }
+    private ArticleAffiliatePlacement? PendingDeletePlacement { get; set; }
+
+    private string SaveStateLabel => _saveStateText;
+
+    private string? EffectiveHeroPreview =>
+        !string.IsNullOrWhiteSpace(HeroImageUrl) ? HeroImageUrl :
+        !string.IsNullOrWhiteSpace(HeroImageDataUri) ? HeroImageDataUri : null;
+
+    private LiveSeoReport LiveSeo => LiveSeoEvaluator.EvaluateArticle(
+        Title, Slug, MetaDescription, BodyMarkdown, PrimaryKeyword,
+        !string.IsNullOrWhiteSpace(EffectiveHeroPreview), HeroImageAltText);
 
     private List<AffiliateOffer> AvailableAdvertisers =>
         AllOffers
-            .GroupBy(x => new { x.AdvertiserId, x.AdvertiserName }, (key, group) => group.First())
+            .GroupBy(x => new { x.AdvertiserId, x.AdvertiserName }, (_, group) => group.First())
             .OrderBy(x => x.AdvertiserName)
             .ToList();
 
     private List<AffiliateOffer> AvailableOffersForSelectedAdvertiser =>
         string.IsNullOrWhiteSpace(SelectedAdvertiserId)
-            ? new List<AffiliateOffer>()
+            ? []
             : AllOffers.Where(x => x.AdvertiserId == SelectedAdvertiserId).OrderBy(x => x.LinkName).ToList();
 
-    private string RenderedBodyHtml
-    {
-        get
-        {
-            if (string.IsNullOrWhiteSpace(BodyMarkdown))
-            {
-                return "<p class=\"text-secondary mb-0\">Nothing to preview yet.</p>";
-            }
-
-            // RenderPreviewHtml (not Render) specifically because this preview can render
-            // AI-suggested body content (SentinelAiPanel/SentinelGPT), whose prompt context
-            // can include externally scraped trend text - see its doc comment for why raw
-            // HTML in the body is escaped while the ad-card markup still renders normally.
-            return ArticleMarkdownRenderer.RenderPreviewHtml(BodyMarkdown, Placements);
-        }
-    }
+    private string RenderedBodyHtml =>
+        string.IsNullOrWhiteSpace(BodyMarkdown)
+            ? "<p class=\"text-secondary mb-0\">Nothing to preview yet.</p>"
+            : ArticleMarkdownRenderer.RenderPreviewHtml(BodyMarkdown, Placements);
 
     protected override async Task OnParametersSetAsync()
     {
@@ -474,7 +804,6 @@ else
     private async Task LoadArticle()
     {
         ErrorMessage = string.Empty;
-        StatusMessage = string.Empty;
         IsBusy = true;
         try
         {
@@ -488,15 +817,18 @@ else
             PopulateForm(CurrentArticle);
 
             Categories = await db.ArticleCategories.OrderBy(c => c.Name).ToListAsync();
-
             Placements = await db.ArticleAffiliatePlacements
                 .Where(x => x.ArticleId == ArticleId)
                 .OrderBy(x => x.SortOrder)
                 .ToListAsync();
-
             AllOffers = await db.AffiliateOffers
                 .Where(x => x.Network == "CJ" && x.TrackingUrl != null && x.TrackingUrl != "")
                 .ToListAsync();
+
+            _revisions = (await WorkbenchService.ListRevisionsAsync(ArticleId)).ToList();
+            _translations = (await LocalizationService.ListLocalizationsAsync(ContentLocalizationContentTypes.Article, ArticleId)).ToList();
+            _isDirty = false;
+            _saveStateText = "Saved";
         }
         catch (Exception ex)
         {
@@ -533,26 +865,269 @@ else
     private void OnTitleInput(ChangeEventArgs e)
     {
         Title = e.Value?.ToString() ?? string.Empty;
-        if (!SlugManuallyEdited)
-        {
-            Slug = ToSlug(Title);
-        }
+        if (!SlugManuallyEdited) Slug = ToSlug(Title);
+        MarkDirty();
     }
 
     private void OnSlugInput(ChangeEventArgs e)
     {
         Slug = e.Value?.ToString() ?? string.Empty;
         SlugManuallyEdited = true;
+        MarkDirty();
     }
 
-    private async Task SaveDraft()
+    private void OnBodyChanged(string value)
     {
-        await PersistArticle(publish: false);
+        BodyMarkdown = value;
+        MarkDirty();
     }
 
-    private async Task SaveAndPublish()
+    private void MarkDirty()
     {
-        await PersistArticle(publish: true);
+        _isDirty = true;
+        _saveStateText = "Unsaved changes";
+        if (CurrentArticle?.Status == ArticleStatuses.Draft)
+        {
+            ScheduleDraftAutosave();
+        }
+    }
+
+    private void ScheduleDraftAutosave()
+    {
+        _autosaveCts?.Cancel();
+        _autosaveCts?.Dispose();
+        _autosaveCts = new CancellationTokenSource();
+        var token = _autosaveCts.Token;
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await Task.Delay(TimeSpan.FromSeconds(3), token);
+                await InvokeAsync(async () =>
+                {
+                    if (!token.IsCancellationRequested && _isDirty && !IsBusy && CurrentArticle?.Status == ArticleStatuses.Draft)
+                    {
+                        await PersistArticleAsync(silent: true);
+                    }
+                });
+            }
+            catch (OperationCanceledException) { }
+        }, token);
+    }
+
+    private void OpenInspectorTab(string tab)
+    {
+        _inspectorOpen = true;
+        _inspectorTab = tab;
+    }
+
+    private async Task OpenLangTabAsync()
+    {
+        _inspectorOpen = true;
+        _inspectorTab = "lang";
+        _translations = (await LocalizationService.ListLocalizationsAsync(ContentLocalizationContentTypes.Article, ArticleId)).ToList();
+    }
+
+    private async Task OpenRevTabAsync()
+    {
+        _inspectorOpen = true;
+        _inspectorTab = "rev";
+        _revisions = (await WorkbenchService.ListRevisionsAsync(ArticleId)).ToList();
+    }
+
+    private void OpenHeroMediaPicker()
+    {
+        _mediaPickerTarget = "hero";
+        _showMediaPicker = true;
+    }
+
+    private void OpenInlineMediaPicker()
+    {
+        _mediaPickerTarget = "body";
+        _showMediaPicker = true;
+    }
+
+    private async Task OnMediaPickedAsync(MediaAssetSummary asset)
+    {
+        _showMediaPicker = false;
+        if (_mediaPickerTarget == "hero")
+        {
+            HeroImageUrl = asset.Url;
+            HeroImageDataUri = string.Empty;
+            if (string.IsNullOrWhiteSpace(HeroImageAltText) && !string.IsNullOrWhiteSpace(asset.AltText))
+                HeroImageAltText = asset.AltText;
+            MarkDirty();
+        }
+        else if (_bodyEditor is not null)
+        {
+            var alt = string.IsNullOrWhiteSpace(asset.AltText) ? Path.GetFileNameWithoutExtension(asset.FileName) : asset.AltText;
+            await _bodyEditor.InsertTextAsync($"![{alt}]({asset.Url})");
+            MarkDirty();
+        }
+    }
+
+    private void ClearHeroImage()
+    {
+        HeroImageUrl = null;
+        HeroImageDataUri = string.Empty;
+        MarkDirty();
+    }
+
+    private async Task HandleHeroImageUpload(InputFileChangeEventArgs e)
+    {
+        HeroUploadError = string.Empty;
+        var maxBytes = MaxUploadSizeMb * 1024L * 1024L;
+        if (e.File.Size > maxBytes)
+        {
+            HeroUploadError = $"Image must be under {MaxUploadSizeMb} MB.";
+            return;
+        }
+
+        IsBusy = true;
+        try
+        {
+            await using var stream = e.File.OpenReadStream(maxAllowedSize: maxBytes);
+            using var ms = new MemoryStream();
+            await stream.CopyToAsync(ms);
+            var alt = string.IsNullOrWhiteSpace(HeroImageAltText) ? Title : HeroImageAltText;
+            // Store hero image directly in Media Library so public pages serve auto-WebP responsive srcset.
+            var uploaded = await MediaLibraryService.UploadAsync(e.File.Name, ms.ToArray(), alt);
+            HeroImageUrl = uploaded.Url;
+            HeroImageDataUri = string.Empty;
+            if (string.IsNullOrWhiteSpace(HeroImageAltText)) HeroImageAltText = Title;
+            StatusMessage = $"Uploaded \"{uploaded.FileName}\" to Media Library ({uploaded.Url}).";
+            MarkDirty();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Hero image upload failed.");
+            HeroUploadError = $"Upload failed. {ex.Message}";
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    private async Task SaveDraft() => await PersistArticleAsync(silent: false);
+
+    private async Task PersistArticleAsync(bool silent)
+    {
+        if (CurrentArticle is null) return;
+        if (string.IsNullOrWhiteSpace(Title) || string.IsNullOrWhiteSpace(Slug))
+        {
+            if (!silent) ErrorMessage = "Title and slug are required.";
+            return;
+        }
+
+        if (!silent)
+        {
+            ErrorMessage = string.Empty;
+            StatusMessage = string.Empty;
+            IsBusy = true;
+        }
+        _saveStateText = "Saving…";
+        try
+        {
+            await using var db = await DbFactory.CreateDbContextAsync();
+            var article = await db.Articles.FindAsync(CurrentArticle.Id);
+            if (article is null) { ErrorMessage = "Article not found."; return; }
+
+            var now = DateTimeOffset.UtcNow;
+            article.Title             = Title.Trim();
+            article.Slug              = Slug.Trim();
+            article.Topic             = string.IsNullOrWhiteSpace(Topic) ? null : Topic.Trim();
+            article.Author            = string.IsNullOrWhiteSpace(Author) ? "Grant Watson" : Author.Trim();
+            article.PrimaryKeyword    = PrimaryKeyword.Trim();
+            article.SecondaryKeywords = SecondaryKeywords.Trim();
+            article.CategoryId        = CategoryId;
+            article.Tags              = Tags.Trim();
+            article.MetaDescription   = MetaDescription.Trim();
+            article.EstimatedReadingTime = string.IsNullOrWhiteSpace(EstimatedReadingTime)
+                ? LiveSeo.EstimatedReadingTime
+                : EstimatedReadingTime.Trim();
+            if (PublishedAtValue.HasValue)
+            {
+                article.PublishedAt = PublishedAtValue.Value;
+                if (article.Status == ArticleStatuses.Published)
+                {
+                    article.ScheduledPublishTriggerPending = PublishedAtValue.Value > now;
+                }
+            }
+            article.HeroImageUrl      = string.IsNullOrWhiteSpace(HeroImageUrl) ? null : HeroImageUrl.Trim();
+            article.HeroImageDataUri  = HeroImageDataUri ?? string.Empty;
+            article.HeroImageAltText  = HeroImageAltText.Trim();
+            article.HeroImageCaption  = HeroImageCaption.Trim();
+            article.BodyMarkdown      = BodyMarkdown;
+            article.UpdatedAt         = now;
+            article.UpdatedBy         = await CurrentUserAccessor.GetCurrentUsernameAsync();
+
+            await db.SaveChangesAsync();
+            CurrentArticle = article;
+            _isDirty = false;
+            _saveStateText = $"Saved {now.ToLocalTime():HH:mm}";
+            if (!silent) StatusMessage = "Changes saved.";
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Failed to save article {Id}.", ArticleId);
+            _saveStateText = "Save failed";
+            if (!silent) ErrorMessage = $"Unable to save. {ex.Message}";
+        }
+        finally
+        {
+            if (!silent) IsBusy = false;
+        }
+    }
+
+    private void OpenPublishSheet()
+    {
+        _schedulePublish = PublishedAtValue.HasValue && PublishedAtValue.Value > DateTimeOffset.UtcNow;
+        if (_schedulePublish && PublishedAtValue is null)
+            PublishedAtValue = DateTimeOffset.Now.AddHours(2);
+        _showPublishSheet = true;
+    }
+
+    private void ToggleDistLanguage(string lang)
+    {
+        if (!_distLanguages.Add(lang)) _distLanguages.Remove(lang);
+    }
+
+    private async Task ExecutePublishAndDistributeAsync()
+    {
+        if (CurrentArticle is null) return;
+        await PersistArticleAsync(silent: false);
+        if (!string.IsNullOrWhiteSpace(ErrorMessage)) return;
+
+        IsBusy = true;
+        try
+        {
+            DateTimeOffset? scheduleAt = _schedulePublish
+                ? (PublishedAtValue?.ToUniversalTime() ?? DateTimeOffset.UtcNow.AddHours(1))
+                : null;
+            var actor = await CurrentUserAccessor.GetCurrentUsernameAsync();
+            var result = await WorkbenchService.PublishAndDistributeAsync(new ArticlePublishDistributionRequest(
+                ArticleId: CurrentArticle.Id,
+                ScheduledAtUtc: scheduleAt,
+                QueueArticleAlert: _distQueueAlert,
+                GenerateSocialDrafts: _distGenerateSocial,
+                TranslationLanguages: _distLanguages.ToList(),
+                RefreshAffiliateSuggestions: _distRefreshAffiliates,
+                Actor: actor));
+
+            _showPublishSheet = false;
+            await LoadArticle();
+            StatusMessage = string.Join(" ", result.Notes);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Publish & distribute failed for article {Id}.", ArticleId);
+            ErrorMessage = $"Publish failed. {ex.Message}";
+        }
+        finally
+        {
+            IsBusy = false;
+        }
     }
 
     private async Task Unpublish()
@@ -566,12 +1141,14 @@ else
             var article = await db.Articles.FindAsync(CurrentArticle.Id);
             if (article is null) { ErrorMessage = "Article not found."; return; }
 
-            article.Status    = ArticleStatuses.Draft;
+            article.Status = ArticleStatuses.Draft;
+            article.ScheduledPublishTriggerPending = false;
             article.UpdatedAt = DateTimeOffset.UtcNow;
-            article.UpdatedBy = "manual-editor";
+            article.UpdatedBy = await CurrentUserAccessor.GetCurrentUsernameAsync();
             await db.SaveChangesAsync();
 
             CurrentArticle = article;
+            _showPublishSheet = false;
             StatusMessage = "Article unpublished and moved back to Draft.";
         }
         catch (Exception ex)
@@ -585,117 +1162,21 @@ else
         }
     }
 
-    private async Task HandleHeroImageUpload(InputFileChangeEventArgs e)
-    {
-        HeroUploadError = string.Empty;
-        var maxBytes = MaxUploadSizeMb * 1024L * 1024L;
-
-        if (e.File.Size > maxBytes)
-        {
-            HeroUploadError = $"Image must be under {MaxUploadSizeMb} MB.";
-            return;
-        }
-
-        IsBusy = true;
-        try
-        {
-            using var stream = e.File.OpenReadStream(maxAllowedSize: maxBytes);
-            using var ms = new MemoryStream();
-            await stream.CopyToAsync(ms);
-            HeroImageDataUri = $"data:{e.File.ContentType};base64,{Convert.ToBase64String(ms.ToArray())}";
-            if (string.IsNullOrWhiteSpace(HeroImageAltText))
-                HeroImageAltText = Title;
-        }
-        catch (Exception ex)
-        {
-            Logger.LogError(ex, "Hero image upload failed.");
-            HeroUploadError = $"Upload failed. {ex.Message}";
-        }
-        finally
-        {
-            IsBusy = false;
-            StateHasChanged();
-        }
-    }
-
-    private async Task PersistArticle(bool publish)
+    private async Task SaveManualSnapshotAsync()
     {
         if (CurrentArticle is null) return;
-        if (string.IsNullOrWhiteSpace(Title))
-        {
-            ErrorMessage = "Title is required.";
-            return;
-        }
-        if (string.IsNullOrWhiteSpace(Slug))
-        {
-            ErrorMessage = "Slug is required.";
-            return;
-        }
-
-        ErrorMessage = string.Empty;
-        StatusMessage = string.Empty;
+        await PersistArticleAsync(silent: true);
         IsBusy = true;
         try
         {
-            await using var db = await DbFactory.CreateDbContextAsync();
-            var article = await db.Articles.FindAsync(CurrentArticle.Id);
-            if (article is null) { ErrorMessage = "Article not found."; return; }
-
-            article.Title             = Title.Trim();
-            article.Slug              = Slug.Trim();
-            article.Topic             = string.IsNullOrWhiteSpace(Topic) ? null : Topic.Trim();
-            article.Author            = string.IsNullOrWhiteSpace(Author) ? "Grant Watson" : Author.Trim();
-            article.PrimaryKeyword    = PrimaryKeyword.Trim();
-            article.SecondaryKeywords = SecondaryKeywords.Trim();
-            article.CategoryId        = CategoryId;
-            article.Tags              = Tags.Trim();
-            article.MetaDescription   = MetaDescription.Trim();
-            article.EstimatedReadingTime = EstimatedReadingTime.Trim();
-            if (PublishedAtValue.HasValue)
-            {
-                article.PublishedAt = PublishedAtValue.Value;
-            }
-            article.HeroImageUrl      = string.IsNullOrWhiteSpace(HeroImageUrl) ? null : HeroImageUrl.Trim();
-            article.HeroImageDataUri  = HeroImageDataUri ?? string.Empty;
-            article.HeroImageAltText  = HeroImageAltText.Trim();
-            article.HeroImageCaption  = HeroImageCaption.Trim();
-            article.BodyMarkdown      = BodyMarkdown;
-            article.UpdatedAt         = DateTimeOffset.UtcNow;
-            article.UpdatedBy         = "manual-editor";
-
-            if (publish)
-            {
-                article.Status      = ArticleStatuses.Published;
-                if (article.PublishedAt is null || article.PublishedAt > DateTimeOffset.UtcNow)
-                {
-                    article.PublishedAt = DateTimeOffset.UtcNow;
-                }
-            }
-
-            await db.SaveChangesAsync();
-            CurrentArticle = article;
-            StatusMessage = publish
-                ? $"Article published and live at /blog/{article.Slug}."
-                : "Draft saved.";
-
-            if (publish)
-            {
-                // Best-effort: a failed AI match shouldn't undo a successful publish. Review
-                // and apply happens on the Affiliate Suggestions page, not here.
-                try
-                {
-                    await AffiliateSuggestionService.GenerateForArticleAsync(article.Id);
-                }
-                catch (Exception ex)
-                {
-                    Logger.LogWarning(ex, "Affiliate suggestion generation failed for newly published article {Id}.", article.Id);
-                }
-            }
+            var actor = await CurrentUserAccessor.GetCurrentUsernameAsync();
+            var rev = await WorkbenchService.SaveRevisionAsync(CurrentArticle.Id, actor, "Manual snapshot");
+            _revisions = (await WorkbenchService.ListRevisionsAsync(CurrentArticle.Id)).ToList();
+            StatusMessage = $"Saved revision #{rev.RevisionNumber}.";
         }
         catch (Exception ex)
         {
-            Logger.LogError(ex, "Failed to save article {Id}.", ArticleId);
-            ErrorMessage = $"Unable to save. {ex.Message}";
+            ErrorMessage = $"Snapshot failed. {ex.Message}";
         }
         finally
         {
@@ -703,110 +1184,175 @@ else
         }
     }
 
-    private string PublishedAtInput
+    private async Task RestoreRevisionAsync(Guid revisionId)
     {
-        get => PublishedAtValue?.ToLocalTime().ToString("yyyy-MM-ddTHH:mm") ?? string.Empty;
-    }
-
-    private void OnPublishedAtChanged(ChangeEventArgs args) =>
-        PublishedAtValue = ParseDateTimeLocal(args.Value?.ToString());
-
-    private static DateTimeOffset? ParseDateTimeLocal(string? value)
-    {
-        if (string.IsNullOrWhiteSpace(value))
-        {
-            return null;
-        }
-
-        if (!DateTime.TryParse(value, out var parsed))
-        {
-            return null;
-        }
-
-        var local = DateTime.SpecifyKind(parsed, DateTimeKind.Local);
-        return new DateTimeOffset(local);
-    }
-
-    private static bool IsScheduledArticle(Article article) =>
-        article.Status == ArticleStatuses.Published
-        && article.PublishedAt is { } publishAt
-        && publishAt > DateTimeOffset.UtcNow;
-
-    private void ToggleReviseWithAiPanel()
-    {
-        ShowReviseWithAiPanel = !ShowReviseWithAiPanel;
-        ReviseWithAiError = string.Empty;
-        if (!ShowReviseWithAiPanel)
-        {
-            ReviseWithAiNotes = string.Empty;
-        }
-    }
-
-    // Reuses the same Ollama revision loop Content Studio's own draft workspace
-    // uses (RequestRevisionAsync then PublishDraftToSiteAsync) - publishing again
-    // updates the existing Article row in place since it matches by slug, so this
-    // never creates a duplicate post.
-    private async Task ReviseWithAiAsync()
-    {
-        if (CurrentArticle?.SourceDraftId is not { } draftId || string.IsNullOrWhiteSpace(ReviseWithAiNotes))
-        {
-            return;
-        }
-
         IsBusy = true;
-        ReviseWithAiError = string.Empty;
-        StatusMessage = string.Empty;
-
         try
         {
-            var revision = new DraftRevisionRequest
+            var actor = await CurrentUserAccessor.GetCurrentUsernameAsync();
+            var restored = await WorkbenchService.RestoreRevisionAsync(revisionId, actor);
+            if (restored is not null)
             {
-                DraftId = draftId,
-                RequestedModifications = ReviseWithAiNotes,
-                PerformedBy = "article-editor-ui"
-            };
+                await LoadArticle();
+                StatusMessage = "Restored revision (a safety backup of your previous draft was saved automatically).";
+            }
+        }
+        catch (Exception ex)
+        {
+            ErrorMessage = $"Unable to restore revision. {ex.Message}";
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    private async Task RunAiAssistAsync(string mode)
+    {
+        if (CurrentArticle is null) return;
+        _aiBusy = true;
+        _aiError = string.Empty;
+        try
+        {
+            await PersistArticleAsync(silent: true);
+            await WorkbenchService.SaveRevisionAsync(CurrentArticle.Id, await CurrentUserAccessor.GetCurrentUsernameAsync(), $"Before SentinelGPT ({mode})");
+
+            var output = await WorkbenchService.InlineAssistAsync(mode, Title, BodyMarkdown, PrimaryKeyword, _aiInstruction);
+            if (mode == ArticleInlineAssistModes.MetaDescription)
+            {
+                MetaDescription = output.Trim().Trim('"');
+                StatusMessage = "Updated meta description with SentinelGPT.";
+            }
+            else if (mode == ArticleInlineAssistModes.CodeExample)
+            {
+                BodyMarkdown = string.IsNullOrWhiteSpace(BodyMarkdown) ? output : $"{BodyMarkdown.TrimEnd()}\n\n{output}";
+                StatusMessage = "Appended generated code example to your draft.";
+            }
+            else
+            {
+                BodyMarkdown = output;
+                StatusMessage = $"Applied SentinelGPT ({mode}) revision — previous draft saved to Revisions.";
+            }
+
+            MarkDirty();
+            _revisions = (await WorkbenchService.ListRevisionsAsync(CurrentArticle.Id)).ToList();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "Inline SentinelGPT assist ({Mode}) failed.", mode);
+            _aiError = $"SentinelGPT error: {ex.Message}";
+        }
+        finally
+        {
+            _aiBusy = false;
+        }
+    }
+
+    private async Task ReviseViaStudioDraftAsync()
+    {
+        if (CurrentArticle?.SourceDraftId is not { } draftId || string.IsNullOrWhiteSpace(_aiInstruction)) return;
+        _aiBusy = true;
+        _aiError = string.Empty;
+        try
+        {
             _localModels ??= BrowserLocalOllamaService.For(JS, ServerAi.Value, ServerModel);
             await _localModels.EnsureReachableAsync();
-            await ContentStudioService.RequestRevisionAsync(revision, _localModels);
-
+            await ContentStudioService.RequestRevisionAsync(new DraftRevisionRequest
+            {
+                DraftId = draftId,
+                RequestedModifications = _aiInstruction,
+                PerformedBy = await CurrentUserAccessor.GetCurrentUsernameAsync()
+            }, _localModels);
             await ContentStudioService.PublishDraftToSiteAsync(new DraftPublishRequest
             {
                 DraftId = draftId,
-                Notes = ReviseWithAiNotes,
-                PerformedBy = "article-editor-ui"
+                Notes = _aiInstruction,
+                PerformedBy = await CurrentUserAccessor.GetCurrentUsernameAsync()
             });
-
-            ShowReviseWithAiPanel = false;
-            ReviseWithAiNotes = string.Empty;
+            _aiInstruction = string.Empty;
             await LoadArticle();
-            StatusMessage = "Article regenerated with SentinelGPT and republished live.";
+            StatusMessage = "Regenerated via Content Studio draft and republished live.";
         }
         catch (Exception ex)
         {
-            Logger.LogError(ex, "Failed to revise article {Id} with AI via draft {DraftId}.", ArticleId, draftId);
-            ReviseWithAiError = $"Unable to regenerate with SentinelGPT. {ex.Message}";
+            _aiError = $"Unable to regenerate via Studio draft: {ex.Message}";
         }
         finally
         {
-            IsBusy = false;
+            _aiBusy = false;
         }
     }
 
-    private BrowserLocalOllamaService? _localModels;
-
-    public async ValueTask DisposeAsync()
+    private async Task GenerateTranslationInlineAsync()
     {
-        if (_localModels is not null)
+        _langBusy = true;
+        ErrorMessage = string.Empty;
+        try
         {
-            await _localModels.DisposeAsync();
+            await PersistArticleAsync(silent: true);
+            await LocalizationService.GenerateTranslationAsync(
+                ContentLocalizationContentTypes.Article,
+                ArticleId,
+                _newLangCode,
+                ContentStudioOptions.DefaultModel,
+                await CurrentUserAccessor.GetCurrentUsernameAsync());
+            _translations = (await LocalizationService.ListLocalizationsAsync(ContentLocalizationContentTypes.Article, ArticleId)).ToList();
+            StatusMessage = $"Generated draft translation ({_newLangCode.ToUpperInvariant()}).";
+        }
+        catch (Exception ex)
+        {
+            ErrorMessage = $"Translation failed: {ex.Message}";
+        }
+        finally
+        {
+            _langBusy = false;
         }
     }
+
+    private async Task ToggleTranslationStatusAsync(ContentLocalizationSummary loc)
+    {
+        _langBusy = true;
+        try
+        {
+            var next = loc.Status == ContentLocalizationStatuses.Published
+                ? ContentLocalizationStatuses.Draft
+                : ContentLocalizationStatuses.Published;
+            await LocalizationService.SetStatusAsync(loc.Id, next, await CurrentUserAccessor.GetCurrentUsernameAsync());
+            _translations = (await LocalizationService.ListLocalizationsAsync(ContentLocalizationContentTypes.Article, ArticleId)).ToList();
+        }
+        catch (Exception ex)
+        {
+            ErrorMessage = $"Unable to update translation: {ex.Message}";
+        }
+        finally
+        {
+            _langBusy = false;
+        }
+    }
+
+    private string PublishedAtInput => PublishedAtValue?.ToLocalTime().ToString("yyyy-MM-ddTHH:mm") ?? string.Empty;
+
+    private void OnPublishedAtChanged(ChangeEventArgs args)
+    {
+        PublishedAtValue = ParseDateTimeLocal(args.Value?.ToString());
+        MarkDirty();
+    }
+
+    private static DateTimeOffset? ParseDateTimeLocal(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value) || !DateTime.TryParse(value, out var parsed)) return null;
+        return new DateTimeOffset(DateTime.SpecifyKind(parsed, DateTimeKind.Local));
+    }
+
+    private static bool IsScheduledArticle(Article article) =>
+        article.Status == ArticleStatuses.Published && article.PublishedAt is { } at && at > DateTimeOffset.UtcNow;
+
+    private static string SeoToneClass(int score) => score >= 80 ? "is-good" : score >= 55 ? "is-warn" : "is-bad";
 
     private void OpenPlacementModal(ArticleAffiliatePlacement? existing)
     {
         PlacementMessage = string.Empty;
         PlacementMessageIsError = false;
-
         if (existing is null)
         {
             EditingPlacementId = null;
@@ -818,19 +1364,13 @@ else
         {
             EditingPlacementId = existing.Id;
             SelectedAdvertiserId = existing.AdvertiserId;
-            SelectedOfferId = AllOffers
-                .FirstOrDefault(x => x.AdvertiserId == existing.AdvertiserId && x.TrackingUrl == existing.TrackingUrl)
-                ?.Id.ToString() ?? string.Empty;
+            SelectedOfferId = AllOffers.FirstOrDefault(x => x.AdvertiserId == existing.AdvertiserId && x.TrackingUrl == existing.TrackingUrl)?.Id.ToString() ?? string.Empty;
             PlacementCallToActionText = existing.CallToActionText;
         }
-
         ShowPlacementModal = true;
     }
 
-    private void ClosePlacementModal()
-    {
-        ShowPlacementModal = false;
-    }
+    private void ClosePlacementModal() => ShowPlacementModal = false;
 
     private void OnAdvertiserChanged(ChangeEventArgs e)
     {
@@ -838,20 +1378,16 @@ else
         SelectedOfferId = string.Empty;
     }
 
-    private void OnOfferChanged(ChangeEventArgs e)
-    {
-        SelectedOfferId = e.Value?.ToString() ?? string.Empty;
-    }
+    private void OnOfferChanged(ChangeEventArgs e) => SelectedOfferId = e.Value?.ToString() ?? string.Empty;
 
     private async Task SavePlacement()
     {
-        if (string.IsNullOrWhiteSpace(SelectedOfferId) || !Guid.TryParse(SelectedOfferId, out var offerId))
+        if (!Guid.TryParse(SelectedOfferId, out var offerId))
         {
             PlacementMessage = "Select an advertiser and offer before saving.";
             PlacementMessageIsError = true;
             return;
         }
-
         var offer = AllOffers.FirstOrDefault(x => x.Id == offerId);
         if (offer is null)
         {
@@ -864,28 +1400,21 @@ else
         try
         {
             await using var db = await DbFactory.CreateDbContextAsync();
-
             if (EditingPlacementId is { } id)
             {
                 var existing = await db.ArticleAffiliatePlacements.FindAsync(id);
-                if (existing is null)
+                if (existing is not null)
                 {
-                    PlacementMessage = "Placement could not be found.";
-                    PlacementMessageIsError = true;
-                    return;
+                    existing.AdvertiserId = offer.AdvertiserId;
+                    existing.AdvertiserName = offer.AdvertiserName;
+                    existing.LinkName = offer.LinkName;
+                    existing.Category = offer.Category ?? string.Empty;
+                    existing.TrackingUrl = offer.TrackingUrl ?? string.Empty;
+                    existing.ImageUrl = offer.ImageUrl;
+                    existing.CallToActionText = string.IsNullOrWhiteSpace(PlacementCallToActionText) ? "Explore Offer" : PlacementCallToActionText.Trim();
+                    existing.UpdatedAt = DateTimeOffset.UtcNow;
+                    existing.UpdatedBy = await CurrentUserAccessor.GetCurrentUsernameAsync();
                 }
-
-                existing.AdvertiserId = offer.AdvertiserId;
-                existing.AdvertiserName = offer.AdvertiserName;
-                existing.LinkName = offer.LinkName;
-                existing.Category = offer.Category ?? string.Empty;
-                existing.TrackingUrl = offer.TrackingUrl ?? string.Empty;
-                existing.ImageUrl = offer.ImageUrl;
-                existing.CallToActionText = string.IsNullOrWhiteSpace(PlacementCallToActionText)
-                    ? "Explore Offer"
-                    : PlacementCallToActionText.Trim();
-                existing.UpdatedAt = DateTimeOffset.UtcNow;
-                existing.UpdatedBy = "manual-editor";
             }
             else
             {
@@ -899,29 +1428,19 @@ else
                     Category = offer.Category ?? string.Empty,
                     TrackingUrl = offer.TrackingUrl ?? string.Empty,
                     ImageUrl = offer.ImageUrl,
-                    CallToActionText = string.IsNullOrWhiteSpace(PlacementCallToActionText)
-                        ? "Explore Offer"
-                        : PlacementCallToActionText.Trim(),
+                    CallToActionText = string.IsNullOrWhiteSpace(PlacementCallToActionText) ? "Explore Offer" : PlacementCallToActionText.Trim(),
                     SortOrder = Placements.Count,
-                    CreatedBy = "manual-editor"
+                    CreatedBy = await CurrentUserAccessor.GetCurrentUsernameAsync()
                 });
             }
 
             await db.SaveChangesAsync();
-
-            Placements = await db.ArticleAffiliatePlacements
-                .Where(x => x.ArticleId == ArticleId)
-                .OrderBy(x => x.SortOrder)
-                .ToListAsync();
-
+            Placements = await db.ArticleAffiliatePlacements.Where(x => x.ArticleId == ArticleId).OrderBy(x => x.SortOrder).ToListAsync();
             ShowPlacementModal = false;
-            StatusMessage = EditingPlacementId is null
-                ? "Ad placement added. Use \"Insert at Cursor\" to drop its token into the markdown."
-                : "Ad placement updated.";
+            StatusMessage = "Ad placement saved.";
         }
         catch (Exception ex)
         {
-            Logger.LogError(ex, "Failed to save ad placement for article {Id}.", ArticleId);
             PlacementMessage = $"Unable to save placement. {ex.Message}";
             PlacementMessageIsError = true;
         }
@@ -931,15 +1450,12 @@ else
         }
     }
 
-    private ArticleAffiliatePlacement? PendingDeletePlacement { get; set; }
-
     private void DeletePlacement(ArticleAffiliatePlacement placement) => PendingDeletePlacement = placement;
 
     private async Task ConfirmDeletePlacementAsync()
     {
         if (PendingDeletePlacement is not { } placement) return;
         PendingDeletePlacement = null;
-
         IsBusy = true;
         try
         {
@@ -950,17 +1466,11 @@ else
                 db.ArticleAffiliatePlacements.Remove(existing);
                 await db.SaveChangesAsync();
             }
-
-            Placements = await db.ArticleAffiliatePlacements
-                .Where(x => x.ArticleId == ArticleId)
-                .OrderBy(x => x.SortOrder)
-                .ToListAsync();
-
+            Placements = await db.ArticleAffiliatePlacements.Where(x => x.ArticleId == ArticleId).OrderBy(x => x.SortOrder).ToListAsync();
             StatusMessage = "Ad placement removed.";
         }
         catch (Exception ex)
         {
-            Logger.LogError(ex, "Failed to delete ad placement for article {Id}.", ArticleId);
             ErrorMessage = $"Unable to remove placement. {ex.Message}";
         }
         finally
@@ -971,7 +1481,11 @@ else
 
     private async Task InsertTokenAtCursor(string slotToken)
     {
-        if (_bodyEditor is not null) await _bodyEditor.InsertTextAsync(slotToken);
+        if (_bodyEditor is not null)
+        {
+            await _bodyEditor.InsertTextAsync(slotToken);
+            MarkDirty();
+        }
     }
 
     private static string ToSlug(string title)
@@ -982,79 +1496,10 @@ else
         return s.Trim('-');
     }
 
-    private static string FormatSource(string source) => source switch
+    public async ValueTask DisposeAsync()
     {
-        ArticleSource.Manual          => "Manual",
-        ArticleSource.OllamaGenerated => "SentinelGPT",
-        _                             => source
-    };
-
-    private static string FormatDate(DateTimeOffset value) =>
-        value.ToLocalTime().ToString("dd-MM-yy HH:mm");
+        _autosaveCts?.Cancel();
+        _autosaveCts?.Dispose();
+        if (_localModels is not null) await _localModels.DisposeAsync();
+    }
 }
-
-<style>
-    .article-body-editor {
-        min-height: 480px;
-        resize: vertical;
-        font-size: 0.85rem;
-        line-height: 1.6;
-    }
-
-    .article-preview {
-        min-height: 480px;
-        padding: 1rem 1.25rem;
-        border: 1px solid #dee2e6;
-        border-radius: 0.375rem;
-        overflow-y: auto;
-        font-size: 0.9rem;
-        line-height: 1.7;
-    }
-
-    .surface-panel {
-        background: #f8fafc;
-    }
-
-    .hero-preview-image {
-        display: block;
-        width: 100%;
-        max-height: 220px;
-        object-fit: cover;
-        border-radius: 10px;
-        border: 1px solid #dbe6f3;
-    }
-
-    .upload-drop-zone {
-        position: relative;
-        border: 2px dashed #93c5fd;
-        border-radius: 10px;
-        background: #f0f7ff;
-        padding: 1.5rem 1rem;
-        text-align: center;
-        transition: border-color 0.15s, background 0.15s;
-        cursor: pointer;
-    }
-
-    .upload-drop-zone:hover {
-        border-color: var(--gws-sidebar-accent);
-        background: #e0effe;
-    }
-
-    .upload-input {
-        position: absolute;
-        inset: 0;
-        width: 100%;
-        height: 100%;
-        opacity: 0;
-        cursor: pointer;
-    }
-
-    .upload-prompt {
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        gap: 0.25rem;
-        pointer-events: none;
-        color: var(--gws-sidebar-accent);
-    }
-</style>

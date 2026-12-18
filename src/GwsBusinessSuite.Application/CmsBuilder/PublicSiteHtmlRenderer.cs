@@ -153,7 +153,7 @@ public static class PublicSiteHtmlRenderer
     {
         var ogImageTag = string.IsNullOrWhiteSpace(ogImageUrl)
             ? string.Empty
-            : $"""<meta property="og:image" content="{Html(ogImageUrl)}" />""";
+            : $"""<meta property="og:image" content="{Html(ogImageUrl)}" /><meta name="twitter:card" content="summary_large_image" /><meta name="twitter:image" content="{Html(ogImageUrl)}" />""";
         var canonicalTag = string.IsNullOrWhiteSpace(canonicalUrl)
             ? string.Empty
             : $"""<link rel="canonical" href="{Html(canonicalUrl)}" />""";
@@ -212,6 +212,7 @@ public static class PublicSiteHtmlRenderer
               {SiteFooter(footerHtml, footerNavItems)}
               {PrivacyChoicesLink}
               <script src="/public-site.js" defer></script>
+              <script src="/js/public-reader.js" defer></script>
               <script src="/js/responsive-tables.js" defer></script>
               <script src="/js/consent.js" defer></script>
               <script src="/public-analytics.js" defer></script>
@@ -649,7 +650,7 @@ public static class PublicSiteHtmlRenderer
 
         var bodyHtml = string.IsNullOrWhiteSpace(bodyMarkdown)
             ? """<p style="color:var(--text-3);font-style:italic">No content available for this article.</p>"""
-            : RenderMarkdown(bodyMarkdown);
+            : TransformCalloutBlocks(RenderMarkdown(bodyMarkdown));
 
         // Unlike the card (which is itself a single <a> wrapping everything), a post page has
         // no such constraint - category/tag pills here are real clickable filters back to /blog.
@@ -736,6 +737,7 @@ public static class PublicSiteHtmlRenderer
         var seriesNavHtml = RenderSeriesNavigation(seriesNavigation, slug);
 
         return $"""
+            <div class="gws-read-progress" aria-hidden="true"><div class="gws-read-progress-fill"></div></div>
             <article>
               {heroHtml}
               <div class="blog-post-content">
@@ -751,7 +753,13 @@ public static class PublicSiteHtmlRenderer
                 {(string.IsNullOrWhiteSpace(metaDescription) ? "" : $"""<p class="blog-post-lead">{Html(metaDescription)}</p>""")}
                 <p class="blog-post-author">By {Html(author)}</p>
                 {seriesNavHtml}
-                <div class="blog-post-body">{bodyHtml}</div>
+                <div class="gws-article-reader-layout">
+                  <aside class="gws-article-toc" hidden aria-label="On this page">
+                    <div class="gws-article-toc-title">On this page</div>
+                    <ol class="gws-article-toc-list"></ol>
+                  </aside>
+                  <div class="blog-post-body">{bodyHtml}</div>
+                </div>
                 {seriesNavHtml}
                 {correctionsHtml}
                 {relatedPostsHtml}
@@ -896,4 +904,29 @@ public static class PublicSiteHtmlRenderer
     }
 
     private static string Html(string? value) => WebUtility.HtmlEncode(value ?? string.Empty);
+
+    // Converts GitHub-style Markdown alert blockquotes (> [!TIP], > [!NOTE], > [!WARNING], > [!IMPORTANT])
+    // into styled editorial callout cards without allowing raw HTML passthrough.
+    public static string TransformCalloutBlocks(string html)
+    {
+        if (string.IsNullOrWhiteSpace(html) || !html.Contains("[!", StringComparison.Ordinal)) return html;
+        return System.Text.RegularExpressions.Regex.Replace(
+            html,
+            @"<blockquote>\s*<p>\s*\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]\s*(?:<br\s*/?>|\r?\n)?\s*([\s\S]*?)</blockquote>",
+            match =>
+            {
+                var kind = match.Groups[1].Value.ToUpperInvariant();
+                var inner = match.Groups[2].Value;
+                var label = kind switch
+                {
+                    "TIP" => "Tip",
+                    "IMPORTANT" => "Architecture Note",
+                    "WARNING" => "Warning",
+                    "CAUTION" => "Caution",
+                    _ => "Note"
+                };
+                return $"<aside class=\"gws-callout gws-callout-{kind.ToLowerInvariant()}\"><div class=\"gws-callout-title\">{label}</div><p>{inner}</aside>";
+            },
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+    }
 }

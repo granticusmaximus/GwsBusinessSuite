@@ -6,6 +6,7 @@
 @implements IAsyncDisposable
 @using Microsoft.AspNetCore.Authorization
 @using Microsoft.AspNetCore.Components.Authorization
+@using GwsBusinessSuite.Application.Articles
 @using GwsBusinessSuite.Application.CmsBuilder
 @using GwsBusinessSuite.Application.CmsKnowledge
 @using GwsBusinessSuite.Domain.Entities
@@ -14,6 +15,7 @@
 @using System.Text.Json
 @using System.Globalization
 @inject ICmsBuilderService CmsBuilderService
+@inject ICmsSectionAiCopilotService SectionAiCopilot
 @inject GwsBusinessSuite.Web.Services.AssistantContext Assistant
 @inject IPageRevisionService PageRevisionService
 @inject IGlobalBlockService GlobalBlockService
@@ -109,11 +111,21 @@
                 {
                     <span class="studio-pill studio-pill-draft" title="The live page still shows the last published version.">Unpublished changes</span>
                 }
+                <span class="studio-pill studio-pill-subtle" title="Live deterministic page SEO score">SEO @LivePageSeoScore</span>
             }
             <span class="studio-pill">@_layout.Sections.Count section@(_layout.Sections.Count == 1 ? "" : "s")</span>
             <span class="studio-pill studio-pill-subtle">@TotalWidgetCount widget@(TotalWidgetCount == 1 ? "" : "s")</span>
             <span class="studio-pill studio-pill-subtle">@GetViewportLabel()</span>
         </div>
+        <button type="button" class="btn btn-sm @(_showAiCopilot ? "btn-primary" : "btn-outline-primary")" @onclick="() => _showAiCopilot = !_showAiCopilot" title="Build or edit a section with SentinelGPT">
+            <i class="bi bi-magic me-1" aria-hidden="true"></i>AI Section
+        </button>
+        @if (_page is not null && _page.Region is null)
+        {
+            <button type="button" class="btn btn-sm btn-outline-secondary" disabled="@_isBusy" @onclick="AddCurrentPageToPrimaryMenuAsync" title="Add this page to the site's primary navigation menu">
+                <i class="bi bi-list-check me-1" aria-hidden="true"></i>+ Nav
+            </button>
+        }
         <div class="studio-device-switcher">
             <button class="studio-device-button" @onclick="Undo" disabled="@(!CanUndo)" title="Undo (Ctrl+Z)">
                 <i class="bi bi-arrow-counterclockwise"></i>
@@ -214,8 +226,36 @@ else
     <span class="desk-site-name"><i class="bi bi-globe2"></i>@_site?.Name</span>
     <button type="button" class="desk-nav-button @(_leftTab == "layers" ? "is-active" : "")" @onclick='() => _leftTab = "layers"' aria-pressed='@(_leftTab == "layers")'>Pages</button>
     <button type="button" class="desk-nav-button @(_leftTab == "widgets" || _leftTab == "global" ? "is-active" : "")" @onclick='() => _leftTab = "widgets"' aria-pressed='@(_leftTab == "widgets" || _leftTab == "global")'>Modules</button>
+    <button type="button" class="desk-nav-button @(_leftTab == "patterns" ? "is-active" : "")" @onclick='() => _leftTab = "patterns"' aria-pressed='@(_leftTab == "patterns")'>Patterns</button>
     <button type="button" class="desk-nav-button @(_inspectorOpen && _rightTab == "page" ? "is-active" : "")" @onclick="OpenPageSettings" aria-expanded="@_inspectorOpen" aria-controls="desk-inspector">Page settings</button>
 </nav>
+@if (_showAiCopilot)
+{
+    <div class="studio-ai-bar">
+        <div class="d-flex flex-wrap gap-2 align-items-center">
+            <span class="small fw-semibold"><i class="bi bi-magic me-1" aria-hidden="true"></i>SentinelGPT Section Co-Pilot</span>
+            <select class="form-select form-select-sm" style="width:auto;" @bind="_aiCopilotMode" disabled="@_aiCopilotBusy">
+                <option value="insert">Insert new section</option>
+                @if (!string.IsNullOrEmpty(_selectedSectionId))
+                {
+                    <option value="replace">Edit selected section in place</option>
+                }
+            </select>
+            <input class="form-control form-control-sm flex-grow-1" style="min-width:16rem;"
+                   @bind="_aiCopilotPrompt" @bind:event="oninput" disabled="@_aiCopilotBusy"
+                   placeholder="e.g. Build a 3-column Bento feature grid with a callout CTA matching our dark theme…" />
+            <button type="button" class="btn btn-sm btn-primary" disabled="@(_aiCopilotBusy || string.IsNullOrWhiteSpace(_aiCopilotPrompt))" @onclick="RunSectionAiCopilotAsync">
+                @if (_aiCopilotBusy) { <InlineProgress CssClass="me-1" /> <span>Generating…</span> }
+                else { <span>Apply section</span> }
+            </button>
+            <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => _showAiCopilot = false" disabled="@_aiCopilotBusy">Close</button>
+        </div>
+        @if (!string.IsNullOrWhiteSpace(_aiCopilotError))
+        {
+            <div class="text-danger small mt-1">@_aiCopilotError</div>
+        }
+    </div>
+}
 <div class="studio-workspace @(_inspectorOpen ? "has-inspector" : "") @(_leftCollapsed ? "left-collapsed" : "")">
     @if (_leftCollapsed)
     {
@@ -272,6 +312,24 @@ else
                         <p>No blocks match “@_blockSearch”.</p>
                     </div>
                 }
+            </div>
+        }
+        else if (_leftTab == "patterns")
+        {
+            <div class="studio-panel-section">
+                <div class="studio-section-eyebrow mb-2 px-1">1-Click responsive section patterns</div>
+                <div class="studio-pattern-grid">
+                    @foreach (var template in CmsSectionTemplates.All)
+                    {
+                        <button type="button" class="studio-pattern-card" @onclick="() => AddSectionFromTemplate(template.Key)" title="@template.Description">
+                            <span class="studio-pattern-wire" aria-hidden="true">@template.Icon</span>
+                            <span class="studio-pattern-copy">
+                                <strong>@template.Name</strong>
+                                <small>@template.Description</small>
+                            </span>
+                        </button>
+                    }
+                </div>
             </div>
         }
         else if (_leftTab == "global")
@@ -5964,4 +6022,108 @@ else
         w.Props.TryGetValue(key, out var v) ? v : def;
 
     private void BackToList() => Navigation.NavigateTo($"/admin/pages/edit/{PageId}");
+
+    // ── Site Desk 2.0: Live SEO score, Inline AI Section Co-Pilot & 1-click Nav Add ──
+    private bool _showAiCopilot;
+    private string _aiCopilotMode = "insert";
+    private string _aiCopilotPrompt = string.Empty;
+    private string _aiCopilotError = string.Empty;
+    private bool _aiCopilotBusy;
+
+    private int LivePageSeoScore => _page is null
+        ? 0
+        : LiveSeoEvaluator.EvaluateCmsPage(
+            _page.Title, _page.MetaTitle, _page.MetaDescription, _page.Slug, CmsBuilderJson.Serialize(_layout)).Score;
+
+    private async Task RunSectionAiCopilotAsync()
+    {
+        if (_page is null || _site is null || string.IsNullOrWhiteSpace(_aiCopilotPrompt)) return;
+        _aiCopilotBusy = true;
+        _aiCopilotError = string.Empty;
+        try
+        {
+            var selected = string.IsNullOrEmpty(_selectedSectionId)
+                ? null
+                : _layout.Sections.FirstOrDefault(s => s.Id == _selectedSectionId);
+            var replace = _aiCopilotMode == "replace" && selected is not null;
+            var media = await MediaLibraryService.ListAsync();
+
+            var result = await SectionAiCopilot.GenerateSectionPatchAsync(new CmsSectionCopilotRequest(
+                _site.Name, _page.Title, _aiCopilotPrompt, selected, replace, media));
+
+            PushUndo();
+            if (result.ReplacedSelected && selected is not null)
+            {
+                var idx = _layout.Sections.IndexOf(selected);
+                if (idx >= 0) _layout.Sections[idx] = result.Section;
+            }
+            else if (selected is not null)
+            {
+                var idx = _layout.Sections.IndexOf(selected);
+                _layout.Sections.Insert(idx >= 0 ? idx + 1 : _layout.Sections.Count, result.Section);
+            }
+            else
+            {
+                _layout.Sections.Add(result.Section);
+            }
+
+            SelectSection(result.Section.Id);
+            QueueAutosave(reloadPreview: true, immediate: true);
+            _statusMessage = $"SentinelGPT: {result.Summary}";
+            _aiCopilotPrompt = string.Empty;
+        }
+        catch (Exception ex)
+        {
+            _aiCopilotError = ex.Message;
+        }
+        finally
+        {
+            _aiCopilotBusy = false;
+        }
+    }
+
+    private async Task AddCurrentPageToPrimaryMenuAsync()
+    {
+        if (_site is null || _page is null || _page.Region is not null) return;
+        _isBusy = true;
+        try
+        {
+            var freshSite = await CmsBuilderService.GetSiteBySlugAsync(_site.Slug) ?? _site;
+            var navOpts = new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
+            var items = string.IsNullOrWhiteSpace(freshSite.NavMenuJson)
+                ? new List<NavMenuItem>()
+                : JsonSerializer.Deserialize<List<NavMenuItem>>(freshSite.NavMenuJson, navOpts) ?? [];
+            var href = "/" + CurrentFullPath.TrimStart('/');
+            if (items.Any(i => string.Equals(i.Href, href, StringComparison.OrdinalIgnoreCase)))
+            {
+                _statusMessage = $"\"{_page.Title}\" is already in the primary menu.";
+                return;
+            }
+            items.Add(new NavMenuItem(Guid.NewGuid().ToString("N")[..8], _page.Title, href, false));
+            _site = await CmsBuilderService.SaveSiteAsync(new CmsSiteEditorModel
+            {
+                SiteId = freshSite.Id,
+                Name = freshSite.Name,
+                Slug = freshSite.Slug,
+                Theme = freshSite.Theme,
+                CustomCss = freshSite.CustomCss,
+                NavMenuJson = JsonSerializer.Serialize(items, navOpts),
+                FooterNavMenuJson = freshSite.FooterNavMenuJson,
+                AccentColorHex = freshSite.AccentColorHex,
+                FontPairingKey = freshSite.FontPairingKey,
+                LogoUrl = freshSite.LogoUrl,
+                FaviconUrl = freshSite.FaviconUrl,
+                DesignTokensJson = freshSite.DesignTokensJson
+            });
+            _statusMessage = $"Added \"{_page.Title}\" ({href}) to the Primary menu.";
+        }
+        catch (Exception ex)
+        {
+            _errorMessage = $"Unable to update menu: {ex.Message}";
+        }
+        finally
+        {
+            _isBusy = false;
+        }
+    }
 }

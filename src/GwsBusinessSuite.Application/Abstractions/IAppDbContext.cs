@@ -170,6 +170,7 @@ public interface IAppDbContext : IAsyncDisposable
     DbSet<CjConnectorSettings> CjConnectorSettings { get; }
     DbSet<SiteSettings> SiteSettings { get; }
     DbSet<Article> Articles { get; }
+    DbSet<ArticleRevision> ArticleRevisions { get; }
     DbSet<ArticleAffiliatePlacement> ArticleAffiliatePlacements { get; }
     DbSet<ArticleAffiliateRotation> ArticleAffiliateRotations { get; }
     DbSet<ArticleAffiliateSuggestion> ArticleAffiliateSuggestions { get; }

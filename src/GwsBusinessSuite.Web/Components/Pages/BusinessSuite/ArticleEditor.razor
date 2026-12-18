@@ -2,19 +2,23 @@
 @rendermode AdminRenderMode.Interactive
 @attribute [Authorize(Policy = "ContentAccess")]
 @using Microsoft.AspNetCore.Authorization
+@using GwsBusinessSuite.Application.Abstractions
+@using GwsBusinessSuite.Application.Articles
+@using GwsBusinessSuite.Application.Settings
 @using GwsBusinessSuite.Domain.Entities
 @using GwsBusinessSuite.Infrastructure.Data
 @using Microsoft.EntityFrameworkCore
 @using System.Text.RegularExpressions
-@using GwsBusinessSuite.Application.Settings
 @inject IDbContextFactory<ApplicationDbContext> DbFactory
 @inject ISiteSettingsService SiteSettingsService
+@inject IArticleWorkbenchService WorkbenchService
+@inject ICurrentUserAccessor CurrentUserAccessor
 @inject NavigationManager Navigation
 @inject ILogger<ArticleEditor> Logger
 
-<PageTitle>Article Editor</PageTitle>
+<PageTitle>Posts — Editorial Command Deck</PageTitle>
 
-<PageHeader Title="Article Editor" Icon="bi-pencil" Description="Write and publish articles manually, or manage all articles regardless of source.">
+<PageHeader Title="Posts" Icon="bi-pencil-square" Description="Write, audit, schedule, translate, and publish technical articles from one command deck.">
     <Actions>
         <button type="button" class="btn btn-primary" @onclick="CreateNewArticle" disabled="@IsBusy">
             <i class="bi bi-plus-lg me-1" aria-hidden="true"></i>New article
@@ -24,18 +28,18 @@
         <button type="button" class="dropdown-item" @onclick="ToggleCategoryManager" disabled="@IsBusy">
             <i class="bi bi-tags me-2" aria-hidden="true"></i>@(ShowCategoryManager ? "Hide categories" : "Manage categories")
         </button>
+        <a class="dropdown-item" href="/admin/seo-audit"><i class="bi bi-search-heart me-2" aria-hidden="true"></i>Site-wide SEO heatmap</a>
+        <a class="dropdown-item" href="/admin/content-calendar"><i class="bi bi-calendar3 me-2" aria-hidden="true"></i>Content calendar</a>
     </More>
 </PageHeader>
 
-@if (ShowCategoryManager)
-{
-    <div class="card border-0 shadow-sm mb-4">
-        <div class="card-header bg-white border-bottom py-3">
-            <span class="fw-semibold">Categories</span>
-        </div>
-        <div class="card-body">
-            <div class="d-flex gap-2 mb-3">
-                <input class="form-control" style="max-width:280px" placeholder="New category name"
+<div class="ed-shell">
+    @if (ShowCategoryManager)
+    {
+        <div class="ed-panel">
+            <div class="fw-semibold">Categories</div>
+            <div class="d-flex gap-2 flex-wrap">
+                <input class="form-control form-control-sm" style="max-width:18rem" placeholder="New category name"
                        value="@NewCategoryName" @oninput="e => NewCategoryName = e.Value?.ToString() ?? string.Empty" />
                 <button class="btn btn-sm btn-primary" @onclick="AddCategoryAsync" disabled="@IsBusy">Add</button>
             </div>
@@ -48,97 +52,160 @@
                 <div class="d-flex flex-wrap gap-2">
                     @foreach (var cat in Categories)
                     {
-                        <span class="badge text-bg-light d-inline-flex align-items-center gap-2 py-2 px-3">
-                            @cat.Name
-                            <button class="btn btn-sm p-0 border-0 text-danger lh-1" title="Delete category"
+                        <span class="ed-lang-pill gap-2 py-1 px-2">
+                            <span>@cat.Name</span>
+                            <button type="button" class="btn btn-xs p-0 border-0 text-danger lh-1" title="Delete category"
                                     @onclick="() => DeleteCategoryAsync(cat.Id)" disabled="@IsBusy">
-                                <i class="bi bi-x-lg"></i>
+                                <i class="bi bi-x-lg" aria-hidden="true"></i>
                             </button>
                         </span>
                     }
                 </div>
             }
         </div>
-    </div>
-}
+    }
 
-@if (!string.IsNullOrWhiteSpace(ErrorMessage))
-{
-    <div class="alert alert-danger d-flex align-items-start gap-2 mb-4" role="alert">
-        <i class="bi bi-exclamation-triangle-fill mt-1 flex-shrink-0"></i>
-        <div>@ErrorMessage</div>
-    </div>
-}
+    @if (!string.IsNullOrWhiteSpace(ErrorMessage))
+    {
+        <div class="alert alert-danger d-flex align-items-start gap-2 mb-0" role="alert">
+            <i class="bi bi-exclamation-triangle-fill mt-1 flex-shrink-0"></i>
+            <div class="flex-grow-1">@ErrorMessage</div>
+            <button type="button" class="btn-close" aria-label="Dismiss" @onclick="() => ErrorMessage = string.Empty"></button>
+        </div>
+    }
 
-@if (!string.IsNullOrWhiteSpace(StatusMessage))
-{
-    <div class="alert alert-info d-flex align-items-center gap-2 mb-4" role="alert">
-        <i class="bi bi-check-circle-fill flex-shrink-0"></i>
-        <div>@StatusMessage</div>
-    </div>
-}
+    @if (!string.IsNullOrWhiteSpace(StatusMessage))
+    {
+        <div class="alert alert-info d-flex align-items-center gap-2 mb-0" role="status">
+            <i class="bi bi-check-circle-fill flex-shrink-0"></i>
+            <div class="flex-grow-1">@StatusMessage</div>
+            <button type="button" class="btn-close" aria-label="Dismiss" @onclick="() => StatusMessage = string.Empty"></button>
+        </div>
+    }
 
-<div class="card border-0 shadow-sm mb-4">
-    <div class="card-header bg-white border-bottom py-3 d-flex align-items-center gap-2">
-        <span class="fw-semibold">@(ShowTrash ? "Trash" : "All Articles")</span>
-        <span class="badge text-bg-secondary">@(ShowTrash ? TrashedArticles.Count : FilteredArticles.Count)</span>
-        <button class="btn btn-sm @(ShowTrash ? "btn-secondary" : "btn-outline-secondary") ms-auto"
-                @onclick="ToggleTrashViewAsync" disabled="@IsBusy">
-            <i class="bi bi-trash3 me-1"></i>Trash@(TrashedArticles.Count > 0 ? $" ({TrashedArticles.Count})" : "")
+    <div class="ed-pipeline" role="tablist" aria-label="Editorial pipeline stages">
+        <button type="button" class="ed-pipe-pill @(!ShowTrash && PipelineStage == "all" ? "is-active" : "")" @onclick='() => SetPipeline("all")'>
+            <span>All</span><span class="ed-pipe-count">@Articles.Count</span>
+        </button>
+        <button type="button" class="ed-pipe-pill @(!ShowTrash && PipelineStage == "draft" ? "is-active" : "")" @onclick='() => SetPipeline("draft")'>
+            <span>Drafts</span><span class="ed-pipe-count">@Articles.Count(a => a.Status == ArticleStatuses.Draft)</span>
+        </button>
+        <button type="button" class="ed-pipe-pill @(!ShowTrash && PipelineStage == "scheduled" ? "is-active" : "")" @onclick='() => SetPipeline("scheduled")'>
+            <span>Scheduled</span><span class="ed-pipe-count">@Articles.Count(IsScheduledArticle)</span>
+        </button>
+        <button type="button" class="ed-pipe-pill @(!ShowTrash && PipelineStage == "live" ? "is-active" : "")" @onclick='() => SetPipeline("live")'>
+            <span>Live</span><span class="ed-pipe-count">@Articles.Count(a => a.Status == ArticleStatuses.Published && !IsScheduledArticle(a))</span>
+        </button>
+        <button type="button" class="ed-pipe-pill @(ShowTrash ? "is-active" : "") ms-auto" @onclick="OpenTrashAsync">
+            <i class="bi bi-trash3" aria-hidden="true"></i><span>Trash</span><span class="ed-pipe-count">@TrashedArticles.Count</span>
         </button>
     </div>
-    <div class="card-body">
+
+    <div class="ed-panel">
         @if (!ShowTrash)
         {
-            <div class="row g-3 mb-3">
-                <div class="col-md-3">
-                    <label class="form-label fw-semibold small">Status</label>
-                    <select class="form-select" @bind="StatusFilter">
-                        <option value="">All</option>
-                        <option value="Draft">Draft</option>
-                        <option value="Published">Published</option>
-                    </select>
-                </div>
-                <div class="col-md-3">
-                    <label class="form-label fw-semibold small">Source</label>
-                    <select class="form-select" @bind="SourceFilter">
-                        <option value="">All</option>
-                        <option value="Manual">Manual</option>
-                        <option value="OllamaGenerated">SentinelGPT Generated</option>
-                    </select>
-                </div>
-                <div class="col-md-3">
-                    <label class="form-label fw-semibold small">Category</label>
-                    <select class="form-select" @bind="CategoryFilter">
-                        <option value="">All</option>
-                        <option value="uncategorized">Uncategorized</option>
-                        @foreach (var cat in Categories)
-                        {
-                            <option value="@cat.Id">@cat.Name</option>
-                        }
-                    </select>
-                </div>
-                <div class="col-md-3">
-                    <label class="form-label fw-semibold small">Search</label>
-                    <input class="form-control" @bind="SearchTerm" @bind:event="oninput" placeholder="Filter by title" />
+            <div class="ed-toolbar">
+                <input type="search" class="form-control form-control-sm" style="max-width:16rem;"
+                       @bind="SearchTerm" @bind:event="oninput" placeholder="Search title, slug, keyword…" aria-label="Search posts" />
+                <select class="form-select form-select-sm" style="max-width:11rem;" @bind="SourceFilter" aria-label="Filter by source">
+                    <option value="">All sources</option>
+                    <option value="Manual">Manual</option>
+                    <option value="OllamaGenerated">SentinelGPT</option>
+                </select>
+                <select class="form-select form-select-sm" style="max-width:12rem;" @bind="CategoryFilter" aria-label="Filter by category">
+                    <option value="">All categories</option>
+                    <option value="uncategorized">Uncategorized</option>
+                    @foreach (var cat in Categories)
+                    {
+                        <option value="@cat.Id">@cat.Name</option>
+                    }
+                </select>
+                <select class="form-select form-select-sm" style="max-width:11rem;" @bind="SortColumn" aria-label="Sort by">
+                    <option value="Updated">Sort: Updated</option>
+                    <option value="Published">Sort: Published</option>
+                    <option value="Seo">Sort: SEO Score</option>
+                    <option value="Title">Sort: Title</option>
+                </select>
+                <div class="btn-group btn-group-sm ms-auto" role="group" aria-label="View mode">
+                    <button type="button" class="btn @(_layoutMode == "cards" ? "btn-primary" : "btn-outline-secondary")" @onclick='() => _layoutMode = "cards"' title="Visual card grid">
+                        <i class="bi bi-grid-fill" aria-hidden="true"></i>
+                    </button>
+                    <button type="button" class="btn @(_layoutMode == "table" ? "btn-primary" : "btn-outline-secondary")" @onclick='() => _layoutMode = "table"' title="Compact table view">
+                        <i class="bi bi-list-ul" aria-hidden="true"></i>
+                    </button>
                 </div>
             </div>
 
             @if (SelectedIds.Count > 0)
             {
-                <div class="d-flex align-items-center gap-2 mb-3">
+                <div class="ed-bulk-bar">
+                    <span class="small fw-semibold">@SelectedIds.Count selected</span>
                     <select class="form-select form-select-sm" style="width:auto" @bind="BulkAction">
-                        <option value="">Bulk actions</option>
-                        <option value="trash">Move to Trash</option>
+                        <option value="">Choose bulk action…</option>
+                        <option value="@ArticleBulkActions.Publish">Publish live</option>
+                        <option value="@ArticleBulkActions.Unpublish">Move to Draft</option>
+                        <option value="@ArticleBulkActions.Schedule">Schedule for date…</option>
+                        <option value="@ArticleBulkActions.AssignCategory">Assign category…</option>
+                        <option value="@ArticleBulkActions.BatchSeoAudit">Run SEO audit</option>
+                        <option value="@ArticleBulkActions.Trash">Move to Trash</option>
                     </select>
-                    <button class="btn btn-sm btn-outline-secondary" @onclick="ApplyBulkActionAsync" disabled="@(IsBusy || string.IsNullOrEmpty(BulkAction))">Apply</button>
-                    <span class="small text-secondary">@SelectedIds.Count selected</span>
+                    @if (BulkAction == ArticleBulkActions.Schedule)
+                    {
+                        <input type="datetime-local" class="form-control form-control-sm" style="width:auto"
+                               value="@BulkScheduleInput" @onchange="e => BulkScheduleInput = e.Value?.ToString() ?? string.Empty" />
+                    }
+                    @if (BulkAction == ArticleBulkActions.AssignCategory)
+                    {
+                        <select class="form-select form-select-sm" style="width:auto" @bind="BulkCategoryId">
+                            <option value="">Uncategorized</option>
+                            @foreach (var cat in Categories)
+                            {
+                                <option value="@cat.Id">@cat.Name</option>
+                            }
+                        </select>
+                    }
+                    <button type="button" class="btn btn-sm btn-primary" @onclick="ApplyBulkActionAsync" disabled="@(IsBusy || string.IsNullOrEmpty(BulkAction))">Apply</button>
+                    <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => SelectedIds.Clear()">Clear</button>
+                </div>
+            }
+
+            @if (_quickEditArticle is not null)
+            {
+                <div class="ed-quick-edit">
+                    <div class="d-flex justify-content-between align-items-center mb-2">
+                        <span class="small fw-semibold"><i class="bi bi-lightning-charge me-1" aria-hidden="true"></i>Quick Edit</span>
+                        <button type="button" class="btn-close" aria-label="Close quick edit" @onclick="() => _quickEditArticle = null"></button>
+                    </div>
+                    <div class="row g-2 align-items-end">
+                        <div class="col-md-4">
+                            <label class="form-label small mb-1">Title</label>
+                            <input class="form-control form-control-sm" @bind="_qeTitle" />
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label small mb-1">Slug</label>
+                            <input class="form-control form-control-sm font-monospace" @bind="_qeSlug" />
+                        </div>
+                        <div class="col-md-2">
+                            <label class="form-label small mb-1">Category</label>
+                            <select class="form-select form-select-sm" @bind="_qeCategoryId">
+                                <option value="">Uncategorized</option>
+                                @foreach (var cat in Categories)
+                                {
+                                    <option value="@cat.Id">@cat.Name</option>
+                                }
+                            </select>
+                        </div>
+                        <div class="col-md-3 d-flex gap-2">
+                            <button type="button" class="btn btn-sm btn-primary flex-grow-1" @onclick="SaveQuickEditAsync" disabled="@IsBusy">Save</button>
+                            <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => _quickEditArticle = null">Cancel</button>
+                        </div>
+                    </div>
                 </div>
             }
 
             @if (Articles.Count == 0 && !IsBusy)
             {
-                <EmptyState Icon="bi-pencil" Title="No articles yet" Message="Write one here, or publish a draft from Content Studio.">
+                <EmptyState Icon="bi-pencil-square" Title="No articles yet" Message="Write one here, or publish a draft from AI Studio.">
                     <button type="button" class="btn btn-sm btn-primary mt-2" @onclick="CreateNewArticle" disabled="@IsBusy">
                         <i class="bi bi-plus-lg me-1" aria-hidden="true"></i>New article
                     </button>
@@ -147,6 +214,68 @@
             else if (FilteredArticles.Count == 0)
             {
                 <p class="text-secondary mb-0">No articles match the current filter.</p>
+            }
+            else if (_layoutMode == "cards")
+            {
+                <div class="ed-card-grid">
+                    @foreach (var article in FilteredArticles)
+                    {
+                        var seoScore = GetSeoScore(article);
+                        var langs = _langByArticle.GetValueOrDefault(article.Id) ?? [];
+                        var cover = !string.IsNullOrWhiteSpace(article.HeroImageUrl)
+                            ? article.HeroImageUrl
+                            : (!string.IsNullOrWhiteSpace(article.HeroImageDataUri) ? article.HeroImageDataUri : $"/og-card/blog/{article.Slug}");
+                        <article class="ed-card">
+                            <div class="ed-card-cover">
+                                <img src="@cover" alt="@article.Title" loading="lazy" />
+                                <label class="ed-card-select" title="Select for bulk action">
+                                    <input type="checkbox" class="form-check-input m-0" checked="@SelectedIds.Contains(article.Id)"
+                                           @onchange="e => ToggleSelect(article.Id, (bool)(e.Value ?? false))" />
+                                </label>
+                                <span class="ed-seo-chip @SeoTone(seoScore)" title="Live SEO score">SEO @seoScore</span>
+                            </div>
+                            <div class="ed-card-body">
+                                <div class="d-flex align-items-center justify-content-between gap-2 flex-wrap">
+                                    <StatusPill Tone="@(IsScheduledArticle(article) ? StatusTone.Info : StatusTones.ForArticle(article.Status))">
+                                        @(IsScheduledArticle(article) ? "Scheduled" : article.Status)
+                                    </StatusPill>
+                                    <span class="small text-secondary">@FormatSource(article.Source)</span>
+                                </div>
+                                <a class="ed-card-title" href="/admin/article-editor/@article.Id">@article.Title</a>
+                                <div class="small text-secondary font-monospace text-truncate">/@article.Slug</div>
+                                <div class="d-flex flex-wrap gap-1 align-items-center">
+                                    @if (CategoryName(article.CategoryId) is { } catName)
+                                    {
+                                        <span class="ed-lang-pill">@catName</span>
+                                    }
+                                    @if (!string.IsNullOrWhiteSpace(article.EstimatedReadingTime))
+                                    {
+                                        <span class="ed-lang-pill">@article.EstimatedReadingTime</span>
+                                    }
+                                    @foreach (var lang in langs)
+                                    {
+                                        <span class="ed-lang-pill">@lang</span>
+                                    }
+                                </div>
+                                <div class="ed-card-footer">
+                                    <span class="small text-secondary">@FormatDate(article.PublishedAt ?? article.UpdatedAt ?? article.CreatedAt)</span>
+                                    <div class="d-inline-flex gap-1">
+                                        <button type="button" class="btn btn-xs btn-outline-secondary" @onclick="() => BeginQuickEdit(article)" title="Quick edit">
+                                            <i class="bi bi-lightning-charge" aria-hidden="true"></i>
+                                        </button>
+                                        <a class="btn btn-xs btn-outline-primary" href="/admin/article-editor/@article.Id">Edit</a>
+                                        @if (article.Status == ArticleStatuses.Published && !IsScheduledArticle(article))
+                                        {
+                                            <a class="btn btn-xs btn-outline-secondary" href="/blog/@article.Slug" target="_blank" title="View live">
+                                                <i class="bi bi-box-arrow-up-right" aria-hidden="true"></i>
+                                            </a>
+                                        }
+                                    </div>
+                                </div>
+                            </div>
+                        </article>
+                    }
+                </div>
             }
             else
             {
@@ -159,8 +288,9 @@
                                            @onchange="e => ToggleSelectAll((bool)(e.Value ?? false))" />
                                 </th>
                                 <th role="button" @onclick='() => SetSort("Title")'>Title @SortIndicator("Title")</th>
+                                <th role="button" @onclick='() => SetSort("Seo")'>SEO @SortIndicator("Seo")</th>
                                 <th role="button" @onclick='() => SetSort("Status")'>Status @SortIndicator("Status")</th>
-                                <th>Source</th>
+                                <th>Lang</th>
                                 <th role="button" @onclick='() => SetSort("Published")'>Published @SortIndicator("Published")</th>
                                 <th role="button" @onclick='() => SetSort("Updated")'>Updated @SortIndicator("Updated")</th>
                             </tr>
@@ -168,29 +298,42 @@
                         <tbody>
                             @foreach (var article in FilteredArticles)
                             {
+                                var seoScore = GetSeoScore(article);
+                                var langs = _langByArticle.GetValueOrDefault(article.Id) ?? [];
+                                var cover = !string.IsNullOrWhiteSpace(article.HeroImageUrl)
+                                    ? article.HeroImageUrl
+                                    : (!string.IsNullOrWhiteSpace(article.HeroImageDataUri) ? article.HeroImageDataUri : $"/og-card/blog/{article.Slug}");
                                 <tr class="wp-list-row">
                                     <td>
                                         <input type="checkbox" class="form-check-input" checked="@SelectedIds.Contains(article.Id)"
                                                @onchange="e => ToggleSelect(article.Id, (bool)(e.Value ?? false))" />
                                     </td>
                                     <td>
-                                        <div class="fw-semibold">
-                                            <a href="/admin/article-editor/@article.Id">@article.Title</a>
-                                        </div>
-                                        <div class="small text-secondary font-monospace">/@article.Slug</div>
-                                        <div class="wp-row-actions small">
-                                            <a href="/admin/article-editor/@article.Id">Edit</a>
-                                            <span class="text-secondary"> | </span>
-                                            <button type="button" class="text-danger" @onclick="() => TrashArticleAsync(article.Id)">Trash</button>
-                                            @if (article.Status == ArticleStatuses.Published && !IsScheduledArticle(article))
-                                            {
-                                                <span class="text-secondary"> | </span>
-                                                <a href="/blog/@article.Slug" target="_blank">View</a>
-                                            }
+                                        <div class="d-flex align-items-center gap-2">
+                                            <img class="ed-thumb-mini" src="@cover" alt="" loading="lazy" />
+                                            <div>
+                                                <div class="fw-semibold"><a href="/admin/article-editor/@article.Id">@article.Title</a></div>
+                                                <div class="small text-secondary font-monospace">/@article.Slug</div>
+                                                <div class="wp-row-actions small">
+                                                    <a href="/admin/article-editor/@article.Id">Edit</a>
+                                                    <span class="text-secondary"> | </span>
+                                                    <button type="button" @onclick="() => BeginQuickEdit(article)">Quick Edit</button>
+                                                    <span class="text-secondary"> | </span>
+                                                    <button type="button" class="text-danger" @onclick="() => TrashArticleAsync(article.Id)">Trash</button>
+                                                    @if (article.Status == ArticleStatuses.Published && !IsScheduledArticle(article))
+                                                    {
+                                                        <span class="text-secondary"> | </span>
+                                                        <a href="/blog/@article.Slug" target="_blank">View</a>
+                                                    }
+                                                </div>
+                                            </div>
                                         </div>
                                     </td>
+                                    <td><span class="small fw-bold @SeoTextTone(seoScore)">@seoScore</span></td>
                                     <td>
-                                        <StatusPill Tone="@(IsScheduledArticle(article) ? StatusTone.Info : StatusTones.ForArticle(article.Status))">@(IsScheduledArticle(article) ? "Scheduled" : article.Status)</StatusPill>
+                                        <StatusPill Tone="@(IsScheduledArticle(article) ? StatusTone.Info : StatusTones.ForArticle(article.Status))">
+                                            @(IsScheduledArticle(article) ? "Scheduled" : article.Status)
+                                        </StatusPill>
                                         @if (article.Status == ArticleStatuses.Draft)
                                         {
                                             <button class="btn btn-xs btn-link p-0 ms-1" @onclick="() => PublishArticle(article.Id)" disabled="@IsBusy">Publish</button>
@@ -200,7 +343,15 @@
                                             <button class="btn btn-xs btn-link p-0 ms-1" @onclick="() => UnpublishArticle(article.Id)" disabled="@IsBusy">Unpublish</button>
                                         }
                                     </td>
-                                    <td><span class="badge text-bg-light">@FormatSource(article.Source)</span></td>
+                                    <td>
+                                        <div class="d-flex flex-wrap gap-1">
+                                            <span class="ed-lang-pill">EN</span>
+                                            @foreach (var lang in langs)
+                                            {
+                                                <span class="ed-lang-pill">@lang</span>
+                                            }
+                                        </div>
+                                    </td>
                                     <td class="small">@(article.PublishedAt.HasValue ? FormatDate(article.PublishedAt.Value) : "—")</td>
                                     <td class="small">@FormatDate(article.UpdatedAt ?? article.CreatedAt)</td>
                                 </tr>
@@ -253,66 +404,91 @@
 </div>
 
 @code {
-    private List<Article> Articles { get; set; } = new();
-    private List<ArticleCategory> Categories { get; set; } = new();
+    private List<Article> Articles { get; set; } = [];
+    private List<ArticleCategory> Categories { get; set; } = [];
+    private Dictionary<Guid, List<string>> _langByArticle = [];
+    private Dictionary<Guid, int> _seoScores = [];
+
     private bool IsBusy { get; set; }
     private string StatusMessage { get; set; } = string.Empty;
     private string ErrorMessage { get; set; } = string.Empty;
-    private string StatusFilter { get; set; } = string.Empty;
+    private string PipelineStage { get; set; } = "all";
     private string SourceFilter { get; set; } = string.Empty;
     private string CategoryFilter { get; set; } = string.Empty;
     private string SearchTerm { get; set; } = string.Empty;
+    private string _layoutMode = "cards";
 
     private bool ShowCategoryManager { get; set; }
     private string NewCategoryName { get; set; } = string.Empty;
 
-    // ── List-table state: bulk select, sort, trash ──────────────────────────
-    private HashSet<Guid> SelectedIds { get; set; } = new();
+    private HashSet<Guid> SelectedIds { get; set; } = [];
     private string BulkAction { get; set; } = string.Empty;
+    private string BulkScheduleInput { get; set; } = DateTime.Now.AddDays(1).ToString("yyyy-MM-ddTHH:mm");
+    private Guid? BulkCategoryId { get; set; }
     private string SortColumn { get; set; } = "Updated";
     private bool SortDescending { get; set; } = true;
     private bool ShowTrash { get; set; }
-    private List<Article> TrashedArticles { get; set; } = new();
+    private List<Article> TrashedArticles { get; set; } = [];
+
+    // Inline Quick Edit
+    private Article? _quickEditArticle;
+    private string _qeTitle = string.Empty;
+    private string _qeSlug = string.Empty;
+    private Guid? _qeCategoryId;
 
     private IReadOnlyList<Article> FilteredArticles
     {
         get
         {
             IEnumerable<Article> query = Articles
-                .Where(a => string.IsNullOrEmpty(StatusFilter) || a.Status == StatusFilter)
+                .Where(a => PipelineStage switch
+                {
+                    "draft" => a.Status == ArticleStatuses.Draft,
+                    "scheduled" => IsScheduledArticle(a),
+                    "live" => a.Status == ArticleStatuses.Published && !IsScheduledArticle(a),
+                    _ => true
+                })
                 .Where(a => string.IsNullOrEmpty(SourceFilter) || a.Source == SourceFilter)
                 .Where(a => string.IsNullOrEmpty(CategoryFilter) ||
                             (CategoryFilter == "uncategorized" ? a.CategoryId is null : a.CategoryId == Guid.Parse(CategoryFilter)))
                 .Where(a => string.IsNullOrEmpty(SearchTerm) ||
-                            a.Title.Contains(SearchTerm.Trim(), StringComparison.OrdinalIgnoreCase));
+                            a.Title.Contains(SearchTerm.Trim(), StringComparison.OrdinalIgnoreCase) ||
+                            a.Slug.Contains(SearchTerm.Trim(), StringComparison.OrdinalIgnoreCase) ||
+                            a.PrimaryKeyword.Contains(SearchTerm.Trim(), StringComparison.OrdinalIgnoreCase));
 
             query = SortColumn switch
             {
                 "Title" => SortDescending ? query.OrderByDescending(a => a.Title) : query.OrderBy(a => a.Title),
                 "Status" => SortDescending ? query.OrderByDescending(a => a.Status) : query.OrderBy(a => a.Status),
+                "Seo" => SortDescending ? query.OrderByDescending(GetSeoScore) : query.OrderBy(GetSeoScore),
                 "Published" => SortDescending ? query.OrderByDescending(a => a.PublishedAt) : query.OrderBy(a => a.PublishedAt),
                 _ => SortDescending ? query.OrderByDescending(a => a.UpdatedAt ?? a.CreatedAt) : query.OrderBy(a => a.UpdatedAt ?? a.CreatedAt),
             };
-
             return query.ToList();
         }
     }
 
-    private void SetSort(string column)
+    private void SetPipeline(string stage)
     {
-        if (SortColumn == column)
-        {
-            SortDescending = !SortDescending;
-        }
-        else
-        {
-            SortColumn = column;
-            SortDescending = false;
-        }
+        ShowTrash = false;
+        PipelineStage = stage;
+        SelectedIds.Clear();
     }
 
-    private string SortIndicator(string column) =>
-        SortColumn != column ? "" : (SortDescending ? "▼" : "▲");
+    private async Task OpenTrashAsync()
+    {
+        ShowTrash = true;
+        SelectedIds.Clear();
+        await LoadTrashedArticlesAsync();
+    }
+
+    private void SetSort(string column)
+    {
+        if (SortColumn == column) SortDescending = !SortDescending;
+        else { SortColumn = column; SortDescending = true; }
+    }
+
+    private string SortIndicator(string column) => SortColumn != column ? "" : (SortDescending ? "▼" : "▲");
 
     private void ToggleSelect(Guid id, bool selected)
     {
@@ -320,28 +496,92 @@
         else SelectedIds.Remove(id);
     }
 
-    private void ToggleSelectAll(bool selected)
+    private void ToggleSelectAll(bool selected) =>
+        SelectedIds = selected ? FilteredArticles.Select(a => a.Id).ToHashSet() : [];
+
+    private void BeginQuickEdit(Article article)
     {
-        SelectedIds = selected ? FilteredArticles.Select(a => a.Id).ToHashSet() : new HashSet<Guid>();
+        _quickEditArticle = article;
+        _qeTitle = article.Title;
+        _qeSlug = article.Slug;
+        _qeCategoryId = article.CategoryId;
+    }
+
+    private async Task SaveQuickEditAsync()
+    {
+        if (_quickEditArticle is null || string.IsNullOrWhiteSpace(_qeTitle) || string.IsNullOrWhiteSpace(_qeSlug)) return;
+        IsBusy = true;
+        try
+        {
+            await using var db = await DbFactory.CreateDbContextAsync();
+            var entity = await db.Articles.FindAsync(_quickEditArticle.Id);
+            if (entity is not null)
+            {
+                entity.Title = _qeTitle.Trim();
+                entity.Slug = _qeSlug.Trim();
+                entity.CategoryId = _qeCategoryId;
+                entity.UpdatedAt = DateTimeOffset.UtcNow;
+                entity.UpdatedBy = await CurrentUserAccessor.GetCurrentUsernameAsync();
+                await db.SaveChangesAsync();
+            }
+            _quickEditArticle = null;
+            StatusMessage = "Updated article details.";
+            await LoadArticles();
+        }
+        catch (Exception ex)
+        {
+            ErrorMessage = $"Quick edit failed: {ex.Message}";
+        }
+        finally
+        {
+            IsBusy = false;
+        }
     }
 
     private async Task ApplyBulkActionAsync()
     {
-        if (BulkAction != "trash" || SelectedIds.Count == 0) return;
-        var ids = SelectedIds.ToList();
-        foreach (var id in ids)
+        if (string.IsNullOrEmpty(BulkAction) || SelectedIds.Count == 0) return;
+        ErrorMessage = string.Empty;
+        StatusMessage = string.Empty;
+        IsBusy = true;
+        try
         {
-            await TrashArticleAsync(id, reload: false);
+            DateTimeOffset? scheduleAt = null;
+            if (BulkAction == ArticleBulkActions.Schedule)
+            {
+                if (!DateTime.TryParse(BulkScheduleInput, out var parsed))
+                {
+                    ErrorMessage = "Enter a valid schedule date and time.";
+                    return;
+                }
+                scheduleAt = new DateTimeOffset(DateTime.SpecifyKind(parsed, DateTimeKind.Local)).ToUniversalTime();
+            }
+
+            var count = await WorkbenchService.BulkUpdateArticlesAsync(
+                SelectedIds.ToList(),
+                BulkAction,
+                BulkCategoryId,
+                scheduleAt,
+                await CurrentUserAccessor.GetCurrentUsernameAsync());
+
+            StatusMessage = $"Applied \"{BulkAction}\" to {count} article{(count == 1 ? "" : "s")}.";
+            SelectedIds.Clear();
+            BulkAction = string.Empty;
+            await LoadArticles();
+            await LoadTrashedArticlesAsync();
         }
-        SelectedIds.Clear();
-        BulkAction = string.Empty;
-        await LoadArticles();
+        catch (Exception ex)
+        {
+            ErrorMessage = ex.Message;
+        }
+        finally
+        {
+            IsBusy = false;
+        }
     }
 
     protected override async Task OnInitializedAsync()
     {
-        // Each loader creates its own DbContext through DbFactory, so these independent
-        // reads can overlap instead of making the editor wait for three round trips.
         await Task.WhenAll(LoadArticles(), LoadCategoriesAsync(), LoadTrashedArticlesAsync());
     }
 
@@ -351,10 +591,22 @@
         try
         {
             await using var db = await DbFactory.CreateDbContextAsync();
-            var rows = await db.Articles.Where(a => a.TrashedAt == null).ToListAsync();
-            Articles = rows
-                .OrderByDescending(a => a.UpdatedAt ?? a.CreatedAt)
-                .ToList();
+            var rows = await db.Articles.AsNoTracking().Where(a => a.TrashedAt == null).ToListAsync();
+            Articles = rows.OrderByDescending(a => a.UpdatedAt ?? a.CreatedAt).ToList();
+
+            var locs = await db.ContentLocalizations.AsNoTracking()
+                .Where(l => l.ContentType == "Article")
+                .Select(l => new { l.ContentId, l.LanguageCode })
+                .ToListAsync();
+            _langByArticle = locs.GroupBy(l => l.ContentId)
+                .ToDictionary(g => g.Key, g => g.Select(x => x.LanguageCode.ToUpperInvariant()).Distinct().ToList());
+
+            _seoScores = Articles.ToDictionary(
+                a => a.Id,
+                a => LiveSeoEvaluator.EvaluateArticle(
+                    a.Title, a.Slug, a.MetaDescription, a.BodyMarkdown, a.PrimaryKeyword,
+                    !string.IsNullOrWhiteSpace(a.HeroImageUrl) || !string.IsNullOrWhiteSpace(a.HeroImageDataUri),
+                    a.HeroImageAltText).Score);
         }
         catch (Exception ex)
         {
@@ -367,6 +619,11 @@
         }
     }
 
+    private int GetSeoScore(Article article) => _seoScores.GetValueOrDefault(article.Id, 0);
+    private string? CategoryName(Guid? id) => id is null ? null : Categories.FirstOrDefault(c => c.Id == id)?.Name;
+    private static string SeoTone(int score) => score >= 80 ? "is-good" : score >= 55 ? "is-warn" : "is-bad";
+    private static string SeoTextTone(int score) => score >= 80 ? "text-success" : score >= 55 ? "text-warning" : "text-danger";
+
     private async Task LoadCategoriesAsync()
     {
         try
@@ -374,10 +631,7 @@
             await using var db = await DbFactory.CreateDbContextAsync();
             Categories = await db.ArticleCategories.OrderBy(c => c.Name).ToListAsync();
         }
-        catch (Exception ex)
-        {
-            Logger.LogError(ex, "Failed to load categories.");
-        }
+        catch (Exception ex) { Logger.LogError(ex, "Failed to load categories."); }
     }
 
     private void ToggleCategoryManager() => ShowCategoryManager = !ShowCategoryManager;
@@ -387,25 +641,10 @@
         try
         {
             await using var db = await DbFactory.CreateDbContextAsync();
-            // SQLite can't translate ORDER BY on a DateTimeOffset column, so order
-            // client-side after materializing (same pattern used for the public /blog
-            // listing in Program.cs).
             var rows = await db.Articles.Where(a => a.TrashedAt != null).ToListAsync();
             TrashedArticles = rows.OrderByDescending(a => a.TrashedAt).ToList();
         }
-        catch (Exception ex)
-        {
-            Logger.LogError(ex, "Failed to load trashed articles.");
-        }
-    }
-
-    private async Task ToggleTrashViewAsync()
-    {
-        ShowTrash = !ShowTrash;
-        if (ShowTrash)
-        {
-            await LoadTrashedArticlesAsync();
-        }
+        catch (Exception ex) { Logger.LogError(ex, "Failed to load trashed articles."); }
     }
 
     private async Task AddCategoryAsync()
@@ -415,42 +654,25 @@
         try
         {
             await using var db = await DbFactory.CreateDbContextAsync();
-            db.ArticleCategories.Add(new ArticleCategory
-            {
-                Name = NewCategoryName.Trim(),
-                Slug = ToSlug(NewCategoryName)
-            });
+            db.ArticleCategories.Add(new ArticleCategory { Name = NewCategoryName.Trim(), Slug = ToSlug(NewCategoryName) });
             await db.SaveChangesAsync();
             NewCategoryName = string.Empty;
             await LoadCategoriesAsync();
         }
-        catch (Exception ex)
-        {
-            Logger.LogError(ex, "Failed to add category.");
-            ErrorMessage = $"Unable to add category. {ex.Message}";
-        }
+        catch (Exception ex) { ErrorMessage = $"Unable to add category. {ex.Message}"; }
     }
 
     private async Task DeleteCategoryAsync(Guid id)
     {
-        ErrorMessage = string.Empty;
         try
         {
             await using var db = await DbFactory.CreateDbContextAsync();
-            var category = await db.ArticleCategories.FindAsync(id);
-            if (category is null) return;
-            // Articles referencing this category fall back to "Uncategorized" via the
-            // CategoryId FK's SetNull delete behavior - no manual cleanup needed here.
-            db.ArticleCategories.Remove(category);
-            await db.SaveChangesAsync();
+            var cat = await db.ArticleCategories.FindAsync(id);
+            if (cat is not null) { db.ArticleCategories.Remove(cat); await db.SaveChangesAsync(); }
             await LoadCategoriesAsync();
             await LoadArticles();
         }
-        catch (Exception ex)
-        {
-            Logger.LogError(ex, "Failed to delete category.");
-            ErrorMessage = $"Unable to delete category. {ex.Message}";
-        }
+        catch (Exception ex) { ErrorMessage = $"Unable to delete category. {ex.Message}"; }
     }
 
     private static string ToSlug(string title)
@@ -462,9 +684,6 @@
     }
 
     private Task CreateNewArticle() => CreateArticleAsync(replace: false);
-
-    // ⌘K's "New post" (tech-forward T1) arrives as ?new=1 and creates the draft straight away,
-    // replacing this address so Back doesn't land on ?new=1 and make another.
     [SupplyParameterFromQuery(Name = "new")] public string? NewQuery { get; set; }
     private bool _newHandled;
 
@@ -477,8 +696,6 @@
 
     private async Task CreateArticleAsync(bool replace)
     {
-        ErrorMessage = string.Empty;
-        StatusMessage = string.Empty;
         IsBusy = true;
         try
         {
@@ -486,195 +703,87 @@
             var settings = await SiteSettingsService.GetSettingsAsync();
             var article = new Article
             {
-                Title      = "Untitled Article",
-                Slug       = $"untitled-{DateTimeOffset.UtcNow:yyyyMMddHHmmss}",
-                Status     = ArticleStatuses.Draft,
-                Source     = ArticleSource.Manual,
+                Title = "Untitled Article",
+                Slug = $"untitled-{DateTimeOffset.UtcNow:yyyyMMddHHmmss}",
+                Status = ArticleStatuses.Draft,
+                Source = ArticleSource.Manual,
                 CategoryId = settings.DefaultArticleCategoryId,
-                CreatedBy  = "manual-editor"
+                Author = string.IsNullOrWhiteSpace(settings.DefaultAuthorByline) ? "Grant Watson" : settings.DefaultAuthorByline,
+                CreatedBy = await CurrentUserAccessor.GetCurrentUsernameAsync()
             };
-            if (!string.IsNullOrWhiteSpace(settings.DefaultAuthorByline))
-            {
-                article.Author = settings.DefaultAuthorByline;
-            }
             db.Articles.Add(article);
             await db.SaveChangesAsync();
             Navigation.NavigateTo($"/admin/article-editor/{article.Id}", replace: replace);
         }
         catch (Exception ex)
         {
-            Logger.LogError(ex, "Failed to create new article.");
             ErrorMessage = $"Unable to create article. {ex.Message}";
             IsBusy = false;
         }
     }
 
-    private void EditArticle(Guid id)
-    {
-        Navigation.NavigateTo($"/admin/article-editor/{id}");
-    }
-
     private async Task PublishArticle(Guid id)
     {
-        await RunAction(id, async (db, article) =>
-        {
-            article.Status      = ArticleStatuses.Published;
-            article.PublishedAt ??= DateTimeOffset.UtcNow;
-            article.UpdatedAt   = DateTimeOffset.UtcNow;
-            article.UpdatedBy   = "manual-editor";
-            await db.SaveChangesAsync();
-            StatusMessage = $"'{article.Title}' is now live.";
-        });
+        var actor = await CurrentUserAccessor.GetCurrentUsernameAsync();
+        await WorkbenchService.BulkUpdateArticlesAsync([id], ArticleBulkActions.Publish, null, null, actor);
+        StatusMessage = "Article published live.";
+        await LoadArticles();
     }
 
     private async Task UnpublishArticle(Guid id)
     {
-        await RunAction(id, async (db, article) =>
-        {
-            article.Status    = ArticleStatuses.Draft;
-            article.UpdatedAt = DateTimeOffset.UtcNow;
-            article.UpdatedBy = "manual-editor";
-            await db.SaveChangesAsync();
-            StatusMessage = $"'{article.Title}' moved back to Draft.";
-        });
+        var actor = await CurrentUserAccessor.GetCurrentUsernameAsync();
+        await WorkbenchService.BulkUpdateArticlesAsync([id], ArticleBulkActions.Unpublish, null, null, actor);
+        StatusMessage = "Article moved back to Draft.";
+        await LoadArticles();
     }
 
-    private async Task TrashArticleAsync(Guid id, bool reload = true)
+    private async Task TrashArticleAsync(Guid id)
     {
-        ErrorMessage = string.Empty;
-        StatusMessage = string.Empty;
-        IsBusy = true;
-        try
-        {
-            await using var db = await DbFactory.CreateDbContextAsync();
-            var article = await db.Articles.FindAsync(id);
-            if (article is null) { ErrorMessage = "Article not found."; return; }
-
-            article.TrashedAt = DateTimeOffset.UtcNow;
-            article.UpdatedAt = DateTimeOffset.UtcNow;
-            article.UpdatedBy = "manual-editor";
-            await db.SaveChangesAsync();
-            StatusMessage = $"'{article.Title}' moved to Trash.";
-
-            if (reload)
-            {
-                await LoadArticles();
-                await LoadTrashedArticlesAsync();
-            }
-        }
-        catch (Exception ex)
-        {
-            Logger.LogError(ex, "Failed to trash article {Id}.", id);
-            ErrorMessage = $"Unable to move to Trash. {ex.Message}";
-        }
-        finally
-        {
-            IsBusy = false;
-        }
+        var actor = await CurrentUserAccessor.GetCurrentUsernameAsync();
+        await WorkbenchService.BulkUpdateArticlesAsync([id], ArticleBulkActions.Trash, null, null, actor);
+        StatusMessage = "Article moved to Trash.";
+        await LoadArticles();
+        await LoadTrashedArticlesAsync();
     }
 
     private async Task RestoreArticleAsync(Guid id)
     {
-        ErrorMessage = string.Empty;
-        StatusMessage = string.Empty;
-        IsBusy = true;
-        try
+        await using var db = await DbFactory.CreateDbContextAsync();
+        var article = await db.Articles.FindAsync(id);
+        if (article is not null)
         {
-            await using var db = await DbFactory.CreateDbContextAsync();
-            var article = await db.Articles.FindAsync(id);
-            if (article is null) { ErrorMessage = "Article not found."; return; }
-
             article.TrashedAt = null;
             article.UpdatedAt = DateTimeOffset.UtcNow;
-            article.UpdatedBy = "manual-editor";
             await db.SaveChangesAsync();
             StatusMessage = $"'{article.Title}' restored.";
             await LoadArticles();
             await LoadTrashedArticlesAsync();
         }
-        catch (Exception ex)
-        {
-            Logger.LogError(ex, "Failed to restore article {Id}.", id);
-            ErrorMessage = $"Unable to restore. {ex.Message}";
-        }
-        finally
-        {
-            IsBusy = false;
-        }
     }
 
     private async Task PermanentlyDeleteArticleAsync(Guid id)
     {
-        ErrorMessage = string.Empty;
-        StatusMessage = string.Empty;
-        IsBusy = true;
-        try
+        await using var db = await DbFactory.CreateDbContextAsync();
+        var article = await db.Articles.FindAsync(id);
+        if (article is not null && article.TrashedAt is not null)
         {
-            await using var db = await DbFactory.CreateDbContextAsync();
-            var article = await db.Articles.FindAsync(id);
-            if (article is null) { ErrorMessage = "Article not found."; return; }
-            if (article.TrashedAt is null)
-            {
-                ErrorMessage = "Move this article to Trash before deleting it permanently.";
-                return;
-            }
-
             db.Articles.Remove(article);
             await db.SaveChangesAsync();
             StatusMessage = $"'{article.Title}' deleted permanently.";
             await LoadTrashedArticlesAsync();
         }
-        catch (Exception ex)
-        {
-            Logger.LogError(ex, "Failed to permanently delete article {Id}.", id);
-            ErrorMessage = $"Unable to delete. {ex.Message}";
-        }
-        finally
-        {
-            IsBusy = false;
-        }
-    }
-
-    private async Task RunAction(Guid id, Func<ApplicationDbContext, Article, Task> action)
-    {
-        ErrorMessage = string.Empty;
-        StatusMessage = string.Empty;
-        IsBusy = true;
-        try
-        {
-            await using var db = await DbFactory.CreateDbContextAsync();
-            var article = await db.Articles.FindAsync(id);
-            if (article is null)
-            {
-                ErrorMessage = "Article not found.";
-                return;
-            }
-            await action(db, article);
-            await LoadArticles();
-        }
-        catch (Exception ex)
-        {
-            Logger.LogError(ex, "Action failed for article {Id}.", id);
-            ErrorMessage = $"Action failed. {ex.Message}";
-        }
-        finally
-        {
-            IsBusy = false;
-        }
     }
 
     private static string FormatSource(string source) => source switch
     {
-        ArticleSource.Manual          => "Manual",
+        ArticleSource.Manual => "Manual",
         ArticleSource.OllamaGenerated => "SentinelGPT",
-        _                             => source
+        _ => source
     };
 
     private static bool IsScheduledArticle(Article article) =>
-        article.Status == ArticleStatuses.Published
-        && article.PublishedAt is { } publishAt
-        && publishAt > DateTimeOffset.UtcNow;
+        article.Status == ArticleStatuses.Published && article.PublishedAt is { } at && at > DateTimeOffset.UtcNow;
 
-    private static string FormatDate(DateTimeOffset value) =>
-        value.ToLocalTime().ToString("dd-MM-yy HH:mm");
+    private static string FormatDate(DateTimeOffset value) => value.ToLocalTime().ToString("dd-MM-yy HH:mm");
 }

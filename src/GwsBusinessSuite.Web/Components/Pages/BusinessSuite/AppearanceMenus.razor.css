@@ -1,4 +1,65 @@
-.btn-xs {
-    padding: 0.15rem 0.5rem;
+.menu-shell {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 20rem;
+    gap: var(--gws-step-4);
+    align-items: start;
+}
+
+.menu-panel {
+    background: var(--gws-neu-surface);
+    border: 1px solid var(--gws-panel-border);
+    border-radius: var(--gws-radius-xl);
+    box-shadow: var(--gws-neu-raised-shadow);
+    padding: var(--gws-step-4);
+    display: flex;
+    flex-direction: column;
+    gap: var(--gws-step-3);
+}
+
+.menu-item-row {
+    display: flex;
+    gap: var(--gws-step-2);
+    align-items: center;
+    padding: var(--gws-step-2);
+    border-radius: var(--gws-radius-md);
+    background: var(--gws-panel-bg);
+    border: 1px solid var(--gws-panel-border);
+    transition: border-color var(--gws-duration-fast) var(--gws-ease);
+}
+
+.menu-item-row.is-drop-target {
+    border-color: var(--gws-sidebar-accent);
+    background: color-mix(in srgb, var(--gws-sidebar-accent) 12%, var(--gws-panel-bg));
+}
+
+.menu-drag-handle {
+    cursor: grab;
+    color: var(--gws-text-soft);
+    padding: 0 0.2rem;
+}
+
+.menu-picker-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--gws-step-2);
+    padding: var(--gws-step-2);
+    border-radius: var(--gws-radius-md);
+    background: var(--gws-panel-bg);
+    border: 1px solid var(--gws-panel-border);
+    width: 100%;
+    text-align: left;
+    cursor: pointer;
+    color: var(--gws-text-strong);
     font-size: var(--gws-type-xs);
+}
+
+.menu-picker-item:hover {
+    border-color: var(--gws-sidebar-accent);
+}
+
+@container gws-main (max-width: 960px) {
+    .menu-shell {
+        grid-template-columns: minmax(0, 1fr);
+    }
 }

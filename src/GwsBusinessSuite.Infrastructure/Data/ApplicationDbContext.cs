@@ -245,6 +245,7 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
     public DbSet<CjConnectorSettings> CjConnectorSettings => Set<CjConnectorSettings>();
     public DbSet<SiteSettings> SiteSettings => Set<SiteSettings>();
     public DbSet<Article> Articles => Set<Article>();
+    public DbSet<ArticleRevision> ArticleRevisions => Set<ArticleRevision>();
     public DbSet<ArticleCategory> ArticleCategories => Set<ArticleCategory>();
     public DbSet<ArticleAffiliatePlacement> ArticleAffiliatePlacements => Set<ArticleAffiliatePlacement>();
     public DbSet<ArticleAffiliateRotation> ArticleAffiliateRotations => Set<ArticleAffiliateRotation>();
@@ -967,6 +968,20 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
             .WithMany()
             .HasForeignKey(x => x.PageId)
             .OnDelete(DeleteBehavior.Cascade);
+        modelBuilder.Entity<ArticleRevision>().HasIndex(x => new { x.ArticleId, x.RevisionNumber }).IsUnique();
+        modelBuilder.Entity<ArticleRevision>()
+            .HasOne<Article>()
+            .WithMany()
+            .HasForeignKey(x => x.ArticleId)
+            .OnDelete(DeleteBehavior.Cascade);
+        modelBuilder.Entity<MediaAsset>(entity =>
+        {
+            entity.Property(x => x.Folder).HasMaxLength(160).HasDefaultValue(string.Empty);
+            entity.Property(x => x.Tags).HasMaxLength(500).HasDefaultValue(string.Empty);
+            entity.Property(x => x.FocalPointX).HasDefaultValue(0.5);
+            entity.Property(x => x.FocalPointY).HasDefaultValue(0.5);
+            entity.HasIndex(x => x.Folder);
+        });
         modelBuilder.Entity<SeoArticleDraft>().HasIndex(x => x.Status);
         modelBuilder.Entity<SeoArticleSeries>().HasIndex(x => x.Title);
         modelBuilder.Entity<ContentStudioJob>().HasIndex(x => x.Status);

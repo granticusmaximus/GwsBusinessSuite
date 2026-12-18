@@ -35,6 +35,21 @@ public interface IMediaLibraryService
 
     Task<MediaAssetSummary?> UpdateAltTextAsync(Guid mediaAssetId, string altText, CancellationToken cancellationToken = default);
 
+    Task<MediaAssetSummary?> UpdateMetadataAsync(
+        Guid mediaAssetId,
+        string altText,
+        string folder,
+        string tags,
+        double focalPointX,
+        double focalPointY,
+        CancellationToken cancellationToken = default) => UpdateAltTextAsync(mediaAssetId, altText, cancellationToken);
+
+    Task<IReadOnlyDictionary<Guid, IReadOnlyList<MediaAssetUsage>>> GetUsageMapAsync(CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyDictionary<Guid, IReadOnlyList<MediaAssetUsage>>>(new Dictionary<Guid, IReadOnlyList<MediaAssetUsage>>());
+
+    Task<MediaAiMetadataSuggestion?> SuggestMetadataWithAiAsync(Guid mediaAssetId, CancellationToken cancellationToken = default) =>
+        Task.FromResult<MediaAiMetadataSuggestion?>(null);
+
     Task DeleteAsync(Guid mediaAssetId, CancellationToken cancellationToken = default);
 
     // What /media/{id} serves: the original, or with width a smaller copy (one of

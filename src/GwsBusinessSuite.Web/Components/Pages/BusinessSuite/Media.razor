@@ -10,132 +10,207 @@
 <PageTitle>Media Library</PageTitle>
 
 <PageHeader Title="Media Library" Icon="bi-images"
-            Description="Upload and manage the shared image library available to every website, Posts, Content Studio, and page builder blocks.">
+            Description="DAM-grade shared media gallery with multi-file drag-and-drop, folders, focal points, AI alt text, and usage tracking.">
     <Actions>
-        @* data-gws-focus on a file input opens its picker (app.js focusField). *@
-        <button type="button" class="btn btn-primary" data-gws-focus="#media-upload" disabled="@IsBusy">
-            <i class="bi bi-upload me-1" aria-hidden="true"></i>Upload image
-        </button>
+        <span class="btn btn-primary dam-upload-trigger">
+            <i class="bi bi-cloud-upload me-1" aria-hidden="true"></i>Upload images
+            <InputFile id="media-upload" OnChange="OnFilesSelectedAsync" multiple accept="image/*" disabled="@IsBusy" />
+        </span>
     </Actions>
     <Filters>
-        <input type="search" class="form-control media-search" placeholder="Search filename…" aria-label="Search filename"
+        <input type="search" class="form-control media-search" placeholder="Search filename, alt, tag, folder…" aria-label="Search media"
                @bind="SearchInput" @bind:event="oninput" />
     </Filters>
 </PageHeader>
 
-@if (!string.IsNullOrWhiteSpace(StatusMessage))
-{
-    <div class="alert alert-success" role="alert">@StatusMessage</div>
-}
-@if (!string.IsNullOrWhiteSpace(ErrorMessage))
-{
-    <div class="alert alert-danger" role="alert">@ErrorMessage</div>
-}
+<div class="dam-shell">
+    @if (!string.IsNullOrWhiteSpace(StatusMessage))
+    {
+        <div class="alert alert-success mb-0 d-flex align-items-center justify-content-between" role="status">
+            <span>@StatusMessage</span>
+            <button type="button" class="btn-close" aria-label="Dismiss" @onclick="() => StatusMessage = string.Empty"></button>
+        </div>
+    }
+    @if (!string.IsNullOrWhiteSpace(ErrorMessage))
+    {
+        <div class="alert alert-danger mb-0 d-flex align-items-center justify-content-between" role="alert">
+            <span>@ErrorMessage</span>
+            <button type="button" class="btn-close" aria-label="Dismiss" @onclick="() => ErrorMessage = string.Empty"></button>
+        </div>
+    }
 
-<div class="card border-0 shadow-sm mb-4">
-    <div class="card-body">
-        <div class="row g-3 align-items-end">
-            <div class="col-md-6">
-                <label class="form-label small text-secondary" for="media-alt-text">Alt text (applied to next upload)</label>
-                <input id="media-alt-text" class="form-control" @bind="UploadAltTextInput" placeholder="Describe the image" />
-            </div>
-            <div class="col-md-6">
-                <label class="form-label small text-secondary" for="media-upload">Upload image</label>
-                <InputFile id="media-upload" OnChange="OnFileSelectedAsync" disabled="@IsBusy" class="form-control" accept="image/*" />
-            </div>
+    <div id="dam-dropzone" class="dam-dropzone">
+        <div>
+            <div class="fw-semibold"><i class="bi bi-cloud-arrow-up me-2" aria-hidden="true"></i>Drop multiple images here or press ⌘V to paste</div>
+            <div class="small text-secondary">PNG, JPEG, GIF, WebP — automatically served as responsive WebP <code>srcset</code> copies across all sites and posts.</div>
+        </div>
+        <div class="d-flex flex-wrap gap-2 align-items-center">
+            <input class="form-control form-control-sm" style="max-width:12rem;" @bind="UploadFolderInput" placeholder="Target folder (optional)" aria-label="Target folder" />
+            <input class="form-control form-control-sm" style="max-width:14rem;" @bind="UploadAltTextInput" placeholder="Default alt text" aria-label="Default alt text" />
         </div>
     </div>
-</div>
 
-@if (!_loaded)
-{
-    <ListSkeleton Message="Loading media…" Grid="true" Rows="6" />
-}
-else if (FilteredAssets.Count == 0)
-{
-@if (MediaAssets.Count == 0)
+    @if (!_loaded)
     {
-        <EmptyState Icon="bi-images" Title="No media yet" Message="Uploaded images can be used on every site, in posts, Content Studio and page blocks.">
-            <button type="button" class="btn btn-sm btn-primary mt-2" data-gws-focus="#media-upload" disabled="@IsBusy">
-                <i class="bi bi-upload me-1" aria-hidden="true"></i>Upload image
-            </button>
-        </EmptyState>
+        <ListSkeleton Message="Loading media…" Grid="true" Rows="6" />
     }
     else
     {
-        <EmptyState Icon="bi-images" Message="No media matches your search." />
-    }
-}
-else
-{
-    <div class="media-grid">
-        @foreach (var asset in FilteredAssets)
-        {
-            <div class="media-card" @onclick="() => OpenDetails(asset)">
-                <img src="@asset.ThumbnailUrl" alt="@asset.AltText" loading="lazy" />
-                <div class="media-card-body">
-                    <div class="small text-truncate fw-semibold" title="@asset.FileName">@asset.FileName</div>
-                    <div class="small text-secondary">@FormatSize(asset.SizeBytes) · @asset.CreatedAt.ToLocalTime().ToString("dd-MM-yy")</div>
-                </div>
-            </div>
-        }
-    </div>
-}
+        <div class="dam-workspace @(SelectedAsset is not null ? "has-drawer" : "")">
+            <aside class="dam-folders" aria-label="Media folders and smart views">
+                <div class="small fw-semibold text-secondary px-2 mb-1">Collections</div>
+                <button type="button" class="dam-folder-btn @(ActiveCollection == "__all" ? "is-active" : "")" @onclick='() => ActiveCollection = "__all"'>
+                    <span><i class="bi bi-images me-2" aria-hidden="true"></i>All media</span>
+                    <span>@MediaAssets.Count</span>
+                </button>
+                <button type="button" class="dam-folder-btn @(ActiveCollection == "__unused" ? "is-active" : "")" @onclick='() => ActiveCollection = "__unused"'>
+                    <span><i class="bi bi-broom me-2" aria-hidden="true"></i>Unused assets</span>
+                    <span>@MediaAssets.Count(a => UsageCount(a.Id) == 0)</span>
+                </button>
+                <button type="button" class="dam-folder-btn @(ActiveCollection == "__missing-alt" ? "is-active" : "")" @onclick='() => ActiveCollection = "__missing-alt"'>
+                    <span><i class="bi bi-exclamation-circle me-2" aria-hidden="true"></i>Missing alt text</span>
+                    <span>@MediaAssets.Count(a => string.IsNullOrWhiteSpace(a.AltText))</span>
+                </button>
+                @if (Folders.Count > 0)
+                {
+                    <hr class="my-2" />
+                    <div class="small fw-semibold text-secondary px-2 mb-1">Folders</div>
+                    @foreach (var folder in Folders)
+                    {
+                        <button type="button" class="dam-folder-btn @(ActiveCollection == folder ? "is-active" : "")" @onclick="() => ActiveCollection = folder">
+                            <span class="text-truncate"><i class="bi bi-folder2 me-2" aria-hidden="true"></i>@folder</span>
+                            <span>@MediaAssets.Count(a => string.Equals(a.Folder, folder, StringComparison.OrdinalIgnoreCase))</span>
+                        </button>
+                    }
+                }
+            </aside>
 
-@if (SelectedAsset is not null)
-{
-    <div class="modal d-block" tabindex="-1" style="background: rgba(0,0,0,0.5);">
-        <div class="modal-dialog modal-dialog-centered">
-            <div class="modal-content">
-                <div class="modal-header">
-                    <h5 class="modal-title">@SelectedAsset.FileName</h5>
-                    <button type="button" class="btn-close" @onclick="CloseDetails"></button>
-                </div>
-                <div class="modal-body">
-                    <img src="@SelectedAsset.Url" alt="@SelectedAsset.AltText" class="img-fluid rounded mb-3" />
-                    <dl class="row small mb-3">
-                        <dt class="col-4 text-secondary">Type</dt>
-                        <dd class="col-8">@SelectedAsset.ContentType</dd>
-                        <dt class="col-4 text-secondary">Size</dt>
-                        <dd class="col-8">@FormatSize(SelectedAsset.SizeBytes)</dd>
-                        <dt class="col-4 text-secondary">Uploaded</dt>
-                        <dd class="col-8">@SelectedAsset.CreatedAt.ToLocalTime().ToString("dd-MM-yy HH:mm")</dd>
-                        <dt class="col-4 text-secondary">URL</dt>
-                        <dd class="col-8">
-                            <code class="small">@SelectedAsset.Url</code>
-                            <button class="btn btn-sm btn-link p-0 ms-1" @onclick="CopyUrlAsync">Copy</button>
-                        </dd>
-                    </dl>
-                    <div class="mb-2">
-                        <label class="form-label small text-secondary">Alt text</label>
-                        <input class="form-control" @bind="DetailsAltTextInput" />
+            <div>
+                @if (FilteredAssets.Count == 0)
+                {
+                    <EmptyState Icon="bi-images" Title="No images in this view" Message="Drag and drop images into the zone above or pick another folder." />
+                }
+                else
+                {
+                    <div class="media-grid">
+                        @foreach (var asset in FilteredAssets)
+                        {
+                            var uses = UsageCount(asset.Id);
+                            <div class="media-card @(SelectedAsset?.Id == asset.Id ? "is-selected" : "")" @onclick="() => OpenDetails(asset)">
+                                <div class="media-card-thumb">
+                                    <img src="@asset.ThumbnailUrl" alt="@asset.AltText" loading="lazy"
+                                         style="object-position:@FormatFocalCss(asset.FocalPointX, asset.FocalPointY)" />
+                                    <div class="media-badge-row">
+                                        <span class="media-pill">@ShortFormat(asset.ContentType)</span>
+                                        <span class="media-pill @(uses == 0 ? "is-orphan" : "")">@(uses == 0 ? "Unused" : $"{uses} use{(uses == 1 ? "" : "s")}")</span>
+                                    </div>
+                                </div>
+                                <div class="media-card-body">
+                                    <div class="small text-truncate fw-semibold" title="@asset.FileName">@asset.FileName</div>
+                                    <div class="small text-secondary">
+                                        @(asset.Width.HasValue && asset.Height.HasValue ? $"{asset.Width}×{asset.Height} · " : "")@FormatSize(asset.SizeBytes)
+                                    </div>
+                                </div>
+                            </div>
+                        }
                     </div>
-                </div>
-                <div class="modal-footer">
-                    <button class="btn btn-outline-danger me-auto" @onclick="DeleteSelectedAsync" disabled="@IsBusy">
-                        <i class="bi bi-trash me-1"></i>Delete
-                    </button>
-                    <button class="btn btn-secondary" @onclick="CloseDetails">Close</button>
-                    <button class="btn btn-primary" @onclick="SaveAltTextAsync" disabled="@IsBusy">Save</button>
-                </div>
+                }
             </div>
+
+            @if (SelectedAsset is not null)
+            {
+                var usages = GetUsages(SelectedAsset.Id);
+                <aside class="dam-drawer" aria-label="Asset inspector">
+                    <div class="d-flex justify-content-between align-items-center">
+                        <span class="fw-semibold text-truncate">@SelectedAsset.FileName</span>
+                        <button type="button" class="btn-close" aria-label="Close inspector" @onclick="CloseDetails"></button>
+                    </div>
+
+                    <div>
+                        <div class="small text-secondary mb-1">Click image to set non-destructive focal point (@((int)Math.Round(FocalX * 100))%, @((int)Math.Round(FocalY * 100))%)</div>
+                        <div class="dam-focal-stage" @ref="_focalElement" @onclick="OnFocalPointClickAsync">
+                            <img src="@SelectedAsset.Url" alt="@SelectedAsset.AltText" style="object-position:@FormatFocalCss(FocalX, FocalY)" />
+                            <span class="dam-focal-pin" style="left:@((FocalX * 100).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture))%;top:@((FocalY * 100).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture))%"></span>
+                        </div>
+                    </div>
+
+                    <div class="d-flex flex-wrap gap-2 align-items-center small text-secondary">
+                        <code>@SelectedAsset.Url</code>
+                        <button type="button" class="btn btn-xs btn-outline-secondary" @onclick="CopyUrlAsync">Copy URL</button>
+                        <button type="button" class="btn btn-xs btn-outline-primary ms-auto" @onclick="SuggestWithAiAsync" disabled="@IsBusy">
+                            <i class="bi bi-stars me-1" aria-hidden="true"></i>AI Alt &amp; Tags
+                        </button>
+                    </div>
+
+                    <div>
+                        <label class="form-label small fw-semibold mb-1">Alt text</label>
+                        <textarea class="form-control form-control-sm" rows="2" @bind="DetailsAltTextInput" placeholder="Describe the image for SEO & screen readers"></textarea>
+                    </div>
+                    <div>
+                        <label class="form-label small fw-semibold mb-1">Folder</label>
+                        <input class="form-control form-control-sm" @bind="DetailsFolderInput" placeholder="e.g. Hero Images, Diagrams, Brand" />
+                    </div>
+                    <div>
+                        <label class="form-label small fw-semibold mb-1">Tags</label>
+                        <input class="form-control form-control-sm" @bind="DetailsTagsInput" placeholder="comma-separated tags" />
+                    </div>
+
+                    <div class="d-flex gap-2">
+                        <button type="button" class="btn btn-sm btn-primary flex-grow-1" @onclick="SaveMetadataAsync" disabled="@IsBusy">Save metadata</button>
+                        <button type="button" class="btn btn-sm btn-outline-danger" @onclick="DeleteSelectedAsync" disabled="@IsBusy" title="Delete asset">
+                            <i class="bi bi-trash" aria-hidden="true"></i>
+                        </button>
+                    </div>
+
+                    <div>
+                        <div class="small fw-semibold mb-1">Where used (@usages.Count)</div>
+                        @if (usages.Count == 0)
+                        {
+                            <div class="small text-secondary">Not referenced by any active article, CMS page, global block, or site brand — safe to delete.</div>
+                        }
+                        else
+                        {
+                            @foreach (var u in usages)
+                            {
+                                <div class="dam-usage-row">
+                                    <div class="text-truncate">
+                                        <span class="fw-semibold">@u.Title</span>
+                                        <div class="text-secondary">@u.ContentType · @u.Location</div>
+                                    </div>
+                                    <a class="btn btn-xs btn-outline-secondary flex-shrink-0" href="@u.EditHref">Open</a>
+                                </div>
+                            }
+                        }
+                    </div>
+                </aside>
+            }
         </div>
-    </div>
-}
+    }
+</div>
 
 <ConfirmModal Show="PendingReplaceAssetId.HasValue" Title="Replace existing image"
               Message="@($"A file named '{_pendingUploadFileName}' already exists. Replace it everywhere it is currently used?")"
               ConfirmText="Replace" Busy="IsBusy" OnConfirm="ConfirmReplaceUploadAsync" OnCancel="CancelReplaceUpload" />
 <ConfirmModal Show="ShowDeleteConfirm" Title="Delete media"
-              Message="Delete this media asset? If it's used on any page, that page's image will break. This cannot be undone."
+              Message="@DeleteConfirmMessage"
               ConfirmText="Delete" Busy="IsBusy" OnConfirm="ConfirmDeleteAsync" OnCancel="() => ShowDeleteConfirm = false" />
 
 @code {
-    private List<MediaAssetSummary> MediaAssets { get; set; } = new();
+    private List<MediaAssetSummary> MediaAssets { get; set; } = [];
+    private IReadOnlyDictionary<Guid, IReadOnlyList<MediaAssetUsage>> UsageMap { get; set; } = new Dictionary<Guid, IReadOnlyList<MediaAssetUsage>>();
     private MediaAssetSummary? SelectedAsset { get; set; }
+    private ElementReference _focalElement;
+
     private string DetailsAltTextInput { get; set; } = string.Empty;
+    private string DetailsFolderInput { get; set; } = string.Empty;
+    private string DetailsTagsInput { get; set; } = string.Empty;
+    private double FocalX { get; set; } = 0.5;
+    private double FocalY { get; set; } = 0.5;
+
     private string UploadAltTextInput { get; set; } = string.Empty;
+    private string UploadFolderInput { get; set; } = string.Empty;
     private string SearchInput { get; set; } = string.Empty;
+    private string ActiveCollection { get; set; } = "__all";
 
     private bool _loaded;
     private bool IsBusy { get; set; }
@@ -146,53 +221,118 @@ else
     private string _pendingUploadFileName = string.Empty;
     private bool ShowDeleteConfirm { get; set; }
 
-    private IReadOnlyList<MediaAssetSummary> FilteredAssets =>
-        string.IsNullOrWhiteSpace(SearchInput)
-            ? MediaAssets
-            : MediaAssets.Where(a => a.FileName.Contains(SearchInput, StringComparison.OrdinalIgnoreCase)).ToList();
+    private IReadOnlyList<string> Folders => MediaAssets
+        .Select(a => a.Folder)
+        .Where(f => !string.IsNullOrWhiteSpace(f))
+        .Distinct(StringComparer.OrdinalIgnoreCase)
+        .OrderBy(f => f, StringComparer.OrdinalIgnoreCase)
+        .ToList();
 
-    protected override async Task OnInitializedAsync()
+    private IReadOnlyList<MediaAssetSummary> FilteredAssets => MediaAssets
+        .Where(a => ActiveCollection switch
+        {
+            "__all" => true,
+            "__unused" => UsageCount(a.Id) == 0,
+            "__missing-alt" => string.IsNullOrWhiteSpace(a.AltText),
+            _ => string.Equals(a.Folder, ActiveCollection, StringComparison.OrdinalIgnoreCase)
+        })
+        .Where(a => string.IsNullOrWhiteSpace(SearchInput)
+            || a.FileName.Contains(SearchInput, StringComparison.OrdinalIgnoreCase)
+            || a.AltText.Contains(SearchInput, StringComparison.OrdinalIgnoreCase)
+            || a.Tags.Contains(SearchInput, StringComparison.OrdinalIgnoreCase)
+            || a.Folder.Contains(SearchInput, StringComparison.OrdinalIgnoreCase))
+        .ToList();
+
+    private string DeleteConfirmMessage
     {
-        await LoadAssetsAsync();
-        _loaded = true;
+        get
+        {
+            if (SelectedAsset is null) return "Delete this media asset?";
+            var uses = GetUsages(SelectedAsset.Id);
+            return uses.Count == 0
+                ? $"Delete '{SelectedAsset.FileName}' permanently? No pages or posts currently reference it."
+                : $"Warning: '{SelectedAsset.FileName}' is currently used in {uses.Count} place(s) (e.g., {uses[0].Title}). Deleting it will break those images. Continue?";
+        }
+    }
+
+    protected override async Task OnInitializedAsync() => await LoadAssetsAsync();
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        try { await JS.InvokeVoidAsync("gwsMediaDrop.wire", "#dam-dropzone", "#media-upload"); }
+        catch { /* JS not loaded in prerender */ }
     }
 
     private async Task LoadAssetsAsync()
     {
-        MediaAssets = (await MediaLibraryService.ListAsync()).ToList();
+        try
+        {
+            var listTask = MediaLibraryService.ListAsync();
+            var usageTask = MediaLibraryService.GetUsageMapAsync();
+            await Task.WhenAll(listTask, usageTask);
+            MediaAssets = listTask.Result.ToList();
+            UsageMap = usageTask.Result;
+            if (SelectedAsset is not null)
+            {
+                SelectedAsset = MediaAssets.FirstOrDefault(a => a.Id == SelectedAsset.Id);
+            }
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Failed to load media library.");
+            ErrorMessage = "Unable to load media assets.";
+        }
+        finally
+        {
+            _loaded = true;
+        }
     }
 
-    private async Task OnFileSelectedAsync(InputFileChangeEventArgs e)
+    private async Task OnFilesSelectedAsync(InputFileChangeEventArgs e)
     {
         ErrorMessage = string.Empty;
         StatusMessage = string.Empty;
+        var files = e.GetMultipleFiles(25);
+        if (files.Count == 0) return;
+
         IsBusy = true;
+        var uploadedCount = 0;
         try
         {
-            const long maxBytes = 25 * 1024 * 1024;
-            using var stream = e.File.OpenReadStream(maxAllowedSize: maxBytes);
-            using var ms = new MemoryStream();
-            await stream.CopyToAsync(ms);
-
-            var existing = MediaAssets.FirstOrDefault(asset =>
-                string.Equals(asset.FileName, e.File.Name.Trim(), StringComparison.OrdinalIgnoreCase));
-            if (existing is not null)
+            foreach (var file in files)
             {
-                _pendingUploadBytes = ms.ToArray();
-                _pendingUploadFileName = e.File.Name;
-                PendingReplaceAssetId = existing.Id;
-                return;
+                await using var stream = file.OpenReadStream(maxAllowedSize: 32 * 1024 * 1024);
+                using var ms = new MemoryStream();
+                await stream.CopyToAsync(ms);
+                var bytes = ms.ToArray();
+
+                if (files.Count == 1)
+                {
+                    var existing = MediaAssets.FirstOrDefault(a => string.Equals(a.FileName, file.Name, StringComparison.OrdinalIgnoreCase));
+                    if (existing is not null)
+                    {
+                        PendingReplaceAssetId = existing.Id;
+                        _pendingUploadBytes = bytes;
+                        _pendingUploadFileName = file.Name;
+                        return;
+                    }
+                }
+
+                var created = await MediaLibraryService.UploadAsync(file.Name, bytes, UploadAltTextInput);
+                if (!string.IsNullOrWhiteSpace(UploadFolderInput))
+                {
+                    await MediaLibraryService.UpdateMetadataAsync(created.Id, created.AltText, UploadFolderInput, string.Empty, 0.5, 0.5);
+                }
+                uploadedCount++;
             }
 
-            await MediaLibraryService.UploadAsync(e.File.Name, ms.ToArray(), UploadAltTextInput);
-            StatusMessage = "Image uploaded.";
             UploadAltTextInput = string.Empty;
+            StatusMessage = $"Uploaded {uploadedCount} image{(uploadedCount == 1 ? "" : "s")}.";
             await LoadAssetsAsync();
         }
         catch (Exception ex)
         {
-            Logger.LogError(ex, "Media upload failed.");
-            ErrorMessage = $"Upload failed. {ex.Message}";
+            ErrorMessage = ex.Message;
         }
         finally
         {
@@ -202,136 +342,130 @@ else
 
     private async Task ConfirmReplaceUploadAsync()
     {
-        if (PendingReplaceAssetId is not Guid assetId || _pendingUploadBytes is null) return;
-        var fileName = _pendingUploadFileName;
-        var bytes = _pendingUploadBytes;
-        PendingReplaceAssetId = null;
-        _pendingUploadBytes = null;
-        _pendingUploadFileName = string.Empty;
-
+        if (!PendingReplaceAssetId.HasValue || _pendingUploadBytes is null) return;
         IsBusy = true;
-        ErrorMessage = string.Empty;
         try
         {
-            var replaced = await MediaLibraryService.ReplaceAsync(assetId, fileName, bytes, UploadAltTextInput);
-            if (replaced is null)
-            {
-                throw new InvalidOperationException("The existing media asset could not be found. Refresh the page and try again.");
-            }
-
-            StatusMessage = "Existing image replaced; its URL and page references were preserved.";
-            UploadAltTextInput = string.Empty;
+            await MediaLibraryService.ReplaceAsync(PendingReplaceAssetId.Value, _pendingUploadFileName, _pendingUploadBytes, UploadAltTextInput);
+            PendingReplaceAssetId = null;
+            _pendingUploadBytes = null;
+            StatusMessage = $"Replaced '{_pendingUploadFileName}' in place.";
             await LoadAssetsAsync();
         }
-        catch (Exception ex)
-        {
-            Logger.LogError(ex, "Media upload failed.");
-            ErrorMessage = $"Upload failed. {ex.Message}";
-        }
-        finally
-        {
-            IsBusy = false;
-        }
+        catch (Exception ex) { ErrorMessage = ex.Message; }
+        finally { IsBusy = false; }
     }
 
     private void CancelReplaceUpload()
     {
         PendingReplaceAssetId = null;
         _pendingUploadBytes = null;
-        _pendingUploadFileName = string.Empty;
-        StatusMessage = "Upload cancelled; the existing image was not changed.";
     }
 
     private void OpenDetails(MediaAssetSummary asset)
     {
         SelectedAsset = asset;
         DetailsAltTextInput = asset.AltText;
-        StatusMessage = string.Empty;
-        ErrorMessage = string.Empty;
+        DetailsFolderInput = asset.Folder;
+        DetailsTagsInput = asset.Tags;
+        FocalX = asset.FocalPointX;
+        FocalY = asset.FocalPointY;
     }
 
-    private void CloseDetails()
+    private void CloseDetails() => SelectedAsset = null;
+
+    private async Task OnFocalPointClickAsync(MouseEventArgs e)
     {
-        SelectedAsset = null;
+        try
+        {
+            var pt = await JS.InvokeAsync<double[]>("gwsMediaDrop.getFocalPoint", _focalElement, e.ClientX, e.ClientY);
+            if (pt.Length == 2) { FocalX = pt[0]; FocalY = pt[1]; }
+        }
+        catch { }
     }
 
-    private async Task SaveAltTextAsync()
+    private async Task SuggestWithAiAsync()
     {
         if (SelectedAsset is null) return;
-
         IsBusy = true;
         try
         {
-            var updated = await MediaLibraryService.UpdateAltTextAsync(SelectedAsset.Id, DetailsAltTextInput);
-            if (updated is not null)
+            var suggestion = await MediaLibraryService.SuggestMetadataWithAiAsync(SelectedAsset.Id);
+            if (suggestion is not null)
             {
-                await LoadAssetsAsync();
-                SelectedAsset = updated;
-                StatusMessage = "Alt text saved.";
+                DetailsAltTextInput = suggestion.AltText;
+                DetailsTagsInput = suggestion.Tags;
+                if (string.IsNullOrWhiteSpace(DetailsFolderInput)) DetailsFolderInput = suggestion.Folder;
+                StatusMessage = "Populated suggested alt text, tags, and folder — review and click Save metadata.";
             }
         }
-        catch (Exception ex)
-        {
-            Logger.LogError(ex, "Failed to save alt text for media asset {MediaAssetId}.", SelectedAsset.Id);
-            ErrorMessage = $"Unable to save alt text. {ex.Message}";
-        }
-        finally
-        {
-            IsBusy = false;
-        }
+        catch (Exception ex) { ErrorMessage = ex.Message; }
+        finally { IsBusy = false; }
     }
 
-    private void DeleteSelectedAsync()
+    private async Task SaveMetadataAsync()
     {
         if (SelectedAsset is null) return;
-        ShowDeleteConfirm = true;
-    }
-
-    private async Task ConfirmDeleteAsync()
-    {
-        ShowDeleteConfirm = false;
-        if (SelectedAsset is null) return;
-        var assetId = SelectedAsset.Id;
-
         IsBusy = true;
         try
         {
-            await MediaLibraryService.DeleteAsync(assetId);
+            await MediaLibraryService.UpdateMetadataAsync(SelectedAsset.Id, DetailsAltTextInput, DetailsFolderInput, DetailsTagsInput, FocalX, FocalY);
+            StatusMessage = "Saved media metadata and focal point.";
             await LoadAssetsAsync();
-            SelectedAsset = null;
-            StatusMessage = "Media deleted.";
         }
-        catch (Exception ex)
-        {
-            Logger.LogError(ex, "Failed to delete media asset {MediaAssetId}.", assetId);
-            ErrorMessage = $"Unable to delete. {ex.Message}";
-        }
-        finally
-        {
-            IsBusy = false;
-        }
+        catch (Exception ex) { ErrorMessage = ex.Message; }
+        finally { IsBusy = false; }
     }
 
     private async Task CopyUrlAsync()
     {
         if (SelectedAsset is null) return;
-        var absoluteUrl = $"{SelectedAsset.Url}";
-        await JS.InvokeVoidAsync("navigator.clipboard.writeText", absoluteUrl);
-        StatusMessage = "URL copied.";
+        try
+        {
+            await JS.InvokeVoidAsync("navigator.clipboard.writeText", SelectedAsset.Url);
+            StatusMessage = $"Copied {SelectedAsset.Url}.";
+        }
+        catch { }
     }
 
-    private static string FormatSize(long bytes)
+    private void DeleteSelectedAsync() => ShowDeleteConfirm = true;
+
+    private async Task ConfirmDeleteAsync()
     {
-        if (bytes < 1024)
+        if (SelectedAsset is null) return;
+        ShowDeleteConfirm = false;
+        IsBusy = true;
+        try
         {
-            return $"{bytes} B";
+            var name = SelectedAsset.FileName;
+            await MediaLibraryService.DeleteAsync(SelectedAsset.Id);
+            SelectedAsset = null;
+            StatusMessage = $"Deleted '{name}'.";
+            await LoadAssetsAsync();
         }
-
-        if (bytes < 1024 * 1024)
-        {
-            return $"{bytes / 1024.0:0.#} KB";
-        }
-
-        return $"{bytes / (1024.0 * 1024.0):0.#} MB";
+        catch (Exception ex) { ErrorMessage = ex.Message; }
+        finally { IsBusy = false; }
     }
+
+    private int UsageCount(Guid id) => UsageMap.TryGetValue(id, out var list) ? list.Count : 0;
+    private IReadOnlyList<MediaAssetUsage> GetUsages(Guid id) => UsageMap.TryGetValue(id, out var list) ? list : [];
+
+    private static string ShortFormat(string contentType) => contentType switch
+    {
+        "image/png" => "PNG",
+        "image/jpeg" => "JPG",
+        "image/webp" => "WEBP",
+        "image/gif" => "GIF",
+        _ => "IMG"
+    };
+
+    private static string FormatFocalCss(double x, double y) =>
+        $"{Math.Clamp(x, 0, 1) * 100:0.#}% {Math.Clamp(y, 0, 1) * 100:0.#}%";
+
+    private static string FormatSize(long bytes) => bytes switch
+    {
+        >= 1024 * 1024 => $"{bytes / (1024.0 * 1024.0):0.0} MB",
+        >= 1024 => $"{bytes / 1024.0:0.0} KB",
+        _ => $"{bytes} B"
+    };
 }

@@ -149,4 +149,152 @@ public sealed class ContentCalendarService(IAppDbContextFactory dbContextFactory
         }
         await db.SaveChangesAsync(cancellationToken);
     }
+
+    public async Task<IReadOnlyList<UnscheduledContentDraft>> GetUnscheduledDraftsAsync(CancellationToken cancellationToken = default)
+    {
+        await using var db = await dbContextFactory.CreateDbContextAsync(cancellationToken);
+        var drafts = new List<UnscheduledContentDraft>();
+
+        var articles = await db.Articles.AsNoTracking()
+            .Where(a => a.TrashedAt == null && a.Status == ArticleStatuses.Draft)
+            .OrderBy(a => a.Id)
+            .Select(a => new { a.Id, a.Title, a.Status, a.UpdatedAt, a.CreatedAt })
+            .ToListAsync(cancellationToken);
+        foreach (var a in articles)
+        {
+            drafts.Add(new UnscheduledContentDraft(
+                ContentCalendarKinds.Post, a.Id, a.Title, a.Status, $"/admin/article-editor/{a.Id}", a.UpdatedAt ?? a.CreatedAt));
+        }
+
+        var pages = await db.CmsPages.AsNoTracking()
+            .Where(p => p.TrashedAt == null && p.Region == null && p.Status == CmsPageStatuses.Draft)
+            .OrderBy(p => p.Id)
+            .Select(p => new { p.Id, p.Title, p.Status, p.UpdatedAt, p.CreatedAt })
+            .ToListAsync(cancellationToken);
+        foreach (var p in pages)
+        {
+            drafts.Add(new UnscheduledContentDraft(
+                ContentCalendarKinds.Page, p.Id, p.Title, p.Status, $"/admin/pages/{p.Id}/edit", p.UpdatedAt ?? p.CreatedAt));
+        }
+
+        var social = await db.SocialPosts.AsNoTracking()
+            .Where(s => s.Status == SocialPostStatuses.Draft && s.ScheduledFor == null && s.PublishedAt == null)
+            .OrderBy(s => s.Id)
+            .Select(s => new { s.Id, s.Title, s.Status, s.UpdatedAt, s.CreatedAt })
+            .ToListAsync(cancellationToken);
+        foreach (var s in social)
+        {
+            drafts.Add(new UnscheduledContentDraft(
+                ContentCalendarKinds.Social, s.Id, s.Title, s.Status, "/admin/growth", s.UpdatedAt ?? s.CreatedAt));
+        }
+
+        return drafts.OrderByDescending(d => d.UpdatedAt).Take(60).ToList();
+    }
+
+    public async Task ScheduleDraftAsync(string kind, Guid id, DateTimeOffset publishAtUtc, string actor, CancellationToken cancellationToken = default)
+    {
+        var now = timeProvider.GetUtcNow();
+        if (publishAtUtc <= now) throw new InvalidOperationException("Pick a date and time in the future.");
+        await using var db = await dbContextFactory.CreateDbContextAsync(cancellationToken);
+
+        switch (kind)
+        {
+            case ContentCalendarKinds.Post:
+            {
+                var article = await db.Articles.FirstOrDefaultAsync(a => a.Id == id && a.TrashedAt == null, cancellationToken)
+                    ?? throw new InvalidOperationException("That draft post no longer exists.");
+                article.Status = ArticleStatuses.Published;
+                article.PublishedAt = publishAtUtc;
+                article.ScheduledPublishTriggerPending = true;
+                article.UpdatedAt = now;
+                article.UpdatedBy = actor;
+                break;
+            }
+            case ContentCalendarKinds.Page:
+            {
+                var page = await db.CmsPages.FirstOrDefaultAsync(p => p.Id == id && p.TrashedAt == null, cancellationToken)
+                    ?? throw new InvalidOperationException("That draft page no longer exists.");
+                page.Status = CmsPageStatuses.Published;
+                page.PublishedAt = publishAtUtc;
+                page.ScheduledPublishTriggerPending = true;
+                page.UpdatedAt = now;
+                page.UpdatedBy = actor;
+                break;
+            }
+            case ContentCalendarKinds.Social:
+            {
+                var post = await db.SocialPosts.FirstOrDefaultAsync(s => s.Id == id, cancellationToken)
+                    ?? throw new InvalidOperationException("That social draft no longer exists.");
+                post.Status = SocialPostStatuses.Scheduled;
+                post.ScheduledFor = publishAtUtc;
+                post.UpdatedAt = now;
+                post.UpdatedBy = actor;
+                break;
+            }
+            default:
+                throw new InvalidOperationException("Only draft posts, pages, and social drafts can be scheduled from the dock.");
+        }
+
+        await db.SaveChangesAsync(cancellationToken);
+    }
+
+    public async Task<(Guid Id, string EditHref)> QuickCreateScheduledAsync(
+        string kind,
+        string title,
+        DateTimeOffset publishAtUtc,
+        string actor,
+        CancellationToken cancellationToken = default)
+    {
+        var now = timeProvider.GetUtcNow();
+        if (publishAtUtc <= now) throw new InvalidOperationException("Pick a future date and time.");
+        var cleanTitle = string.IsNullOrWhiteSpace(title) ? "Untitled" : title.Trim();
+        var slugBase = new string(cleanTitle.ToLowerInvariant().Select(c => char.IsLetterOrDigit(c) ? c : '-').ToArray())
+            .Trim('-');
+        while (slugBase.Contains("--", StringComparison.Ordinal)) slugBase = slugBase.Replace("--", "-", StringComparison.Ordinal);
+        if (string.IsNullOrWhiteSpace(slugBase)) slugBase = "item";
+        var uniqueSlug = $"{slugBase}-{now.ToUnixTimeSeconds()}";
+
+        await using var db = await dbContextFactory.CreateDbContextAsync(cancellationToken);
+        if (kind == ContentCalendarKinds.Page)
+        {
+            var site = await db.CmsSites.AsNoTracking().OrderBy(s => s.Id).FirstOrDefaultAsync(cancellationToken)
+                ?? throw new InvalidOperationException("Create a CMS site first before scheduling a page.");
+            var page = new CmsPage
+            {
+                SiteId = site.Id,
+                Title = cleanTitle,
+                Slug = uniqueSlug,
+                Status = CmsPageStatuses.Published,
+                PublishedAt = publishAtUtc,
+                ScheduledPublishTriggerPending = true,
+                BlocksJson = "{\"sections\":[]}",
+                CreatedAt = now,
+                CreatedBy = actor,
+                UpdatedAt = now,
+                UpdatedBy = actor
+            };
+            db.CmsPages.Add(page);
+            await db.SaveChangesAsync(cancellationToken);
+            return (page.Id, $"/admin/pages/{page.Id}/edit");
+        }
+
+        var article = new Article
+        {
+            Title = cleanTitle,
+            Slug = uniqueSlug,
+            Status = ArticleStatuses.Published,
+            Source = ArticleSource.Manual,
+            PublishedAt = publishAtUtc,
+            ScheduledPublishTriggerPending = true,
+            Author = "Grant Watson",
+            BodyMarkdown = $"# {cleanTitle}\n\n",
+            CreatedAt = now,
+            CreatedBy = actor,
+            UpdatedAt = now,
+            UpdatedBy = actor
+        };
+        db.Articles.Add(article);
+        await db.SaveChangesAsync(cancellationToken);
+        return (article.Id, $"/admin/article-editor/{article.Id}");
+    }
 }

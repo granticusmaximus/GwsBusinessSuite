@@ -4,15 +4,18 @@
 @using Microsoft.AspNetCore.Authorization
 @using GwsBusinessSuite.Application.CmsBuilder
 @using GwsBusinessSuite.Domain.Entities
+@using GwsBusinessSuite.Infrastructure.Data
+@using Microsoft.EntityFrameworkCore
 @using System.Text.Json
 @inject ICmsBuilderService CmsBuilderService
+@inject IDbContextFactory<ApplicationDbContext> DbFactory
 @inject GwsBusinessSuite.Web.Services.CurrentCmsSiteAccessor CurrentCmsSiteAccessor
 @inject ILogger<AppearanceMenus> Logger
 
 <PageTitle>Menus</PageTitle>
 
 <PageHeader Title="Menus" Icon="bi-list"
-            Description="@($"Edit the header (primary) and footer navigation for {CurrentSite?.Name ?? "the live site"}.")"
+            Description="@($"Drag links to reorder or one-click add any live page or blog post into {CurrentSite?.Name ?? "the live site"}'s navigation.")"
             App="GwsBusinessSuite.Web.Services.AdminApps.SiteDesign">
     <Filters>
         <CmsSiteSwitcher SiteChanged="LoadSiteAsync" />
@@ -25,189 +28,259 @@
 }
 @if (!string.IsNullOrWhiteSpace(StatusMessage))
 {
-    <div class="alert alert-info" role="alert">@StatusMessage</div>
+    <div class="alert alert-info" role="status">@StatusMessage</div>
 }
 
-<div class="card border-0 shadow-sm" style="max-width: 720px;">
-    <div class="card-body">
-        <div class="btn-group btn-group-sm mb-3" role="group" aria-label="Navigation menu location">
-            <button type="button" class="btn @(ActiveNavLocation == "Primary" ? "btn-primary" : "btn-outline-primary")"
-                    @onclick='() => ActiveNavLocation = "Primary"'>
-                Primary
-            </button>
-            <button type="button" class="btn @(ActiveNavLocation == "Footer" ? "btn-primary" : "btn-outline-primary")"
-                    @onclick='() => ActiveNavLocation = "Footer"'>
-                Footer
-            </button>
+<div class="menu-shell">
+    <div class="menu-panel">
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
+            <div class="btn-group btn-group-sm" role="group" aria-label="Navigation menu location">
+                <button type="button" class="btn @(ActiveNavLocation == "Primary" ? "btn-primary" : "btn-outline-secondary")"
+                        @onclick='() => ActiveNavLocation = "Primary"'>
+                    Primary (@NavMenuItems.Count)
+                </button>
+                <button type="button" class="btn @(ActiveNavLocation == "Footer" ? "btn-primary" : "btn-outline-secondary")"
+                        @onclick='() => ActiveNavLocation = "Footer"'>
+                    Footer (@FooterNavMenuItems.Count)
+                </button>
+            </div>
+            <div class="d-flex gap-2">
+                <button type="button" class="btn btn-sm btn-outline-primary" @onclick="() => AddNavItem(ActiveList)">
+                    <i class="bi bi-plus-lg me-1" aria-hidden="true"></i>Add custom link
+                </button>
+                <button type="button" class="btn btn-sm btn-primary" @onclick="SaveAsync" disabled="@IsBusy">
+                    <i class="bi bi-floppy me-1" aria-hidden="true"></i>Save changes
+                </button>
+            </div>
         </div>
 
         @{
             var isFooterLocation = ActiveNavLocation == "Footer";
-            var activeNavItems = isFooterLocation ? FooterNavMenuItems : NavMenuItems;
+            var activeNavItems = ActiveList;
         }
-        <div class="d-flex align-items-center justify-content-between mb-2">
-            <span class="small text-secondary">@(isFooterLocation ? "Shown in the site footer." : "Shown in the site header.")</span>
-            <button type="button" class="btn btn-xs btn-outline-primary" @onclick="() => AddNavItem(activeNavItems)">
-                <i class="bi bi-plus-lg"></i> Add Link
-            </button>
-        </div>
+        <span class="small text-secondary">
+            @(isFooterLocation ? "Shown in the site footer. Drag rows to reorder." : "Shown in the site header. Drag any row onto another to reorder, or indent for dropdown sub-links.")
+        </span>
+
         @if (activeNavItems.Count == 0)
         {
-            <p class="small text-secondary mb-0">
-                No @(isFooterLocation ? "footer" : "nav") links yet — click "Add Link" to build @(isFooterLocation ? "the site's footer links" : "the site's top navigation").
-            </p>
+            <EmptyState Icon="bi-list" Title="No links yet" Message="Pick a page or post on the right, or click Add custom link." />
         }
         else
         {
-            @for (var i = 0; i < activeNavItems.Count; i++)
-            {
-                var index = i;
-                var item = activeNavItems[index];
-                <div class="d-flex gap-2 align-items-center mb-2 gws-wrap-row">
-                    <input class="form-control form-control-sm" placeholder="Label" aria-label="Label" value="@item.Label"
-                           @oninput="(e) => UpdateNavItem(activeNavItems, index, item with { Label = e.Value?.ToString() ?? string.Empty })" />
-                    <input class="form-control form-control-sm font-monospace" placeholder="@(item.HasChildren ? "/path (optional)" : "/path")" aria-label="Link" value="@item.Href"
-                           @oninput="(e) => UpdateNavItem(activeNavItems, index, item with { Href = e.Value?.ToString() ?? string.Empty })" />
-                    <div class="form-check form-check-inline flex-shrink-0 mb-0" title="Open in new tab">
-                        <input class="form-check-input" type="checkbox" id="@($"nav-newtab-{ActiveNavLocation}-{index}")"
-                               checked="@item.OpenInNewTab"
-                               @onchange="(e) => UpdateNavItem(activeNavItems, index, item with { OpenInNewTab = (bool)(e.Value ?? false) })" />
-                        <label class="form-check-label small" for="@($"nav-newtab-{ActiveNavLocation}-{index}")">↗</label>
-                    </div>
-                    <div class="btn-group btn-group-sm flex-shrink-0">
-                        <button type="button" class="btn btn-outline-secondary" title="Add a sub-link" @onclick="() => AddChild(activeNavItems, index)">
-                            <i class="bi bi-plus-lg"></i><i class="bi bi-arrow-return-right"></i>
-                        </button>
-                        <button type="button" class="btn btn-outline-secondary" title="Make it a sub-link of the item above"
-                                disabled="@(index == 0 || item.HasChildren)" @onclick="() => Indent(activeNavItems, index)">
-                            <i class="bi bi-text-indent-left"></i>
-                        </button>
-                        <button type="button" class="btn btn-outline-secondary" title="Move up" disabled="@(index == 0)" @onclick="() => MoveNavItem(activeNavItems, index, -1)">
-                            <i class="bi bi-arrow-up"></i>
-                        </button>
-                        <button type="button" class="btn btn-outline-secondary" title="Move down" disabled="@(index == activeNavItems.Count - 1)" @onclick="() => MoveNavItem(activeNavItems, index, 1)">
-                            <i class="bi bi-arrow-down"></i>
-                        </button>
-                        <button type="button" class="btn btn-outline-danger" title="@(item.HasChildren ? "Remove (and its sub-links)" : "Remove")" @onclick="() => RemoveNavItem(activeNavItems, index)">
-                            <i class="bi bi-trash"></i>
-                        </button>
-                    </div>
-                </div>
-                @if (item.Children is { Count: > 0 } children)
+            <div class="d-flex flex-column gap-2">
+                @for (var i = 0; i < activeNavItems.Count; i++)
                 {
-                    @for (var c = 0; c < children.Count; c++)
-                    {
-                        var childIndex = c;
-                        var child = children[childIndex];
-                        <div class="d-flex gap-2 align-items-center mb-2 ps-4 gws-wrap-row">
-                            <i class="bi bi-arrow-return-right text-secondary flex-shrink-0" aria-hidden="true"></i>
-                            <input class="form-control form-control-sm" placeholder="Sub-link label" aria-label="Sub-link label" value="@child.Label"
-                                   @oninput="(e) => UpdateChild(activeNavItems, index, childIndex, child with { Label = e.Value?.ToString() ?? string.Empty })" />
-                            <input class="form-control form-control-sm font-monospace" placeholder="/path" aria-label="Sub-link" value="@child.Href"
-                                   @oninput="(e) => UpdateChild(activeNavItems, index, childIndex, child with { Href = e.Value?.ToString() ?? string.Empty })" />
-                            <div class="form-check form-check-inline flex-shrink-0 mb-0" title="Open in new tab">
-                                <input class="form-check-input" type="checkbox" id="@($"nav-newtab-{ActiveNavLocation}-{index}-{childIndex}")"
-                                       checked="@child.OpenInNewTab"
-                                       @onchange="(e) => UpdateChild(activeNavItems, index, childIndex, child with { OpenInNewTab = (bool)(e.Value ?? false) })" />
-                                <label class="form-check-label small" for="@($"nav-newtab-{ActiveNavLocation}-{index}-{childIndex}")">↗</label>
-                            </div>
-                            <div class="btn-group btn-group-sm flex-shrink-0">
-                                <button type="button" class="btn btn-outline-secondary" title="Move out to the top level" @onclick="() => Outdent(activeNavItems, index, childIndex)">
-                                    <i class="bi bi-text-indent-right"></i>
-                                </button>
-                                <button type="button" class="btn btn-outline-secondary" title="Move up" disabled="@(childIndex == 0)" @onclick="() => MoveChild(activeNavItems, index, childIndex, -1)">
-                                    <i class="bi bi-arrow-up"></i>
-                                </button>
-                                <button type="button" class="btn btn-outline-secondary" title="Move down" disabled="@(childIndex == children.Count - 1)" @onclick="() => MoveChild(activeNavItems, index, childIndex, 1)">
-                                    <i class="bi bi-arrow-down"></i>
-                                </button>
-                                <button type="button" class="btn btn-outline-danger" title="Remove" @onclick="() => RemoveChild(activeNavItems, index, childIndex)">
-                                    <i class="bi bi-trash"></i>
-                                </button>
-                            </div>
+                    var index = i;
+                    var item = activeNavItems[index];
+                    <div class="menu-item-row gws-wrap-row @(_dropIndex == index ? "is-drop-target" : "")"
+                         draggable="true"
+                         @ondragstart="() => _dragIndex = index"
+                         @ondragover="() => _dropIndex = index" @ondragover:preventDefault
+                         @ondragleave="() => { if (_dropIndex == index) _dropIndex = null; }"
+                         @ondrop="() => DropReorder(activeNavItems, index)" @ondrop:preventDefault>
+                        <span class="menu-drag-handle" title="Drag to reorder"><i class="bi bi-grip-vertical" aria-hidden="true"></i></span>
+                        <input class="form-control form-control-sm" placeholder="Label" aria-label="Label" value="@item.Label"
+                               @oninput="(e) => UpdateNavItem(activeNavItems, index, item with { Label = e.Value?.ToString() ?? string.Empty })" />
+                        <input class="form-control form-control-sm font-monospace" placeholder="@(item.HasChildren ? "/path (optional)" : "/path")" aria-label="Link" value="@item.Href"
+                               @oninput="(e) => UpdateNavItem(activeNavItems, index, item with { Href = e.Value?.ToString() ?? string.Empty })" />
+                        <div class="form-check form-check-inline flex-shrink-0 mb-0" title="Open in new tab">
+                            <input class="form-check-input" type="checkbox" id="@($"nav-newtab-{ActiveNavLocation}-{index}")"
+                                   checked="@item.OpenInNewTab"
+                                   @onchange="(e) => UpdateNavItem(activeNavItems, index, item with { OpenInNewTab = (bool)(e.Value ?? false) })" />
+                            <label class="form-check-label small" for="@($"nav-newtab-{ActiveNavLocation}-{index}")">↗</label>
                         </div>
+                        <div class="btn-group btn-group-sm flex-shrink-0">
+                            <button type="button" class="btn btn-outline-secondary" title="Add a sub-link" @onclick="() => AddChild(activeNavItems, index)">
+                                <i class="bi bi-plus-lg"></i><i class="bi bi-arrow-return-right"></i>
+                            </button>
+                            <button type="button" class="btn btn-outline-secondary" title="Make it a sub-link of the item above"
+                                    disabled="@(index == 0 || item.HasChildren)" @onclick="() => Indent(activeNavItems, index)">
+                                <i class="bi bi-text-indent-left"></i>
+                            </button>
+                            <button type="button" class="btn btn-outline-secondary" title="Move up" disabled="@(index == 0)" @onclick="() => MoveNavItem(activeNavItems, index, -1)">
+                                <i class="bi bi-arrow-up"></i>
+                            </button>
+                            <button type="button" class="btn btn-outline-secondary" title="Move down" disabled="@(index == activeNavItems.Count - 1)" @onclick="() => MoveNavItem(activeNavItems, index, 1)">
+                                <i class="bi bi-arrow-down"></i>
+                            </button>
+                            <button type="button" class="btn btn-outline-danger" title="@(item.HasChildren ? "Remove (and its sub-links)" : "Remove")" @onclick="() => RemoveNavItem(activeNavItems, index)">
+                                <i class="bi bi-trash"></i>
+                            </button>
+                        </div>
+                    </div>
+                    @if (item.Children is { Count: > 0 } children)
+                    {
+                        @for (var c = 0; c < children.Count; c++)
+                        {
+                            var childIndex = c;
+                            var child = children[childIndex];
+                            <div class="menu-item-row ms-4 gws-wrap-row">
+                                <i class="bi bi-arrow-return-right text-secondary flex-shrink-0" aria-hidden="true"></i>
+                                <input class="form-control form-control-sm" placeholder="Sub-link label" aria-label="Sub-link label" value="@child.Label"
+                                       @oninput="(e) => UpdateChild(activeNavItems, index, childIndex, child with { Label = e.Value?.ToString() ?? string.Empty })" />
+                                <input class="form-control form-control-sm font-monospace" placeholder="/path" aria-label="Sub-link" value="@child.Href"
+                                       @oninput="(e) => UpdateChild(activeNavItems, index, childIndex, child with { Href = e.Value?.ToString() ?? string.Empty })" />
+                                <div class="form-check form-check-inline flex-shrink-0 mb-0" title="Open in new tab">
+                                    <input class="form-check-input" type="checkbox" id="@($"nav-newtab-{ActiveNavLocation}-{index}-{childIndex}")"
+                                           checked="@child.OpenInNewTab"
+                                           @onchange="(e) => UpdateChild(activeNavItems, index, childIndex, child with { OpenInNewTab = (bool)(e.Value ?? false) })" />
+                                    <label class="form-check-label small" for="@($"nav-newtab-{ActiveNavLocation}-{index}-{childIndex}")">↗</label>
+                                </div>
+                                <div class="btn-group btn-group-sm flex-shrink-0">
+                                    <button type="button" class="btn btn-outline-secondary" title="Move out to the top level" @onclick="() => Outdent(activeNavItems, index, childIndex)">
+                                        <i class="bi bi-text-indent-right"></i>
+                                    </button>
+                                    <button type="button" class="btn btn-outline-secondary" title="Move up" disabled="@(childIndex == 0)" @onclick="() => MoveChild(activeNavItems, index, childIndex, -1)">
+                                        <i class="bi bi-arrow-up"></i>
+                                    </button>
+                                    <button type="button" class="btn btn-outline-secondary" title="Move down" disabled="@(childIndex == children.Count - 1)" @onclick="() => MoveChild(activeNavItems, index, childIndex, 1)">
+                                        <i class="bi bi-arrow-down"></i>
+                                    </button>
+                                    <button type="button" class="btn btn-outline-danger" title="Remove" @onclick="() => RemoveChild(activeNavItems, index, childIndex)">
+                                        <i class="bi bi-trash"></i>
+                                    </button>
+                                </div>
+                            </div>
+                        }
                     }
                 }
-            }
-            <p class="small text-secondary mb-0">
-                @(isFooterLocation
-                    ? "Sub-links are listed under their parent in the footer."
-                    : "Sub-links open as a dropdown under their parent (on phones they're listed under it). A parent's own link is optional.")
-            </p>
+            </div>
         }
-
-        <button class="btn btn-primary btn-sm mt-3" @onclick="SaveAsync" disabled="@IsBusy">Save changes</button>
     </div>
+
+    <aside class="menu-panel" aria-label="Quick-add pages and posts">
+        <div class="fw-semibold small"><i class="bi bi-lightning-charge me-1" aria-hidden="true"></i>Quick-Add Destinations</div>
+        <input type="search" class="form-control form-control-sm" placeholder="Filter pages or posts…" @bind="_pickerSearch" @bind:event="oninput" />
+        <div class="d-flex flex-column gap-1">
+            @foreach (var dest in FilteredDestinations.Take(25))
+            {
+                <button type="button" class="menu-picker-item" @onclick="() => QuickAddDestination(dest)">
+                    <div class="text-truncate">
+                        <div class="fw-semibold text-truncate">@dest.Label</div>
+                        <div class="text-secondary font-monospace">@dest.Href</div>
+                    </div>
+                    <i class="bi bi-plus-circle text-primary flex-shrink-0" aria-hidden="true"></i>
+                </button>
+            }
+        </div>
+    </aside>
 </div>
 
 @code {
     private static readonly JsonSerializerOptions NavJsonOptions = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
+    private sealed record QuickDestination(string Label, string Href, string Kind);
 
     private CmsSite? CurrentSite { get; set; }
-    private List<NavMenuItem> NavMenuItems { get; set; } = new();
-    private List<NavMenuItem> FooterNavMenuItems { get; set; } = new();
+    private List<NavMenuItem> NavMenuItems { get; set; } = [];
+    private List<NavMenuItem> FooterNavMenuItems { get; set; } = [];
+    private List<QuickDestination> _destinations = [];
+    private string _pickerSearch = string.Empty;
     private string ActiveNavLocation { get; set; } = "Primary";
+    private int? _dragIndex;
+    private int? _dropIndex;
     private bool IsBusy { get; set; }
     private string StatusMessage { get; set; } = string.Empty;
     private string ErrorMessage { get; set; } = string.Empty;
 
+    private List<NavMenuItem> ActiveList => ActiveNavLocation == "Footer" ? FooterNavMenuItems : NavMenuItems;
+
+    private IEnumerable<QuickDestination> FilteredDestinations => string.IsNullOrWhiteSpace(_pickerSearch)
+        ? _destinations
+        : _destinations.Where(d => d.Label.Contains(_pickerSearch, StringComparison.OrdinalIgnoreCase)
+                                   || d.Href.Contains(_pickerSearch, StringComparison.OrdinalIgnoreCase));
+
     protected override async Task OnInitializedAsync()
     {
         var site = await CurrentCmsSiteAccessor.GetCurrentSiteAsync();
-        LoadSite(site);
+        await LoadSiteInternalAsync(site);
     }
 
-    private Task LoadSiteAsync(CmsSite site)
+    private async Task LoadSiteAsync(CmsSite site)
     {
-        LoadSite(site);
+        await LoadSiteInternalAsync(site);
         StatusMessage = $"Now editing menus for {site.Name}.";
         ErrorMessage = string.Empty;
-        return Task.CompletedTask;
     }
 
-    private void LoadSite(CmsSite site)
+    private async Task LoadSiteInternalAsync(CmsSite site)
     {
         CurrentSite = site;
         NavMenuItems = ParseNavMenuJson(site.NavMenuJson);
         FooterNavMenuItems = ParseNavMenuJson(site.FooterNavMenuJson);
+
+        var list = new List<QuickDestination>
+        {
+            new("Home", "/", "Core"),
+            new("Blog", "/blog", "Core"),
+            new("Contact", "/contact", "Core")
+        };
+        try
+        {
+            var pages = await CmsBuilderService.ListPagesAsync(site.Id);
+            foreach (var p in pages.Where(x => x.TrashedAt is null).OrderBy(x => x.Title))
+            {
+                var path = "/" + CmsBuilderService.BuildFullPath(p, pages).TrimStart('/');
+                list.Add(new QuickDestination(p.Title, path, "Page"));
+            }
+            await using var db = await DbFactory.CreateDbContextAsync();
+            var articles = await db.Articles.AsNoTracking()
+                .Where(a => a.TrashedAt == null && a.Status == ArticleStatuses.Published)
+                .OrderBy(a => a.Title)
+                .Take(25)
+                .Select(a => new { a.Title, a.Slug })
+                .ToListAsync();
+            foreach (var a in articles)
+            {
+                list.Add(new QuickDestination(a.Title, $"/blog/{a.Slug}", "Post"));
+            }
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "Could not load quick destinations for menu builder.");
+        }
+        _destinations = list;
+    }
+
+    private void QuickAddDestination(QuickDestination dest)
+    {
+        ActiveList.Add(new NavMenuItem(Guid.NewGuid().ToString("N")[..8], dest.Label, dest.Href, false));
+    }
+
+    private void DropReorder(List<NavMenuItem> items, int targetIndex)
+    {
+        _dropIndex = null;
+        if (_dragIndex is not { } from || from == targetIndex || from < 0 || from >= items.Count || targetIndex < 0 || targetIndex >= items.Count)
+        {
+            _dragIndex = null;
+            return;
+        }
+        var moving = items[from];
+        items.RemoveAt(from);
+        items.Insert(targetIndex, moving);
+        _dragIndex = null;
     }
 
     private static List<NavMenuItem> ParseNavMenuJson(string navMenuJson)
     {
-        if (string.IsNullOrWhiteSpace(navMenuJson))
-        {
-            return new();
-        }
-
-        try
-        {
-            return JsonSerializer.Deserialize<List<NavMenuItem>>(navMenuJson, NavJsonOptions) ?? new();
-        }
-        catch (JsonException)
-        {
-            return new();
-        }
+        if (string.IsNullOrWhiteSpace(navMenuJson)) return [];
+        try { return JsonSerializer.Deserialize<List<NavMenuItem>>(navMenuJson, NavJsonOptions) ?? []; }
+        catch (JsonException) { return []; }
     }
 
-    // Shared by both the Primary and Footer editors above.
-    private void AddNavItem(List<NavMenuItem> items)
-    {
+    private void AddNavItem(List<NavMenuItem> items) =>
         items.Add(new NavMenuItem(Guid.NewGuid().ToString("N")[..8], "New Link", "/", false));
-    }
 
     private void UpdateNavItem(List<NavMenuItem> items, int index, NavMenuItem updated)
     {
-        if (index < 0 || index >= items.Count) return;
-        items[index] = updated;
+        if (index >= 0 && index < items.Count) items[index] = updated;
     }
 
     private void RemoveNavItem(List<NavMenuItem> items, int index)
     {
-        if (index < 0 || index >= items.Count) return;
-        items.RemoveAt(index);
+        if (index >= 0 && index < items.Count) items.RemoveAt(index);
     }
 
-    // Sub-links (one level). NavMenuItem is immutable, so each change rebuilds the parent.
     private static void SetChildren(List<NavMenuItem> items, int parentIndex, List<NavMenuItem> children) =>
         items[parentIndex] = items[parentIndex] with { Children = children.Count > 0 ? children : null };
 
@@ -250,7 +323,6 @@
         SetChildren(items, parentIndex, children);
     }
 
-    // The item becomes the last sub-link of the item above it (only one level, so not a parent).
     private void Indent(List<NavMenuItem> items, int index)
     {
         if (index <= 0 || index >= items.Count || items[index].HasChildren) return;
@@ -261,7 +333,6 @@
         SetChildren(items, index - 1, children);
     }
 
-    // The sub-link moves to the top level, just after its old parent.
     private void Outdent(List<NavMenuItem> items, int parentIndex, int childIndex)
     {
         if (parentIndex < 0 || parentIndex >= items.Count) return;
@@ -280,21 +351,15 @@
         (items[index], items[target]) = (items[target], items[index]);
     }
 
-    // Partial save: re-fetch the freshest site so a concurrent edit on
-    // Appearance > Customize isn't clobbered - only NavMenuJson/FooterNavMenuJson
-    // come from this screen, everything else carries through unchanged.
     private async Task SaveAsync()
     {
         if (CurrentSite is null) return;
-
         IsBusy = true;
         StatusMessage = string.Empty;
         ErrorMessage = string.Empty;
-
         try
         {
             var freshSite = await CmsBuilderService.GetSiteBySlugAsync(CurrentSite.Slug) ?? CurrentSite;
-
             var saved = await CmsBuilderService.SaveSiteAsync(new CmsSiteEditorModel
             {
                 SiteId = freshSite.Id,
@@ -309,7 +374,6 @@
                 LogoUrl = freshSite.LogoUrl,
                 FaviconUrl = freshSite.FaviconUrl
             });
-
             CurrentSite = saved;
             NavMenuItems = ParseNavMenuJson(saved.NavMenuJson);
             FooterNavMenuItems = ParseNavMenuJson(saved.FooterNavMenuJson);

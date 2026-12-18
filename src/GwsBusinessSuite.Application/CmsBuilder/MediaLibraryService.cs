@@ -1,7 +1,11 @@
+using System.Text.Json;
+using System.Text.RegularExpressions;
 using GwsBusinessSuite.Application.Abstractions;
+using GwsBusinessSuite.Application.ContentStudio;
 using GwsBusinessSuite.Application.Settings;
 using GwsBusinessSuite.Domain.Entities;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using SkiaSharp;
 
 namespace GwsBusinessSuite.Application.CmsBuilder;
@@ -9,11 +13,13 @@ namespace GwsBusinessSuite.Application.CmsBuilder;
 // Images live on disk (IMediaFileStore) once a file store is available, with the database copy
 // kept for a grace period after the move (see MediaAsset.StoredAt) and then cleared. Without a
 // file store (some tests) everything stays in the database, as it always did.
-public sealed class MediaLibraryService(
+public sealed partial class MediaLibraryService(
     IAppDbContext dbContext,
     ISiteSettingsService siteSettingsService,
     IMediaFileStore? fileStore = null,
-    TimeProvider? timeProvider = null) : IMediaLibraryService
+    TimeProvider? timeProvider = null,
+    IOllamaService? ollama = null,
+    IOptions<ContentStudioOptions>? studioOptions = null) : IMediaLibraryService
 {
     private readonly TimeProvider _clock = timeProvider ?? TimeProvider.System;
 
@@ -55,7 +61,13 @@ public sealed class MediaLibraryService(
                 asset.ContentType,
                 asset.AltText,
                 asset.SizeBytes,
-                asset.CreatedAt
+                asset.CreatedAt,
+                asset.Folder,
+                asset.Tags,
+                asset.FocalPointX,
+                asset.FocalPointY,
+                asset.Width,
+                asset.Height
             })
             .ToListAsync(cancellationToken);
 
@@ -70,7 +82,13 @@ public sealed class MediaLibraryService(
                 SizeBytes = asset.SizeBytes,
                 CreatedAt = asset.CreatedAt,
                 Url = $"/media/{asset.Id}",
-                ThumbnailUrl = $"/media/{asset.Id}/thumb"
+                ThumbnailUrl = $"/media/{asset.Id}/thumb",
+                Folder = asset.Folder,
+                Tags = asset.Tags,
+                FocalPointX = asset.FocalPointX,
+                FocalPointY = asset.FocalPointY,
+                Width = asset.Width,
+                Height = asset.Height
             })
             .ToList();
     }
@@ -84,6 +102,7 @@ public sealed class MediaLibraryService(
         var (normalizedFileName, detectedContentType) = await ValidateUploadAsync(fileName, content, cancellationToken);
         var thumbnail = TryGenerateThumbnail(content);
 
+        var (w, h) = MeasureOrNull(content);
         var asset = new MediaAsset
         {
             FileName = normalizedFileName,
@@ -93,6 +112,8 @@ public sealed class MediaLibraryService(
             ThumbnailDataUri = thumbnail is null ? null : ToDataUri("image/jpeg", thumbnail),
             AltText = altText?.Trim() ?? string.Empty,
             SizeBytes = content.Length,
+            Width = w,
+            Height = h,
             CreatedAt = _clock.GetUtcNow(),
             CreatedBy = "cms-media-library"
         };
@@ -422,6 +443,165 @@ public sealed class MediaLibraryService(
         return ToSummary(asset);
     }
 
+    public async Task<MediaAssetSummary?> UpdateMetadataAsync(
+        Guid mediaAssetId,
+        string altText,
+        string folder,
+        string tags,
+        double focalPointX,
+        double focalPointY,
+        CancellationToken cancellationToken = default)
+    {
+        var asset = await dbContext.MediaAssets.FirstOrDefaultAsync(item => item.Id == mediaAssetId, cancellationToken);
+        if (asset is null) return null;
+
+        asset.AltText = altText?.Trim() ?? string.Empty;
+        asset.Folder = folder?.Trim() ?? string.Empty;
+        asset.Tags = tags?.Trim() ?? string.Empty;
+        asset.FocalPointX = Math.Clamp(focalPointX, 0.0, 1.0);
+        asset.FocalPointY = Math.Clamp(focalPointY, 0.0, 1.0);
+        asset.UpdatedAt = _clock.GetUtcNow();
+        asset.UpdatedBy = "cms-media-library";
+        await dbContext.SaveChangesAsync(cancellationToken);
+        return ToSummary(asset);
+    }
+
+    public async Task<IReadOnlyDictionary<Guid, IReadOnlyList<MediaAssetUsage>>> GetUsageMapAsync(CancellationToken cancellationToken = default)
+    {
+        var map = new Dictionary<Guid, List<MediaAssetUsage>>();
+        void Record(Guid id, MediaAssetUsage usage)
+        {
+            if (!map.TryGetValue(id, out var list))
+            {
+                list = [];
+                map[id] = list;
+            }
+            if (!list.Any(u => u.ContentType == usage.ContentType && u.ContentId == usage.ContentId && u.Location == usage.Location))
+            {
+                list.Add(usage);
+            }
+        }
+
+        void Scan(string? text, string contentType, Guid contentId, string title, string editHref, string location)
+        {
+            if (string.IsNullOrWhiteSpace(text)) return;
+            foreach (Match m in MediaRefPattern().Matches(text))
+            {
+                if (Guid.TryParse(m.Groups[1].Value, out var id))
+                {
+                    Record(id, new MediaAssetUsage(contentType, contentId, title, editHref, location));
+                }
+            }
+        }
+
+        var articles = await dbContext.Articles.AsNoTracking()
+            .Where(a => a.TrashedAt == null)
+            .OrderBy(a => a.Id)
+            .Select(a => new { a.Id, a.Title, a.HeroImageUrl, a.BodyMarkdown })
+            .ToListAsync(cancellationToken);
+        foreach (var a in articles)
+        {
+            var href = $"/admin/article-editor/{a.Id}";
+            Scan(a.HeroImageUrl, "Article", a.Id, a.Title, href, "Hero image");
+            Scan(a.BodyMarkdown, "Article", a.Id, a.Title, href, "Article body");
+        }
+
+        var pages = await dbContext.CmsPages.AsNoTracking()
+            .IgnoreQueryFilters()
+            .Where(p => p.TrashedAt == null)
+            .OrderBy(p => p.Id)
+            .Select(p => new { p.Id, p.Title, p.OgImageUrl, p.BlocksJson, p.DraftBlocksJson, p.Region })
+            .ToListAsync(cancellationToken);
+        foreach (var p in pages)
+        {
+            var href = $"/admin/pages/{p.Id}/edit";
+            var kind = p.Region is null ? "CMS Page" : $"Site {p.Region}";
+            Scan(p.OgImageUrl, kind, p.Id, p.Title, href, "OG image");
+            Scan(p.BlocksJson, kind, p.Id, p.Title, href, "Published layout");
+            Scan(p.DraftBlocksJson, kind, p.Id, p.Title, href, "Draft layout");
+        }
+
+        var blocks = await dbContext.GlobalBlocks.AsNoTracking()
+            .OrderBy(b => b.Id)
+            .Select(b => new { b.Id, b.Name, b.Json })
+            .ToListAsync(cancellationToken);
+        foreach (var b in blocks)
+        {
+            Scan(b.Json, "Global Block", b.Id, b.Name, "/admin/pages", "Reusable block");
+        }
+
+        var sites = await dbContext.CmsSites.AsNoTracking()
+            .OrderBy(s => s.Id)
+            .Select(s => new { s.Id, s.Name, s.LogoUrl, s.FaviconUrl })
+            .ToListAsync(cancellationToken);
+        foreach (var s in sites)
+        {
+            Scan(s.LogoUrl, "Site Brand", s.Id, s.Name, "/admin/appearance/customize", "Site logo");
+            Scan(s.FaviconUrl, "Site Brand", s.Id, s.Name, "/admin/appearance/customize", "Favicon");
+        }
+
+        return map.ToDictionary(kvp => kvp.Key, kvp => (IReadOnlyList<MediaAssetUsage>)kvp.Value);
+    }
+
+    public async Task<MediaAiMetadataSuggestion?> SuggestMetadataWithAiAsync(Guid mediaAssetId, CancellationToken cancellationToken = default)
+    {
+        var asset = await dbContext.MediaAssets.AsNoTracking()
+            .Where(a => a.Id == mediaAssetId)
+            .Select(a => new { a.Id, a.FileName, a.ContentType, a.AltText, a.Folder, a.Tags, a.Width, a.Height })
+            .FirstOrDefaultAsync(cancellationToken);
+        if (asset is null) return null;
+
+        var cleanBase = Path.GetFileNameWithoutExtension(asset.FileName)
+            .Replace('-', ' ')
+            .Replace('_', ' ')
+            .Trim();
+        var fallbackAlt = string.IsNullOrWhiteSpace(asset.AltText) ? cleanBase : asset.AltText;
+        var fallbackFolder = string.IsNullOrWhiteSpace(asset.Folder)
+            ? (asset.Width >= 1000 && asset.Height > 0 && (double)asset.Width / asset.Height >= 1.5 ? "Hero Images" : "General")
+            : asset.Folder;
+
+        if (ollama is null)
+        {
+            return new MediaAiMetadataSuggestion(fallbackAlt, asset.Tags, fallbackFolder);
+        }
+
+        try
+        {
+            var model = string.IsNullOrWhiteSpace(studioOptions?.Value.Model)
+                ? ContentStudioOptions.DefaultModel
+                : studioOptions.Value.Model.Trim();
+            const string systemPrompt = """
+                You are a digital asset manager creating concise accessible alt text, comma-separated search tags, and a short folder name for a website image.
+                Respond with ONLY JSON: {"altText":"concise accessible description (under 120 chars)","tags":"tag1, tag2, tag3","folder":"Short Folder Name"}
+                """;
+            var userPrompt = $"Filename: {asset.FileName}\nFormat: {asset.ContentType}\nDimensions: {asset.Width}x{asset.Height}\nExisting alt: {asset.AltText}\nExisting tags: {asset.Tags}";
+            var raw = await ollama.GenerateAsync(model, systemPrompt, userPrompt, numCtx: 2048, cancellationToken);
+            var start = raw.IndexOf('{');
+            var end = raw.LastIndexOf('}');
+            if (start >= 0 && end > start)
+            {
+                using var doc = JsonDocument.Parse(raw[start..(end + 1)]);
+                var root = doc.RootElement;
+                var alt = root.TryGetProperty("altText", out var aEl) && aEl.ValueKind == JsonValueKind.String ? aEl.GetString()?.Trim() : null;
+                var tags = root.TryGetProperty("tags", out var tEl) && tEl.ValueKind == JsonValueKind.String ? tEl.GetString()?.Trim() : null;
+                var folder = root.TryGetProperty("folder", out var fEl) && fEl.ValueKind == JsonValueKind.String ? fEl.GetString()?.Trim() : null;
+                return new MediaAiMetadataSuggestion(
+                    string.IsNullOrWhiteSpace(alt) ? fallbackAlt : alt,
+                    tags ?? asset.Tags,
+                    string.IsNullOrWhiteSpace(folder) ? fallbackFolder : folder);
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // Fall back cleanly to deterministic filename-based suggestion when AI is offline.
+        }
+
+        return new MediaAiMetadataSuggestion(fallbackAlt, asset.Tags, fallbackFolder);
+    }
+
+    [GeneratedRegex(@"/media/([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})", RegexOptions.Compiled)]
+    private static partial Regex MediaRefPattern();
+
     public async Task DeleteAsync(Guid mediaAssetId, CancellationToken cancellationToken = default)
     {
         var asset = await dbContext.MediaAssets.FirstOrDefaultAsync(item => item.Id == mediaAssetId, cancellationToken);
@@ -449,6 +629,12 @@ public sealed class MediaLibraryService(
         SizeBytes = asset.SizeBytes,
         CreatedAt = asset.CreatedAt,
         Url = $"/media/{asset.Id}",
-        ThumbnailUrl = $"/media/{asset.Id}/thumb"
+        ThumbnailUrl = $"/media/{asset.Id}/thumb",
+        Folder = asset.Folder,
+        Tags = asset.Tags,
+        FocalPointX = asset.FocalPointX,
+        FocalPointY = asset.FocalPointY,
+        Width = asset.Width,
+        Height = asset.Height
     };
 }

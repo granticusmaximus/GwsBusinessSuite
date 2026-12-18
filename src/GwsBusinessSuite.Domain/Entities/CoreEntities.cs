@@ -2057,6 +2057,11 @@ public sealed class MediaAsset : AuditableEntity
     public DateTimeOffset? StoredAt { get; set; }
     public int? Width { get; set; }
     public int? Height { get; set; }
+    // DAM organization & non-destructive focal point (18-12-26).
+    public string Folder { get; set; } = string.Empty;
+    public string Tags { get; set; } = string.Empty;
+    public double FocalPointX { get; set; } = 0.5;
+    public double FocalPointY { get; set; } = 0.5;
 }
 
 public sealed class FormSubmission : AuditableEntity
@@ -2432,9 +2437,23 @@ public sealed class Article : AuditableEntity
     public string Source { get; set; } = ArticleSource.Manual;
     public DateTimeOffset? PublishedAt { get; set; }
     public long? PublishedAtUnixSeconds { get; set; }
+    public bool ScheduledPublishTriggerPending { get; set; }
     public Guid? SourceDraftId { get; set; }
     public DateTimeOffset? TrashedAt { get; set; }
     public ICollection<ArticleAffiliatePlacement> AffiliatePlacements { get; set; } = new List<ArticleAffiliatePlacement>();
+}
+
+// Version history snapshots for manual & AI-edited articles (18-12-26).
+public sealed class ArticleRevision : AuditableEntity
+{
+    public Guid ArticleId { get; set; }
+    public int RevisionNumber { get; set; }
+    public string Title { get; set; } = string.Empty;
+    public string Slug { get; set; } = string.Empty;
+    public string MetaDescription { get; set; } = string.Empty;
+    public string BodyMarkdown { get; set; } = string.Empty;
+    public string SavedBy { get; set; } = string.Empty;
+    public string Summary { get; set; } = string.Empty;
 }
 
 // Flat blog taxonomy (no hierarchy) - distinct from ArticleAffiliatePlacement.Category,

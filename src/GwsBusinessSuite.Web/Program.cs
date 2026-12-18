@@ -2926,6 +2926,59 @@ app.MapGet("/og-image/{slug}", async (
 }).AllowAnonymous().RequireRateLimiting("public-read")
     .CacheOutput(OutputCachePublicContentInvalidator.Tag);
 
+// Auto-generated 1200x630 OpenGraph / Twitter social cover cards (SkiaSharp, 18-12-26).
+app.MapGet("/og-card/blog/{slug}", async (
+    string slug,
+    IDbContextFactory<ApplicationDbContext> dbFactory,
+    ICmsBuilderService cmsBuilderService,
+    IConfiguration configuration) =>
+{
+    await using var db = await dbFactory.CreateDbContextAsync();
+    var article = await db.Articles.AsNoTracking()
+        .Where(a => a.Slug == slug && a.TrashedAt == null)
+        .Select(a => new { a.Title, a.MetaDescription, a.Author, a.EstimatedReadingTime, a.CategoryId })
+        .FirstOrDefaultAsync();
+    if (article is null) return Results.NotFound();
+
+    var category = article.CategoryId.HasValue
+        ? await db.ArticleCategories.AsNoTracking().Where(c => c.Id == article.CategoryId.Value).Select(c => c.Name).FirstOrDefaultAsync()
+        : null;
+    var defaultSlug = configuration["Canvas:SiteSlug"] ?? "grantwatson-dev";
+    var site = await cmsBuilderService.GetSiteBySlugAsync(defaultSlug);
+    var png = PublicOgCardGenerator.RenderPng(new PublicOgCardGenerator.OgCardInput(
+        Title: article.Title,
+        Subtitle: article.MetaDescription,
+        Category: category,
+        Author: article.Author,
+        ReadingTime: article.EstimatedReadingTime,
+        SiteName: site?.Name ?? "grantwatson.dev",
+        AccentHex: site?.AccentColorHex ?? "#4f7299"));
+    return Results.Bytes(png, "image/png");
+}).AllowAnonymous().RequireRateLimiting("public-read")
+    .CacheOutput(OutputCachePublicContentInvalidator.Tag);
+
+app.MapGet("/og-card/page/{siteSlug}/{**pageSlug}", async (
+    string siteSlug,
+    string pageSlug,
+    ICmsBuilderService cmsBuilderService) =>
+{
+    var site = await cmsBuilderService.GetSiteBySlugAsync(siteSlug);
+    if (site is null) return Results.NotFound();
+    var page = await cmsBuilderService.GetPageByFullPathAsync(site.Id, pageSlug);
+    if (page is null) return Results.NotFound();
+
+    var png = PublicOgCardGenerator.RenderPng(new PublicOgCardGenerator.OgCardInput(
+        Title: string.IsNullOrWhiteSpace(page.MetaTitle) ? page.Title : page.MetaTitle,
+        Subtitle: page.MetaDescription,
+        Category: site.Name,
+        Author: null,
+        ReadingTime: null,
+        SiteName: site.Name,
+        AccentHex: site.AccentColorHex ?? "#4f7299"));
+    return Results.Bytes(png, "image/png");
+}).AllowAnonymous().RequireRateLimiting("public-read")
+    .CacheOutput(OutputCachePublicContentInvalidator.Tag);
+
 // Serves a CmsSite/CmsPage built via the admin Pages screens ("/admin/pages") as a
 // standalone public HTML page. These pages are independent of the apps/public-site React
 // app — the structured builder targets sites that don't have a hand-written frontend.
@@ -3017,9 +3070,10 @@ app.MapGet("/cms/{siteSlug}/{**pageSlug}", async (
     var bodyHtml = CmsBlockHtmlRenderer.Render(layout, siteSlug, pageSlug, editMode, articles, isLoggedIn: includeUnpublished, tokens: DesignTokenJson.ParseOrEmpty(site.DesignTokensJson), relatedPostsByAnchorSlug: relatedPosts, turnstileSiteKey: ContactFormProtection.SiteKeyFor(site, page, configuration));
     var pageTitle = System.Net.WebUtility.HtmlEncode(string.IsNullOrWhiteSpace(page.MetaTitle) ? page.Title : page.MetaTitle);
     var metaDescription = System.Net.WebUtility.HtmlEncode(page.MetaDescription);
-    var ogImageTag = string.IsNullOrWhiteSpace(page.OgImageUrl)
-        ? string.Empty
-        : $"""<meta property="og:image" content="{System.Net.WebUtility.HtmlEncode(page.OgImageUrl)}" />""";
+    var resolvedOgImage = !string.IsNullOrWhiteSpace(page.OgImageUrl)
+        ? page.OgImageUrl
+        : $"/og-card/page/{Uri.EscapeDataString(siteSlug)}/{pageSlug}";
+    var ogImageTag = $"""<meta property="og:image" content="{System.Net.WebUtility.HtmlEncode(resolvedOgImage)}" /><meta name="twitter:card" content="summary_large_image" /><meta name="twitter:image" content="{System.Net.WebUtility.HtmlEncode(resolvedOgImage)}" />""";
 
     // Site CSS first so page-level CSS can override it for this one page. Custom CSS is
     // never HTML-encoded (that would break the CSS itself), so the only defense needed
@@ -3489,10 +3543,12 @@ app.MapGet("/blog/{slug}", async (
             bodyHtml = PublicSiteHtmlRenderer.CommentPendingBanner() + bodyHtml;
         }
 
+        var ogSocialImageUrl = heroImageUrl
+            ?? CombineAbsoluteUrl(GetPublicBaseUrl(configuration, request), $"/og-card/blog/{Uri.EscapeDataString(a.Slug)}");
         var html = PublicSiteHtmlRenderer.Layout(
             a.Title,
             a.MetaDescription,
-            heroImageUrl,
+            ogSocialImageUrl,
             bodyHtml,
             navMenus.Primary,
             navMenus.Footer,
