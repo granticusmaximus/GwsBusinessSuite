@@ -140,6 +140,11 @@ public static class PersonProfiles
             "has_account" => $"Account: {r.Value}",
             "owned_by" => $"Owned by {other}",
             "registered_as" => r.Value ?? "Registered",
+            "contact_phone" => $"Phone: {PeopleSafeguards.MaskPhone(r.Value)}",
+            "also_known_as" => $"Alias: {r.Value}",
+            "locality" => $"Locality: {r.Value}",
+            "associated_person" => $"Associate: {r.Value}",
+            "broker_listing" => $"Broker sighting: {r.Value}",
             _ => $"{r.Relation.Replace('_', ' ')} {(r.ObjectName ?? r.Value ?? "")}".Trim(),
         };
         // A fact where the person is the object reads from the other side.

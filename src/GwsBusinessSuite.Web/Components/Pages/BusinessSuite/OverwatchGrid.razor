@@ -54,6 +54,7 @@
 @inject GwsBusinessSuite.Application.Overwatch.SurveillanceCameraService SurveillanceCameras
 @inject GwsBusinessSuite.Application.Overwatch.SubmarineCableService SubmarineCables
 @inject GwsBusinessSuite.Application.Overwatch.InfrastructureService Infrastructure
+@inject GwsBusinessSuite.Application.Overwatch.IWorldMonitorService WorldMonitor
 @inject GwsBusinessSuite.Application.ThreatIntel.IMalwareFeedService MalwareFeeds
 @inject GwsBusinessSuite.Application.ThreatIntel.ISanctionsService Sanctions
 @inject IServiceScopeFactory ScopeFactory
@@ -95,7 +96,7 @@
 
 @* Night Ops x Apple, combined (approved 20-11-26): data-ow-look picks Standard, Night Ops or Satellite
    (CSS in OverwatchGrid.razor.css and tactical-globe.css); the choice is kept in this browser. *@
-<div class="tg-shell" data-ow-look="@_look">
+<div class="tg-shell" data-ow-look="@_look" data-ow-optics="@_optics">
     <div class="tg-viewport" id="tg-viewport"></div>
     <div class="tg-scanlines"></div>
     <div class="tg-vignette"></div>
@@ -171,6 +172,81 @@
         <div class="tg-status-line" aria-live="off">MAP ▸ @ActiveLayerCount OF @LayerTotal ON · CAMERAS IN VIEW @_camerasInViewTotal.ToString("N0")</div>
         @* Focus one layer (19-11-26, Holo Wireframe): every other layer dims to a quarter, on the web
            globe and the Mac map alike (OverwatchFocus). *@
+        <div class="tg-layer-group tg-worldmonitor-bar">
+            <div class="tg-layer-group-title">SPATIAL COMMAND &amp; OPTICS</div>
+            <form class="tg-command-form" @onsubmit="ExecuteSpatialCommandAsync" @onsubmit:preventDefault="true">
+                <input type="text" class="tg-input tg-command-input" maxlength="200" @bind="_spatialCommand" @bind:event="oninput"
+                       placeholder="e.g. Fly to Hormuz, ships + chokepoints + FLIR" aria-label="Natural-language spatial command" />
+                <button type="submit" class="tg-toggle tg-toggle-on" disabled="@(_spatialBusy || string.IsNullOrWhiteSpace(_spatialCommand))">RUN</button>
+            </form>
+            @if (!string.IsNullOrWhiteSpace(_spatialStatus))
+            {
+                <div class="tg-hazard-summary" role="status">@_spatialStatus</div>
+            }
+            <div class="tg-optics-row" role="radiogroup" aria-label="Tactical optics mode">
+                @foreach (var (optKey, optLabel, optHint) in GwsBusinessSuite.Application.Overwatch.OverwatchOpticsModes.All)
+                {
+                    <button type="button" role="radio" aria-checked="@(_optics == optKey ? "true" : "false")"
+                            class="tg-toggle @(_optics == optKey ? "tg-toggle-on" : "")" title="@optHint"
+                            @onclick="() => SetOpticsAsync(optKey)">@optLabel</button>
+                }
+            </div>
+        </div>
+        <div class="tg-layer-group tg-presets-group">
+            <div class="tg-layer-group-title">WORLDMONITOR PRESETS &amp; CII</div>
+            <div class="tg-preset-chips">
+                @foreach (var preset in GwsBusinessSuite.Application.Overwatch.OverwatchPresets.All)
+                {
+                    <button type="button" class="tg-toggle @(_activePreset == preset.Key ? "tg-toggle-on" : "")"
+                            title="@preset.Description" @onclick="() => ApplyPresetAsync(preset.Key)">@preset.Label</button>
+                }
+            </div>
+            <button type="button" data-tg-toggle="worldmonitor-cii" class="tg-toggle tg-layer-row @(_ciiOn ? "tg-toggle-on" : "")"
+                    title="Country Instability Index (0-100): correlates Conflict, World News, IODA Outages, Sanctions, Humanitarian &amp; Travel"
+                    disabled="@_ciiLoading" @onclick="ToggleCiiAsync">
+                <span class="tg-row-name">COUNTRY INSTABILITY (CII)</span>
+                @if (_ciiSnapshot is { } snap && _ciiOn)
+                {
+                    <span class="tg-row-count">@snap.Countries.Count</span>
+                }
+                <span class="tg-row-state">@(_ciiLoading ? "LOADING" : _ciiOn ? "ON" : "OFF")</span>
+                <span class="tg-switch" aria-hidden="true"></span>
+            </button>
+            @if (_ciiOn && _ciiSnapshot is { } cii)
+            {
+                @if (cii.FocalPoints.Count > 0)
+                {
+                    <div class="tg-wm-subhead">FOCAL POINT CONVERGENCE (@cii.FocalPoints.Count)</div>
+                    <ul class="tg-wm-list">
+                        @foreach (var fp in cii.FocalPoints.Take(5))
+                        {
+                            <li>
+                                <button type="button" class="tg-wm-item" @onclick="() => FlyToCoordinateAsync(fp.Latitude, fp.Longitude, 900_000)">
+                                    <span class="tg-wm-badge is-@fp.Severity.ToLowerInvariant()">@fp.Severity</span>
+                                    <span class="tg-wm-name">@fp.Title</span>
+                                </button>
+                            </li>
+                        }
+                    </ul>
+                }
+                @if (cii.Countries.Count > 0)
+                {
+                    <div class="tg-wm-subhead">TOP INSTABILITY INDEX (0–100)</div>
+                    <ul class="tg-wm-list">
+                        @foreach (var c in cii.Countries.Take(8))
+                        {
+                            <li>
+                                <button type="button" class="tg-wm-item" title="@string.Join(" · ", c.Drivers)" @onclick="() => FlyToCoordinateAsync(c.Latitude, c.Longitude, 1_500_000)">
+                                    <span class="tg-wm-badge is-@c.Tier.ToLowerInvariant()">@c.Score</span>
+                                    <span class="tg-wm-name">@c.Name</span>
+                                    <span class="tg-wm-code">@c.Code</span>
+                                </button>
+                            </li>
+                        }
+                    </ul>
+                }
+            }
+        </div>
         <div class="tg-layer-group tg-focus">
             <label class="tg-layer-group-title" for="tg-focus">FOCUS</label>
             <select id="tg-focus" class="tg-input" value="@(_focusKey ?? "")" @onchange="SetFocusAsync">
@@ -3179,6 +3255,145 @@
     private static readonly (string Key, string Label, string Glyph)[] Looks =
         [("standard", "Standard", "◐"), ("night-ops", "Night Ops", "☾"), ("holo-earth", "Holo Earth", "◈"), ("satellite", "Satellite", "◍")];
     private string _look = "night-ops";
+    private string _optics = GwsBusinessSuite.Application.Overwatch.OverwatchOpticsModes.Standard;
+    private string? _activePreset;
+    private bool _ciiOn;
+    private bool _ciiLoading;
+    private GwsBusinessSuite.Application.Overwatch.WorldMonitorSnapshot? _ciiSnapshot;
+    private string _spatialCommand = string.Empty;
+    private string? _spatialStatus;
+    private bool _spatialBusy;
+
+    private async Task SetOpticsAsync(string mode)
+    {
+        if (!GwsBusinessSuite.Application.Overwatch.OverwatchOpticsModes.IsValid(mode)) return;
+        _optics = mode.ToLowerInvariant();
+        try { await JS.InvokeVoidAsync("localStorage.setItem", "gws.overwatch.optics", _optics); }
+        catch (JSException) { }
+    }
+
+    private async Task ToggleCiiAsync()
+    {
+        if (_ciiLoading) return;
+        if (_ciiOn)
+        {
+            _ciiOn = false;
+            await JS.InvokeVoidAsync("tacticalGlobe.clearPeopleCountries");
+            return;
+        }
+        _ciiLoading = true;
+        StateHasChanged();
+        try
+        {
+            _ciiSnapshot = await WorldMonitor.GetSnapshotAsync();
+            var now = DateTimeOffset.UtcNow;
+            var pins = _ciiSnapshot.Countries.Select(c => new GwsBusinessSuite.Application.Hazards.HazardFeature(
+                $"cii:{c.Code}", "people-country", $"{c.Name}: CII {c.Score}/100 ({c.Tier})",
+                string.Join(" · ", c.Drivers), c.Latitude, c.Longitude,
+                c.Score >= 70 ? "major" : c.Score >= 45 ? "moderate" : "minor",
+                GwsBusinessSuite.Application.Intelligence.PeopleCountryLayers.SearchHref(c.Code), now)).ToList();
+            var shades = _ciiSnapshot.Countries.Select(c => new { code = c.Code, step = c.Score >= 70 ? 4 : c.Score >= 45 ? 3 : c.Score >= 25 ? 2 : 1 }).ToList();
+            await JS.InvokeVoidAsync("tacticalGlobe.setPeopleCountries", HazardPayload(pins), shades, "#ef233c");
+            _ciiOn = true;
+            _peopleLayer = null;
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "Overwatch WorldMonitor CII failed");
+            NoteLayerProblem("WorldMonitor CII", ex);
+        }
+        finally { _ciiLoading = false; }
+    }
+
+    private async Task FlyToCoordinateAsync(double lat, double lon, double heightMeters)
+    {
+        try { await JS.InvokeVoidAsync("tacticalGlobe.flyTo", "tg-viewport", lat, lon, heightMeters, 1.2); }
+        catch (JSException) { }
+    }
+
+    private async Task ApplyPresetAsync(string presetKey)
+    {
+        var preset = GwsBusinessSuite.Application.Overwatch.OverwatchPresets.Find(presetKey);
+        if (preset is null) return;
+        _activePreset = preset.Key;
+        foreach (var layer in preset.Layers)
+            await EnableLayerByKeyAsync(layer);
+        if (preset.EnableCii && !_ciiOn)
+            await ToggleCiiAsync();
+        if (preset.Optics is not null)
+            await SetOpticsAsync(preset.Optics);
+        _spatialStatus = $"PRESET ACTIVE: {preset.Label} ({preset.Description})";
+    }
+
+    private async Task EnableLayerByKeyAsync(string layerKey)
+    {
+        switch (layerKey)
+        {
+            case "world-news" when !_worldNewsOn: await ToggleWorldNewsAsync(); break;
+            case "conflict" when !_conflictOn: await ToggleConflictAsync(); break;
+            case "convergence" when !_convergenceOn: await ToggleConvergenceAsync(); break;
+            case "travel" when !_travelOn: await ToggleTravelAsync(); break;
+            case "humanitarian" when !_humanitarianOn: await ToggleHumanitarianAsync(); break;
+            case "ships" when !_shipsOn: await ToggleShipsAsync(); break;
+            case "chokepoints" when !_chokepointsOn: await ToggleChokepointsAsync(); break;
+            case "cables" when !_cablesOn: await ToggleCablesAsync(); break;
+            case "hazards" when !_hazardsOn: await ToggleHazardsAsync(); break;
+            case "c2" when !_c2On: await ToggleC2Async(); break;
+            case "internet-outages" when !_internetOn: await ToggleInternetAsync(); break;
+            case "outages" when !_outagesOn: await ToggleOutagesAsync(); break;
+            case "infrastructure" when !_infraOn: await ToggleInfrastructureAsync(); break;
+            case "aircraft" when !_aircraftOn: await ToggleAircraftAsync(); break;
+            case "satellites" when !_satellitesOn: await ToggleSatellitesAsync(); break;
+            case "airports" when !_airportsOn: await ToggleAirportsAsync(); break;
+            case "aurora" when !_auroraOn: await ToggleAuroraAsync(); break;
+            case "radar" when !_radarOn: await ToggleRadarAsync(); break;
+            case "threed" when !_threeDOn: await ToggleThreeDAsync(); break;
+            case "people-sanctions" when _peopleLayer != GwsBusinessSuite.Application.Intelligence.PeopleCountryLayers.Sanctions:
+                await TogglePeopleLayerAsync(GwsBusinessSuite.Application.Intelligence.PeopleCountryLayers.Sanctions); break;
+        }
+    }
+
+    private async Task ExecuteSpatialCommandAsync()
+    {
+        var plan = GwsBusinessSuite.Application.Overwatch.OverwatchCommandParser.Parse(_spatialCommand);
+        _spatialBusy = true;
+        _spatialStatus = plan.Summary;
+        try
+        {
+            if (plan.ReleaseLock)
+                await JS.InvokeVoidAsync("tacticalGlobe.releaseTargetLock", "tg-viewport");
+            if (plan.OpticsMode is not null)
+                await SetOpticsAsync(plan.OpticsMode);
+            if (plan.PresetKey is not null)
+                await ApplyPresetAsync(plan.PresetKey);
+            foreach (var layer in plan.EnableLayers)
+                await EnableLayerByKeyAsync(layer);
+            if (plan.EnableCii && !_ciiOn)
+                await ToggleCiiAsync();
+            if (plan.FlyToTarget is { } target)
+                await FlyToCoordinateAsync(target.Latitude, target.Longitude, target.AltitudeMeters);
+            else if (!string.IsNullOrWhiteSpace(plan.GeocodeQuery))
+            {
+                var found = await GeocodingService.GeocodeAsync(plan.GeocodeQuery);
+                if (found is not null)
+                {
+                    await FlyToCoordinateAsync(found.Latitude, found.Longitude, 150_000);
+                    _spatialStatus = $"{plan.Summary} → {plan.GeocodeQuery}";
+                }
+            }
+            if (!string.IsNullOrWhiteSpace(plan.LockTargetName))
+            {
+                var kind = await JS.InvokeAsync<string>("tacticalGlobe.lockByName", "tg-viewport", plan.LockTargetName);
+                if (string.IsNullOrEmpty(kind))
+                    _spatialStatus = $"{plan.Summary} (enable Aircraft or Satellites first to lock {plan.LockTargetName})";
+            }
+        }
+        catch (Exception ex) when (ex is JSException or HttpRequestException or TaskCanceledException or InvalidOperationException)
+        {
+            _spatialStatus = "Command partially applied: " + ex.Message;
+        }
+        finally { _spatialBusy = false; }
+    }
 
     private async Task SetLookAsync(string look)
     {

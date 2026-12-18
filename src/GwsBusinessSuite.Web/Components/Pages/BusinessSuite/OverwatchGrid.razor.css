@@ -1959,3 +1959,162 @@ html.gws-native-overwatch .tg-viewport::after {
     opacity: 0;
     cursor: pointer;
 }
+
+/* Gods-Eye-View WebKit/Mac-safe Tactical Optics (18-12-26): pure GPU CSS filters on the viewport,
+   never Cesium WebGL PostProcessStage shaders (which crash WebKit's Metal compiler on Catalyst). */
+.tg-shell[data-ow-optics="flir"] .tg-viewport {
+    filter: contrast(1.45) saturate(2.1) hue-rotate(195deg) invert(0.92);
+}
+
+.tg-shell[data-ow-optics="nvg"] .tg-viewport {
+    filter: grayscale(1) sepia(1) hue-rotate(72deg) saturate(2.8) contrast(1.25) brightness(0.92);
+}
+
+.tg-shell[data-ow-optics="crt"] .tg-viewport {
+    filter: contrast(1.25) saturate(1.15) brightness(0.95);
+}
+
+.tg-shell[data-ow-optics="crt"] .tg-scanlines {
+    opacity: 1;
+    background: repeating-linear-gradient(
+        to bottom,
+        rgba(0, 0, 0, 0) 0,
+        rgba(0, 0, 0, 0) 1px,
+        rgba(0, 0, 0, 0.36) 2px,
+        rgba(0, 0, 0, 0) 3px
+    );
+}
+
+.tg-shell[data-ow-optics="noir"] .tg-viewport {
+    filter: grayscale(1) contrast(1.55) brightness(0.88);
+}
+
+.tg-command-form {
+    display: flex;
+    gap: 0.35rem;
+    margin-bottom: 0.45rem;
+}
+
+.tg-command-input {
+    flex: 1 1 auto;
+    min-width: 0;
+    font-size: max(0.75rem, 12px);
+}
+
+.tg-optics-row,
+.tg-preset-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.3rem;
+}
+
+.tg-optics-row .tg-toggle,
+.tg-preset-chips .tg-toggle {
+    font-size: max(0.75rem, 12px);
+    padding: 0.25rem 0.5rem;
+}
+
+.tg-wm-subhead {
+    margin-top: 0.55rem;
+    margin-bottom: 0.25rem;
+    font-size: max(0.75rem, 12px);
+    letter-spacing: 0.08em;
+    opacity: 0.8;
+}
+
+.tg-wm-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+}
+
+.tg-wm-item {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    padding: 0.3rem 0.45rem;
+    border-radius: 5px;
+    border: 1px solid rgb(var(--ow-accent-rgb, 127 163 217) / 0.28);
+    background: rgba(5, 8, 10, 0.55);
+    color: inherit;
+    font: inherit;
+    font-size: max(0.75rem, 12px);
+    text-align: left;
+    cursor: pointer;
+}
+
+.tg-wm-item:hover {
+    border-color: rgb(var(--ow-accent-rgb, 127 163 217) / 0.75);
+}
+
+.tg-wm-badge {
+    min-width: 2.2rem;
+    text-align: center;
+    padding: 0.1rem 0.35rem;
+    border-radius: 4px;
+    font-weight: 700;
+    background: rgb(var(--ow-accent-rgb, 127 163 217) / 0.22);
+}
+
+.tg-wm-badge.is-critical { background: rgba(239, 35, 60, 0.35); color: #ffd6dc; }
+.tg-wm-badge.is-high { background: rgba(255, 166, 0, 0.3); color: #ffe8b8; }
+.tg-wm-badge.is-elevated { background: rgba(255, 209, 102, 0.25); color: #fff2cc; }
+
+.tg-wm-name {
+    flex: 1 1 auto;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.tg-wm-code {
+    opacity: 0.7;
+}
+
+.tg-shell ::deep .tg-target-lock-hud {
+    position: absolute;
+    left: 50%;
+    bottom: 1rem;
+    transform: translateX(-50%);
+    z-index: 12;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.55rem;
+    padding: 0.45rem 0.75rem;
+    border-radius: 8px;
+    background: rgba(5, 10, 14, 0.88);
+    border: 1px solid rgb(var(--ow-accent-rgb, 127 163 217) / 0.65);
+    color: var(--ow-accent, #7fa3d9);
+    font-size: max(0.75rem, 12px);
+    letter-spacing: 0.06em;
+}
+
+.tg-shell ::deep .tg-lock-dot {
+    width: 0.55rem;
+    height: 0.55rem;
+    border-radius: 50%;
+    background: #ef233c;
+}
+
+.tg-shell ::deep .tg-lock-btn {
+    padding: 0.2rem 0.5rem;
+    border-radius: 4px;
+    border: 1px solid rgb(var(--ow-accent-rgb, 127 163 217) / 0.55);
+    background: rgb(var(--ow-accent-rgb, 127 163 217) / 0.16);
+    color: inherit;
+    font: inherit;
+    font-size: max(0.75rem, 12px);
+    cursor: pointer;
+}
+
+.tg-shell ::deep .tg-lock-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+    margin: 0.45rem 0;
+}

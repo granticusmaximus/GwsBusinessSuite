@@ -146,7 +146,8 @@ public interface IUsernamePresenceService
     Task<UsernamePresence> ScanUsernameAsync(string username, CancellationToken cancellationToken = default);
 }
 
-public sealed record UsernamePresence(IReadOnlyList<UsernameHit> Hits, int Checked, int Unknown);
+public sealed record UsernamePresence(IReadOnlyList<UsernameHit> Hits, int Checked, int Unknown,
+    IReadOnlyDictionary<string, int>? CatalogCounts = null);
 
 public sealed record LookalikeReport(string Domain, int Checked, IReadOnlyList<LookalikeDomain> Registered, IReadOnlyList<string> Errors);
 

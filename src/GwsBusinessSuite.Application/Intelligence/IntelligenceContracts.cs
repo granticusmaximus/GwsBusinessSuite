@@ -73,7 +73,12 @@ public interface IPeopleSearchService
 
 public sealed record PeopleSearchRequest(string Name, string Purpose, string? Organisation = null, string? Country = null,
     int? BornFrom = null, int? BornTo = null, string? Username = null, string? RepeatReason = null,
-    IReadOnlyList<string>? AlsoAs = null)
+    IReadOnlyList<string>? AlsoAs = null,
+    bool IncludeBrokerExposure = false,
+    string? PermissiblePurpose = null,
+    string? Phone = null,
+    string? Email = null,
+    string? Location = null)
 {
     public const int MinimumPurposeLength = 10;
 }
@@ -106,7 +111,10 @@ public sealed record PeopleSearchSource(string Name, int Found, string? Note);
 
 public sealed record PeopleSearchResult(Guid SearchId, IReadOnlyList<PersonRecord> Records, IReadOnlyList<MatchCandidate> Candidates,
     IReadOnlyList<PeopleSearchSource> Sources, IReadOnlyList<UsernameSiteHit> Accounts, string? AccountsNote,
-    bool PublicRole = true, bool AccountsNeedReason = false);
+    bool PublicRole = true, bool AccountsNeedReason = false,
+    IReadOnlyList<BrokerSighting>? BrokerSightings = null,
+    IReadOnlyList<SecondDegreeExposure>? SecondDegreeExposures = null,
+    PersonRiskSummary? RiskSummary = null);
 
 public sealed record PeopleAccountsResult(IReadOnlyList<UsernameSiteHit> Accounts, string? Note);
 

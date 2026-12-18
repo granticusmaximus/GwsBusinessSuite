@@ -2469,6 +2469,9 @@ window.tacticalGlobe = (function () {
             });
             if (entry.bracketAircraftId !== null && entry.bracketAircraftId === plane.id) entry.bracketPosition = position;
             if (selected) updateSelectedAircraft(entry, plane);
+            if (entry.targetLock && entry.targetLock.kind === 'aircraft' && String(entry.targetLock.id) === String(plane.id)) {
+                applyAircraftLockCamera(entry, plane, entry.targetLock.mode);
+            }
             // No callsign labels on the map, as on the Mac: the hover card and window carry them.
             // A sanctioned airframe (Mode S match, 11-12-26) is the exception, like a sanctioned ship.
             if (plane.sanctioned) {
@@ -2631,12 +2634,18 @@ window.tacticalGlobe = (function () {
             '<dt>HEADING</dt><dd data-live="heading">' + readings.heading + '</dd>' +
             '</dl>' +
             '<div class="tg-aircraft-route-note" data-aircraft-note></div>' +
+            '<div class="tg-lock-actions">' +
+            '<button type="button" class="tg-aircraft-fit" data-aircraft-lock="chase">LOCK CHASE</button>' +
+            '<button type="button" class="tg-aircraft-fit" data-aircraft-lock="cockpit">COCKPIT VIEW</button>' +
             '<button type="button" class="tg-aircraft-fit" data-aircraft-fit hidden>SHOW WHOLE PATH</button>' +
+            '</div>' +
             '<div class="tg-stream-panel-meta">SOURCES: <a href="https://www.adsbdb.com" target="_blank" rel="noopener noreferrer">ADSBDB</a> \u00b7 ' +
             '<a href="https://opensky-network.org" target="_blank" rel="noopener noreferrer">OPENSKY NETWORK</a></div>' +
             '</div>';
         panel.querySelector('.tg-stream-panel-close').addEventListener('click', closeAircraftPanel);
         panel.querySelector('[data-aircraft-fit]').addEventListener('click', function () { fitAircraftPath(entry); });
+        panel.querySelector('[data-aircraft-lock="chase"]').addEventListener('click', function () { lockAircraft(containerId, plane.id, 'chase'); });
+        panel.querySelector('[data-aircraft-lock="cockpit"]').addEventListener('click', function () { lockAircraft(containerId, plane.id, 'cockpit'); });
         shell.appendChild(panel);
         makeDraggableAndResizable(panel, panel.querySelector('.tg-stream-panel-header'));
         aircraftPanel = panel;
@@ -5445,6 +5454,7 @@ window.tacticalGlobe = (function () {
                 ? '<button type="button" class="tg-toggle tg-sat-imagery' + (showing ? ' tg-toggle-on' : '') + '" aria-pressed="' + (showing ? 'true' : 'false') + '">' +
                   imageryLabel(showing) + '</button>'
                 : '') +
+            '<button type="button" class="tg-toggle tg-sat-lock" data-sat-lock>TRACK ORBIT</button>' +
             (station ? '<div>The dashed line is where it goes over its next orbit.</div>' : '') +
             '<div class="tg-stream-panel-meta">' +
             (data && data.link ? '<a href="' + escapeAttribute(data.link) + '" target="_blank" rel="noopener noreferrer">ABOUT IT</a> · ' : '') +
@@ -5461,6 +5471,10 @@ window.tacticalGlobe = (function () {
                 imagery.setAttribute('aria-pressed', on ? 'false' : 'true');
                 imagery.textContent = imageryLabel(!on);
             });
+        }
+        const satLockBtn = panel.querySelector('[data-sat-lock]');
+        if (satLockBtn) {
+            satLockBtn.addEventListener('click', function () { lockSatellite('tg-viewport', sat.id, sat); });
         }
         panel.querySelector('.tg-stream-panel-close').addEventListener('click', closeIncidentPanel);
         if (!openAsModal(panel, closeIncidentPanel)) return;
@@ -6648,9 +6662,157 @@ window.tacticalGlobe = (function () {
         }
     }
 
+    // ---- Gods-Eye-View Target Lock & Cockpit Ride-Along Camera (18-12-26) ----
+    function updateLockHud(entry, title, telemetry, mode) {
+        const shell = shellFor(entry);
+        if (!shell) return;
+        let hud = shell.querySelector('.tg-target-lock-hud');
+        if (!hud) {
+            hud = document.createElement('div');
+            hud.className = 'tg-target-lock-hud';
+            hud.setAttribute('role', 'status');
+            shell.appendChild(hud);
+        }
+        const canCockpit = entry.targetLock && entry.targetLock.kind === 'aircraft';
+        hud.innerHTML =
+            '<span class="tg-lock-dot" aria-hidden="true"></span>' +
+            '<span class="tg-lock-title">' + escapeHtml((mode || 'LOCK').toUpperCase() + ' · ' + title) + '</span>' +
+            '<span class="tg-lock-telemetry">' + escapeHtml(telemetry) + '</span>' +
+            (canCockpit
+                ? '<button type="button" class="tg-lock-btn" data-lock-switch>' + (mode === 'cockpit' ? 'CHASE' : 'COCKPIT') + '</button>'
+                : '') +
+            '<button type="button" class="tg-lock-btn" data-lock-release>RELEASE (ESC)</button>';
+        const sw = hud.querySelector('[data-lock-switch]');
+        if (sw) sw.addEventListener('click', function () {
+            if (!entry.targetLock) return;
+            lockAircraft(entry.containerId, entry.targetLock.id, entry.targetLock.mode === 'cockpit' ? 'chase' : 'cockpit');
+        });
+        hud.querySelector('[data-lock-release]').addEventListener('click', function () { releaseTargetLock(entry.containerId); });
+    }
+
+    function applyAircraftLockCamera(entry, plane, mode) {
+        if (!plane) return;
+        const lat = Number(plane.lat);
+        const lon = Number(plane.lon);
+        const altM = Math.max(1200, aircraftAltitudeMetres(plane) || 9000);
+        const hdgDeg = Number.isFinite(Number(plane.heading)) ? Number(plane.heading) : 0;
+        const readings = formatAircraftReadings(plane);
+        updateLockHud(entry, String(plane.callsign || plane.id || 'AIRCRAFT').toUpperCase(),
+            'ALT ' + readings.alt + ' · SPD ' + readings.speed + ' · HDG ' + readings.heading, mode);
+        if (entry.post) {
+            entry.post('flyTo', [entry.containerId, lat, lon, mode === 'cockpit' ? Math.max(2500, altM * 1.4) : Math.max(25000, altM * 3)]);
+            return;
+        }
+        if (!entry.viewer) return;
+        if (mode === 'cockpit') {
+            entry.viewer.camera.setView({
+                destination: Cesium.Cartesian3.fromDegrees(lon, lat, altM + 450),
+                orientation: {
+                    heading: Cesium.Math.toRadians(hdgDeg),
+                    pitch: Cesium.Math.toRadians(-10),
+                    roll: 0
+                }
+            });
+        } else {
+            const backRad = Cesium.Math.toRadians((hdgDeg + 180) % 360);
+            const offsetDeg = 0.08;
+            const camLat = lat + Math.cos(backRad) * offsetDeg;
+            const camLon = lon + Math.sin(backRad) * offsetDeg / Math.max(0.25, Math.cos(Cesium.Math.toRadians(lat)));
+            entry.viewer.camera.flyTo({
+                destination: Cesium.Cartesian3.fromDegrees(camLon, camLat, altM + 8500),
+                orientation: {
+                    heading: Cesium.Math.toRadians(hdgDeg),
+                    pitch: Cesium.Math.toRadians(-35),
+                    roll: 0
+                },
+                duration: 0.9
+            });
+        }
+        if (entry.viewer.scene) entry.viewer.scene.requestRender();
+    }
+
+    function findAircraftByIdOrName(entry, idOrName) {
+        const needle = String(idOrName || '').trim().toLowerCase();
+        const billboards = entry && entry.aircraftPrimitives && entry.aircraftPrimitives.billboards;
+        if (!billboards || !needle) return null;
+        for (let i = 0; i < billboards.length; i++) {
+            const b = billboards.get(i);
+            const p = b && b.id && b.id._tacticalGlobeAircraft;
+            if (!p) continue;
+            if (String(p.id).toLowerCase() === needle || String(p.callsign || '').trim().toLowerCase().indexOf(needle) >= 0) return p;
+        }
+        return null;
+    }
+
+    function lockAircraft(containerId, id, mode) {
+        const entry = entryFor(containerId || 'tg-viewport');
+        if (!entry) return false;
+        const m = mode === 'cockpit' ? 'cockpit' : 'chase';
+        const plane = findAircraftByIdOrName(entry, id) || (entry.aircraftPath && String(entry.aircraftPath.id) === String(id)
+            ? { id: id, callsign: String(id), lat: entry.aircraftPath.current[1], lon: entry.aircraftPath.current[0], altitudeFeet: entry.aircraftPath.altitudeMetres / 0.3048, heading: 0 }
+            : null);
+        if (!plane) return false;
+        entry.targetLock = { kind: 'aircraft', id: plane.id, mode: m };
+        installTargetLockEsc(entry);
+        applyAircraftLockCamera(entry, plane, m);
+        return true;
+    }
+
+    function lockSatellite(containerId, id, satObj) {
+        const entry = entryFor(containerId || 'tg-viewport');
+        if (!entry) return false;
+        let sat = satObj || null;
+        if (!sat && entry.satellites) {
+            const needle = String(id || '').trim().toLowerCase();
+            sat = entry.satellites.find(function (s) {
+                return String(s.id).toLowerCase() === needle || String(s.name || '').toLowerCase().indexOf(needle) >= 0;
+            }) || null;
+        }
+        if (!sat) return false;
+        entry.targetLock = { kind: 'satellite', id: sat.id, mode: 'orbit' };
+        installTargetLockEsc(entry);
+        const lat = Number(sat.latitude ?? sat.lat);
+        const lon = Number(sat.longitude ?? sat.lon);
+        const altKm = Number(sat.altitudeKm) || 420;
+        updateLockHud(entry, String(sat.name || ('SAT ' + sat.id)).toUpperCase(),
+            'ALT ' + Math.round(altKm) + ' KM · NORAD ' + sat.id, 'orbit');
+        if (Number.isFinite(lat) && Number.isFinite(lon)) {
+            flyTo(entry.containerId, lat, lon, Math.max(900000, altKm * 3200), 1.0);
+        }
+        return true;
+    }
+
+    function lockByName(containerId, query) {
+        const cid = containerId || 'tg-viewport';
+        if (lockSatellite(cid, query, null)) return 'satellite';
+        if (lockAircraft(cid, query, 'chase')) return 'aircraft';
+        return '';
+    }
+
+    function releaseTargetLock(containerId) {
+        const entry = entryFor(containerId || 'tg-viewport');
+        if (!entry) return;
+        entry.targetLock = null;
+        const shell = shellFor(entry);
+        const hud = shell && shell.querySelector('.tg-target-lock-hud');
+        if (hud) hud.remove();
+    }
+
+    function installTargetLockEsc(entry) {
+        if (entry._lockEscInstalled) return;
+        entry._lockEscInstalled = true;
+        document.addEventListener('keydown', function (ev) {
+            if (ev.key === 'Escape' && entry.targetLock) releaseTargetLock(entry.containerId);
+        });
+    }
+
     const api = {
         init: init,
         flyTo: flyTo,
+        lockAircraft: lockAircraft,
+        lockSatellite: lockSatellite,
+        lockByName: lockByName,
+        releaseTargetLock: releaseTargetLock,
         zoom: zoom,
         home: home,
         shareText: shareText,

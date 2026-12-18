@@ -48,6 +48,9 @@ public sealed class IdentityExposureService(
     // Maigret's site list (MIT), merged in for the sites WhatsMyName doesn't cover (people search, unit A).
     internal const string MaigretSites = "https://raw.githubusercontent.com/soxoj/maigret/main/maigret/resources/data.json";
     internal const int MaigretExtraSites = 250;
+    // Sherlock's site list (MIT, ~400+ sites), merged as a 3rd host-deduplicated catalog layer (18-12-26).
+    internal const string SherlockSites = "https://raw.githubusercontent.com/sherlock-project/sherlock/master/sherlock_project/resources/data.json";
+    internal const int SherlockExtraSites = 250;
     private static readonly TimeSpan UsernameBudget = TimeSpan.FromSeconds(75);
     private const int UsernameConcurrency = 10;
     private const int LookalikeConcurrency = 12;
@@ -744,9 +747,9 @@ public sealed class IdentityExposureService(
     }
 
     internal sealed record WmnSite(string Name, string CheckUrl, string? PrettyUrl, int ExistsCode, string ExistsText, int? MissingCode, string? MissingText, string? Category,
-        string? Pattern = null);
+        string? Pattern = null, IReadOnlyList<string>? MissingTexts = null, string? Catalog = null);
 
-    internal sealed record UsernameScan(IReadOnlyList<UsernameHit> Hits, int Checked, int Unknown);
+    internal sealed record UsernameScan(IReadOnlyList<UsernameHit> Hits, int Checked, int Unknown, IReadOnlyDictionary<string, int>? CatalogCounts = null);
 
     // The people search's entry (Admin only, purpose logged there): a username of 2-40 letters,
     // digits, dots, dashes or underscores, never a URL or a path.
@@ -756,7 +759,7 @@ public sealed class IdentityExposureService(
         if (account.Length is < 2 or > 40 || !account.All(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '-' or '_'))
             throw new ArgumentException("A username is 2 to 40 letters, digits, dots, dashes or underscores.", nameof(username));
         var scan = await CheckUsernameAsync(account, cancellationToken);
-        return new UsernamePresence(scan.Hits, scan.Checked, scan.Unknown);
+        return new UsernamePresence(scan.Hits, scan.Checked, scan.Unknown, scan.CatalogCounts);
     }
 
     private async Task<UsernameScan> CheckUsernameAsync(string account, CancellationToken cancellationToken)
@@ -782,7 +785,10 @@ public sealed class IdentityExposureService(
             // Out of time: the sites not reached count as unknown.
         }
         unknown += sites.Count - checkedCount;
-        return new UsernameScan(hits.OrderBy(h => h.Site).ToList(), sites.Count, unknown);
+        var catalogCounts = sites
+            .GroupBy(s => s.Catalog ?? "WhatsMyName", StringComparer.Ordinal)
+            .ToDictionary(g => g.Key, g => g.Count(), StringComparer.Ordinal);
+        return new UsernameScan(hits.OrderBy(h => h.Site).ToList(), sites.Count, unknown, catalogCounts);
     }
 
     // true = account exists, false = doesn't, null = couldn't tell.
@@ -804,6 +810,16 @@ public sealed class IdentityExposureService(
 
     internal static bool? Judge(WmnSite site, int status, string body)
     {
+        if (site.MissingTexts is { Count: > 0 } missingTexts)
+        {
+            if (site.MissingCode is { } miss && status == miss) return false;
+            if (status == site.ExistsCode)
+            {
+                if (missingTexts.Any(m => body.Contains(m, StringComparison.OrdinalIgnoreCase))) return false;
+                if (body.Contains(site.ExistsText, StringComparison.Ordinal)) return true;
+            }
+            return null;
+        }
         if (status == site.ExistsCode && body.Contains(site.ExistsText, StringComparison.Ordinal)) return true;
         if (site.MissingCode is { } missingCode && status == missingCode && (site.MissingText is null || body.Contains(site.MissingText, StringComparison.Ordinal))) return false;
         return null;
@@ -816,11 +832,19 @@ public sealed class IdentityExposureService(
         var sites = ParseWhatsMyName(await httpClient.GetStringAsync(WhatsMyName, cancellationToken));
         try
         {
-            sites = MergeSites(sites, ParseMaigret(await httpClient.GetStringAsync(MaigretSites, cancellationToken)));
+            sites = MergeSites(sites, ParseMaigret(await httpClient.GetStringAsync(MaigretSites, cancellationToken)), MaigretExtraSites);
         }
         catch (Exception ex) when (ex is HttpRequestException or JsonException or TaskCanceledException && !cancellationToken.IsCancellationRequested)
         {
-            logger.LogInformation(ex, "Maigret's site list couldn't be read; checking WhatsMyName's sites only");
+            logger.LogInformation(ex, "Maigret's site list couldn't be read; continuing without Maigret");
+        }
+        try
+        {
+            sites = MergeSites(sites, ParseSherlock(await httpClient.GetStringAsync(SherlockSites, cancellationToken)), SherlockExtraSites);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or JsonException or TaskCanceledException && !cancellationToken.IsCancellationRequested)
+        {
+            logger.LogInformation(ex, "Sherlock's site list couldn't be read; continuing without Sherlock");
         }
         cache.Set(key, sites, TimeSpan.FromHours(24));
         return sites;
@@ -857,10 +881,10 @@ public sealed class IdentityExposureService(
             var category = site.TryGetProperty("tags", out var tags) && tags.ValueKind == JsonValueKind.Array && tags.GetArrayLength() > 0 ? tags[0].GetString() : null;
             WmnSite? parsed = S("checkType") switch
             {
-                "status_code" => new WmnSite(entry.Name, check, pretty, 200, string.Empty, 404, null, category, S("regexCheck")),
+                "status_code" => new WmnSite(entry.Name, check, pretty, 200, string.Empty, 404, null, category, S("regexCheck"), Catalog: "Maigret"),
                 "message" when site.TryGetProperty("presenseStrs", out var present) && present.ValueKind == JsonValueKind.Array
                     && present.EnumerateArray().Select(p => p.GetString()).FirstOrDefault(p => !string.IsNullOrEmpty(p)) is { } text
-                    => new WmnSite(entry.Name, check, pretty, 200, text, null, null, category, S("regexCheck")),
+                    => new WmnSite(entry.Name, check, pretty, 200, text, null, null, category, S("regexCheck"), Catalog: "Maigret"),
                 _ => null,
             };
             if (parsed is null) continue;
@@ -870,18 +894,61 @@ public sealed class IdentityExposureService(
         return list.OrderBy(x => x.Rank).ThenBy(x => x.Site.Name, StringComparer.Ordinal).Select(x => x.Site).ToList();
     }
 
-    // WhatsMyName's checks win; Maigret adds up to MaigretExtraSites sites on hosts it lacks.
-    internal static IReadOnlyList<WmnSite> MergeSites(IReadOnlyList<WmnSite> whatsMyName, IReadOnlyList<WmnSite> maigret)
+    // Sherlock's MIT site catalog (sherlock-project/sherlock): supports status_code and message
+    // checks with string or array errorMsg. Skips NSFW sites, custom-header sites, and non-GET
+    // probes to respect RefusedHostPause and avoid spoofing.
+    internal static IReadOnlyList<WmnSite> ParseSherlock(string json)
+    {
+        using var doc = JsonDocument.Parse(json);
+        if (doc.RootElement.ValueKind != JsonValueKind.Object) return [];
+        var list = new List<WmnSite>();
+        foreach (var entry in doc.RootElement.EnumerateObject())
+        {
+            if (entry.Name.StartsWith('$') || entry.Value.ValueKind != JsonValueKind.Object) continue;
+            var site = entry.Value;
+            string? S(string n) => site.TryGetProperty(n, out var v) && v.ValueKind == JsonValueKind.String && !string.IsNullOrEmpty(v.GetString()) ? v.GetString() : null;
+            bool IsTrue(string n) => site.TryGetProperty(n, out var v) && v.ValueKind == JsonValueKind.True;
+            bool Has(string n) => site.TryGetProperty(n, out var v) && v.ValueKind is not (JsonValueKind.Null or JsonValueKind.False);
+            if (IsTrue("isNSFW") || Has("headers") || Has("request_payload")) continue;
+            if (S("request_method") is { } method && !string.Equals(method, "GET", StringComparison.OrdinalIgnoreCase)) continue;
+            if (S("url") is not { } url || !url.Contains("{}", StringComparison.Ordinal)) continue;
+            var probe = S("urlProbe") ?? url;
+            if (!probe.Contains("{}", StringComparison.Ordinal)) continue;
+            var check = probe.Replace("{}", "{account}", StringComparison.Ordinal);
+            var pretty = url.Replace("{}", "{account}", StringComparison.Ordinal);
+            if (!check.StartsWith("https://", StringComparison.OrdinalIgnoreCase) || !pretty.StartsWith("https://", StringComparison.OrdinalIgnoreCase)) continue;
+            var errorType = S("errorType");
+            if (string.Equals(errorType, "status_code", StringComparison.OrdinalIgnoreCase))
+            {
+                list.Add(new WmnSite(entry.Name, check, pretty, 200, string.Empty, 404, null, "sherlock", S("regexCheck"), Catalog: "Sherlock"));
+            }
+            else if (string.Equals(errorType, "message", StringComparison.OrdinalIgnoreCase) && site.TryGetProperty("errorMsg", out var errProp))
+            {
+                var msgs = errProp.ValueKind switch
+                {
+                    JsonValueKind.String when !string.IsNullOrWhiteSpace(errProp.GetString()) => new List<string> { errProp.GetString()! },
+                    JsonValueKind.Array => errProp.EnumerateArray().Select(e => e.GetString()).Where(s => !string.IsNullOrWhiteSpace(s)).Select(s => s!).ToList(),
+                    _ => []
+                };
+                if (msgs.Count > 0)
+                    list.Add(new WmnSite(entry.Name, check, pretty, 200, string.Empty, 404, null, "sherlock", S("regexCheck"), msgs, "Sherlock"));
+            }
+        }
+        return list.OrderBy(s => s.Name, StringComparer.Ordinal).ToList();
+    }
+
+    // Earlier catalog checks win; each additional catalog adds up to cap sites on hosts not yet covered.
+    internal static IReadOnlyList<WmnSite> MergeSites(IReadOnlyList<WmnSite> existing, IReadOnlyList<WmnSite> additions, int cap = MaigretExtraSites)
     {
         static string? Host(WmnSite s)
         {
             var url = (s.PrettyUrl ?? s.CheckUrl).Replace("{account}", "x", StringComparison.Ordinal);
             return Uri.TryCreate(url, UriKind.Absolute, out var u) ? u.Host.ToLowerInvariant().Replace("www.", string.Empty, StringComparison.Ordinal) : null;
         }
-        var hosts = whatsMyName.Select(Host).OfType<string>().ToHashSet(StringComparer.Ordinal);
-        var names = whatsMyName.Select(s => s.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var extra = maigret.Where(s => Host(s) is { } h && hosts.Add(h) && names.Add(s.Name)).Take(MaigretExtraSites);
-        return whatsMyName.Concat(extra).ToList();
+        var hosts = existing.Select(Host).OfType<string>().ToHashSet(StringComparer.Ordinal);
+        var names = existing.Select(s => s.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var extra = additions.Where(s => Host(s) is { } h && hosts.Add(h) && names.Add(s.Name)).Take(cap);
+        return existing.Concat(extra).ToList();
     }
 
     internal static IReadOnlyList<WmnSite> ParseWhatsMyName(string json)
@@ -898,7 +965,7 @@ public sealed class IdentityExposureService(
             if (site.TryGetProperty("post_body", out var post) && post.ValueKind == JsonValueKind.String && post.GetString()!.Length > 0) continue;
             if (S("name") is not { } name || S("uri_check") is not { } check || I("e_code") is not { } existsCode || S("e_string") is not { } existsText) continue;
             if (!check.StartsWith("https://", StringComparison.OrdinalIgnoreCase)) continue;
-            list.Add(new WmnSite(name, check, S("uri_pretty"), existsCode, existsText, I("m_code"), S("m_string"), S("cat")));
+            list.Add(new WmnSite(name, check, S("uri_pretty"), existsCode, existsText, I("m_code"), S("m_string"), S("cat"), Catalog: "WhatsMyName"));
         }
         return list;
     }

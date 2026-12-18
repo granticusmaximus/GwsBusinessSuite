@@ -40,6 +40,8 @@ public static class IntelLedgerKinds
     public const string Retention = "retention";
     public const string Export = "export";
     public const string Deletion = "deletion";
+    public const string ContactReveal = "contact_reveal";
+    public const string OptOut = "opt_out";
 }
 
 public sealed record IntelLedgerEntryView(long Seq, string Kind, string Summary, string? SubjectRef, string PayloadSha256,

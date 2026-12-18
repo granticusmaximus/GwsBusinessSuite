@@ -232,3 +232,32 @@ public sealed class IntelForecast : AuditableEntity
     public bool? Outcome { get; set; }
     public DateTimeOffset? ResolvedAt { get; set; }
 }
+
+// Privacy opt-out tracking per subject and data broker (18-12-26, People Intelligence Upgrade).
+// Owner-private via CreatedBy, never shared without explicit consent.
+public static class IntelBrokerOptOutStatus
+{
+    public const string NotChecked = "not_checked";
+    public const string Exposed = "exposed";
+    public const string Requested = "requested";
+    public const string Removed = "removed";
+
+    public static readonly IReadOnlySet<string> All = new HashSet<string>(StringComparer.Ordinal)
+    {
+        NotChecked, Exposed, Requested, Removed
+    };
+}
+
+public sealed class IntelBrokerOptOut : AuditableEntity
+{
+    public required string SubjectKey { get; set; }
+    public required string SubjectName { get; set; }
+    public required string Domain { get; set; }
+    public required string SiteName { get; set; }
+    public string Status { get; set; } = IntelBrokerOptOutStatus.NotChecked;
+    public string? IndexedUrl { get; set; }
+    public string? RemovalUrl { get; set; }
+    public DateTimeOffset? RequestedAt { get; set; }
+    public DateTimeOffset? VerifiedRemovedAt { get; set; }
+    public string? Notes { get; set; }
+}

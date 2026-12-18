@@ -25,10 +25,19 @@ public sealed class PeopleRecordsOptions
 {
     public string? FecApiKey { get; set; }
     public string? CourtListenerToken { get; set; }
+    // Expanded live registries & optional BYO telecom / social APIs (18-12-26).
+    public string? GoogleFactCheckApiKey { get; set; }
+    public string? UkCompaniesHouseApiKey { get; set; }
+    public string? TwilioAccountSid { get; set; }
+    public string? TwilioAuthToken { get; set; }
+    public string? AbstractPhoneApiKey { get; set; }
+    public string? NumverifyApiKey { get; set; }
+    public string? XApiBearerToken { get; set; }
 }
 
 public sealed partial class PeopleSearchService
 {
+    private PeopleRecordsOptions? RecordsCfg => records?.Value;
     public const string FecContributions = "https://api.open.fec.gov/v1/schedules/schedule_a/";
     public const string CourtListenerSearch = "https://www.courtlistener.com/api/rest/v4/search/";
     public const string OrcidSearch = "https://pub.orcid.org/v3.0/expanded-search/";
@@ -271,6 +280,38 @@ public sealed partial class PeopleSearchService
         var results = await web.SearchAsync($"\"{name}\"", WebMentions, ct);
         return new Found(PeopleSourceNames.WebMentions, null, JsonSerializer.Serialize(results), ParseWebMentions(results, name));
     }
+
+    // Opt-in passive broker-index sighting detector (18-12-26): reads ONLY the search-engine
+    // metadata already returned by SearXNG without ever scraping the broker pages. Extortion /
+    // mugshot sites stay permanently excluded.
+    internal static List<BrokerSighting> ExtractBrokerSightings(IReadOnlyList<OllamaWebSearchResult> results, string name)
+    {
+        var wanted = NameMatcher.Normalize(name);
+        if (wanted.Length < 3) return [];
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var sightings = new List<BrokerSighting>();
+        foreach (var result in results)
+        {
+            if (!Uri.TryCreate(result.Url, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https")) continue;
+            var host = uri.Host.StartsWith("www.", StringComparison.OrdinalIgnoreCase) ? uri.Host[4..] : uri.Host;
+            var lowerHost = host.ToLowerInvariant().TrimEnd('.');
+            if (IsMugshotSite(lowerHost)) continue;
+            var tool = PeopleOsintToolbox.MatchByHost(lowerHost);
+            var isBroker = tool is { IsDataBroker: true } || IsBrokerSite(lowerHost);
+            if (!isBroker) continue;
+            var text = (result.Title ?? string.Empty) + " " + (result.Content ?? string.Empty);
+            if (!(" " + NameMatcher.Normalize(text) + " ").Contains(" " + wanted + " ", StringComparison.Ordinal)) continue;
+            var canonicalDomain = tool?.Domain ?? lowerHost;
+            if (!seen.Add(canonicalDomain)) continue;
+            var title = Clip(RedactPhones(Regex.Replace(result.Title ?? canonicalDomain, @"\s+", " ").Trim()), 140);
+            sightings.Add(new BrokerSighting(tool?.Name ?? canonicalDomain, canonicalDomain, uri.ToString(), title, tool?.OptOutUrl));
+        }
+        return sightings;
+    }
+
+    internal static bool IsMugshotSite(string host) =>
+        host == "arrests.org" || host.EndsWith(".arrests.org", StringComparison.Ordinal)
+        || host == "mugshots.com" || host.EndsWith(".mugshots.com", StringComparison.Ordinal);
 
     // Pages whose title or text carries the full name. Broker sites are dropped; phone numbers in a
     // snippet are blanked.
