@@ -2,6 +2,7 @@
 @using GwsBusinessSuite.Domain.Entities
 @inject IPeopleSearchService People
 @inject IPeopleOsintService Osint
+@inject IPeopleAutonomousService Autonomous
 @inject IPhoneIntelService PhoneIntel
 @inject ISocialOsintService SocialOsint
 @inject IIntelGraphService Graph
@@ -36,7 +37,8 @@
                     </p>
                 </div>
                 <div class="people-stat-strip" aria-label="Workbench coverage">
-                    <span class="people-stat-pill"><strong>20+</strong> live registries</span>
+                    <span class="people-stat-pill"><strong>25+</strong> live registries</span>
+                    <span class="people-stat-pill"><strong>12</strong> auto-dork vectors</span>
                     <span class="people-stat-pill"><strong>@PeopleOsintToolbox.Tools.Count</strong> OSINT pivots</span>
                     <span class="people-stat-pill"><strong>@PeopleOsintToolbox.PrivacyResources.Count</strong> privacy portals</span>
                 </div>
@@ -62,6 +64,10 @@
     @if (_profileId is { } profileId)
     {
         <PersonProfilePanel EntityId="profileId" OnClose="CloseProfile" OnOpenEntity="OpenProfile" />
+    }
+    else if (_subTab == "autonomous")
+    {
+        <PeopleAutonomousWorkspace OnOpenProfile="OpenProfile" />
     }
     else if (_subTab == "records")
     {
@@ -621,8 +627,33 @@
                             Pre-fills from your active query without scraping broker pages.
                         </p>
                     </div>
-                    <span class="people-badge">@ToolboxLaunches.Count tools shown</span>
+                    <div class="d-flex flex-wrap gap-2 align-items-center">
+                        <span class="people-badge">@ToolboxLaunches.Count tools shown</span>
+                        <button type="button" class="btn btn-sm btn-outline-primary" disabled="@_radarBusy" @onclick="CheckBrokerRadarAsync"
+                                title="Passively scan SearXNG to verify whether brokers you marked Removed have re-listed you">
+                            <i class="bi bi-radar me-1" aria-hidden="true"></i>@(_radarBusy ? "Checking…" : "Broker Re-Listing Radar")
+                        </button>
+                    </div>
                 </div>
+                @if (_reappearances is { } radarAlerts)
+                {
+                    <div class="people-tier @(radarAlerts.Count > 0 ? "is-private" : "")" role="status">
+                        @if (radarAlerts.Count == 0)
+                        {
+                            <span class="small">Re-Listing Radar: None of your Removed broker opt-outs were detected re-indexed.</span>
+                        }
+                        else
+                        {
+                            <strong class="small d-block mb-1">Re-Listing Radar flagged @radarAlerts.Count broker(s) re-indexed after removal:</strong>
+                            <ul class="people-reasons">
+                                @foreach (var a in radarAlerts)
+                                {
+                                    <li><strong>@a.SubjectName</strong> on <strong>@a.SiteName</strong> — <a href="@a.ReappearedUrl" target="_blank" rel="noopener noreferrer nofollow">Listing</a> @if (a.OptOutUrl is not null) { <a href="@a.OptOutUrl" target="_blank" rel="noopener noreferrer nofollow" class="ms-2">Re-submit opt-out</a> }</li>
+                                }
+                            </ul>
+                        }
+                    </div>
+                }
 
                 <div class="people-search-form">
                     <div class="people-field">
@@ -927,6 +958,165 @@
             </div>
         </section>
     }
+    else if (_subTab == "forensics")
+    {
+        <div class="d-flex flex-column gap-3">
+            <section class="card border-0 shadow-sm">
+                <div class="card-body d-flex flex-column gap-3">
+                    <div>
+                        <h3 class="h6 mb-1"><i class="bi bi-envelope-at me-1" aria-hidden="true"></i>Email Intelligence Engine &amp; Corporate Permutator</h3>
+                        <p class="small text-secondary mb-0">
+                            Gravatar profile &amp; avatar dHash, OpenPGP keyservers, GitHub public commit author forensics &amp; UTC activity timezone histogram, DNS MX validation, XposedOrNot breaches, and corporate email pattern verification.
+                        </p>
+                    </div>
+                    <form class="people-search-form" @onsubmit="RunEmailIntelAsync" @onsubmit:preventDefault="true">
+                        <div class="people-field">
+                            <label class="form-label small" for="em-addr">Email address</label>
+                            <input id="em-addr" class="form-control form-control-sm" maxlength="160" @bind="_email" @bind:event="oninput" placeholder="jane.doe@company.com" />
+                        </div>
+                        <div class="people-field">
+                            <label class="form-label small" for="em-name">Name <span class="text-secondary">(for permutator)</span></label>
+                            <input id="em-name" class="form-control form-control-sm" maxlength="120" @bind="_name" @bind:event="oninput" placeholder="Jane Doe" />
+                        </div>
+                        <div class="people-field">
+                            <label class="form-label small" for="em-dom">Corporate domain <span class="text-secondary">(optional)</span></label>
+                            <input id="em-dom" class="form-control form-control-sm" maxlength="120" @bind="_emailDomain" @bind:event="oninput" placeholder="company.com" />
+                        </div>
+                        <div class="people-field-full">
+                            <button type="submit" class="btn btn-sm btn-primary" disabled="@(_emailBusy || (string.IsNullOrWhiteSpace(_email) && (string.IsNullOrWhiteSpace(_name) || string.IsNullOrWhiteSpace(_emailDomain))))">
+                                @(_emailBusy ? "Running email forensics…" : "Run Email Intelligence")
+                            </button>
+                            @if (_emailError is not null) { <span class="small text-danger ms-2">@_emailError</span> }
+                        </div>
+                    </form>
+
+                    @if (_emailReport is { } er)
+                    {
+                        <div class="people-phone-card d-flex flex-column gap-2">
+                            <div class="d-flex flex-wrap gap-2 align-items-center">
+                                @if (!string.IsNullOrWhiteSpace(er.TargetEmail)) { <strong>@er.TargetEmail</strong> }
+                                @if (er.HasMxRecord is { } mx) { <span class="people-badge">MX: @(mx ? "Valid" : "None")</span> }
+                                @if (er.GravatarName is not null) { <span class="people-badge">Gravatar: @er.GravatarName</span> }
+                                @if (er.GravatarAvatarDHash is not null) { <span class="people-hash">Avatar dHash: @er.GravatarAvatarDHash</span> }
+                                <span class="people-badge">@er.OpenPgpIdentities.Count OpenPGP ID(s)</span>
+                                <span class="people-badge @(er.BreachNames.Count > 0 ? "people-badge-flag" : "")">@er.BreachNames.Count breach(es)</span>
+                            </div>
+                            @if (er.OpenPgpIdentities.Count > 0)
+                            {
+                                <div class="small"><strong>OpenPGP Keyserver Identities:</strong> @string.Join(" · ", er.OpenPgpIdentities)</div>
+                            }
+                            @if (er.GitHubForensics is { } gh)
+                            {
+                                <div class="small">
+                                    <strong>GitHub Commit Forensics:</strong>
+                                    Emails: @(gh.DiscoveredEmails.Count > 0 ? string.Join(", ", gh.DiscoveredEmails) : "None") ·
+                                    Names: @string.Join(", ", gh.CommitNames) ·
+                                    @(gh.EstimatedTimezoneWindow ?? "")
+                                </div>
+                            }
+                            @if (er.BreachNames.Count > 0)
+                            {
+                                <div class="small"><strong>Breach sightings (XposedOrNot):</strong> @string.Join(", ", er.BreachNames)</div>
+                            }
+                            @if (er.Permutations.Count > 0)
+                            {
+                                <div class="small">
+                                    <strong>Corporate Email Permutations:</strong>
+                                    <ul class="people-facts mt-1">
+                                        @foreach (var perm in er.Permutations)
+                                        {
+                                            <li>
+                                                <code>@perm.Email</code>
+                                                <span class="people-badge">@perm.Pattern</span>
+                                                @if (perm.HasGravatar) { <span class="people-badge people-badge-flag">Gravatar hit</span> }
+                                                @if (perm.HasOpenPgp) { <span class="people-badge people-badge-flag">PGP hit</span> }
+                                                @if (perm.WebMentions > 0) { <span class="people-badge">@perm.WebMentions web mention(s)</span> }
+                                            </li>
+                                        }
+                                    </ul>
+                                </div>
+                            }
+                        </div>
+                    }
+                </div>
+            </section>
+
+            <div class="people-summary-grid">
+                <section class="card border-0 shadow-sm">
+                    <div class="card-body d-flex flex-column gap-2">
+                        <h3 class="h6 mb-0"><i class="bi bi-file-earmark-lock me-1" aria-hidden="true"></i>PDF &amp; Office Document Forensics</h3>
+                        <p class="small text-secondary mb-0">Drop a <code>.pdf</code>, <code>.docx</code>, <code>.xlsx</code>, <code>.pptx</code>, or text file to extract Author, Creator, Company, Timestamps, Names, Emails, Phones, and Domains.</p>
+                        <InputFile class="form-control form-control-sm" accept=".pdf,.docx,.xlsx,.pptx,.txt,.md,.csv" OnChange="OnForensicDocDropAsync" />
+                        @if (_docForensics is { } df)
+                        {
+                            <div class="people-record">
+                                <div class="small"><strong>@df.FileName</strong> (@df.FileType · SHA-256 <code>@df.Sha256[..12]</code>)</div>
+                                @if (df.Metadata.Count > 0)
+                                {
+                                    <div class="small"><strong>Embedded Metadata:</strong> @string.Join(" · ", df.Metadata.Select(kv => $"{kv.Key}: {kv.Value}"))</div>
+                                }
+                                @if (df.ExtractedNames.Count > 0)
+                                {
+                                    <div class="people-chips">
+                                        @foreach (var n in df.ExtractedNames.Take(12))
+                                        {
+                                            <button type="button" class="people-chip" @onclick="() => JumpToPersonSearchAsync(n.Name)">@n.Name ×@n.Mentions</button>
+                                        }
+                                    </div>
+                                }
+                                @if (df.ExtractedEmails.Count > 0)
+                                {
+                                    <div class="small"><strong>Emails:</strong> @string.Join(", ", df.ExtractedEmails.Take(8))</div>
+                                }
+                                @if (df.ExtractedDomains.Count > 0)
+                                {
+                                    <div class="small"><strong>Domains:</strong> @string.Join(", ", df.ExtractedDomains.Take(8))</div>
+                                }
+                            </div>
+                        }
+                    </div>
+                </section>
+
+                <section class="card border-0 shadow-sm">
+                    <div class="card-body d-flex flex-column gap-2">
+                        <h3 class="h6 mb-0"><i class="bi bi-camera me-1" aria-hidden="true"></i>Photo EXIF/GPS, Perceptual dHash &amp; Vision AI</h3>
+                        <p class="small text-secondary mb-0">Drop any public image to extract EXIF Camera/GPS coordinates, 64-bit perceptual dHash, local Vision AI geolocation clues, and 1-click Reverse Image Pivots.</p>
+                        <label class="form-check-label small"><input type="checkbox" class="form-check-input me-1" @bind="_photoRunVision" />Run local Vision AI clue analysis</label>
+                        <InputFile class="form-control form-control-sm" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp" OnChange="OnForensicPhotoDropAsync" />
+                        @if (_photoBusy) { <LoadingIndicator Message="Extracting EXIF, dHash &amp; visual clues…" CssClass="py-2" /> }
+                        @if (_photoForensics is { } pf)
+                        {
+                            <div class="people-record">
+                                <div class="d-flex flex-wrap gap-2">
+                                    <strong class="small">@pf.FileName</strong>
+                                    @if (pf.PerceptualDHash is not null) { <span class="people-hash">dHash @pf.PerceptualDHash</span> }
+                                    @if (pf.CameraModel is not null) { <span class="people-badge">@pf.CameraMake @pf.CameraModel</span> }
+                                    @if (pf.CapturedAt is { } cap) { <span class="people-badge">@cap.ToString("dd-MM-yy HH:mm")</span> }
+                                </div>
+                                @if (pf.Latitude is { } lat && pf.Longitude is { } lon)
+                                {
+                                    <div class="small">
+                                        <strong>GPS EXIF:</strong> @lat.ToString("0.#####"), @lon.ToString("0.#####")
+                                        <a href="/admin/osint" data-enhance-nav="false" class="ms-2">Open in Overwatch 3D →</a>
+                                    </div>
+                                }
+                                @if (!string.IsNullOrWhiteSpace(pf.VisionAiClues))
+                                {
+                                    <div class="small"><strong>Local Vision AI Clues:</strong> @pf.VisionAiClues</div>
+                                }
+                                <div class="people-chips">
+                                    @foreach (var piv in pf.ReverseImagePivots)
+                                    {
+                                        <a href="@piv.Url" target="_blank" rel="noopener noreferrer nofollow" class="people-chip text-decoration-none" title="@piv.Label">@piv.Engine</a>
+                                    }
+                                </div>
+                            </div>
+                        }
+                    </div>
+                </section>
+            </div>
+        </div>
+    }
     else if (_subTab == "tools")
     {
         <div class="people-summary-grid">
@@ -1079,11 +1269,13 @@
 @code {
     private static readonly (string Key, string Label, string Icon)[] SubTabs =
     [
-        ("records", "Records & Risk", "bi-search"),
+        ("autonomous", "Autonomous OSINT", "bi-cpu"),
+        ("records", "Registries & Risk", "bi-search"),
+        ("forensics", "Email, Photo & Docs", "bi-fingerprint"),
         ("phone", "Phone Pivot", "bi-telephone-inbound"),
         ("toolbox", "OSINT Toolbox & Opt-Out", "bi-box-seam"),
         ("social", "Social OSINT", "bi-chat-square-quote"),
-        ("tools", "Doc Drop & Pathfinder", "bi-diagram-3"),
+        ("tools", "Pathfinder", "bi-diagram-3"),
         ("audit", "Audit & Privacy Purge", "bi-journal-check"),
     ];
 
@@ -1094,7 +1286,7 @@
         (IntelBrokerOptOutStatus.Removed, "Removed"),
     ];
 
-    private string _subTab = "records";
+    private string _subTab = "autonomous";
     private string _name = string.Empty;
     private string _organisation = string.Empty;
     private string _country = string.Empty;
@@ -1172,6 +1364,17 @@
     // Document Drop & Pathfinder state
     private string _docDropText = string.Empty;
     private IReadOnlyList<EvidenceName> _extractedNames = [];
+    // Email, Photo & Doc Forensics + Broker Re-Listing Radar state
+    private string _emailDomain = string.Empty;
+    private bool _emailBusy;
+    private string? _emailError;
+    private EmailIntelReport? _emailReport;
+    private DocumentForensicsReport? _docForensics;
+    private bool _photoRunVision = true;
+    private bool _photoBusy;
+    private PhotoForensicsReport? _photoForensics;
+    private bool _radarBusy;
+    private IReadOnlyList<BrokerReappearanceAlert>? _reappearances;
     private string _pfQueryA = string.Empty;
     private string _pfQueryB = string.Empty;
     private IReadOnlyList<IntelEntityView> _pfMatchesA = [];
@@ -1387,6 +1590,54 @@
             ExtractDocumentNames();
         }
         catch (Exception ex) when (ex is IOException or InvalidOperationException) { _extractedNames = []; }
+    }
+
+    private async Task RunEmailIntelAsync()
+    {
+        _emailBusy = true;
+        _emailError = null;
+        try
+        {
+            var owner = await CurrentUserAccessor.GetCurrentUsernameAsync();
+            var purpose = _purpose.Trim().Length >= PeopleSearchRequest.MinimumPurposeLength ? _purpose : OmniQueryClassifier.QuickPurposes[0];
+            _emailReport = await Autonomous.InvestigateEmailAsync(_email, Blank(_name), Blank(_emailDomain), purpose, owner);
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or HttpRequestException or TaskCanceledException)
+        {
+            _emailError = ex.Message;
+        }
+        finally { _emailBusy = false; }
+    }
+
+    private async Task OnForensicDocDropAsync(InputFileChangeEventArgs e)
+    {
+        try
+        {
+            await using var ms = new MemoryStream();
+            await e.File.OpenReadStream(8 * 1024 * 1024).CopyToAsync(ms);
+            _docForensics = await Autonomous.AnalyzeDocumentForensicsAsync(e.File.Name, ms.ToArray());
+        }
+        catch (Exception ex) when (ex is IOException or InvalidOperationException) { _docForensics = null; }
+    }
+
+    private async Task OnForensicPhotoDropAsync(InputFileChangeEventArgs e)
+    {
+        _photoBusy = true;
+        try
+        {
+            await using var ms = new MemoryStream();
+            await e.File.OpenReadStream(8 * 1024 * 1024).CopyToAsync(ms);
+            _photoForensics = await Autonomous.AnalyzePhotoForensicsAsync(e.File.Name, ms.ToArray(), _photoRunVision);
+        }
+        catch (Exception ex) when (ex is IOException or InvalidOperationException) { _photoForensics = null; }
+        finally { _photoBusy = false; }
+    }
+
+    private async Task CheckBrokerRadarAsync()
+    {
+        _radarBusy = true;
+        try { _reappearances = await Autonomous.CheckBrokerReappearancesAsync(await CurrentUserAccessor.GetCurrentUsernameAsync()); }
+        finally { _radarBusy = false; }
     }
 
     private void ExtractDocumentNames() => _extractedNames = EvidenceNames.Extract(_docDropText);

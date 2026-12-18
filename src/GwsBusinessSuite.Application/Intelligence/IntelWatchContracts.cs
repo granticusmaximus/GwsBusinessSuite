@@ -167,11 +167,15 @@ public static class SourceGrades
     {
         PeopleSourceNames.Sanctions or PeopleSourceNames.Edgar or PeopleSourceNames.Lobbyists or PeopleSourceNames.ForeignAgents
             or PeopleSourceNames.Gleif or PeopleSourceNames.FbiWanted or PeopleSourceNames.UkParliament
-            or PeopleSourceNames.UsaSpending or PeopleSourceNames.UkCompaniesHouse => 'A',
+            or PeopleSourceNames.UsaSpending or PeopleSourceNames.UkCompaniesHouse
+            or PeopleSourceNames.Interpol or PeopleSourceNames.WorldBank or PeopleSourceNames.SecFormD
+            or PeopleSourceNames.PatentsView or PeopleSourceNames.FccUls or PeopleSourceNames.FinraBrokerCheck
+            or PeopleSourceNames.HhsOig => 'A',
         PeopleSourceNames.UsCongress or PeopleSourceNames.OpenAlex or PeopleSourceNames.OffshoreLeaks
-            or PeopleSourceNames.ProPublica990 or PeopleSourceNames.FactCheck => 'B',
+            or PeopleSourceNames.ProPublica990 or PeopleSourceNames.FactCheck
+            or PeopleSourceNames.WaybackMachine or PeopleSourceNames.CertTransparency => 'B',
         PeopleSourceNames.Wikidata or PeopleSourceNames.AdverseNews or PeopleSourceNames.PhoneLookup
-            or PeopleSourceNames.Bluesky => 'C',
+            or PeopleSourceNames.Bluesky or PeopleSourceNames.EmailIntel or PeopleSourceNames.DeepWebDork => 'C',
         PeopleSourceNames.Usernames or PeopleSourceNames.SocialSweep => 'D',
         PeopleSourceNames.OsintLead or PeopleSourceNames.BrokerExposure => 'E',
         _ => 'F'

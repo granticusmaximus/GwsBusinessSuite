@@ -142,6 +142,10 @@ public sealed partial class PeopleSearchService(
             tasks.Add(Safe(PeopleSourceNames.GitHub, () => GitHubPeopleAsync(query, cancellationToken)));
             tasks.Add(Safe(PeopleSourceNames.WebMentions, () => WebMentionsAsync(query, cancellationToken)));
             tasks.Add(Safe(PeopleSourceNames.ProPublica990, () => ProPublica990Async(query, cancellationToken)));
+            tasks.Add(Safe(PeopleSourceNames.Interpol, () => InterpolAsync(query, cancellationToken)));
+            tasks.Add(Safe(PeopleSourceNames.SecFormD, () => SecFormDAsync(query, cancellationToken)));
+            tasks.Add(Safe(PeopleSourceNames.FccUls, () => FccUlsAsync(query, cancellationToken)));
+            tasks.Add(Safe(PeopleSourceNames.FinraBrokerCheck, () => FinraBrokerCheckAsync(query, cancellationToken)));
             if (!string.IsNullOrWhiteSpace(RecordsCfg?.GoogleFactCheckApiKey))
                 tasks.Add(Safe(PeopleSourceNames.FactCheck, () => FactCheckAsync(query, cancellationToken)));
             if (!string.IsNullOrWhiteSpace(RecordsCfg?.UkCompaniesHouseApiKey))

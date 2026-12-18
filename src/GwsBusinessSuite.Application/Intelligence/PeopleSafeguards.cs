@@ -39,6 +39,9 @@ public static class PeopleSafeguards
         PeopleSourceNames.AdverseNews, PeopleSourceNames.Fec, PeopleSourceNames.CourtListener, PeopleSourceNames.Orcid,
         PeopleSourceNames.GitHub, PeopleSourceNames.WebMentions,
         PeopleSourceNames.ProPublica990, PeopleSourceNames.FactCheck, PeopleSourceNames.UsaSpending, PeopleSourceNames.UkCompaniesHouse,
+        PeopleSourceNames.Interpol, PeopleSourceNames.WorldBank, PeopleSourceNames.SecFormD, PeopleSourceNames.PatentsView,
+        PeopleSourceNames.WaybackMachine, PeopleSourceNames.FccUls, PeopleSourceNames.FinraBrokerCheck, PeopleSourceNames.HhsOig,
+        PeopleSourceNames.CertTransparency, PeopleSourceNames.DeepWebDork, PeopleSourceNames.EmailIntel,
         PeopleSourceNames.Bluesky, PeopleSourceNames.SocialSweep,
         PeopleSourceNames.PhoneLookup, PeopleSourceNames.OsintLead, PeopleSourceNames.BrokerExposure
     };
@@ -173,6 +176,18 @@ public static class PeopleSourceNames
     public const string FactCheck = "Google Fact Check";
     public const string UsaSpending = "USAspending";
     public const string UkCompaniesHouse = "UK Companies House";
+    // Phase C expanded official registries & autonomous OSINT engines (18-12-26).
+    public const string Interpol = "Interpol Red Notices";
+    public const string WorldBank = "World Bank Debarred";
+    public const string SecFormD = "SEC Form D";
+    public const string PatentsView = "USPTO PatentsView";
+    public const string WaybackMachine = "Wayback Machine";
+    public const string FccUls = "FCC ULS Licenses";
+    public const string FinraBrokerCheck = "FINRA BrokerCheck";
+    public const string HhsOig = "HHS OIG Exclusions";
+    public const string CertTransparency = "Cert Transparency";
+    public const string DeepWebDork = "Deep Web Reader";
+    public const string EmailIntel = "Email Intelligence";
     public const string Bluesky = "Bluesky";
     public const string SocialSweep = "Social web sweep";
     // Opt-in ethical phone & broker workflows (18-12-26, short retention TTL).

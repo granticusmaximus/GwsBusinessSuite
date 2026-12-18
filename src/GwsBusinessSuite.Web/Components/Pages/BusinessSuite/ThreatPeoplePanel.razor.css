@@ -283,3 +283,58 @@
     padding-inline-start: 0.75rem;
     border-inline-start: 2px solid var(--gws-panel-border);
 }
+
+/* Phase C Autonomous Workspace: Live Wave Stream & Maltego Transform Canvas */
+.people-stream-box {
+    padding: var(--gws-step-3);
+    border-radius: var(--gws-radius-md);
+    background: var(--gws-neu-well);
+    border: 1px solid var(--gws-panel-border);
+}
+
+.people-stream-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    font-size: var(--gws-type-xs);
+}
+
+.people-canvas-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 13rem), 1fr));
+    gap: var(--gws-step-2);
+}
+
+.people-canvas-node {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.15rem;
+    padding: var(--gws-step-2) var(--gws-step-3);
+    border-radius: var(--gws-radius-md);
+    background: var(--gws-panel-bg-2);
+    border: 1px solid var(--gws-panel-border);
+    border-inline-start-width: 3px;
+    color: var(--gws-text-strong);
+    text-align: left;
+    cursor: pointer;
+    min-width: 0;
+}
+
+.people-canvas-node.is-selected {
+    background: var(--gws-neu-well);
+    border-color: var(--gws-sidebar-accent);
+}
+
+.people-canvas-node.kind-person { border-inline-start-color: var(--gws-sidebar-accent); }
+.people-canvas-node.kind-sanctions { border-inline-start-color: var(--gws-status-danger-text); }
+.people-canvas-node.kind-broker { border-inline-start-color: var(--gws-status-warning-text); }
+
+.people-canvas-kind {
+    font-family: var(--gws-font-mono);
+    font-size: var(--gws-type-xs);
+    color: var(--gws-text-soft);
+}

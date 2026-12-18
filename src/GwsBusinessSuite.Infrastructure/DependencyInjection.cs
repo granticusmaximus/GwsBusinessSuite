@@ -1506,6 +1506,13 @@ public static class DependencyInjection
                 ConnectCallback = AutomationDestinationValidator.ConnectAsync,
                 AutomaticDecompression = System.Net.DecompressionMethods.All,
             });
+        services.AddHttpClient<IPeopleAutonomousService, Services.Intelligence.PeopleAutonomousService>(client => ThreatIntelClient(client, TimeSpan.FromSeconds(20)))
+            .AddHttpMessageHandler<RefusedHostPauseHandler>()
+            .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
+            {
+                ConnectCallback = AutomationDestinationValidator.ConnectAsync,
+                AutomaticDecompression = System.Net.DecompressionMethods.All,
+            });
         services.AddScoped<IPersonProfileService, Services.Intelligence.PersonProfileService>();
         // People search unit C (11-12-26): list screening, adverse news over World News and the Media
         // Watch crawl, the weekly re-check of watched people, and names from case evidence.
