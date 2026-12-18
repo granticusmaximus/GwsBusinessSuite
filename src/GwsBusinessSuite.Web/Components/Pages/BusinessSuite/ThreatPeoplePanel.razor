@@ -1,5 +1,10 @@
 @using GwsBusinessSuite.Application.Intelligence
+@using GwsBusinessSuite.Domain.Entities
 @inject IPeopleSearchService People
+@inject IPeopleOsintService Osint
+@inject IPeopleAutonomousService Autonomous
+@inject IPhoneIntelService PhoneIntel
+@inject ISocialOsintService SocialOsint
 @inject IIntelGraphService Graph
 @inject IIntelWatchService Watches
 @inject ICurrentUserAccessor CurrentUserAccessor
@@ -8,106 +13,51 @@
 @inject IPersonProfileService Profiles
 @inject NavigationManager Navigation
 
-@* People search (10-12-26, intelligence plan P): public records about people in public roles,
-   recorded in the searcher's knowledge graph, with possible matches across sources shown with
-   their reasons for a person to decide. The page is Admin only; every search is logged with its
-   purpose. *@
+@* People Intelligence Command Center (upgraded 18-12-26):
+   - 20+ live public registries (OFAC/UK/EU/UN sanctions, FBI Wanted, Wikidata, SEC EDGAR, Senate LDA,
+     FARA, GLEIF, USAspending, ProPublica 990, UK Parliament, US Congress, ICIJ Offshore Leaks, FEC,
+     CourtListener, ORCID, GitHub, Web Mentions, Google Fact Check, UK Companies House) + 2nd-degree
+     organisation sanctions exposure + 6-axis explainable Risk Matrix.
+   - Username presence across WhatsMyName + Maigret + Sherlock (MIT).
+   - Native Reverse-Phone Pivot (local E.164/NANP/UK decoder + SearXNG public/scam sweep + optional BYO
+     Twilio/Abstract/Numverify).
+   - Full OSINT Toolbox (all 35 tools from The-Osint-Toolbox/People-Search-OSINT + DOJ NSOPW + UK
+     Companies House) + Privacy Opt-Out Tracker (The-Osint-Toolbox/Privacy-Opt-Out) + Manual E5 Lead Intake.
+   - Modern Social OSINT Studio (live Bluesky + SearXNG social sweep + Twint-style X Query Builder).
+   - Document Drop (EvidenceNames) + Interactive Graph Link Pathfinder (BFS). *@
 <div class="people-search">
-    <section class="card border-0 shadow-sm">
+    <section class="card border-0 shadow-sm people-hero">
         <div class="card-body d-flex flex-column gap-3">
-            <div>
-                <h2 class="h5 mb-1"><i class="bi bi-person-vcard me-1" aria-hidden="true"></i>People search</h2>
-                <p class="small text-secondary mb-0">
-                    Public records about anyone: FEC political donations, court opinions (CourtListener), ORCID researchers, GitHub
-                    profiles and web pages that name them; and for people in public roles, sanctions lists (OFAC, UK, EU, UN, Canada,
-                    Switzerland), FBI wanted posters, Wikidata, SEC insider filings, Senate lobbying registrations and FARA foreign-agent
-                    registrations, plus GLEIF for an organisation and a username check across sites.
-                    Not included: home addresses, phone numbers, face matching, live location, people-search broker sites, anyone under 18,
-                    or religion, ethnicity, sexuality and health. Every search is kept in your search log with its purpose.
-                    Someone with no public role is treated as a private person: checking their accounts, or searching them again and again,
-                    needs a further reason.
-                </p>
-            </div>
-            <form class="people-search-form" @onsubmit="SearchAsync" @onsubmit:preventDefault="true">
-                <div class="people-field people-field-wide">
-                    <label class="form-label small" for="people-name">Name</label>
-                    <input id="people-name" class="form-control" maxlength="120" autocomplete="off" @bind="_name" @bind:event="oninput" placeholder="Full name, or an ID: Q42, an LEI, CIK 1214156, FARA 7810" />
-                </div>
-                @if (PersonIdentifier.Parse(_name) is { } identifier)
-                {
-                    <p class="people-field-full small mb-0 people-identifier" role="status">
-                        <i class="bi bi-upc-scan me-1" aria-hidden="true"></i>Searching by @identifier.Label <strong>@identifier.Value</strong>: just that record, from its own source.
+            <div class="people-hero-top">
+                <div>
+                    <h2 class="h5 mb-1"><i class="bi bi-person-vcard me-1" aria-hidden="true"></i>People Intelligence Command Center</h2>
+                    <p class="small text-secondary mb-0">
+                        Live public registries, 2nd-degree sanctions exposure, reverse phone triage, curated OSINT pivots &amp; privacy opt-out tracking,
+                        Sherlock + Maigret + WhatsMyName username scanning, and social OSINT—strictly owner-private with full proof-ledger logging.
                     </p>
-                }
-                else if (Variants is { Count: > 0 } variants)
+                </div>
+                <div class="people-stat-strip" aria-label="Workbench coverage">
+                    <span class="people-stat-pill"><strong>25+</strong> live registries</span>
+                    <span class="people-stat-pill"><strong>12</strong> auto-dork vectors</span>
+                    <span class="people-stat-pill"><strong>@PeopleOsintToolbox.Tools.Count</strong> OSINT pivots</span>
+                    <span class="people-stat-pill"><strong>@PeopleOsintToolbox.PrivacyResources.Count</strong> privacy portals</span>
+                </div>
+            </div>
+
+            <nav class="people-subtabs" role="tablist" aria-label="People Intelligence workspaces">
+                @foreach (var (key, label, icon) in SubTabs)
                 {
-                    @* Other forms of the name (unit 2): pick up to NameVariants.MaxExtraVariants to search as well. *@
-                    <div class="people-field-full people-chips" role="group" aria-label="Also search as">
-                        <span class="small text-secondary">Also search as:</span>
-                        @foreach (var variant in variants)
+                    <button type="button" role="tab" aria-selected="@(_subTab == key)"
+                            class="people-subtab @(_subTab == key ? "is-active" : "")" @onclick="() => SwitchSubTabAsync(key)">
+                        <i class="bi @icon" aria-hidden="true"></i>
+                        <span>@label</span>
+                        @if (key == "toolbox" && (_result?.BrokerSightings?.Count ?? 0) > 0)
                         {
-                            var on = _alsoAs.Contains(variant.Text);
-                            <button type="button" class="people-chip @(on ? "is-on" : "")" aria-pressed="@(on ? "true" : "false")" title="@variant.Why"
-                                    disabled="@(!on && _alsoAs.Count >= NameVariants.MaxExtraVariants)" @onclick="() => ToggleVariant(variant.Text)">
-                                @variant.Text
-                            </button>
+                            <span class="people-subtab-badge">@_result!.BrokerSightings!.Count</span>
                         }
-                    </div>
-                }
-                <div class="people-field">
-                    <label class="form-label small" for="people-org">Organisation <span class="text-secondary">(optional)</span></label>
-                    <input id="people-org" class="form-control" maxlength="200" autocomplete="off" @bind="_organisation" @bind:event="oninput" />
-                </div>
-                <div class="people-field">
-                    <label class="form-label small" for="people-country">Country <span class="text-secondary">(optional)</span></label>
-                    <input id="people-country" class="form-control" maxlength="80" autocomplete="off" @bind="_country" @bind:event="oninput" />
-                </div>
-                <div class="people-field people-field-narrow">
-                    <label class="form-label small" for="people-born-from">Born from</label>
-                    <input id="people-born-from" class="form-control" type="number" min="1850" max="2100" @bind="_bornFrom" @bind:event="oninput" />
-                </div>
-                <div class="people-field people-field-narrow">
-                    <label class="form-label small" for="people-born-to">Born to</label>
-                    <input id="people-born-to" class="form-control" type="number" min="1850" max="2100" @bind="_bornTo" @bind:event="oninput" />
-                </div>
-                <div class="people-field">
-                    <label class="form-label small" for="people-username">Username <span class="text-secondary">(optional)</span></label>
-                    <input id="people-username" class="form-control" maxlength="120" autocomplete="off" placeholder="name, or name@server for the Fediverse" @bind="_username" @bind:event="oninput" />
-                </div>
-                <div class="people-field people-field-full">
-                    <label class="form-label small" for="people-purpose">Why are you searching? <span class="text-secondary">(kept in your search log)</span></label>
-                    <textarea id="people-purpose" class="form-control" rows="2" maxlength="500" @bind="_purpose" @bind:event="oninput"
-                              placeholder="For example: checking the directors of a bidder on the county water contract"></textarea>
-                    @if (_recentPurposes.Count > 0)
-                    {
-                        <div class="people-chips mt-2" role="group" aria-label="Your recent purposes">
-                            <span class="small text-secondary">Recent:</span>
-                            @foreach (var recent in _recentPurposes)
-                            {
-                                <button type="button" class="people-chip" title="@recent" @onclick="() => _purpose = recent">@Shorten(recent)</button>
-                            }
-                        </div>
-                    }
-                </div>
-                @if (_repeatPrompt is not null)
-                {
-                    <div class="people-field people-field-full people-safeguard" role="alert">
-                        <p class="small mb-2">@_repeatPrompt</p>
-                        <label class="form-label small" for="people-repeat">Why search this person again?</label>
-                        <textarea id="people-repeat" class="form-control" rows="2" maxlength="500" @bind="_repeatReason" @bind:event="oninput"></textarea>
-                    </div>
-                }
-                <div class="people-field-full d-flex flex-wrap gap-2 align-items-center">
-                    <button type="submit" class="btn btn-primary" disabled="@(!CanSearch)">
-                        <i class="bi bi-search me-1" aria-hidden="true"></i>@(_busy ? "Searching…" : "Search public records")
                     </button>
-                    @if (!CanSearch && !_busy)
-                    {
-                        <span class="small text-secondary">A name of 3+ characters and a purpose of @PeopleSearchRequest.MinimumPurposeLength+ characters.</span>
-                    }
-                    @if (_error is not null) { <span class="small text-danger" role="alert">@_error</span> }
-                </div>
-            </form>
+                }
+            </nav>
         </div>
     </section>
 
@@ -115,228 +65,1246 @@
     {
         <PersonProfilePanel EntityId="profileId" OnClose="CloseProfile" OnOpenEntity="OpenProfile" />
     }
-    else if (_busy)
+    else if (_subTab == "autonomous")
     {
-        <LoadingIndicator Message="Searching public records…" CssClass="py-4" />
+        <PeopleAutonomousWorkspace OnOpenProfile="OpenProfile" />
     }
-    else if (_result is { } result)
+    else if (_subTab == "records")
     {
-        <p class="people-tier @(result.PublicRole ? "is-public" : "is-private")">
-            <i class="bi @(result.PublicRole ? "bi-building-check" : "bi-person-lock") me-1" aria-hidden="true"></i>
-            @(result.PublicRole
-                ? "A public role was found for this person, so nothing is held back."
-                : "No public role was found for this name: it's treated as a private person. Their public records are shown; account checks need a further reason.")
-        </p>
-        <section class="people-sources" aria-label="Sources searched">
-            @foreach (var source in result.Sources)
-            {
-                <span class="people-source @(source.Note is null ? "" : "has-note")" title="@source.Note">
-                    @source.Name · @(source.Note is null ? $"{source.Found} found" : "see note")
-                </span>
-            }
-        </section>
-        @foreach (var note in result.Sources.Where(s => s.Note is not null))
-        {
-            <p class="small text-secondary mb-1">@note.Name: @note.Note</p>
-        }
-
-        @if (_candidates.Count > 0)
-        {
-            <section class="card border-0 shadow-sm">
-                <div class="card-body d-flex flex-column gap-3">
-                    <div>
-                        <h3 class="h6 mb-1">Possibly the same person</h3>
-                        <p class="small text-secondary mb-0">Records from different sources whose details agree. Nothing is joined until you decide; your decision is used on every later search.</p>
+        <section class="card border-0 shadow-sm">
+            <div class="card-body d-flex flex-column gap-3">
+                <form class="people-search-form" @onsubmit="SearchAsync" @onsubmit:preventDefault="true">
+                    <div class="people-field people-field-wide">
+                        <label class="form-label small" for="people-name">Full name or ID</label>
+                        <input id="people-name" class="form-control" maxlength="120" autocomplete="off" @bind="_name" @bind:event="oninput"
+                               placeholder="Full name, or Q42, LEI, CIK 1214156, FARA 7810" />
                     </div>
-                    @foreach (var candidate in _candidates)
+                    @if (PersonIdentifier.Parse(_name) is { } identifier)
                     {
-                        var a = Record(candidate.EntityA);
-                        var b = Record(candidate.EntityB);
-                        if (a is null || b is null) continue;
-                        <article class="people-match @(candidate.Confirmed ? "is-confirmed" : "")">
-                            <div class="people-match-pair">
-                                <span><strong>@a.Name</strong> <span class="text-secondary">· @a.Source</span></span>
-                                <i class="bi bi-arrow-left-right" aria-hidden="true"></i>
-                                <span><strong>@b.Name</strong> <span class="text-secondary">· @b.Source</span></span>
+                        <p class="people-field-full small mb-0 people-identifier" role="status">
+                            <i class="bi bi-upc-scan me-1" aria-hidden="true"></i>Searching by @identifier.Label <strong>@identifier.Value</strong>: exact record lookup.
+                        </p>
+                    }
+                    else if (Variants is { Count: > 0 } variants)
+                    {
+                        <div class="people-field-full people-chips" role="group" aria-label="Also search as">
+                            <span class="small text-secondary">Also search as:</span>
+                            @foreach (var variant in variants)
+                            {
+                                var on = _alsoAs.Contains(variant.Text);
+                                <button type="button" class="people-chip @(on ? "is-on" : "")" aria-pressed="@(on ? "true" : "false")" title="@variant.Why"
+                                        disabled="@(!on && _alsoAs.Count >= NameVariants.MaxExtraVariants)" @onclick="() => ToggleVariant(variant.Text)">
+                                    @variant.Text
+                                </button>
+                            }
+                        </div>
+                    }
+                    <div class="people-field">
+                        <label class="form-label small" for="people-org">Organisation <span class="text-secondary">(optional)</span></label>
+                        <input id="people-org" class="form-control" maxlength="200" autocomplete="off" @bind="_organisation" @bind:event="oninput" />
+                    </div>
+                    <div class="people-field">
+                        <label class="form-label small" for="people-country">Country <span class="text-secondary">(optional)</span></label>
+                        <input id="people-country" class="form-control" maxlength="80" autocomplete="off" placeholder="US, UK, GB…" @bind="_country" @bind:event="oninput" />
+                    </div>
+                    <div class="people-field">
+                        <label class="form-label small" for="people-location">City / state <span class="text-secondary">(for pivots)</span></label>
+                        <input id="people-location" class="form-control" maxlength="120" autocomplete="off" placeholder="e.g. St. Louis, MO" @bind="_location" @bind:event="oninput" />
+                    </div>
+                    <div class="people-field people-field-narrow">
+                        <label class="form-label small" for="people-born-from">Born from</label>
+                        <input id="people-born-from" class="form-control" type="number" min="1850" max="2100" @bind="_bornFrom" @bind:event="oninput" />
+                    </div>
+                    <div class="people-field people-field-narrow">
+                        <label class="form-label small" for="people-born-to">Born to</label>
+                        <input id="people-born-to" class="form-control" type="number" min="1850" max="2100" @bind="_bornTo" @bind:event="oninput" />
+                    </div>
+                    <div class="people-field">
+                        <label class="form-label small" for="people-username">Username <span class="text-secondary">(WhatsMyName + Maigret + Sherlock)</span></label>
+                        <input id="people-username" class="form-control" maxlength="120" autocomplete="off" placeholder="handle or user@mastodon.social" @bind="_username" @bind:event="oninput" />
+                    </div>
+                    <div class="people-field">
+                        <label class="form-label small" for="people-phone-quick">Phone <span class="text-secondary">(optional pivot)</span></label>
+                        <input id="people-phone-quick" class="form-control" maxlength="40" autocomplete="off" placeholder="+1 (314) 555-0199" @bind="_phone" @bind:event="oninput" />
+                    </div>
+                    <div class="people-field">
+                        <label class="form-label small" for="people-email-quick">Email <span class="text-secondary">(optional pivot)</span></label>
+                        <input id="people-email-quick" class="form-control" maxlength="160" autocomplete="off" placeholder="name@company.com" @bind="_email" @bind:event="oninput" />
+                    </div>
+
+                    <div class="people-field people-field-full">
+                        <label class="form-label small" for="people-purpose">Why are you searching? <span class="text-secondary">(logged to your audit ledger)</span></label>
+                        <textarea id="people-purpose" class="form-control" rows="2" maxlength="500" @bind="_purpose" @bind:event="oninput"
+                                  placeholder="For example: due diligence on a corporate officer or auditing personal broker exposure"></textarea>
+                        @if (_recentPurposes.Count > 0)
+                        {
+                            <div class="people-chips mt-2" role="group" aria-label="Your recent purposes">
+                                <span class="small text-secondary">Recent:</span>
+                                @foreach (var recent in _recentPurposes)
+                                {
+                                    <button type="button" class="people-chip" title="@recent" @onclick="() => _purpose = recent">@Shorten(recent)</button>
+                                }
+                            </div>
+                        }
+                    </div>
+
+                    <div class="people-field people-field-full people-optin-box">
+                        <div class="form-check">
+                            <input class="form-check-input" type="checkbox" id="people-broker-optin" @bind="_includeBrokerExposure" />
+                            <label class="form-check-label small fw-semibold" for="people-broker-optin">
+                                Detect passive broker-index exposure (SearXNG metadata only — never scrapes broker pages, hard-blocks minors &lt;18)
+                            </label>
+                        </div>
+                        @if (_includeBrokerExposure)
+                        {
+                            <div class="mt-2 d-flex flex-column gap-2">
+                                <div>
+                                    <label class="form-label small mb-1" for="people-permissible">Permissible purpose (required for broker exposure detection)</label>
+                                    <select id="people-permissible" class="form-select form-select-sm" @bind="_permissiblePurpose">
+                                        @foreach (var opt in PeoplePermissiblePurposes.All)
+                                        {
+                                            <option value="@opt.Code">@opt.Label</option>
+                                        }
+                                    </select>
+                                </div>
+                                <p class="small text-secondary mb-0"><i class="bi bi-shield-check me-1" aria-hidden="true"></i>@PeopleSafeguards.NonFcraNotice</p>
+                            </div>
+                        }
+                    </div>
+
+                    @if (_repeatPrompt is not null)
+                    {
+                        <div class="people-field people-field-full people-safeguard" role="alert">
+                            <p class="small mb-2">@_repeatPrompt</p>
+                            <label class="form-label small" for="people-repeat">Why search this person again?</label>
+                            <textarea id="people-repeat" class="form-control" rows="2" maxlength="500" @bind="_repeatReason" @bind:event="oninput"></textarea>
+                        </div>
+                    }
+
+                    <div class="people-field-full d-flex flex-wrap gap-2 align-items-center">
+                        <button type="submit" class="btn btn-primary" disabled="@(!CanSearch)">
+                            <i class="bi bi-search me-1" aria-hidden="true"></i>@(_busy ? "Searching…" : "Run intelligence sweep")
+                        </button>
+                        <button type="button" class="btn btn-outline-secondary btn-sm" @onclick='() => SwitchSubTabAsync("toolbox")'>
+                            <i class="bi bi-box-seam me-1" aria-hidden="true"></i>Open OSINT Toolbox (@PeopleOsintToolbox.Tools.Count)
+                        </button>
+                        @if (!string.IsNullOrWhiteSpace(_phone))
+                        {
+                            <button type="button" class="btn btn-outline-secondary btn-sm" @onclick='() => SwitchSubTabAsync("phone")'>
+                                <i class="bi bi-telephone-outbound me-1" aria-hidden="true"></i>Pivot phone
+                            </button>
+                        }
+                        @if (!CanSearch && !_busy)
+                        {
+                            <span class="small text-secondary">Enter a name (3+ chars) and purpose (@PeopleSearchRequest.MinimumPurposeLength+ chars).</span>
+                        }
+                        @if (_error is not null) { <span class="small text-danger" role="alert">@_error</span> }
+                    </div>
+                </form>
+            </div>
+        </section>
+
+        @if (_busy)
+        {
+            <LoadingIndicator Message="Sweeping live public registries and cross-checking 2nd-degree sanctions…" CssClass="py-4" />
+        }
+        else if (_result is { } result)
+        {
+            <div class="people-summary-grid">
+                <section class="card border-0 shadow-sm">
+                    <div class="card-body d-flex flex-column gap-2">
+                        <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
+                            <h3 class="h6 mb-0"><i class="bi bi-shield-exclamation me-1" aria-hidden="true"></i>6-Axis Explainable Risk Matrix</h3>
+                            @if (result.RiskSummary is { } risk)
+                            {
+                                <span class="people-badge @(risk.OverallTier is "Critical" or "Elevated" ? "people-badge-flag" : "")">
+                                    @risk.OverallTier · @risk.CompositeScore / 100
+                                </span>
+                            }
+                        </div>
+                        @if (result.RiskSummary is { } riskSummary)
+                        {
+                            <p class="small text-secondary mb-1">@riskSummary.Summary</p>
+                            <div class="people-risk-axes">
+                                @foreach (var axis in riskSummary.Axes)
+                                {
+                                    var pct = axis.MaxScore == 0 ? 0 : Math.Clamp((int)Math.Round(100.0 * axis.Score / axis.MaxScore), 0, 100);
+                                    <div class="people-risk-axis" title="@string.Join(" ", axis.Reasons)">
+                                        <div class="d-flex justify-content-between small">
+                                            <span>@axis.Label</span>
+                                            <span class="people-hash">@axis.Score/@axis.MaxScore</span>
+                                        </div>
+                                        <div class="people-risk-bar">
+                                            <div class="people-risk-fill is-@axis.Level" style="width: @pct%"></div>
+                                        </div>
+                                    </div>
+                                }
+                            </div>
+                        }
+                    </div>
+                </section>
+
+                <section class="card border-0 shadow-sm">
+                    <div class="card-body d-flex flex-column gap-2">
+                        <h3 class="h6 mb-0"><i class="bi bi-radar me-1" aria-hidden="true"></i>Exposure &amp; Safeguard Status</h3>
+                        <p class="people-tier @(result.PublicRole ? "is-public" : "is-private")">
+                            <i class="bi @(result.PublicRole ? "bi-building-check" : "bi-person-lock") me-1" aria-hidden="true"></i>
+                            @(result.PublicRole
+                                ? "Public role verified — full public-registry depth enabled."
+                                : "Private individual — public records shown; account checks require a logged reason.")
+                        </p>
+                        @if (result.SecondDegreeExposures is { Count: > 0 } secondList)
+                        {
+                            <div class="people-safeguard" role="alert">
+                                <strong class="small d-block mb-1"><i class="bi bi-diagram-3 me-1" aria-hidden="true"></i>2nd-Degree Organisation Exposure (@secondList.Count)</strong>
+                                <ul class="people-reasons">
+                                    @foreach (var exp in secondList)
+                                    {
+                                        <li>
+                                            <strong>@exp.Organisation</strong> (@exp.Relation) →
+                                            @if (SafeUrl(exp.Url) is { } expUrl)
+                                            {
+                                                <a href="@expUrl" target="_blank" rel="noopener noreferrer nofollow">@exp.HitSource: @exp.HitName</a>
+                                            }
+                                            else
+                                            {
+                                                <span>@exp.HitSource: @exp.HitName</span>
+                                            }
+                                            <span class="text-secondary"> — @exp.Detail</span>
+                                        </li>
+                                    }
+                                </ul>
+                            </div>
+                        }
+                        @if (result.BrokerSightings is { Count: > 0 } sightings)
+                        {
+                            <div class="people-tier is-private">
+                                <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
+                                    <span class="small"><strong>@sightings.Count broker domain(s)</strong> passively indexed in search metadata.</span>
+                                    <button type="button" class="btn btn-sm btn-outline-secondary" @onclick='() => SwitchSubTabAsync("toolbox")'>
+                                        Review &amp; opt out
+                                    </button>
+                                </div>
+                            </div>
+                        }
+                    </div>
+                </section>
+            </div>
+
+            <section class="people-sources" aria-label="Sources searched">
+                @foreach (var source in result.Sources)
+                {
+                    <span class="people-source @(source.Note is null ? "" : "has-note")" title="@source.Note">
+                        @source.Name · @(source.Note is null ? $"{source.Found} found" : "see note")
+                    </span>
+                }
+            </section>
+            @foreach (var note in result.Sources.Where(s => s.Note is not null))
+            {
+                <p class="small text-secondary mb-1">@note.Name: @note.Note</p>
+            }
+
+            @if (_candidates.Count > 0)
+            {
+                <section class="card border-0 shadow-sm">
+                    <div class="card-body d-flex flex-column gap-3">
+                        <div>
+                            <h3 class="h6 mb-1">Identity resolution candidates (@_candidates.Count)</h3>
+                            <p class="small text-secondary mb-0">Records from different sources whose attributes agree. Nothing merges until you decide.</p>
+                        </div>
+                        @foreach (var candidate in _candidates)
+                        {
+                            var a = Record(candidate.EntityA);
+                            var b = Record(candidate.EntityB);
+                            if (a is null || b is null) continue;
+                            <article class="people-match @(candidate.Confirmed ? "is-confirmed" : "")">
+                                <div class="people-match-pair">
+                                    <span><strong>@a.Name</strong> <span class="text-secondary">· @a.Source</span></span>
+                                    <i class="bi bi-arrow-left-right" aria-hidden="true"></i>
+                                    <span><strong>@b.Name</strong> <span class="text-secondary">· @b.Source</span></span>
+                                </div>
+                                <div class="small">
+                                    <strong>@(candidate.Confirmed ? "Confirmed same person" : Likelihood.Describe(candidate.Confidence))</strong>
+                                </div>
+                                <ul class="people-reasons">
+                                    @foreach (var reason in candidate.Reasons) { <li>@reason</li> }
+                                </ul>
+                                @if (!candidate.Confirmed)
+                                {
+                                    <div class="d-flex flex-wrap gap-2">
+                                        <button type="button" class="btn btn-sm btn-outline-primary" disabled="@_deciding" @onclick="() => DecideAsync(candidate, true)">Same person</button>
+                                        <button type="button" class="btn btn-sm btn-outline-secondary" disabled="@_deciding" @onclick="() => DecideAsync(candidate, false)">Different people</button>
+                                    </div>
+                                }
+                            </article>
+                        }
+                    </div>
+                </section>
+            }
+
+            <section class="card border-0 shadow-sm">
+                <div class="card-body d-flex flex-column gap-2">
+                    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
+                        <h3 class="h6 mb-0">Matched public records (@FilteredRecords.Count of @result.Records.Count)</h3>
+                        @if (result.Records.Count > 0)
+                        {
+                            <div class="people-chips" role="group" aria-label="Filter records by source">
+                                <button type="button" class="people-chip @(_recordSourceFilter == "all" ? "is-on" : "")" @onclick='() => _recordSourceFilter = "all"'>All</button>
+                                @foreach (var src in result.Records.Select(r => r.Source).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal))
+                                {
+                                    <button type="button" class="people-chip @(_recordSourceFilter == src ? "is-on" : "")" @onclick="() => _recordSourceFilter = src">@src</button>
+                                }
+                            </div>
+                        }
+                    </div>
+                    @if (result.Records.Count == 0)
+                    {
+                        <EmptyState Icon="bi-person-x" Title="No public records matched" Message="Try the OSINT Toolbox, Social OSINT, or Phone Pivot tabs to expand your investigation." />
+                    }
+                    @foreach (var record in FilteredRecords)
+                    {
+                        <article class="people-record">
+                            <div class="people-record-head">
+                                <a href="@record.Url" target="_blank" rel="noopener noreferrer nofollow" class="fw-semibold">@record.Name</a>
+                                <span class="people-badge">@record.Source</span>
+                                <span class="people-badge" title="@SourceGrades.Explain($"{SourceGrades.Reliability(record.Source)}2")">Grade @SourceGrades.Reliability(record.Source)</span>
+                                @if (record.DiedYear is { } died) { <span class="people-badge people-badge-died">Died @died</span> }
+                                @if (record.PoliticallyExposed) { <span class="people-badge people-badge-flag">Public office</span> }
                             </div>
                             <div class="small">
-                                <strong>@(candidate.Confirmed ? "You confirmed these are the same" : Likelihood.Describe(candidate.Confidence))</strong>
-                                @if (!candidate.Confirmed) { <span class="text-secondary"> that these are the same person</span> }
+                                @record.Role@(record.Organisation is { } org ? $" · {org}" : "")@(record.Country is { } country ? $" · {country}" : "")@(record.BirthYear is { } born ? $" · born {born}" : "")@(record.Date is { } date ? $" · {date.ToString("dd-MM-yy")}" : "")
                             </div>
-                            <ul class="people-reasons">
-                                @foreach (var reason in candidate.Reasons) { <li>@reason</li> }
-                            </ul>
-                            @if (!candidate.Confirmed)
+                            @if (record.Detail is { Length: > 0 }) { <div class="small text-secondary">@record.Detail</div> }
+                            @if (record.Posts is { Count: > 0 } posts)
                             {
-                                <div class="d-flex flex-wrap gap-2">
-                                    <button type="button" class="btn btn-sm btn-outline-primary" disabled="@_deciding" @onclick="() => DecideAsync(candidate, true)">Same person</button>
-                                    <button type="button" class="btn btn-sm btn-outline-secondary" disabled="@_deciding" @onclick="() => DecideAsync(candidate, false)">Different people</button>
-                                </div>
+                                <ul class="people-posts small">
+                                    @foreach (var post in posts)
+                                    {
+                                        <li>
+                                            <span class="text-secondary">@(post.Kind == PersonPost.Office ? "Office" : "Worked for")</span>
+                                            @post.Title@(post.Years is { Length: > 0 } years ? $" ({years})" : "")
+                                        </li>
+                                    }
+                                </ul>
+                            }
+                            <div class="people-record-foot">
+                                <span class="people-hash" title="SHA-256 of raw response: @record.ContentSha256">Read @record.ContentSha256[..12]</span>
+                                <span class="d-flex flex-wrap gap-3">
+                                    <button type="button" class="btn btn-sm btn-link p-0" disabled="@_watched.Contains(record.EntityId)" @onclick="() => WatchAsync(record.EntityId)">
+                                        <i class="bi bi-binoculars me-1" aria-hidden="true"></i>@(_watched.Contains(record.EntityId) ? "Watching" : "Watch")
+                                    </button>
+                                    <button type="button" class="btn btn-sm btn-link p-0" @onclick="() => OpenProfile(record.EntityId)">
+                                        <i class="bi bi-person-vcard me-1" aria-hidden="true"></i>Full Dossier
+                                    </button>
+                                    <button type="button" class="btn btn-sm btn-link p-0" @onclick="() => ToggleConnectionsAsync(record.EntityId)">
+                                        @(_open == record.EntityId ? "Hide links" : "Graph links")
+                                    </button>
+                                </span>
+                            </div>
+                            @if (_open == record.EntityId)
+                            {
+                                @if (_neighbourhood is not { } hood)
+                                {
+                                    <LoadingIndicator Message="Loading graph links…" CssClass="py-2" />
+                                }
+                                else
+                                {
+                                    <ul class="people-facts">
+                                        @foreach (var fact in hood.Facts)
+                                        {
+                                            var other = fact.ObjectId is { } oid ? hood.Neighbours.FirstOrDefault(n => n.Id == oid) : null;
+                                            <li>
+                                                <span>@Relation(fact.Relation)</span>
+                                                <strong>@(other?.Name ?? (fact.Relation == "contact_phone" ? PeopleSafeguards.MaskPhone(fact.Value) : fact.Value))</strong>
+                                                <span class="people-fact-source">@fact.Source · learned @fact.LearnedAt.ToString("dd-MM-yy HH:mm")</span>
+                                            </li>
+                                        }
+                                    </ul>
+                                }
                             }
                         </article>
                     }
                 </div>
             </section>
-        }
 
-        <section class="card border-0 shadow-sm">
-            <div class="card-body d-flex flex-column gap-2">
-                <h3 class="h6 mb-0">Records (@result.Records.Count)</h3>
-                @if (result.Records.Count == 0)
-                {
-                    <EmptyState Icon="bi-person-x" Title="No public records matched" Message="Try the full name as it's usually written, or leave out the optional filters." />
-                }
-                @foreach (var record in result.Records)
-                {
-                    <article class="people-record">
-                        <div class="people-record-head">
-                            <a href="@record.Url" target="_blank" rel="noopener noreferrer nofollow" class="fw-semibold">@record.Name</a>
-                            <span class="people-badge">@record.Source</span>
-                            @if (record.DiedYear is { } died) { <span class="people-badge people-badge-died">Died @died</span> }
-                            @if (record.PoliticallyExposed) { <span class="people-badge people-badge-flag" title="Holds or held a public office on Wikidata: a politically exposed person">Public office</span> }
-                        </div>
-                        <div class="small">
-                            @record.Role@(record.Organisation is { } org ? $" · {org}" : "")@(record.Country is { } country ? $" · {country}" : "")@(record.BirthYear is { } born ? $" · born {born}" : "")@(record.Date is { } date ? $" · {date.ToString("dd-MM-yy")}" : "")
-                        </div>
-                        @if (record.Detail is { Length: > 0 }) { <div class="small text-secondary">@record.Detail</div> }
-                        @if (record.Posts is { Count: > 0 } posts)
+            @if (result.AccountsNote is not null || result.Accounts.Count > 0)
+            {
+                <section class="card border-0 shadow-sm">
+                    <div class="card-body d-flex flex-column gap-2">
+                        <h3 class="h6 mb-0"><i class="bi bi-at me-1" aria-hidden="true"></i>Username Presence: WhatsMyName + Maigret + Sherlock (@((_accounts ?? result.Accounts).Count))</h3>
+                        @if ((_accountsNote ?? result.AccountsNote) is { } accountsNote) { <p class="small text-secondary mb-0">@accountsNote</p> }
+                        @if (result.AccountsNeedReason && _accounts is null)
                         {
-                            <ul class="people-posts small">
-                                @foreach (var post in posts)
-                                {
-                                    <li>
-                                        <span class="text-secondary">@(post.Kind == PersonPost.Office ? "Office" : "Worked for")</span>
-                                        @post.Title@(post.Years is { Length: > 0 } years ? $" ({years})" : "")
-                                    </li>
-                                }
-                            </ul>
+                            <div class="people-safeguard">
+                                <label class="form-label small" for="people-private-reason">Why do you need this person's accounts? <span class="text-secondary">(kept in your search log)</span></label>
+                                <textarea id="people-private-reason" class="form-control" rows="2" maxlength="500" @bind="_privateReason" @bind:event="oninput"></textarea>
+                                <button type="button" class="btn btn-sm btn-outline-primary mt-2" disabled="@(_checkingAccounts || !PeopleSafeguards.IsReason(_privateReason))" @onclick="CheckAccountsAsync">
+                                    @(_checkingAccounts ? "Checking…" : "Run username scan")
+                                </button>
+                            </div>
                         }
-                        <div class="people-record-foot">
-                            <span class="people-hash" title="SHA-256 of what the source returned: @record.ContentSha256">Read @record.ContentSha256[..12]</span>
-                            <span class="d-flex gap-3">
-                                <button type="button" class="btn btn-sm btn-link p-0" disabled="@_watched.Contains(record.EntityId)" @onclick="() => WatchAsync(record.EntityId)"
-                                        title="Alert me when anything new links to this record">
-                                    <i class="bi bi-binoculars me-1" aria-hidden="true"></i>@(_watched.Contains(record.EntityId) ? "Watching" : "Watch")
-                                </button>
-                                <button type="button" class="btn btn-sm btn-link p-0" @onclick="() => OpenProfile(record.EntityId)"
-                                        title="Everything you hold on this person: graded findings, gaps, connections, notes and the due-diligence report">
-                                    <i class="bi bi-person-vcard me-1" aria-hidden="true"></i>Profile
-                                </button>
-                                <button type="button" class="btn btn-sm btn-link p-0" @onclick="() => ToggleConnectionsAsync(record.EntityId)">
-                                    @(_open == record.EntityId ? "Hide connections" : "Connections")
-                                </button>
-                            </span>
-                        </div>
-                        @if (_open == record.EntityId)
-                        {
-                            @if (_neighbourhood is not { } hood)
+                        <ul class="people-accounts">
+                            @foreach (var account in _accounts ?? result.Accounts)
                             {
-                                <LoadingIndicator Message="Loading connections…" CssClass="py-2" />
+                                <li class="@(account.Category == UsernameSiteHit.LinkedCategory ? "is-linked" : null)">
+                                    <a href="@account.Url" target="_blank" rel="noopener noreferrer nofollow">@account.Site</a>@(account.Category is { } cat && cat != UsernameSiteHit.LinkedCategory ? $" · {cat}" : "")
+                                    @if (account.Detail is { Length: > 0 } detail) { <span class="d-block text-secondary">@detail</span> }
+                                </li>
+                            }
+                        </ul>
+                    </div>
+                </section>
+            }
+        }
+    }
+    else if (_subTab == "phone")
+    {
+        <section class="card border-0 shadow-sm">
+            <div class="card-body d-flex flex-column gap-3">
+                <div>
+                    <h3 class="h6 mb-1"><i class="bi bi-telephone-inbound me-1" aria-hidden="true"></i>Reverse Phone Intelligence Pivot</h3>
+                    <p class="small text-secondary mb-0">
+                        Instant local E.164 / US NANP / UK numbering decode + SearXNG public &amp; spam-report sweep + paste cross-check + optional BYO carrier/CNAM API + pre-filled directory pivots.
+                    </p>
+                </div>
+                <form class="people-search-form" @onsubmit="RunPhoneLookupAsync" @onsubmit:preventDefault="true">
+                    <div class="people-field people-field-wide">
+                        <label class="form-label small" for="phone-input">Phone number</label>
+                        <input id="phone-input" class="form-control" maxlength="40" autocomplete="off" placeholder="+1 (314) 555-0199 or 07700 900123" @bind="_phone" @bind:event="oninput" />
+                    </div>
+                    <div class="people-field people-field-wide">
+                        <label class="form-label small" for="phone-permissible">Permissible purpose</label>
+                        <select id="phone-permissible" class="form-select" @bind="_permissiblePurpose">
+                            @foreach (var opt in PeoplePermissiblePurposes.All)
+                            {
+                                <option value="@opt.Code">@opt.Label</option>
+                            }
+                        </select>
+                    </div>
+                    <div class="people-field people-field-full">
+                        <label class="form-label small" for="phone-purpose">Investigation purpose (logged masked)</label>
+                        <input id="phone-purpose" class="form-control" maxlength="500" placeholder="e.g. Verifying an inbound caller claiming to represent a vendor" @bind="_purpose" @bind:event="oninput" />
+                    </div>
+                    <div class="people-field people-field-full">
+                        <div class="form-check">
+                            <input class="form-check-input" type="checkbox" id="phone-carrier-api" @bind="_phoneIncludeCarrierApi" />
+                            <label class="form-check-label small" for="phone-carrier-api">
+                                Query optional BYO carrier / CNAM API if configured (Twilio Lookup v2, Abstract Phone API, or Numverify)
+                            </label>
+                        </div>
+                    </div>
+                    <div class="people-field-full d-flex flex-wrap gap-2 align-items-center">
+                        <button type="submit" class="btn btn-primary" disabled="@(_phoneBusy || string.IsNullOrWhiteSpace(_phone) || _purpose.Trim().Length < PeopleSearchRequest.MinimumPurposeLength)">
+                            <i class="bi bi-search me-1" aria-hidden="true"></i>@(_phoneBusy ? "Analyzing…" : "Run phone intelligence")
+                        </button>
+                        <span class="small text-secondary">@PeopleSafeguards.NonFcraNotice</span>
+                    </div>
+                    @if (_phoneError is not null) { <p class="people-field-full small text-danger mb-0" role="alert">@_phoneError</p> }
+                </form>
+
+                @if (_phoneBusy)
+                {
+                    <LoadingIndicator Message="Decoding number structure and sweeping public mentions…" CssClass="py-3" />
+                }
+                else if (_phoneResult is { } pr)
+                {
+                    <div class="people-phone-card">
+                        <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
+                            <div>
+                                <span class="people-hash">@(_phoneRevealInput ? pr.Analysis.DisplayFormatted : pr.Analysis.MaskedDisplay)</span>
+                                <span class="people-badge ms-2">@pr.Analysis.CountryName (@pr.Analysis.CountryCode)</span>
+                                <span class="people-badge ms-1">@pr.Analysis.LineClass</span>
+                                @if (pr.Analysis.RegionOrState is { } reg) { <span class="people-badge ms-1">@reg</span> }
+                            </div>
+                            <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => _phoneRevealInput = !_phoneRevealInput">
+                                @(_phoneRevealInput ? "Mask number" : "Show full number")
+                            </button>
+                        </div>
+                        <div class="small text-secondary mt-2">
+                            E.164: <code>@pr.Analysis.NormalizedE164</code> · Search forms: @string.Join(" · ", pr.Analysis.SearchVariants.Take(4))
+                        </div>
+                        @if (pr.Carrier is { } carrier)
+                        {
+                            <div class="mt-2 small">
+                                <strong>@carrier.Provider:</strong>
+                                @(carrier.CarrierName ?? "Unknown carrier")
+                                @(carrier.LineType is { } lt ? $" · {lt}" : "")
+                                @(carrier.CallerName is { } cnam ? $" · CNAM: {cnam}" : "")
+                                @(carrier.IsVoip == true ? " · VoIP flagged" : "")
+                            </div>
+                        }
+                        else if (pr.CarrierNote is { } cNote)
+                        {
+                            <p class="small text-secondary mt-2 mb-0">@cNote</p>
+                        }
+                    </div>
+
+                    <div class="people-summary-grid">
+                        <div class="people-record">
+                            <h4 class="h6 mb-1">Public business &amp; web mentions (@pr.PublicMentions.Count)</h4>
+                            @if (pr.PublicMentions.Count == 0)
+                            {
+                                <p class="small text-secondary mb-0">No open web listings found via SearXNG.</p>
                             }
                             else
                             {
                                 <ul class="people-facts">
-                                    @foreach (var fact in hood.Facts)
+                                    @foreach (var m in pr.PublicMentions)
                                     {
-                                        var other = fact.ObjectId is { } oid ? hood.Neighbours.FirstOrDefault(n => n.Id == oid) : null;
                                         <li>
-                                            <span>@Relation(fact.Relation)</span>
-                                            <strong>@(other?.Name ?? fact.Value)</strong>
-                                            <span class="people-fact-source">@fact.Source · learned @fact.LearnedAt.ToString("dd-MM-yy HH:mm")</span>
+                                            <a href="@m.Url" target="_blank" rel="noopener noreferrer nofollow" class="fw-semibold">@m.Title</a>
+                                            <span class="people-fact-source">@m.Host</span>
+                                            <div class="small text-secondary w-100">@m.Snippet</div>
                                         </li>
                                     }
                                 </ul>
                             }
-                        }
-                    </article>
+                        </div>
+
+                        <div class="people-record">
+                            <h4 class="h6 mb-1">Spam, scam &amp; paste reports (@(pr.SpamMentions.Count + pr.PasteMatches.Count))</h4>
+                            @if (pr.SpamMentions.Count == 0 && pr.PasteMatches.Count == 0)
+                            {
+                                <p class="small text-secondary mb-0">No public scam reports or paste sightings found.</p>
+                            }
+                            else
+                            {
+                                <ul class="people-facts">
+                                    @foreach (var m in pr.SpamMentions)
+                                    {
+                                        <li>
+                                            <span class="people-badge people-badge-flag">Complaint</span>
+                                            <a href="@m.Url" target="_blank" rel="noopener noreferrer nofollow" class="fw-semibold">@m.Title</a>
+                                            <div class="small text-secondary w-100">@m.Snippet</div>
+                                        </li>
+                                    }
+                                    @foreach (var p in pr.PasteMatches)
+                                    {
+                                        <li><span class="people-badge people-badge-flag">Paste</span> <span class="small">@p</span></li>
+                                    }
+                                </ul>
+                            }
+                        </div>
+                    </div>
+
+                    <div>
+                        <h4 class="h6 mb-2">Direct phone directory pivots (@pr.DirectoryPivots.Count)</h4>
+                        <div class="people-toolbox-grid">
+                            @foreach (var launch in pr.DirectoryPivots)
+                            {
+                                <article class="people-tool-card">
+                                    <div class="d-flex justify-content-between align-items-start gap-2">
+                                        <strong class="small">@launch.Tool.Name</strong>
+                                        <span class="people-badge">@launch.Tool.Region</span>
+                                    </div>
+                                    <p class="small text-secondary mb-2">@launch.Tool.Summary</p>
+                                    <div class="d-flex flex-wrap gap-2 mt-auto">
+                                        <a href="@launch.LaunchUrl" target="_blank" rel="noopener noreferrer nofollow" class="btn btn-sm btn-outline-primary">
+                                            @(launch.IsPrefilled ? "Open pre-filled" : "Open site")
+                                        </a>
+                                        @if (launch.Tool.OptOutUrl is { } optOut)
+                                        {
+                                            <a href="@optOut" target="_blank" rel="noopener noreferrer nofollow" class="btn btn-sm btn-outline-secondary">Opt out</a>
+                                        }
+                                    </div>
+                                </article>
+                            }
+                        </div>
+                    </div>
                 }
             </div>
         </section>
+    }
+    else if (_subTab == "toolbox")
+    {
+        <section class="card border-0 shadow-sm">
+            <div class="card-body d-flex flex-column gap-3">
+                <div class="d-flex justify-content-between align-items-start flex-wrap gap-2">
+                    <div>
+                        <h3 class="h6 mb-1"><i class="bi bi-box-seam me-1" aria-hidden="true"></i>OSINT Toolbox &amp; Privacy Opt-Out Workbench</h3>
+                        <p class="small text-secondary mb-0">
+                            All 35 tools from <code>The-Osint-Toolbox/People-Search-OSINT</code> + official DOJ NSOPW &amp; UK Companies House, paired with direct self-removal portals from <code>Privacy-Opt-Out</code>.
+                            Pre-fills from your active query without scraping broker pages.
+                        </p>
+                    </div>
+                    <div class="d-flex flex-wrap gap-2 align-items-center">
+                        <span class="people-badge">@ToolboxLaunches.Count tools shown</span>
+                        <button type="button" class="btn btn-sm btn-outline-primary" disabled="@_radarBusy" @onclick="CheckBrokerRadarAsync"
+                                title="Passively scan SearXNG to verify whether brokers you marked Removed have re-listed you">
+                            <i class="bi bi-radar me-1" aria-hidden="true"></i>@(_radarBusy ? "Checking…" : "Broker Re-Listing Radar")
+                        </button>
+                    </div>
+                </div>
+                @if (_reappearances is { } radarAlerts)
+                {
+                    <div class="people-tier @(radarAlerts.Count > 0 ? "is-private" : "")" role="status">
+                        @if (radarAlerts.Count == 0)
+                        {
+                            <span class="small">Re-Listing Radar: None of your Removed broker opt-outs were detected re-indexed.</span>
+                        }
+                        else
+                        {
+                            <strong class="small d-block mb-1">Re-Listing Radar flagged @radarAlerts.Count broker(s) re-indexed after removal:</strong>
+                            <ul class="people-reasons">
+                                @foreach (var a in radarAlerts)
+                                {
+                                    <li><strong>@a.SubjectName</strong> on <strong>@a.SiteName</strong> — <a href="@a.ReappearedUrl" target="_blank" rel="noopener noreferrer nofollow">Listing</a> @if (a.OptOutUrl is not null) { <a href="@a.OptOutUrl" target="_blank" rel="noopener noreferrer nofollow" class="ms-2">Re-submit opt-out</a> }</li>
+                                }
+                            </ul>
+                        }
+                    </div>
+                }
 
-        @if (result.AccountsNote is not null || result.Accounts.Count > 0)
-        {
-            <section class="card border-0 shadow-sm">
-                <div class="card-body d-flex flex-column gap-2">
-                    <h3 class="h6 mb-0">Accounts under this username (@((_accounts ?? result.Accounts).Count))</h3>
-                    @if ((_accountsNote ?? result.AccountsNote) is { } accountsNote) { <p class="small text-secondary mb-0">@accountsNote</p> }
-                    @if (result.AccountsNeedReason && _accounts is null)
+                <div class="people-search-form">
+                    <div class="people-field">
+                        <label class="form-label small" for="tb-name">Subject name</label>
+                        <input id="tb-name" class="form-control form-control-sm" maxlength="120" @bind="_name" @bind:event="oninput" placeholder="Full name" />
+                    </div>
+                    <div class="people-field">
+                        <label class="form-label small" for="tb-phone">Phone</label>
+                        <input id="tb-phone" class="form-control form-control-sm" maxlength="40" @bind="_phone" @bind:event="oninput" placeholder="+1 (314) 555-0199" />
+                    </div>
+                    <div class="people-field">
+                        <label class="form-label small" for="tb-email">Email</label>
+                        <input id="tb-email" class="form-control form-control-sm" maxlength="160" @bind="_email" @bind:event="oninput" placeholder="person@domain.com" />
+                    </div>
+                    <div class="people-field">
+                        <label class="form-label small" for="tb-user">Username</label>
+                        <input id="tb-user" class="form-control form-control-sm" maxlength="120" @bind="_username" @bind:event="oninput" placeholder="handle" />
+                    </div>
+                    <div class="people-field">
+                        <label class="form-label small" for="tb-loc">City / state</label>
+                        <input id="tb-loc" class="form-control form-control-sm" maxlength="120" @bind="_location" @bind:event="oninput" placeholder="City, ST" />
+                    </div>
+                </div>
+
+                <div class="d-flex flex-wrap justify-content-between gap-2 align-items-center">
+                    <div class="people-chips" role="group" aria-label="Filter tools by category">
+                        <button type="button" class="people-chip @(_toolboxCategory == "all" ? "is-on" : "")" @onclick='() => _toolboxCategory = "all"'>All categories</button>
+                        @foreach (var (key, label) in PeopleOsintCategory.All.Where(c => c.Key != PeopleOsintCategory.PrivacyTools))
+                        {
+                            <button type="button" class="people-chip @(_toolboxCategory == key ? "is-on" : "")" @onclick="() => _toolboxCategory = key">@label</button>
+                        }
+                    </div>
+                    <div class="people-chips" role="group" aria-label="Filter tools by region">
+                        @foreach (var reg in new[] { "all", PeopleOsintRegion.Us, PeopleOsintRegion.Uk, PeopleOsintRegion.Global, PeopleOsintRegion.Mena })
+                        {
+                            <button type="button" class="people-chip @(_toolboxRegion == reg ? "is-on" : "")" @onclick="() => _toolboxRegion = reg">@(reg == "all" ? "All regions" : reg)</button>
+                        }
+                    </div>
+                </div>
+
+                @if (_optOutStatusMessage is not null)
+                {
+                    <p class="small mb-0" role="status"><i class="bi bi-check-circle me-1" aria-hidden="true"></i>@_optOutStatusMessage</p>
+                }
+
+                @if (_leadDrawerTool is { } leadTool)
+                {
+                    <div class="people-safeguard">
+                        <div class="d-flex justify-content-between align-items-center mb-2">
+                            <strong class="small"><i class="bi bi-journal-plus me-1" aria-hidden="true"></i>Log Verified Lead from @leadTool.Name (Admiralty Grade @leadTool.DefaultReliability)</strong>
+                            <button type="button" class="btn btn-sm btn-link p-0" @onclick="() => _leadDrawerTool = null">Close</button>
+                        </div>
+                        <div class="people-search-form">
+                            <div class="people-field">
+                                <label class="form-label small" for="lead-subject">Subject name</label>
+                                <input id="lead-subject" class="form-control form-control-sm" maxlength="120" @bind="_leadSubject" @bind:event="oninput" />
+                            </div>
+                            <div class="people-field">
+                                <label class="form-label small" for="lead-kind">Finding type</label>
+                                <select id="lead-kind" class="form-select form-select-sm" @bind="_leadKind">
+                                    @foreach (var (k, lbl) in VerifiedLeadKinds.All)
+                                    {
+                                        <option value="@k">@lbl</option>
+                                    }
+                                </select>
+                            </div>
+                            <div class="people-field">
+                                <label class="form-label small" for="lead-val">Verified value</label>
+                                <input id="lead-val" class="form-control form-control-sm" maxlength="500" @bind="_leadValue" @bind:event="oninput" placeholder="Phone, alias, city, or listing URL" />
+                            </div>
+                            <div class="people-field">
+                                <label class="form-label small" for="lead-purpose">Permissible purpose</label>
+                                <select id="lead-purpose" class="form-select form-select-sm" @bind="_permissiblePurpose">
+                                    @foreach (var opt in PeoplePermissiblePurposes.All)
+                                    {
+                                        <option value="@opt.Code">@opt.Label</option>
+                                    }
+                                </select>
+                            </div>
+                            <div class="people-field people-field-full">
+                                <label class="form-label small" for="lead-notes">Corroboration notes (optional)</label>
+                                <input id="lead-notes" class="form-control form-control-sm" maxlength="300" @bind="_leadNotes" @bind:event="oninput" />
+                            </div>
+                            <div class="people-field-full d-flex flex-wrap gap-2 align-items-center">
+                                <button type="button" class="btn btn-sm btn-primary" disabled="@(_leadBusy || _leadSubject.Trim().Length < 2 || _leadValue.Trim().Length < 2)" @onclick="SaveVerifiedLeadAsync">
+                                    @(_leadBusy ? "Saving…" : "Save to private graph (30-day TTL)")
+                                </button>
+                                <span class="small text-secondary">Phones store masked by default; revealing logs to the proof ledger.</span>
+                            </div>
+                        </div>
+                    </div>
+                }
+
+                <div class="people-toolbox-grid">
+                    @foreach (var launch in ToolboxLaunches)
                     {
-                        <div class="people-safeguard">
-                            <label class="form-label small" for="people-private-reason">Why do you need this person's accounts? <span class="text-secondary">(kept in your search log)</span></label>
-                            <textarea id="people-private-reason" class="form-control" rows="2" maxlength="500" @bind="_privateReason" @bind:event="oninput"></textarea>
-                            <button type="button" class="btn btn-sm btn-outline-primary mt-2" disabled="@(_checkingAccounts || !PeopleSafeguards.IsReason(_privateReason))" @onclick="CheckAccountsAsync">
-                                @(_checkingAccounts ? "Checking…" : "Check the username")
-                            </button>
+                        var currentStatus = launch.OptOutStatus ?? IntelBrokerOptOutStatus.NotChecked;
+                        <article class="people-tool-card @(launch.IsIndexedInSearch ? "is-indexed" : "")">
+                            <div class="d-flex justify-content-between align-items-start gap-2">
+                                <div>
+                                    <strong class="small d-block">@launch.Tool.Name</strong>
+                                    <span class="people-hash">@launch.Tool.Domain</span>
+                                </div>
+                                <div class="d-flex flex-wrap gap-1 justify-content-end">
+                                    @if (launch.IsIndexedInSearch) { <span class="people-badge people-badge-flag">INDEXED</span> }
+                                    <span class="people-badge">@launch.Tool.Region</span>
+                                    <span class="people-badge" title="Default source reliability grade">@launch.Tool.DefaultReliability</span>
+                                </div>
+                            </div>
+                            <p class="small text-secondary mb-1">@launch.Tool.Summary</p>
+                            @if (launch.IndexedUrl is { } idxUrl)
+                            {
+                                <a href="@idxUrl" target="_blank" rel="noopener noreferrer nofollow" class="small text-truncate d-block mb-1">Cached listing →</a>
+                            }
+                            <div class="d-flex flex-wrap gap-1 mt-auto pt-1">
+                                <a href="@launch.LaunchUrl" target="_blank" rel="noopener noreferrer nofollow" class="btn btn-sm btn-outline-primary">
+                                    @(launch.IsPrefilled ? "Open query" : "Open site")
+                                </a>
+                                @if (!string.IsNullOrWhiteSpace(launch.CopyText))
+                                {
+                                    <button type="button" class="btn btn-sm btn-outline-secondary" title="Copy formatted query" @onclick="() => CopyQueryAsync(launch.CopyText)">
+                                        <i class="bi bi-clipboard" aria-hidden="true"></i>
+                                    </button>
+                                }
+                                @if (launch.Tool.OptOutUrl is { } optUrl)
+                                {
+                                    <a href="@optUrl" target="_blank" rel="noopener noreferrer nofollow" class="btn btn-sm btn-outline-secondary" title="@(launch.Tool.OptOutNotes ?? "Self opt-out / removal portal")">
+                                        Opt out
+                                    </a>
+                                }
+                                <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => OpenLeadDrawer(launch.Tool)">
+                                    + Lead
+                                </button>
+                            </div>
+                            @if (launch.Tool.IsDataBroker && !string.IsNullOrWhiteSpace(_name))
+                            {
+                                <div class="people-optout-row mt-2 pt-2">
+                                    <span class="small text-secondary">Opt-out:</span>
+                                    <div class="btn-group btn-group-sm" role="group" aria-label="Opt-out status for @launch.Tool.Name">
+                                        @foreach (var (stKey, stLbl) in OptOutButtons)
+                                        {
+                                            <button type="button" class="btn @(currentStatus == stKey ? "btn-primary" : "btn-outline-secondary")"
+                                                    @onclick="() => SetOptOutStatusAsync(launch.Tool, stKey, launch.IndexedUrl)">@stLbl</button>
+                                        }
+                                    </div>
+                                </div>
+                            }
+                        </article>
+                    }
+                </div>
+
+                <details class="people-log" open>
+                    <summary>Privacy Opt-Out &amp; Data Removal Hub (@PeopleOsintToolbox.PrivacyResources.Count portals from Privacy-Opt-Out)</summary>
+                    <div class="people-toolbox-grid mt-2">
+                        @foreach (var res in PeopleOsintToolbox.PrivacyResources)
+                        {
+                            <article class="people-tool-card">
+                                <div class="d-flex justify-content-between align-items-start gap-2">
+                                    <strong class="small">@res.Name</strong>
+                                    <span class="people-badge">@res.Category</span>
+                                </div>
+                                <p class="small text-secondary mb-2">@res.Summary</p>
+                                <a href="@res.Url" target="_blank" rel="noopener noreferrer nofollow" class="btn btn-sm btn-outline-secondary mt-auto align-self-start">
+                                    Open portal
+                                </a>
+                            </article>
+                        }
+                    </div>
+                </details>
+            </div>
+        </section>
+    }
+    else if (_subTab == "social")
+    {
+        <section class="card border-0 shadow-sm">
+            <div class="card-body d-flex flex-column gap-3">
+                <div>
+                    <h3 class="h6 mb-1"><i class="bi bi-chat-square-quote me-1" aria-hidden="true"></i>Social OSINT &amp; X / Twitter Query Studio</h3>
+                    <p class="small text-secondary mb-0">
+                        Modern replacement for archived Twint: runs live free Bluesky public search + open SearXNG social-index sweep across X, Reddit, LinkedIn, and Mastodon, plus builds exact Twint-style X Advanced Search dorks for 1-click browser inspection.
+                    </p>
+                </div>
+
+                <form class="people-search-form" @onsubmit="RunSocialSearchAsync" @onsubmit:preventDefault="true">
+                    <div class="people-field people-field-wide">
+                        <label class="form-label small" for="soc-query">Name or keyword phrase</label>
+                        <input id="soc-query" class="form-control" maxlength="120" @bind="_socialQuery" @bind:event="oninput" placeholder="Person name, org, or topic" />
+                    </div>
+                    <div class="people-field">
+                        <label class="form-label small" for="soc-handle">Handle / username</label>
+                        <input id="soc-handle" class="form-control" maxlength="80" @bind="_socialHandle" @bind:event="oninput" placeholder="@@handle" />
+                    </div>
+                    <div class="people-field">
+                        <label class="form-label small" for="soc-loc">Near city / location</label>
+                        <input id="soc-loc" class="form-control" maxlength="80" @bind="_socialLocation" @bind:event="oninput" placeholder="Chicago" />
+                    </div>
+                    <div class="people-field">
+                        <label class="form-label small" for="soc-since">Since date</label>
+                        <input id="soc-since" class="form-control" type="date" @bind="_socialSince" />
+                    </div>
+                    <div class="people-field">
+                        <label class="form-label small" for="soc-until">Until date</label>
+                        <input id="soc-until" class="form-control" type="date" @bind="_socialUntil" />
+                    </div>
+                    <div class="people-field">
+                        <label class="form-label small" for="soc-excl">Exclude words</label>
+                        <input id="soc-excl" class="form-control" maxlength="120" @bind="_socialExclude" @bind:event="oninput" placeholder="crypto giveaway" />
+                    </div>
+                    <div class="people-field people-field-full">
+                        <label class="form-label small" for="soc-purpose">Purpose (logged)</label>
+                        <input id="soc-purpose" class="form-control" maxlength="500" @bind="_purpose" @bind:event="oninput" placeholder="Reason for this social OSINT search (10+ chars)" />
+                    </div>
+                    <div class="people-field-full d-flex flex-wrap gap-3">
+                        <label class="form-check-label small"><input type="checkbox" class="form-check-input me-1" @bind="_socialOnlyLinks" />Only posts with links</label>
+                        <label class="form-check-label small"><input type="checkbox" class="form-check-input me-1" @bind="_socialOnlyMedia" />Only posts with media</label>
+                        <label class="form-check-label small"><input type="checkbox" class="form-check-input me-1" @bind="_socialExcludeReplies" />Exclude replies</label>
+                    </div>
+                    <div class="people-field-full d-flex flex-wrap gap-2 align-items-center">
+                        <button type="submit" class="btn btn-primary" disabled="@(_socialBusy || (_socialQuery.Trim().Length < 2 && _socialHandle.Trim().Length < 2) || _purpose.Trim().Length < PeopleSearchRequest.MinimumPurposeLength)">
+                            <i class="bi bi-broadcast me-1" aria-hidden="true"></i>@(_socialBusy ? "Sweeping…" : "Run live social sweep")
+                        </button>
+                        @if (!string.IsNullOrWhiteSpace(PreviewXQuery))
+                        {
+                            <span class="people-hash">X dork: <code>@PreviewXQuery</code></span>
+                        }
+                    </div>
+                    @if (_socialError is not null) { <p class="people-field-full small text-danger mb-0" role="alert">@_socialError</p> }
+                </form>
+
+                @if (_socialBusy)
+                {
+                    <LoadingIndicator Message="Querying Bluesky public API and sweeping indexed social networks…" CssClass="py-3" />
+                }
+                else if (_socialResult is { } sr)
+                {
+                    @foreach (var note in sr.Notes) { <p class="small text-secondary mb-0">@note</p> }
+
+                    <div>
+                        <h4 class="h6 mb-2">1-Click Platform &amp; X Advanced Dork Launches</h4>
+                        <div class="people-chips">
+                            @foreach (var l in sr.Launches)
+                            {
+                                <a href="@l.LaunchUrl" target="_blank" rel="noopener noreferrer nofollow" class="people-chip text-decoration-none" title="@l.QueryString">
+                                    <strong>@l.Platform</strong> · @l.Label
+                                </a>
+                            }
+                        </div>
+                    </div>
+
+                    @if (sr.BlueskyProfiles.Count > 0)
+                    {
+                        <div class="people-record">
+                            <h4 class="h6 mb-1">Bluesky public profiles (@sr.BlueskyProfiles.Count)</h4>
+                            <ul class="people-facts">
+                                @foreach (var p in sr.BlueskyProfiles)
+                                {
+                                    <li>
+                                        <a href="@p.Url" target="_blank" rel="noopener noreferrer nofollow" class="fw-semibold">@p.DisplayName</a>
+                                        <span class="people-fact-source">@@@p.Handle</span>
+                                        @if (!string.IsNullOrWhiteSpace(p.Bio)) { <div class="small text-secondary w-100">@p.Bio</div> }
+                                    </li>
+                                }
+                            </ul>
                         </div>
                     }
-                    <ul class="people-accounts">
-                        @foreach (var account in _accounts ?? result.Accounts)
+
+                    @if (sr.BlueskyPosts.Count > 0 || sr.XApiPosts.Count > 0)
+                    {
+                        <div class="people-record">
+                            <h4 class="h6 mb-1">Live social posts (@(sr.BlueskyPosts.Count + sr.XApiPosts.Count))</h4>
+                            <ul class="people-facts">
+                                @foreach (var post in sr.XApiPosts.Concat(sr.BlueskyPosts))
+                                {
+                                    <li>
+                                        <span class="people-badge">@post.Platform</span>
+                                        <a href="@post.Url" target="_blank" rel="noopener noreferrer nofollow" class="fw-semibold">@(post.AuthorName ?? post.AuthorHandle)</a>
+                                        <span class="people-fact-source">@post.AuthorHandle @(post.PostedAt is { } dt ? $"· {dt.ToString("dd-MM-yy HH:mm")}" : "")</span>
+                                        <div class="small w-100">@post.Text</div>
+                                    </li>
+                                }
+                            </ul>
+                        </div>
+                    }
+
+                    @if (sr.SocialWebMentions.Count > 0)
+                    {
+                        <div class="people-record">
+                            <h4 class="h6 mb-1">Indexed social mentions via SearXNG (@sr.SocialWebMentions.Count)</h4>
+                            <ul class="people-facts">
+                                @foreach (var post in sr.SocialWebMentions)
+                                {
+                                    <li>
+                                        <span class="people-badge">@post.Platform</span>
+                                        <a href="@post.Url" target="_blank" rel="noopener noreferrer nofollow" class="fw-semibold">@(post.AuthorName ?? post.Url)</a>
+                                        <div class="small text-secondary w-100">@post.Text</div>
+                                    </li>
+                                }
+                            </ul>
+                        </div>
+                    }
+                }
+            </div>
+        </section>
+    }
+    else if (_subTab == "forensics")
+    {
+        <div class="d-flex flex-column gap-3">
+            <section class="card border-0 shadow-sm">
+                <div class="card-body d-flex flex-column gap-3">
+                    <div>
+                        <h3 class="h6 mb-1"><i class="bi bi-envelope-at me-1" aria-hidden="true"></i>Email Intelligence Engine &amp; Corporate Permutator</h3>
+                        <p class="small text-secondary mb-0">
+                            Gravatar profile &amp; avatar dHash, OpenPGP keyservers, GitHub public commit author forensics &amp; UTC activity timezone histogram, DNS MX validation, XposedOrNot breaches, and corporate email pattern verification.
+                        </p>
+                    </div>
+                    <form class="people-search-form" @onsubmit="RunEmailIntelAsync" @onsubmit:preventDefault="true">
+                        <div class="people-field">
+                            <label class="form-label small" for="em-addr">Email address</label>
+                            <input id="em-addr" class="form-control form-control-sm" maxlength="160" @bind="_email" @bind:event="oninput" placeholder="jane.doe@company.com" />
+                        </div>
+                        <div class="people-field">
+                            <label class="form-label small" for="em-name">Name <span class="text-secondary">(for permutator)</span></label>
+                            <input id="em-name" class="form-control form-control-sm" maxlength="120" @bind="_name" @bind:event="oninput" placeholder="Jane Doe" />
+                        </div>
+                        <div class="people-field">
+                            <label class="form-label small" for="em-dom">Corporate domain <span class="text-secondary">(optional)</span></label>
+                            <input id="em-dom" class="form-control form-control-sm" maxlength="120" @bind="_emailDomain" @bind:event="oninput" placeholder="company.com" />
+                        </div>
+                        <div class="people-field-full">
+                            <button type="submit" class="btn btn-sm btn-primary" disabled="@(_emailBusy || (string.IsNullOrWhiteSpace(_email) && (string.IsNullOrWhiteSpace(_name) || string.IsNullOrWhiteSpace(_emailDomain))))">
+                                @(_emailBusy ? "Running email forensics…" : "Run Email Intelligence")
+                            </button>
+                            @if (_emailError is not null) { <span class="small text-danger ms-2">@_emailError</span> }
+                        </div>
+                    </form>
+
+                    @if (_emailReport is { } er)
+                    {
+                        <div class="people-phone-card d-flex flex-column gap-2">
+                            <div class="d-flex flex-wrap gap-2 align-items-center">
+                                @if (!string.IsNullOrWhiteSpace(er.TargetEmail)) { <strong>@er.TargetEmail</strong> }
+                                @if (er.HasMxRecord is { } mx) { <span class="people-badge">MX: @(mx ? "Valid" : "None")</span> }
+                                @if (er.GravatarName is not null) { <span class="people-badge">Gravatar: @er.GravatarName</span> }
+                                @if (er.GravatarAvatarDHash is not null) { <span class="people-hash">Avatar dHash: @er.GravatarAvatarDHash</span> }
+                                <span class="people-badge">@er.OpenPgpIdentities.Count OpenPGP ID(s)</span>
+                                <span class="people-badge @(er.BreachNames.Count > 0 ? "people-badge-flag" : "")">@er.BreachNames.Count breach(es)</span>
+                            </div>
+                            @if (er.OpenPgpIdentities.Count > 0)
+                            {
+                                <div class="small"><strong>OpenPGP Keyserver Identities:</strong> @string.Join(" · ", er.OpenPgpIdentities)</div>
+                            }
+                            @if (er.GitHubForensics is { } gh)
+                            {
+                                <div class="small">
+                                    <strong>GitHub Commit Forensics:</strong>
+                                    Emails: @(gh.DiscoveredEmails.Count > 0 ? string.Join(", ", gh.DiscoveredEmails) : "None") ·
+                                    Names: @string.Join(", ", gh.CommitNames) ·
+                                    @(gh.EstimatedTimezoneWindow ?? "")
+                                </div>
+                            }
+                            @if (er.BreachNames.Count > 0)
+                            {
+                                <div class="small"><strong>Breach sightings (XposedOrNot):</strong> @string.Join(", ", er.BreachNames)</div>
+                            }
+                            @if (er.Permutations.Count > 0)
+                            {
+                                <div class="small">
+                                    <strong>Corporate Email Permutations:</strong>
+                                    <ul class="people-facts mt-1">
+                                        @foreach (var perm in er.Permutations)
+                                        {
+                                            <li>
+                                                <code>@perm.Email</code>
+                                                <span class="people-badge">@perm.Pattern</span>
+                                                @if (perm.HasGravatar) { <span class="people-badge people-badge-flag">Gravatar hit</span> }
+                                                @if (perm.HasOpenPgp) { <span class="people-badge people-badge-flag">PGP hit</span> }
+                                                @if (perm.WebMentions > 0) { <span class="people-badge">@perm.WebMentions web mention(s)</span> }
+                                            </li>
+                                        }
+                                    </ul>
+                                </div>
+                            }
+                        </div>
+                    }
+                </div>
+            </section>
+
+            <div class="people-summary-grid">
+                <section class="card border-0 shadow-sm">
+                    <div class="card-body d-flex flex-column gap-2">
+                        <h3 class="h6 mb-0"><i class="bi bi-file-earmark-lock me-1" aria-hidden="true"></i>PDF &amp; Office Document Forensics</h3>
+                        <p class="small text-secondary mb-0">Drop a <code>.pdf</code>, <code>.docx</code>, <code>.xlsx</code>, <code>.pptx</code>, or text file to extract Author, Creator, Company, Timestamps, Names, Emails, Phones, and Domains.</p>
+                        <InputFile class="form-control form-control-sm" accept=".pdf,.docx,.xlsx,.pptx,.txt,.md,.csv" OnChange="OnForensicDocDropAsync" />
+                        @if (_docForensics is { } df)
                         {
-                            <li class="@(account.Category == UsernameSiteHit.LinkedCategory ? "is-linked" : null)">
-                                <a href="@account.Url" target="_blank" rel="noopener noreferrer nofollow">@account.Site</a>@(account.Category is { } cat && cat != UsernameSiteHit.LinkedCategory ? $" · {cat}" : "")
-                                @if (account.Detail is { Length: > 0 } detail) { <span class="d-block text-secondary">@detail</span> }
+                            <div class="people-record">
+                                <div class="small"><strong>@df.FileName</strong> (@df.FileType · SHA-256 <code>@df.Sha256[..12]</code>)</div>
+                                @if (df.Metadata.Count > 0)
+                                {
+                                    <div class="small"><strong>Embedded Metadata:</strong> @string.Join(" · ", df.Metadata.Select(kv => $"{kv.Key}: {kv.Value}"))</div>
+                                }
+                                @if (df.ExtractedNames.Count > 0)
+                                {
+                                    <div class="people-chips">
+                                        @foreach (var n in df.ExtractedNames.Take(12))
+                                        {
+                                            <button type="button" class="people-chip" @onclick="() => JumpToPersonSearchAsync(n.Name)">@n.Name ×@n.Mentions</button>
+                                        }
+                                    </div>
+                                }
+                                @if (df.ExtractedEmails.Count > 0)
+                                {
+                                    <div class="small"><strong>Emails:</strong> @string.Join(", ", df.ExtractedEmails.Take(8))</div>
+                                }
+                                @if (df.ExtractedDomains.Count > 0)
+                                {
+                                    <div class="small"><strong>Domains:</strong> @string.Join(", ", df.ExtractedDomains.Take(8))</div>
+                                }
+                            </div>
+                        }
+                    </div>
+                </section>
+
+                <section class="card border-0 shadow-sm">
+                    <div class="card-body d-flex flex-column gap-2">
+                        <h3 class="h6 mb-0"><i class="bi bi-camera me-1" aria-hidden="true"></i>Photo EXIF/GPS, Perceptual dHash &amp; Vision AI</h3>
+                        <p class="small text-secondary mb-0">Drop any public image to extract EXIF Camera/GPS coordinates, 64-bit perceptual dHash, local Vision AI geolocation clues, and 1-click Reverse Image Pivots.</p>
+                        <label class="form-check-label small"><input type="checkbox" class="form-check-input me-1" @bind="_photoRunVision" />Run local Vision AI clue analysis</label>
+                        <InputFile class="form-control form-control-sm" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp" OnChange="OnForensicPhotoDropAsync" />
+                        @if (_photoBusy) { <LoadingIndicator Message="Extracting EXIF, dHash &amp; visual clues…" CssClass="py-2" /> }
+                        @if (_photoForensics is { } pf)
+                        {
+                            <div class="people-record">
+                                <div class="d-flex flex-wrap gap-2">
+                                    <strong class="small">@pf.FileName</strong>
+                                    @if (pf.PerceptualDHash is not null) { <span class="people-hash">dHash @pf.PerceptualDHash</span> }
+                                    @if (pf.CameraModel is not null) { <span class="people-badge">@pf.CameraMake @pf.CameraModel</span> }
+                                    @if (pf.CapturedAt is { } cap) { <span class="people-badge">@cap.ToString("dd-MM-yy HH:mm")</span> }
+                                </div>
+                                @if (pf.Latitude is { } lat && pf.Longitude is { } lon)
+                                {
+                                    <div class="small">
+                                        <strong>GPS EXIF:</strong> @lat.ToString("0.#####"), @lon.ToString("0.#####")
+                                        <a href="/admin/osint" data-enhance-nav="false" class="ms-2">Open in Overwatch 3D →</a>
+                                    </div>
+                                }
+                                @if (!string.IsNullOrWhiteSpace(pf.VisionAiClues))
+                                {
+                                    <div class="small"><strong>Local Vision AI Clues:</strong> @pf.VisionAiClues</div>
+                                }
+                                <div class="people-chips">
+                                    @foreach (var piv in pf.ReverseImagePivots)
+                                    {
+                                        <a href="@piv.Url" target="_blank" rel="noopener noreferrer nofollow" class="people-chip text-decoration-none" title="@piv.Label">@piv.Engine</a>
+                                    }
+                                </div>
+                            </div>
+                        }
+                    </div>
+                </section>
+            </div>
+        </div>
+    }
+    else if (_subTab == "tools")
+    {
+        <div class="people-summary-grid">
+            <section class="card border-0 shadow-sm">
+                <div class="card-body d-flex flex-column gap-3">
+                    <div>
+                        <h3 class="h6 mb-1"><i class="bi bi-file-earmark-person me-1" aria-hidden="true"></i>Document Drop — Name Extractor</h3>
+                        <p class="small text-secondary mb-0">
+                            Paste text or drop a plain-text / CSV / Markdown brief to pull out candidate person names and launch 1-click People Searches.
+                        </p>
+                    </div>
+                    <InputFile class="form-control form-control-sm" accept=".txt,.md,.csv,.json,.log" OnChange="OnDocumentDropAsync" />
+                    <textarea class="form-control form-control-sm" rows="5" placeholder="Or paste document text, email thread, or contract excerpt here…" @bind="_docDropText" @bind:event="oninput"></textarea>
+                    <div>
+                        <button type="button" class="btn btn-sm btn-primary" disabled="@string.IsNullOrWhiteSpace(_docDropText)" @onclick="ExtractDocumentNames">
+                            Extract candidate names
+                        </button>
+                    </div>
+                    @if (_extractedNames.Count > 0)
+                    {
+                        <div class="people-chips">
+                            @foreach (var item in _extractedNames)
+                            {
+                                <button type="button" class="people-chip" @onclick="() => JumpToPersonSearchAsync(item.Name)">
+                                    @item.Name <span class="text-secondary">×@item.Mentions</span>
+                                </button>
+                            }
+                        </div>
+                    }
+                </div>
+            </section>
+
+            <section class="card border-0 shadow-sm">
+                <div class="card-body d-flex flex-column gap-3">
+                    <div>
+                        <h3 class="h6 mb-1"><i class="bi bi-diagram-3 me-1" aria-hidden="true"></i>Graph Link Pathfinder (BFS)</h3>
+                        <p class="small text-secondary mb-0">
+                            Find the shortest chain of verified facts (up to @PersonProfiles.MaxPathHops hops) connecting any two entities in your private intelligence graph.
+                        </p>
+                    </div>
+                    <div class="input-group input-group-sm">
+                        <input class="form-control" maxlength="120" placeholder="Search entity A in your graph…" @bind="_pfQueryA" @bind:event="oninput" />
+                        <button type="button" class="btn btn-outline-secondary" disabled="@(_pfQueryA.Trim().Length < 2)" @onclick="() => FindPathEntityAsync(true)">Find A</button>
+                    </div>
+                    @if (_pfMatchesA.Count > 0)
+                    {
+                        <div class="people-chips">
+                            @foreach (var e in _pfMatchesA)
+                            {
+                                <button type="button" class="people-chip @(_pfFrom?.Id == e.Id ? "is-on" : "")" @onclick="() => _pfFrom = e">@e.Name (@e.Kind)</button>
+                            }
+                        </div>
+                    }
+                    <div class="input-group input-group-sm">
+                        <input class="form-control" maxlength="120" placeholder="Search entity B in your graph…" @bind="_pfQueryB" @bind:event="oninput" />
+                        <button type="button" class="btn btn-outline-secondary" disabled="@(_pfQueryB.Trim().Length < 2)" @onclick="() => FindPathEntityAsync(false)">Find B</button>
+                    </div>
+                    @if (_pfMatchesB.Count > 0)
+                    {
+                        <div class="people-chips">
+                            @foreach (var e in _pfMatchesB)
+                            {
+                                <button type="button" class="people-chip @(_pfTo?.Id == e.Id ? "is-on" : "")" @onclick="() => _pfTo = e">@e.Name (@e.Kind)</button>
+                            }
+                        </div>
+                    }
+                    <div>
+                        <button type="button" class="btn btn-sm btn-primary" disabled="@(_pfBusy || _pfFrom is null || _pfTo is null || _pfFrom.Id == _pfTo.Id)" @onclick="RunPathfinderAsync">
+                            @(_pfBusy ? "Tracing…" : "Trace shortest path")
+                        </button>
+                    </div>
+                    @if (_pfNote is not null) { <p class="small text-secondary mb-0">@_pfNote</p> }
+                    @if (_pfResult is { } path)
+                    {
+                        <ol class="people-reasons">
+                            @foreach (var step in path.Steps)
+                            {
+                                <li>
+                                    <strong>@PathEntityName(path, step.From)</strong>
+                                    <span class="text-secondary"> —[@step.Relation.Replace('_', ' ')]→ </span>
+                                    <strong>@PathEntityName(path, step.To)</strong>
+                                    <span class="people-fact-source"> (@step.Source)</span>
+                                </li>
+                            }
+                        </ol>
+                    }
+                </div>
+            </section>
+        </div>
+    }
+    else if (_subTab == "audit")
+    {
+        <section class="card border-0 shadow-sm">
+            <div class="card-body d-flex flex-column gap-3">
+                <h3 class="h6 mb-0"><i class="bi bi-journal-check me-1" aria-hidden="true"></i>Audit Log, Subject Holdings, FollowTheMoney &amp; Privacy Purge</h3>
+                @if (_history is null)
+                {
+                    <LoadingIndicator Message="Loading your search log…" CssClass="py-2" />
+                }
+                else if (_history.Count == 0)
+                {
+                    <p class="small text-secondary mb-0">No searches recorded yet.</p>
+                }
+                else
+                {
+                    <ul class="people-log-list">
+                        @foreach (var entry in _history)
+                        {
+                            <li>
+                                <span class="people-fact-source">@entry.At.ToString("dd-MM-yy HH:mm")</span> <strong>@entry.Query</strong> · @entry.ResultCount found
+                                @if (entry.PublicRole == false) { <span class="people-badge">private person</span> }
+                                @if (entry.Flag is { } flag) { <span class="people-badge people-badge-flag">@FlagLabel(flag)</span> }
+                                <br /><span class="small text-secondary">@entry.Purpose</span>
                             </li>
                         }
                     </ul>
-                </div>
-            </section>
-        }
-    }
-
-    <details class="people-log" @ontoggle="LoadHistoryAsync">
-        <summary>Your search log</summary>
-        @if (_history is null)
-        {
-            <LoadingIndicator Message="Loading your searches…" CssClass="py-2" />
-        }
-        else if (_history.Count == 0)
-        {
-            <p class="small text-secondary mb-0">No searches yet.</p>
-        }
-        else
-        {
-            <ul class="people-log-list">
-                @foreach (var entry in _history)
-                {
-                    <li>
-                        <span class="people-fact-source">@entry.At.ToString("dd-MM-yy HH:mm")</span> <strong>@entry.Query</strong> · @entry.ResultCount found
-                        @if (entry.PublicRole == false) { <span class="people-badge">private person</span> }
-                        @if (entry.Flag is { } flag) { <span class="people-badge people-badge-flag">@FlagLabel(flag)</span> }
-                        <br /><span class="small text-secondary">@entry.Purpose</span>
-                    </li>
                 }
-            </ul>
-        }
-        <div class="people-holdings">
-            <label class="form-label small mb-1" for="people-holdings-name">What do you hold about a name? <span class="text-secondary">(downloads every record and search for it)</span></label>
-            <div class="input-group input-group-sm">
-                <input id="people-holdings-name" class="form-control" maxlength="120" autocomplete="off" @bind="_holdingsName" @bind:event="oninput" />
-                <button type="button" class="btn btn-outline-secondary" disabled="@(_exporting || _holdingsName.Trim().Length < 3)" @onclick="ExportHoldingsAsync">
-                    <i class="bi bi-download me-1" aria-hidden="true"></i>@(_exporting ? "Exporting…" : "Export")
-                </button>
+
+                <div class="people-holdings">
+                    <label class="form-label small mb-1" for="people-holdings-name">Subject-access export <span class="text-secondary">(downloads every graph record and search held for a name)</span></label>
+                    <div class="input-group input-group-sm">
+                        <input id="people-holdings-name" class="form-control" maxlength="120" autocomplete="off" @bind="_holdingsName" @bind:event="oninput" />
+                        <button type="button" class="btn btn-outline-secondary" disabled="@(_exporting || _holdingsName.Trim().Length < 3)" @onclick="ExportHoldingsAsync">
+                            <i class="bi bi-download me-1" aria-hidden="true"></i>@(_exporting ? "Exporting…" : "Export JSON")
+                        </button>
+                    </div>
+                </div>
+
+                <div class="people-holdings">
+                    <label class="form-label small mb-1" for="people-purge-name">Purge personal contact &amp; broker records <span class="text-secondary">(unpinned contact leads also auto-expire after @PeopleSafeguards.PrivateContactRetentionDays days)</span></label>
+                    <div class="input-group input-group-sm">
+                        <input id="people-purge-name" class="form-control" maxlength="120" autocomplete="off" placeholder="Subject name to purge private contact &amp; opt-out records" @bind="_purgeName" @bind:event="oninput" />
+                        <button type="button" class="btn btn-outline-danger" disabled="@(_purging || _purgeName.Trim().Length < 2)" @onclick="PurgePrivateContactsAsync">
+                            <i class="bi bi-trash3 me-1" aria-hidden="true"></i>@(_purging ? "Purging…" : "Purge private data")
+                        </button>
+                    </div>
+                    @if (_purgeNote is not null) { <p class="small mb-0 mt-1" role="status">@_purgeNote</p> }
+                </div>
+
+                <div class="people-holdings">
+                    <label class="form-label small mb-1" for="people-ftm-file">Import a FollowTheMoney file <span class="text-secondary">(.json lines from OpenSanctions or Aleph, up to 5 MB)</span></label>
+                    <InputFile id="people-ftm-file" class="form-control form-control-sm" accept=".json,.jsonl,.ftm,.ijson" OnChange="ImportFtmAsync" disabled="@_importing" />
+                    @if (_importNote is { } importNote) { <p class="small mb-0 mt-1" role="status">@importNote</p> }
+                </div>
             </div>
-        </div>
-        <div class="people-holdings">
-            <label class="form-label small mb-1" for="people-ftm-file">Import a FollowTheMoney file <span class="text-secondary">(.json lines from OpenSanctions or Aleph, up to 5 MB, into your own graph)</span></label>
-            <InputFile id="people-ftm-file" class="form-control form-control-sm" accept=".json,.jsonl,.ftm,.ijson" OnChange="ImportFtmAsync" disabled="@_importing" />
-            @if (_importNote is { } importNote) { <p class="small mb-0 mt-1" role="status">@importNote</p> }
-        </div>
-    </details>
+        </section>
+    }
 </div>
 
 @code {
+    private static readonly (string Key, string Label, string Icon)[] SubTabs =
+    [
+        ("autonomous", "Autonomous OSINT", "bi-cpu"),
+        ("records", "Registries & Risk", "bi-search"),
+        ("forensics", "Email, Photo & Docs", "bi-fingerprint"),
+        ("phone", "Phone Pivot", "bi-telephone-inbound"),
+        ("toolbox", "OSINT Toolbox & Opt-Out", "bi-box-seam"),
+        ("social", "Social OSINT", "bi-chat-square-quote"),
+        ("tools", "Pathfinder", "bi-diagram-3"),
+        ("audit", "Audit & Privacy Purge", "bi-journal-check"),
+    ];
+
+    private static readonly (string Key, string Label)[] OptOutButtons =
+    [
+        (IntelBrokerOptOutStatus.Exposed, "Exposed"),
+        (IntelBrokerOptOutStatus.Requested, "Requested"),
+        (IntelBrokerOptOutStatus.Removed, "Removed"),
+    ];
+
+    private string _subTab = "autonomous";
     private string _name = string.Empty;
     private string _organisation = string.Empty;
     private string _country = string.Empty;
+    private string _location = string.Empty;
     private int? _bornFrom;
     private int? _bornTo;
     private string _username = string.Empty;
+    private string _phone = string.Empty;
+    private string _email = string.Empty;
     private string _purpose = string.Empty;
+    private bool _includeBrokerExposure;
+    private string _permissiblePurpose = PeoplePermissiblePurposes.PrivacyAudit;
     private bool _busy;
     private bool _deciding;
     private string? _error;
     private PeopleSearchResult? _result;
     private List<MatchCandidate> _candidates = [];
+    private string _recordSourceFilter = "all";
     private Guid? _open;
     private IntelNeighbourhood? _neighbourhood;
     private IReadOnlyList<PeopleSearchLogView>? _history;
@@ -348,6 +1316,9 @@
     private IReadOnlyList<UsernameSiteHit>? _accounts;
     private string? _accountsNote;
     private string _holdingsName = string.Empty;
+    private string _purgeName = string.Empty;
+    private bool _purging;
+    private string? _purgeNote;
     private Guid? _profileId;
     private bool _importing;
     private string? _importNote;
@@ -357,7 +1328,87 @@
     private string _variantsFor = string.Empty;
     private IReadOnlyList<NameVariant> _variants = [];
 
-    // Recomputed only when the name changes; choices for a name no longer offered are dropped.
+    // Phone pivot state
+    private bool _phoneBusy;
+    private bool _phoneIncludeCarrierApi;
+    private bool _phoneRevealInput;
+    private string? _phoneError;
+    private PhoneLookupResult? _phoneResult;
+
+    // Toolbox & Opt-Out state
+    private string _toolboxCategory = "all";
+    private string _toolboxRegion = "all";
+    private IReadOnlyList<BrokerOptOutView> _optOuts = [];
+    private string? _optOutStatusMessage;
+    private PeopleOsintTool? _leadDrawerTool;
+    private string _leadSubject = string.Empty;
+    private string _leadKind = VerifiedLeadKinds.Phone;
+    private string _leadValue = string.Empty;
+    private string _leadNotes = string.Empty;
+    private bool _leadBusy;
+
+    // Social OSINT state
+    private string _socialQuery = string.Empty;
+    private string _socialHandle = string.Empty;
+    private string _socialLocation = string.Empty;
+    private DateOnly? _socialSince;
+    private DateOnly? _socialUntil;
+    private string _socialExclude = string.Empty;
+    private bool _socialOnlyLinks;
+    private bool _socialOnlyMedia;
+    private bool _socialExcludeReplies;
+    private bool _socialBusy;
+    private string? _socialError;
+    private SocialOsintResult? _socialResult;
+
+    // Document Drop & Pathfinder state
+    private string _docDropText = string.Empty;
+    private IReadOnlyList<EvidenceName> _extractedNames = [];
+    // Email, Photo & Doc Forensics + Broker Re-Listing Radar state
+    private string _emailDomain = string.Empty;
+    private bool _emailBusy;
+    private string? _emailError;
+    private EmailIntelReport? _emailReport;
+    private DocumentForensicsReport? _docForensics;
+    private bool _photoRunVision = true;
+    private bool _photoBusy;
+    private PhotoForensicsReport? _photoForensics;
+    private bool _radarBusy;
+    private IReadOnlyList<BrokerReappearanceAlert>? _reappearances;
+    private string _pfQueryA = string.Empty;
+    private string _pfQueryB = string.Empty;
+    private IReadOnlyList<IntelEntityView> _pfMatchesA = [];
+    private IReadOnlyList<IntelEntityView> _pfMatchesB = [];
+    private IntelEntityView? _pfFrom;
+    private IntelEntityView? _pfTo;
+    private bool _pfBusy;
+    private IntelPath? _pfResult;
+    private string? _pfNote;
+
+    private IReadOnlyList<PersonRecord> FilteredRecords => _result is null ? []
+        : _recordSourceFilter == "all" ? _result.Records
+        : _result.Records.Where(r => r.Source == _recordSourceFilter).ToList();
+
+    private IReadOnlyList<PeopleOsintToolLaunch> ToolboxLaunches
+    {
+        get
+        {
+            var sightingsMap = (_result?.BrokerSightings ?? [])
+                .GroupBy(s => s.Domain, StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+            var statusMap = _optOuts
+                .Where(o => string.IsNullOrWhiteSpace(_name) || o.SubjectKey == PeopleSafeguards.SubjectKey(_name))
+                .GroupBy(o => o.Domain, StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(g => g.Key, g => g.First().Status, StringComparer.OrdinalIgnoreCase);
+            return PeopleOsintToolbox.BuildLaunches(
+                new PeopleOsintQuery(Blank(_name), Blank(_phone), Blank(_email), Blank(_username), Blank(_location), Blank(_country)),
+                _toolboxCategory, _toolboxRegion, sightingsMap, statusMap);
+        }
+    }
+
+    private string PreviewXQuery => SocialOsintQueryBuilder.BuildXQuery(
+        new SocialOsintRequest(_socialQuery, _purpose, _socialHandle, _socialLocation, _socialSince, _socialUntil, _socialOnlyLinks, _socialOnlyMedia, _socialExcludeReplies, _socialExclude));
+
     private IReadOnlyList<NameVariant> Variants
     {
         get
@@ -372,13 +1423,32 @@
 
     protected override async Task OnInitializedAsync()
     {
-        // From an Overwatch People intelligence pin (unit F): ?country=GB fills the country in.
         var query = Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(Navigation.ToAbsoluteUri(Navigation.Uri).Query);
         if (query.TryGetValue("country", out var code)
             && GwsBusinessSuite.Infrastructure.Services.WorldNewsPlaces.Instance.Country(code.ToString().ToUpperInvariant()) is { } country)
             _country = country.Name;
         try { _recentPurposes = await People.RecentPurposesAsync(await CurrentUserAccessor.GetCurrentUsernameAsync()); }
         catch (InvalidOperationException ex) { Logger.LogInformation(ex, "People search: recent purposes unavailable"); }
+    }
+
+    private async Task SwitchSubTabAsync(string tab)
+    {
+        _subTab = tab;
+        _profileId = null;
+        if (tab == "social" && string.IsNullOrWhiteSpace(_socialQuery) && !string.IsNullOrWhiteSpace(_name))
+        {
+            _socialQuery = _name;
+            if (string.IsNullOrWhiteSpace(_socialHandle)) _socialHandle = _username;
+            if (string.IsNullOrWhiteSpace(_socialLocation)) _socialLocation = _location;
+        }
+        if (tab == "toolbox") await LoadOptOutsAsync();
+        if (tab == "audit") await LoadHistoryAsync();
+    }
+
+    private async Task LoadOptOutsAsync()
+    {
+        try { _optOuts = await Osint.ListOptOutsAsync(await CurrentUserAccessor.GetCurrentUsernameAsync(), Blank(_name)); }
+        catch (Exception ex) when (ex is InvalidOperationException or ArgumentException) { _optOuts = []; }
     }
 
     private void ToggleVariant(string text)
@@ -388,7 +1458,8 @@
 
     private static string Shorten(string text) => text.Length <= 48 ? text : text[..47] + "…";
 
-    private bool CanSearch => !_busy && (_name.Trim().Length >= 3 || PersonIdentifier.Parse(_name) is not null) && _purpose.Trim().Length >= PeopleSearchRequest.MinimumPurposeLength
+    private bool CanSearch => !_busy && (_name.Trim().Length >= 3 || PersonIdentifier.Parse(_name) is not null)
+        && _purpose.Trim().Length >= PeopleSearchRequest.MinimumPurposeLength
         && (_repeatPrompt is null || PeopleSafeguards.IsReason(_repeatReason));
 
     private PersonRecord? Record(Guid entityId) => _result?.Records.FirstOrDefault(r => r.EntityId == entityId);
@@ -399,11 +1470,15 @@
         _busy = true;
         _error = null;
         _open = null;
+        _recordSourceFilter = "all";
         try
         {
             var owner = await CurrentUserAccessor.GetCurrentUsernameAsync();
-            _result = await People.SearchAsync(new PeopleSearchRequest(_name, _purpose, Blank(_organisation), Blank(_country), _bornFrom, _bornTo, Blank(_username),
-                _repeatPrompt is null ? null : _repeatReason, _alsoAs.Count > 0 ? _alsoAs.ToList() : null), owner);
+            _result = await People.SearchAsync(new PeopleSearchRequest(
+                _name, _purpose, Blank(_organisation), Blank(_country), _bornFrom, _bornTo, Blank(_username),
+                _repeatPrompt is null ? null : _repeatReason, _alsoAs.Count > 0 ? _alsoAs.ToList() : null,
+                _includeBrokerExposure, _includeBrokerExposure ? _permissiblePurpose : null,
+                Blank(_phone), Blank(_email), Blank(_location)), owner);
             _recentPurposes = await People.RecentPurposesAsync(owner);
             _candidates = _result.Candidates.ToList();
             _history = null;
@@ -415,12 +1490,202 @@
         }
         catch (PeopleSearchReasonRequiredException ex) { _repeatPrompt = ex.Message; }
         catch (ArgumentException ex) { _error = ex.Message; }
-        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidOperationException)
+        catch (InvalidOperationException ex) { _error = ex.Message; }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
         {
             Logger.LogWarning(ex, "People search failed");
             _error = "The search didn't finish. Try again in a minute.";
         }
         finally { _busy = false; }
+    }
+
+    private async Task RunPhoneLookupAsync()
+    {
+        _phoneBusy = true;
+        _phoneError = null;
+        _phoneRevealInput = false;
+        try
+        {
+            var owner = await CurrentUserAccessor.GetCurrentUsernameAsync();
+            _phoneResult = await PhoneIntel.LookupAsync(new PhoneLookupRequest(_phone, _purpose, _permissiblePurpose, _phoneIncludeCarrierApi), owner);
+            _history = null;
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException) { _phoneError = ex.Message; }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException) { _phoneError = "Phone intelligence lookup timed out. Try again."; }
+        finally { _phoneBusy = false; }
+    }
+
+    private async Task RunSocialSearchAsync()
+    {
+        _socialBusy = true;
+        _socialError = null;
+        try
+        {
+            var owner = await CurrentUserAccessor.GetCurrentUsernameAsync();
+            _socialResult = await SocialOsint.SearchAsync(new SocialOsintRequest(
+                _socialQuery, _purpose, Blank(_socialHandle), Blank(_socialLocation), _socialSince, _socialUntil,
+                _socialOnlyLinks, _socialOnlyMedia, _socialExcludeReplies, Blank(_socialExclude)), owner);
+            _history = null;
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException) { _socialError = ex.Message; }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException) { _socialError = "Social sweep didn't complete just now."; }
+        finally { _socialBusy = false; }
+    }
+
+    private void OpenLeadDrawer(PeopleOsintTool tool)
+    {
+        _leadDrawerTool = tool;
+        _leadSubject = _name;
+        _leadKind = tool.Category == PeopleOsintCategory.PhoneDirectories ? VerifiedLeadKinds.Phone : VerifiedLeadKinds.BrokerListing;
+        _leadValue = _leadKind == VerifiedLeadKinds.Phone ? _phone : string.Empty;
+        _leadNotes = string.Empty;
+    }
+
+    private async Task SaveVerifiedLeadAsync()
+    {
+        if (_leadDrawerTool is null) return;
+        _leadBusy = true;
+        _optOutStatusMessage = null;
+        try
+        {
+            var saved = await Osint.RecordVerifiedLeadAsync(await CurrentUserAccessor.GetCurrentUsernameAsync(),
+                new VerifiedLeadRequest(_leadSubject, _leadKind, _leadValue, _leadDrawerTool.Id, _permissiblePurpose, null, Blank(_leadNotes), _bornTo ?? _bornFrom));
+            _optOutStatusMessage = $"Saved {saved.MaskedDisplay} ({saved.Grade}) from {saved.SourceLabel} into your private graph.";
+            _leadDrawerTool = null;
+            _leadValue = string.Empty;
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException) { _optOutStatusMessage = ex.Message; }
+        finally { _leadBusy = false; }
+    }
+
+    private async Task SetOptOutStatusAsync(PeopleOsintTool tool, string status, string? indexedUrl)
+    {
+        if (string.IsNullOrWhiteSpace(_name)) return;
+        try
+        {
+            await Osint.UpsertOptOutAsync(await CurrentUserAccessor.GetCurrentUsernameAsync(),
+                new BrokerOptOutUpdate(_name, tool.Domain, tool.Name, status, indexedUrl, tool.OptOutUrl));
+            await LoadOptOutsAsync();
+            _optOutStatusMessage = $"{tool.Name} marked {status} for {_name.Trim()}.";
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException) { _optOutStatusMessage = ex.Message; }
+    }
+
+    private async Task CopyQueryAsync(string text)
+    {
+        try
+        {
+            await JS.InvokeVoidAsync("navigator.clipboard.writeText", text);
+            _optOutStatusMessage = $"Copied \"{Shorten(text)}\" to clipboard.";
+        }
+        catch (JSException) { _optOutStatusMessage = $"Query ready: {text}"; }
+    }
+
+    private async Task OnDocumentDropAsync(InputFileChangeEventArgs e)
+    {
+        try
+        {
+            using var reader = new StreamReader(e.File.OpenReadStream(2 * 1024 * 1024));
+            _docDropText = await reader.ReadToEndAsync();
+            ExtractDocumentNames();
+        }
+        catch (Exception ex) when (ex is IOException or InvalidOperationException) { _extractedNames = []; }
+    }
+
+    private async Task RunEmailIntelAsync()
+    {
+        _emailBusy = true;
+        _emailError = null;
+        try
+        {
+            var owner = await CurrentUserAccessor.GetCurrentUsernameAsync();
+            var purpose = _purpose.Trim().Length >= PeopleSearchRequest.MinimumPurposeLength ? _purpose : OmniQueryClassifier.QuickPurposes[0];
+            _emailReport = await Autonomous.InvestigateEmailAsync(_email, Blank(_name), Blank(_emailDomain), purpose, owner);
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or HttpRequestException or TaskCanceledException)
+        {
+            _emailError = ex.Message;
+        }
+        finally { _emailBusy = false; }
+    }
+
+    private async Task OnForensicDocDropAsync(InputFileChangeEventArgs e)
+    {
+        try
+        {
+            await using var ms = new MemoryStream();
+            await e.File.OpenReadStream(8 * 1024 * 1024).CopyToAsync(ms);
+            _docForensics = await Autonomous.AnalyzeDocumentForensicsAsync(e.File.Name, ms.ToArray());
+        }
+        catch (Exception ex) when (ex is IOException or InvalidOperationException) { _docForensics = null; }
+    }
+
+    private async Task OnForensicPhotoDropAsync(InputFileChangeEventArgs e)
+    {
+        _photoBusy = true;
+        try
+        {
+            await using var ms = new MemoryStream();
+            await e.File.OpenReadStream(8 * 1024 * 1024).CopyToAsync(ms);
+            _photoForensics = await Autonomous.AnalyzePhotoForensicsAsync(e.File.Name, ms.ToArray(), _photoRunVision);
+        }
+        catch (Exception ex) when (ex is IOException or InvalidOperationException) { _photoForensics = null; }
+        finally { _photoBusy = false; }
+    }
+
+    private async Task CheckBrokerRadarAsync()
+    {
+        _radarBusy = true;
+        try { _reappearances = await Autonomous.CheckBrokerReappearancesAsync(await CurrentUserAccessor.GetCurrentUsernameAsync()); }
+        finally { _radarBusy = false; }
+    }
+
+    private void ExtractDocumentNames() => _extractedNames = EvidenceNames.Extract(_docDropText);
+
+    private Task JumpToPersonSearchAsync(string extractedName)
+    {
+        _name = extractedName;
+        _subTab = "records";
+        return Task.CompletedTask;
+    }
+
+    private async Task FindPathEntityAsync(bool isFrom)
+    {
+        var q = (isFrom ? _pfQueryA : _pfQueryB).Trim();
+        var matches = await Graph.FindEntitiesAsync(await CurrentUserAccessor.GetCurrentUsernameAsync(), q, 12);
+        if (isFrom) { _pfMatchesA = matches; if (matches.Count == 1) _pfFrom = matches[0]; }
+        else { _pfMatchesB = matches; if (matches.Count == 1) _pfTo = matches[0]; }
+    }
+
+    private async Task RunPathfinderAsync()
+    {
+        if (_pfFrom is null || _pfTo is null) return;
+        _pfBusy = true;
+        _pfNote = null;
+        try
+        {
+            _pfResult = await Profiles.PathAsync(await CurrentUserAccessor.GetCurrentUsernameAsync(), _pfFrom.Id, _pfTo.Id);
+            _pfNote = _pfResult is null
+                ? $"No chain of up to {PersonProfiles.MaxPathHops} links connects {_pfFrom.Name} and {_pfTo.Name}."
+                : $"Found {_pfResult.Steps.Count} hop{(_pfResult.Steps.Count == 1 ? "" : "s")}:";
+        }
+        finally { _pfBusy = false; }
+    }
+
+    private static string PathEntityName(IntelPath path, Guid id) => path.Entities.FirstOrDefault(e => e.Id == id)?.Name ?? "?";
+
+    private async Task PurgePrivateContactsAsync()
+    {
+        _purging = true;
+        _purgeNote = null;
+        try
+        {
+            var res = await Osint.PurgePrivateContactsAsync(await CurrentUserAccessor.GetCurrentUsernameAsync(), _purgeName);
+            _purgeNote = $"Purged {res.FactsRemoved} contact fact(s), {res.ReadsRemoved} read(s), and {res.OptOutsRemoved} broker opt-out record(s). Logged to proof ledger.";
+            _optOuts = [];
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException) { _purgeNote = ex.Message; }
+        finally { _purging = false; }
     }
 
     private async Task DecideAsync(MatchCandidate candidate, bool same)
@@ -436,12 +1701,11 @@
         finally { _deciding = false; }
     }
 
-    // A tripwire on this record and anything one link from it (G4); alerts go to the bell and the Watch tab.
     private async Task WatchAsync(Guid entityId)
     {
         try
         {
-            await Watches.AddWatchAsync(await CurrentUserAccessor.GetCurrentUsernameAsync(), new IntelWatchInput(GwsBusinessSuite.Domain.Entities.IntelWatchKinds.Entity, entityId));
+            await Watches.AddWatchAsync(await CurrentUserAccessor.GetCurrentUsernameAsync(), new IntelWatchInput(IntelWatchKinds.Entity, entityId));
             _watched.Add(entityId);
         }
         catch (Exception ex) when (ex is InvalidOperationException or ArgumentException) { _error = ex.Message; }
@@ -471,7 +1735,6 @@
     }
 
     private void OpenProfile(Guid entityId) => _profileId = entityId;
-
     private void CloseProfile() => _profileId = null;
 
     private async Task ImportFtmAsync(InputFileChangeEventArgs e)
@@ -486,10 +1749,7 @@
             _importNote = $"Imported {result.Entities} people and organisations and {result.Links} links"
                 + (result.Skipped > 0 ? $"; {result.Skipped} lines skipped" : "") + ". " + string.Join(" ", result.Notes);
         }
-        catch (Exception ex) when (ex is ArgumentException or IOException or InvalidOperationException)
-        {
-            _importNote = ex.Message;
-        }
+        catch (Exception ex) when (ex is ArgumentException or IOException or InvalidOperationException) { _importNote = ex.Message; }
         finally { _importing = false; }
     }
 
@@ -510,6 +1770,7 @@
     {
         PeopleSafeguards.RepeatFlag => "repeat search, reason given",
         PeopleSafeguards.PrivateReasonFlag => "account check, reason given",
+        PeopleSafeguards.PhoneBrokerFlag => "ethical phone/broker opt-in",
         _ => flag
     };
 
@@ -521,6 +1782,9 @@
 
     private static string? Blank(string value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 
+    private static string? SafeUrl(string? url) =>
+        Uri.TryCreate(url, UriKind.Absolute, out var u) && u.Scheme is "https" or "http" ? url : null;
+
     private static string Relation(string relation) => relation switch
     {
         "role" => "Role",
@@ -528,6 +1792,11 @@
         "listed_on" => "Listed on",
         "connected_to" => "Connected to",
         "has_account" => "Account",
+        "contact_phone" => "Phone (masked)",
+        "also_known_as" => "Alias",
+        "locality" => "Locality",
+        "associated_person" => "Associate",
+        "broker_listing" => "Broker sighting",
         _ => relation.Replace('_', ' ')
     };
 }

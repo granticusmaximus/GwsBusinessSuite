@@ -9,6 +9,7 @@
 @inject IJSRuntime JS
 @inject IAdverseNewsSearch News
 @inject IPersonWatchService PersonWatches
+@inject IPeopleOsintService Osint
 
 @* One profile per person (people search unit B): everything the searcher's own graph holds on the
    records they judged to be this person, graded, with conflicts, a timeline, coverage and gaps,
@@ -48,6 +49,32 @@
             {
                 <p class="small text-secondary mb-0">Built from @profile.SamePerson.Count records you judged to be this person.</p>
             }
+
+            var risk = PersonRiskMatrix.EvaluateProfile(profile);
+            <section class="profile-section" aria-label="Explainable risk matrix">
+                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+                    <h4 class="h6 mb-0"><i class="bi bi-shield-exclamation me-1" aria-hidden="true"></i>Explainable Risk Matrix</h4>
+                    <span class="people-badge @(risk.OverallTier is "Critical" or "Elevated" ? "people-badge-flag" : "")">
+                        @risk.OverallTier · @risk.CompositeScore / 100
+                    </span>
+                </div>
+                <p class="small text-secondary mb-2">@risk.Summary</p>
+                <div class="d-flex flex-column gap-1">
+                    @foreach (var axis in risk.Axes)
+                    {
+                        var pct = axis.MaxScore == 0 ? 0 : Math.Clamp((int)Math.Round(100.0 * axis.Score / axis.MaxScore), 0, 100);
+                        <div class="small">
+                            <div class="d-flex justify-content-between">
+                                <span>@axis.Label</span>
+                                <span class="text-secondary">@axis.Score / @axis.MaxScore</span>
+                            </div>
+                            <div class="progress" style="height: 5px;" role="progressbar" aria-valuenow="@axis.Score" aria-valuemin="0" aria-valuemax="@axis.MaxScore" aria-label="@axis.Label">
+                                <div class="progress-bar" style="width: @pct%"></div>
+                            </div>
+                        </div>
+                    }
+                </div>
+            </section>
 
             <div class="profile-actions">
                 <button type="button" class="btn btn-sm btn-outline-primary" disabled="@_working" @onclick="DownloadReportAsync">
@@ -192,7 +219,24 @@
                     @foreach (var fact in profile.Facts)
                     {
                         <li class="@(fact.Disputed ? "is-disputed" : null)">
-                            <span class="profile-fact-text"><span class="text-secondary">@fact.Number.</span> @fact.Text</span>
+                            <span class="profile-fact-text">
+                                <span class="text-secondary">@fact.Number.</span>
+                                @if (fact.Relation == "contact_phone" && _revealedContacts.TryGetValue(fact.FactId, out var revealed))
+                                {
+                                    <span>Phone: <strong>@revealed</strong> <span class="people-badge">Revealed · logged</span></span>
+                                }
+                                else
+                                {
+                                    @fact.Text
+                                    @if (fact.Relation == "contact_phone")
+                                    {
+                                        <button type="button" class="btn btn-sm btn-link p-0 ms-2" disabled="@_working" @onclick="() => RevealPhoneAsync(fact.FactId)"
+                                                title="Reveal full phone number (logged to your proof ledger)">
+                                            Reveal
+                                        </button>
+                                    }
+                                }
+                            </span>
                             <span class="profile-fact-meta">
                                 <span class="profile-grade" title="@SourceGrades.Explain(fact.Grade)">@fact.Grade</span>
                                 @if (SafeUrl(fact.SourceUrl) is { } url)
@@ -258,6 +302,10 @@
                     <input class="form-control" maxlength="500" placeholder="e.g. What public offices has this person held?" aria-label="Question" @bind="_question" @bind:event="oninput" />
                     <button type="button" class="btn btn-outline-primary" disabled="@(_asking || _question.Trim().Length < 3)" @onclick="AskAsync">
                         @if (_asking) { <InlineProgress CssClass="me-1" /> }Ask
+                    </button>
+                    <button type="button" class="btn btn-outline-secondary" disabled="@_asking" @onclick="GenerateBriefAsync"
+                            title="Generate a concise executive dossier brief grounded strictly in the numbered findings above">
+                        Executive brief
                     </button>
                 </div>
                 @if (_answer is { } answer)
@@ -414,6 +462,7 @@
     private IReadOnlyList<ThreatCaseSummary>? _cases;
     private string? _caseId;
     private Guid _loaded;
+    private readonly Dictionary<Guid, string> _revealedContacts = [];
 
     protected override async Task OnParametersSetAsync()
     {
@@ -545,6 +594,22 @@
         }
         finally { _asking = false; }
     }
+
+    private Task GenerateBriefAsync()
+    {
+        _question = "Write a concise executive due-diligence brief summarizing this person's roles, organisations, risk indicators, and evidence gaps using only the numbered findings.";
+        return AskAsync();
+    }
+
+    private Task RevealPhoneAsync(Guid factId) => RunAsync(async () =>
+    {
+        var revealed = await Osint.RevealContactAsync(await OwnerAsync(), factId);
+        if (revealed is not null)
+        {
+            _revealedContacts[factId] = revealed.Value;
+            _message = "Phone number revealed and recorded in your immutable proof log.";
+        }
+    });
 
     private Task FindOthersAsync() => RunAsync(async () =>
     {

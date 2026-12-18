@@ -4,6 +4,70 @@
     gap: var(--gws-step-4);
 }
 
+.people-hero-top {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: var(--gws-step-3);
+}
+
+.people-stat-strip {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--gws-step-2);
+}
+
+.people-stat-pill {
+    border-radius: var(--gws-radius-pill);
+    padding: var(--gws-step-1) var(--gws-step-3);
+    background: var(--gws-neu-well);
+    border: 1px solid var(--gws-panel-border);
+    font-size: var(--gws-type-xs);
+    color: var(--gws-text-soft);
+}
+
+.people-stat-pill strong {
+    color: var(--gws-text-strong);
+    margin-inline-end: 0.2rem;
+}
+
+.people-subtabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--gws-step-2);
+}
+
+.people-subtab {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--gws-step-2);
+    padding: var(--gws-step-2) var(--gws-step-3);
+    border-radius: var(--gws-radius-pill);
+    background: var(--gws-panel-bg-2);
+    border: 1px solid var(--gws-panel-border);
+    color: var(--gws-text-soft);
+    font-size: var(--gws-type-sm);
+    font-weight: 500;
+    cursor: pointer;
+}
+
+.people-subtab.is-active {
+    background: var(--gws-neu-well);
+    border-color: var(--gws-sidebar-accent);
+    color: var(--gws-text-strong);
+    font-weight: 600;
+}
+
+.people-subtab-badge {
+    border-radius: var(--gws-radius-pill);
+    padding: 0 var(--gws-step-2);
+    background: var(--gws-status-warning-text);
+    color: var(--gws-panel-bg);
+    font-size: var(--gws-type-xs);
+    font-weight: 700;
+}
+
 .people-search-form {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(min(100%, 12rem), 1fr));
@@ -13,6 +77,85 @@
 
 .people-field-wide { grid-column: span 2; }
 .people-field-full { grid-column: 1 / -1; }
+
+.people-summary-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
+    gap: var(--gws-step-3);
+}
+
+.people-toolbox-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 16rem), 1fr));
+    gap: var(--gws-step-3);
+}
+
+.people-tool-card {
+    display: flex;
+    flex-direction: column;
+    gap: var(--gws-step-1);
+    padding: var(--gws-step-3);
+    border-radius: var(--gws-radius-md);
+    background: var(--gws-panel-bg-2);
+    border: 1px solid var(--gws-panel-border);
+    min-width: 0;
+}
+
+.people-tool-card.is-indexed {
+    border-color: var(--gws-status-warning-text);
+}
+
+.people-optout-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--gws-step-2);
+    border-top: 1px solid var(--gws-panel-border);
+}
+
+.people-optin-box {
+    padding: var(--gws-step-3);
+    border-radius: var(--gws-radius-md);
+    background: var(--gws-panel-bg-2);
+    border: 1px solid var(--gws-panel-border);
+}
+
+.people-phone-card {
+    padding: var(--gws-step-3);
+    border-radius: var(--gws-radius-md);
+    background: var(--gws-neu-well);
+    border: 1px solid var(--gws-panel-border);
+}
+
+.people-risk-axes {
+    display: flex;
+    flex-direction: column;
+    gap: var(--gws-step-2);
+}
+
+.people-risk-axis {
+    display: flex;
+    flex-direction: column;
+    gap: 0.2rem;
+}
+
+.people-risk-bar {
+    height: 6px;
+    border-radius: var(--gws-radius-pill);
+    background: var(--gws-neu-well);
+    overflow: hidden;
+}
+
+.people-risk-fill {
+    height: 100%;
+    border-radius: var(--gws-radius-pill);
+    background: var(--gws-sidebar-accent);
+}
+
+.people-risk-fill.is-high { background: var(--gws-status-danger-text); }
+.people-risk-fill.is-medium { background: var(--gws-status-warning-text); }
+.people-risk-fill.is-low { background: var(--gws-sidebar-accent); }
 
 @container gws-main (max-width: 640px) {
     .people-field-wide { grid-column: 1 / -1; }
@@ -81,7 +224,6 @@
 .people-log summary { cursor: pointer; font-size: var(--gws-type-sm); color: var(--gws-text-soft); }
 .people-log-list { padding-left: 0; list-style: none; display: flex; flex-direction: column; gap: var(--gws-step-2); margin-top: var(--gws-step-2); }
 
-/* People search safeguards (11-12-26). */
 .people-tier {
     margin: 0;
     padding: var(--gws-step-2) var(--gws-step-3);
@@ -100,11 +242,10 @@
 }
 
 .people-badge-died { color: var(--gws-text-strong); }
-.people-badge-flag { border-color: var(--gws-status-warning-text); }
+.people-badge-flag { border-color: var(--gws-status-warning-text); color: var(--gws-text-strong); }
 
 .people-holdings { margin-top: var(--gws-step-3); }
 
-/* Name variants and recent purposes (unit 2). */
 .people-chips {
     display: flex;
     flex-wrap: wrap;
@@ -128,7 +269,6 @@
 .people-chip.is-on { border-color: var(--gws-sidebar-accent); background: var(--gws-neu-well); font-weight: 600; }
 .people-chip:disabled { opacity: 0.5; }
 
-/* Offices held and employers (Wikidata, unit A): a compact list that wraps on a phone. */
 .people-posts {
     list-style: none;
     margin: 0;
@@ -139,8 +279,62 @@
     overflow-wrap: anywhere;
 }
 
-/* An account the profile itself links to (GitHub, a verified Fediverse link): set in a step. */
 .people-accounts .is-linked {
     padding-inline-start: 0.75rem;
     border-inline-start: 2px solid var(--gws-panel-border);
+}
+
+/* Phase C Autonomous Workspace: Live Wave Stream & Maltego Transform Canvas */
+.people-stream-box {
+    padding: var(--gws-step-3);
+    border-radius: var(--gws-radius-md);
+    background: var(--gws-neu-well);
+    border: 1px solid var(--gws-panel-border);
+}
+
+.people-stream-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    font-size: var(--gws-type-xs);
+}
+
+.people-canvas-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 13rem), 1fr));
+    gap: var(--gws-step-2);
+}
+
+.people-canvas-node {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.15rem;
+    padding: var(--gws-step-2) var(--gws-step-3);
+    border-radius: var(--gws-radius-md);
+    background: var(--gws-panel-bg-2);
+    border: 1px solid var(--gws-panel-border);
+    border-inline-start-width: 3px;
+    color: var(--gws-text-strong);
+    text-align: left;
+    cursor: pointer;
+    min-width: 0;
+}
+
+.people-canvas-node.is-selected {
+    background: var(--gws-neu-well);
+    border-color: var(--gws-sidebar-accent);
+}
+
+.people-canvas-node.kind-person { border-inline-start-color: var(--gws-sidebar-accent); }
+.people-canvas-node.kind-sanctions { border-inline-start-color: var(--gws-status-danger-text); }
+.people-canvas-node.kind-broker { border-inline-start-color: var(--gws-status-warning-text); }
+
+.people-canvas-kind {
+    font-family: var(--gws-font-mono);
+    font-size: var(--gws-type-xs);
+    color: var(--gws-text-soft);
 }

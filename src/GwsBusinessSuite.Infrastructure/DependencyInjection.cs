@@ -1476,8 +1476,37 @@ public static class DependencyInjection
         {
             options.FecApiKey = configuration["Fec:ApiKey"] ?? configuration["DataGov:ApiKey"];
             options.CourtListenerToken = configuration["CourtListener:ApiToken"];
+            options.GoogleFactCheckApiKey = configuration["GoogleFactCheck:ApiKey"];
+            options.UkCompaniesHouseApiKey = configuration["UkCompaniesHouse:ApiKey"];
+            options.TwilioAccountSid = configuration["Twilio:AccountSid"];
+            options.TwilioAuthToken = configuration["Twilio:AuthToken"];
+            options.AbstractPhoneApiKey = configuration["AbstractPhone:ApiKey"];
+            options.NumverifyApiKey = configuration["Numverify:ApiKey"];
+            options.XApiBearerToken = configuration["XApi:BearerToken"];
         });
         services.AddHttpClient<IPeopleSearchService, Services.Intelligence.PeopleSearchService>(client => ThreatIntelClient(client, TimeSpan.FromSeconds(30)))
+            .AddHttpMessageHandler<RefusedHostPauseHandler>()
+            .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
+            {
+                ConnectCallback = AutomationDestinationValidator.ConnectAsync,
+                AutomaticDecompression = System.Net.DecompressionMethods.All,
+            });
+        services.AddScoped<IPeopleOsintService, Services.Intelligence.PeopleOsintService>();
+        services.AddHttpClient<IPhoneIntelService, Services.Intelligence.PhoneIntelService>(client => ThreatIntelClient(client, TimeSpan.FromSeconds(20)))
+            .AddHttpMessageHandler<RefusedHostPauseHandler>()
+            .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
+            {
+                ConnectCallback = AutomationDestinationValidator.ConnectAsync,
+                AutomaticDecompression = System.Net.DecompressionMethods.All,
+            });
+        services.AddHttpClient<ISocialOsintService, Services.Intelligence.SocialOsintService>(client => ThreatIntelClient(client, TimeSpan.FromSeconds(20)))
+            .AddHttpMessageHandler<RefusedHostPauseHandler>()
+            .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
+            {
+                ConnectCallback = AutomationDestinationValidator.ConnectAsync,
+                AutomaticDecompression = System.Net.DecompressionMethods.All,
+            });
+        services.AddHttpClient<IPeopleAutonomousService, Services.Intelligence.PeopleAutonomousService>(client => ThreatIntelClient(client, TimeSpan.FromSeconds(20)))
             .AddHttpMessageHandler<RefusedHostPauseHandler>()
             .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
             {
@@ -1496,6 +1525,7 @@ public static class DependencyInjection
         // Overwatch's People intelligence layers (unit F): the sanctions service tallies by programme country.
         services.AddTransient(sp => (ISanctionsCountryTally)sp.GetRequiredService<GwsBusinessSuite.Application.ThreatIntel.ISanctionsService>());
         services.AddScoped<IPeopleCountryLayerService, Services.Intelligence.PeopleCountryLayerService>();
+        services.AddScoped<GwsBusinessSuite.Application.Overwatch.IWorldMonitorService, Services.Overwatch.WorldMonitorService>();
         services.AddScoped<IThreatIntelWorkspaceService, ThreatIntelWorkspaceService>();
         // Investigation cases (04-12-26, phase 3); the client is for Wayback "save now".
         services.AddHttpClient<IThreatCaseService, ThreatCaseService>(client => ThreatIntelClient(client, TimeSpan.FromSeconds(90)))

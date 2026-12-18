@@ -76,6 +76,7 @@ public interface IAppDbContext : IAsyncDisposable
     DbSet<IntelScreeningBatch> IntelScreeningBatches { get; }
     DbSet<IntelScreeningRow> IntelScreeningRows { get; }
     DbSet<IntelSearchLog> IntelSearchLogs { get; }
+    DbSet<IntelBrokerOptOut> IntelBrokerOptOuts { get; }
     DbSet<IntelRequirement> IntelRequirements { get; }
     DbSet<IntelWatch> IntelWatches { get; }
     DbSet<IntelAlert> IntelAlerts { get; }

@@ -16,10 +16,14 @@ public static class PeopleSafeguards
     // Searches of the same private person in the window allowed before a fresh reason is needed.
     public const int RepeatAllowance = 200000;
     public const int RetentionDays = 1800;
+    // Private contact & broker leads expire far sooner unless explicitly pinned to a watch or note.
+    public const int PrivateContactRetentionDays = 30;
     public const int MinimumExtraReasonLength = 0;
     public const double PublicRoleNameScore = 0.9;
     public const string RepeatFlag = "repeat-private";
     public const string PrivateReasonFlag = "private-reason";
+    public const string PhoneBrokerFlag = "phone-broker-opt-in";
+    public const string NonFcraNotice = "OSINT and people-search broker listings are informational only and must never be used for FCRA-regulated employment, tenant, credit, or insurance decisions.";
 
     // Sources whose records name a person because of a public role. Later units add theirs here.
     public static readonly IReadOnlySet<string> PublicRoleSources = new HashSet<string>(StringComparer.Ordinal)
@@ -33,7 +37,19 @@ public static class PeopleSafeguards
     {
         PeopleSourceNames.Gleif, PeopleSourceNames.Usernames, PeopleSourceNames.OpenAlex, PeopleSourceNames.OffshoreLeaks,
         PeopleSourceNames.AdverseNews, PeopleSourceNames.Fec, PeopleSourceNames.CourtListener, PeopleSourceNames.Orcid,
-        PeopleSourceNames.GitHub, PeopleSourceNames.WebMentions
+        PeopleSourceNames.GitHub, PeopleSourceNames.WebMentions,
+        PeopleSourceNames.ProPublica990, PeopleSourceNames.FactCheck, PeopleSourceNames.UsaSpending, PeopleSourceNames.UkCompaniesHouse,
+        PeopleSourceNames.Interpol, PeopleSourceNames.WorldBank, PeopleSourceNames.SecFormD, PeopleSourceNames.PatentsView,
+        PeopleSourceNames.WaybackMachine, PeopleSourceNames.FccUls, PeopleSourceNames.FinraBrokerCheck, PeopleSourceNames.HhsOig,
+        PeopleSourceNames.CertTransparency, PeopleSourceNames.DeepWebDork, PeopleSourceNames.EmailIntel,
+        PeopleSourceNames.Bluesky, PeopleSourceNames.SocialSweep,
+        PeopleSourceNames.PhoneLookup, PeopleSourceNames.OsintLead, PeopleSourceNames.BrokerExposure
+    };
+
+    // Private contact and broker-sourced leads expire on PrivateContactRetentionDays unless protected.
+    public static readonly IReadOnlySet<string> PrivateContactSources = new HashSet<string>(StringComparer.Ordinal)
+    {
+        PeopleSourceNames.PhoneLookup, PeopleSourceNames.OsintLead, PeopleSourceNames.BrokerExposure
     };
 
     // The Wikidata statements People search reads; asking for any other throws, so a sensitive
@@ -80,6 +96,25 @@ public static class PeopleSafeguards
         PriorPrivateSearches(prior, subjectKey, now, windowDays) >= allowance;
 
     public static bool IsReason(string? reason, int minimumLength = MinimumExtraReasonLength) => (reason ?? string.Empty).Trim().Length >= minimumLength;
+
+    // Hard block: never allow phone or broker enrichment for anyone whose known birth year puts them under 18.
+    public static bool IsLikelyMinor(int? birthYear, DateTimeOffset now) =>
+        birthYear is { } year && year > now.Year - 18;
+
+    // Masks personal phone numbers by default ("(***) ***-4821" or "+** ***-***-4821"); revealing logs to IIntelLedger.
+    public static string MaskPhone(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return string.Empty;
+        var digits = new string(raw.Where(char.IsDigit).ToArray());
+        if (digits.Length < 4) return "****";
+        var last4 = digits[^4..];
+        if (digits.Length == 10 || (digits.Length == 11 && digits[0] == '1'))
+            return $"(***) ***-{last4}";
+        return $"+** ***-***-{last4}";
+    }
+
+    public static bool IsPermissiblePurpose(string? code) =>
+        !string.IsNullOrWhiteSpace(code) && PeoplePermissiblePurposes.All.Any(p => string.Equals(p.Code, code.Trim(), StringComparison.Ordinal));
 
     public static void EnsureWikidataProperty(string property)
     {
@@ -136,6 +171,50 @@ public static class PeopleSourceNames
     public const string WebMentions = "Web mentions";
     // News that names a watched person beside an adverse word (unit C); matched by name only.
     public const string AdverseNews = "Adverse news";
+    // Expanded live public registries & social OSINT (18-12-26).
+    public const string ProPublica990 = "ProPublica 990";
+    public const string FactCheck = "Google Fact Check";
+    public const string UsaSpending = "USAspending";
+    public const string UkCompaniesHouse = "UK Companies House";
+    // Phase C expanded official registries & autonomous OSINT engines (18-12-26).
+    public const string Interpol = "Interpol Red Notices";
+    public const string WorldBank = "World Bank Debarred";
+    public const string SecFormD = "SEC Form D";
+    public const string PatentsView = "USPTO PatentsView";
+    public const string WaybackMachine = "Wayback Machine";
+    public const string FccUls = "FCC ULS Licenses";
+    public const string FinraBrokerCheck = "FINRA BrokerCheck";
+    public const string HhsOig = "HHS OIG Exclusions";
+    public const string CertTransparency = "Cert Transparency";
+    public const string DeepWebDork = "Deep Web Reader";
+    public const string EmailIntel = "Email Intelligence";
+    public const string Bluesky = "Bluesky";
+    public const string SocialSweep = "Social web sweep";
+    // Opt-in ethical phone & broker workflows (18-12-26, short retention TTL).
+    public const string PhoneLookup = "Phone intelligence";
+    public const string OsintLead = "OSINT manual lead";
+    public const string BrokerExposure = "Broker exposure index";
+}
+
+public sealed record PermissiblePurposeOption(string Code, string Label, string Description);
+
+public static class PeoplePermissiblePurposes
+{
+    public const string PrivacyAudit = "privacy_audit";
+    public const string IncidentTriage = "incident_triage";
+    public const string BusinessDueDiligence = "business_due_diligence";
+    public const string ConsentedNonFcra = "consented_non_fcra";
+
+    public static readonly IReadOnlyList<PermissiblePurposeOption> All =
+    [
+        new(PrivacyAudit, "Self / family privacy & opt-out audit", "Auditing personal or family exposure on data brokers to submit removal requests."),
+        new(IncidentTriage, "Security, fraud, or threat incident triage", "Investigating suspected fraud, harassment, phishing, or active security incidents."),
+        new(BusinessDueDiligence, "Business / corporate contact due diligence", "Verifying corporate officers, vendors, counterparties, or published business contacts."),
+        new(ConsentedNonFcra, "Consented subject check (non-FCRA)", "Non-FCRA verification carried out with the subject's knowledge and consent."),
+    ];
+
+    public static string LabelOf(string? code) =>
+        All.FirstOrDefault(p => string.Equals(p.Code, code, StringComparison.Ordinal))?.Label ?? "Unspecified";
 }
 
 public sealed record PriorPeopleSearch(string? SubjectKey, bool? PublicRole, DateTimeOffset At);

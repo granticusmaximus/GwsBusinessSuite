@@ -1,0 +1,481 @@
+@using GwsBusinessSuite.Application.Intelligence
+@inject IPeopleAutonomousService Autonomous
+@inject ICurrentUserAccessor CurrentUserAccessor
+@inject IJSRuntime JS
+@inject NavigationManager Navigation
+
+@* Phase C Autonomous People Intelligence Workspace (18-12-26):
+   Omni-Input Command Bar -> Live 3-Wave Tactical Stream -> Probabilistic Identity Clusters ->
+   Cross-Investigation Overlap Fusion -> Contradiction Auditor -> Maltego Click-to-Transform Canvas ->
+   12-Vector Deep Web Facts -> Email/GitHub/PGP/Wayback/Avatar dHash -> Unified Life-Map Timeline ->
+   1-Click IC Dossier Export. *@
+<div class="people-autonomous d-flex flex-column gap-3">
+    <section class="card border-0 shadow-sm">
+        <div class="card-body d-flex flex-column gap-3">
+            <div>
+                <h3 class="h6 mb-1"><i class="bi bi-cpu me-1" aria-hidden="true"></i>Autonomous 3-Wave Omni-Investigator</h3>
+                <p class="small text-secondary mb-0">
+                    Drop <strong>anything</strong> in one box — a Name, Email, Phone, @@Handle, Domain, Q-ID/LEI/CIK, or multi-clue line (e.g. <code>Jane Doe jane@acme.io @@janedoe in Chicago</code>).
+                    Sweeps 25+ live official registries + 12 parallel SearXNG OSINT dorks + local SentinelGPT deep page reader + Wayback Machine + crt.sh + cross-investigation fusion.
+                </p>
+            </div>
+
+            <form class="people-search-form" @onsubmit="RunAutonomousAsync" @onsubmit:preventDefault="true">
+                <div class="people-field people-field-full">
+                    <label class="form-label small fw-semibold" for="omni-input">Omni-Search Input (Name, Email, Phone, @@Handle, Domain, ID, or mix)</label>
+                    <input id="omni-input" class="form-control" maxlength="300" autocomplete="off"
+                           @bind="_omniInput" @bind:event="oninput"
+                           placeholder="e.g. Jane Doe jane@acme.io @@janedoe in St. Louis" />
+                    @if (ParsedPreview is { } preview && !string.IsNullOrWhiteSpace(_omniInput))
+                    {
+                        <div class="people-chips mt-2" aria-label="Detected clues">
+                            <span class="small text-secondary">Detected:</span>
+                            @if (preview.PrimaryName is not null) { <span class="people-badge">Name: @preview.PrimaryName</span> }
+                            @if (preview.Identifier is not null) { <span class="people-badge people-badge-flag">ID: @preview.Identifier</span> }
+                            @foreach (var e in preview.Emails) { <span class="people-badge">Email: @e</span> }
+                            @foreach (var p in preview.Phones) { <span class="people-badge">Phone: @PeopleSafeguards.MaskPhone(p)</span> }
+                            @foreach (var u in preview.Usernames) { <span class="people-badge">Handle: @@@u</span> }
+                            @foreach (var d in preview.Domains) { <span class="people-badge">Domain: @d</span> }
+                            @if (preview.LocationHint is not null) { <span class="people-badge">Location: @preview.LocationHint</span> }
+                        </div>
+                    }
+                </div>
+
+                <div class="people-field">
+                    <label class="form-label small" for="omni-org">Organisation <span class="text-secondary">(optional)</span></label>
+                    <input id="omni-org" class="form-control form-control-sm" maxlength="200" @bind="_org" @bind:event="oninput" />
+                </div>
+                <div class="people-field">
+                    <label class="form-label small" for="omni-country">Country <span class="text-secondary">(optional)</span></label>
+                    <input id="omni-country" class="form-control form-control-sm" maxlength="80" placeholder="US, UK…" @bind="_country" @bind:event="oninput" />
+                </div>
+                <div class="people-field">
+                    <label class="form-label small" for="omni-loc">City / state <span class="text-secondary">(optional)</span></label>
+                    <input id="omni-loc" class="form-control form-control-sm" maxlength="120" @bind="_location" @bind:event="oninput" />
+                </div>
+
+                <div class="people-field people-field-full">
+                    <label class="form-label small" for="omni-purpose">Investigation purpose <span class="text-secondary">(1-click presets below)</span></label>
+                    <input id="omni-purpose" class="form-control form-control-sm" maxlength="500" @bind="_purpose" @bind:event="oninput"
+                           placeholder="Select a quick purpose below or type your reason…" />
+                    <div class="people-chips mt-2" role="group" aria-label="Quick purpose presets">
+                        @foreach (var qp in OmniQueryClassifier.QuickPurposes)
+                        {
+                            <button type="button" class="people-chip @(_purpose == qp ? "is-on" : "")" @onclick="() => _purpose = qp">@qp</button>
+                        }
+                    </div>
+                </div>
+
+                <div class="people-field people-field-full d-flex flex-wrap gap-3 align-items-center">
+                    <label class="form-check-label small"><input type="checkbox" class="form-check-input me-1" @bind="_deepMode" />3-Wave Auto-Dorking + Wayback + crt.sh</label>
+                    <label class="form-check-label small"><input type="checkbox" class="form-check-input me-1" @bind="_useLocalAi" />Local SentinelGPT Deep Page Reader</label>
+                    <label class="form-check-label small"><input type="checkbox" class="form-check-input me-1" @bind="_includeBrokers" />Passive Broker Exposure Index</label>
+                    @if (_includeBrokers)
+                    {
+                        <select class="form-select form-select-sm w-auto" aria-label="Permissible purpose" @bind="_permissiblePurpose">
+                            @foreach (var opt in PeoplePermissiblePurposes.All)
+                            {
+                                <option value="@opt.Code">@opt.Label</option>
+                            }
+                        </select>
+                    }
+                </div>
+
+                <div class="people-field-full d-flex flex-wrap gap-2 align-items-center">
+                    <button type="submit" class="btn btn-primary" disabled="@(_busy || _omniInput.Trim().Length < 2 || _purpose.Trim().Length < PeopleSearchRequest.MinimumPurposeLength)">
+                        <i class="bi bi-lightning-charge me-1" aria-hidden="true"></i>@(_busy ? "Investigating…" : "Launch Autonomous Investigation")
+                    </button>
+                    @if (_result is not null)
+                    {
+                        <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="DownloadDossierAsync">
+                            <i class="bi bi-file-earmark-arrow-down me-1" aria-hidden="true"></i>Export IC Dossier HTML
+                        </button>
+                    }
+                    @if (_error is not null) { <span class="small text-danger" role="alert">@_error</span> }
+                </div>
+            </form>
+
+            @if (_liveStream.Count > 0)
+            {
+                <div class="people-stream-box" aria-live="polite">
+                    <div class="small fw-semibold mb-1"><i class="bi bi-activity me-1" aria-hidden="true"></i>Live Investigation Wave Stream</div>
+                    <ul class="people-stream-list">
+                        @foreach (var ev in _liveStream)
+                        {
+                            <li>
+                                <span class="people-hash">[W@ev.Wave · @(ev.ElapsedMs)ms]</span>
+                                <strong>@ev.Stage:</strong> @ev.Message
+                            </li>
+                        }
+                    </ul>
+                </div>
+            }
+        </div>
+    </section>
+
+    @if (_busy)
+    {
+        <LoadingIndicator Message="Executing 3-wave autonomous OSINT cascade…" CssClass="py-3" />
+    }
+    else if (_result is { } res)
+    {
+        @* Executive BLUF Brief + Risk + Cross-Investigation Overlap *@
+        <section class="card border-0 shadow-sm">
+            <div class="card-body d-flex flex-column gap-2">
+                <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
+                    <h4 class="h6 mb-0"><i class="bi bi-journal-text me-1" aria-hidden="true"></i>Executive BLUF Brief</h4>
+                    <div class="d-flex flex-wrap gap-2">
+                        @if (res.BaseSearch?.RiskSummary is { } risk)
+                        {
+                            <span class="people-badge @(risk.OverallTier is "Critical" or "Elevated" ? "people-badge-flag" : "")">
+                                Risk: @risk.OverallTier (@risk.CompositeScore/100)
+                            </span>
+                        }
+                        <span class="people-badge">@res.Clusters.Count cluster(s)</span>
+                        <span class="people-badge">@res.DeepFacts.Count deep fact(s)</span>
+                        <span class="people-badge">@res.WaybackSnapshots.Count archive(s)</span>
+                    </div>
+                </div>
+                <p class="small mb-0">@res.ExecutiveBrief</p>
+
+                @if (res.CrossOverlaps.Count > 0)
+                {
+                    <div class="people-safeguard mt-2" role="alert">
+                        <strong class="small d-block mb-1"><i class="bi bi-intersect me-1" aria-hidden="true"></i>Cross-Investigation Overlaps Detected (@res.CrossOverlaps.Count)</strong>
+                        <ul class="people-reasons">
+                            @foreach (var ov in res.CrossOverlaps)
+                            {
+                                <li>
+                                    <strong>@ov.ExistingName</strong> — @ov.OverlapKind: <code>@ov.SharedValue</code>
+                                    <span class="text-secondary">(@ov.Context · seen @ov.FirstSeenAt.ToString("dd-MM-yy"))</span>
+                                    <button type="button" class="btn btn-sm btn-link p-0 ms-2" @onclick="() => OnOpenProfile.InvokeAsync(ov.ExistingEntityId)">Open profile</button>
+                                </li>
+                            }
+                        </ul>
+                    </div>
+                }
+
+                @if (res.Contradictions.Count > 0)
+                {
+                    <div class="people-tier is-private mt-2">
+                        <strong class="small d-block mb-1"><i class="bi bi-exclamation-triangle me-1" aria-hidden="true"></i>Contradiction &amp; Anomaly Auditor (@res.Contradictions.Count)</strong>
+                        <ul class="people-reasons">
+                            @foreach (var c in res.Contradictions)
+                            {
+                                <li><strong>[@c.Severity.ToUpperInvariant()] @c.Title:</strong> @c.Detail</li>
+                            }
+                        </ul>
+                    </div>
+                }
+
+                @if (res.AvatarMatches.Count > 0)
+                {
+                    <div class="people-tier mt-2">
+                        <strong class="small d-block mb-1"><i class="bi bi-person-bounding-box me-1" aria-hidden="true"></i>Perceptual Avatar dHash Cross-Matches (@res.AvatarMatches.Count)</strong>
+                        <ul class="people-reasons">
+                            @foreach (var m in res.AvatarMatches)
+                            {
+                                <li><strong>@m.PlatformA ↔ @m.PlatformB</strong> — @m.SimilarityPercent% visual match (Hamming @m.HammingDistance/64)</li>
+                            }
+                        </ul>
+                    </div>
+                }
+            </div>
+        </section>
+
+        @* Probabilistic Identity Cluster Lock Bar *@
+        @if (res.Clusters.Count > 0)
+        {
+            <section class="card border-0 shadow-sm">
+                <div class="card-body d-flex flex-column gap-2">
+                    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
+                        <h4 class="h6 mb-0"><i class="bi bi-people me-1" aria-hidden="true"></i>Probabilistic Identity Clusters (Kill Name Collisions)</h4>
+                        <span class="small text-secondary">Click any cluster to isolate that exact individual across the workspace.</span>
+                    </div>
+                    <div class="people-chips" role="group" aria-label="Identity cluster selector">
+                        <button type="button" class="people-chip @(_lockedClusterId is null ? "is-on" : "")" @onclick="() => _lockedClusterId = null">
+                            All clusters (@(res.BaseSearch?.Records.Count ?? 0) records)
+                        </button>
+                        @foreach (var cluster in res.Clusters)
+                        {
+                            <button type="button" class="people-chip @(_lockedClusterId == cluster.ClusterId ? "is-on" : "")"
+                                    title="@string.Join(" · ", cluster.Signals)"
+                                    @onclick="() => _lockedClusterId = cluster.ClusterId">
+                                @cluster.ClusterId · @cluster.Label (@cluster.CohesionScore% · @cluster.Records.Count)
+                            </button>
+                        }
+                    </div>
+                    @if (LockedCluster is { } activeCluster)
+                    {
+                        <p class="small text-secondary mb-0">
+                            <strong>Locked on @activeCluster.Label:</strong> @string.Join(" · ", activeCluster.Signals) · Sources: @string.Join(", ", activeCluster.Sources).
+                        </p>
+                    }
+                </div>
+            </section>
+        }
+
+        @* Maltego-Style Interactive Click-to-Transform Canvas *@
+        <section class="card border-0 shadow-sm">
+            <div class="card-body d-flex flex-column gap-3">
+                <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
+                    <div>
+                        <h4 class="h6 mb-0"><i class="bi bi-diagram-2 me-1" aria-hidden="true"></i>Interactive Maltego Transform Canvas (@VisibleNodes.Count nodes · @_edges.Count links)</h4>
+                        <span class="small text-secondary">Click any node to pivot live transforms directly onto the graph or project geolocated jurisdictions to Overwatch 3D.</span>
+                    </div>
+                    @if (_transformStatus is not null)
+                    {
+                        <span class="people-badge" role="status">@_transformStatus</span>
+                    }
+                </div>
+
+                <div class="people-canvas-grid">
+                    @foreach (var node in VisibleNodes)
+                    {
+                        var selected = _selectedNode?.Id == node.Id;
+                        <button type="button" class="people-canvas-node kind-@node.Kind @(selected ? "is-selected" : "")" @onclick="() => _selectedNode = node">
+                            <span class="people-canvas-kind">@node.Kind.ToUpperInvariant()</span>
+                            <strong class="small text-truncate w-100">@node.Label</strong>
+                            @if (!string.IsNullOrWhiteSpace(node.Subtitle))
+                            {
+                                <span class="small text-secondary text-truncate w-100">@node.Subtitle</span>
+                            }
+                        </button>
+                    }
+                </div>
+
+                @if (_selectedNode is { } sel)
+                {
+                    <div class="people-optin-box d-flex flex-column gap-2">
+                        <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
+                            <div>
+                                <span class="people-badge">@sel.Kind</span>
+                                <strong class="ms-2">@sel.Label</strong>
+                                @if (!string.IsNullOrWhiteSpace(sel.Source)) { <span class="people-hash ms-2">@sel.Source</span> }
+                            </div>
+                            <div class="d-flex flex-wrap gap-2">
+                                @if (sel.Kind is "organisation" or "sanctions")
+                                {
+                                    <button type="button" class="btn btn-sm btn-outline-primary" disabled="@_transformBusy" @onclick='() => RunTransformAsync(sel, "expand_org")'>
+                                        Expand Sanctions &amp; Federal Awards
+                                    </button>
+                                }
+                                @if (sel.Kind == "domain")
+                                {
+                                    <button type="button" class="btn btn-sm btn-outline-primary" disabled="@_transformBusy" @onclick='() => RunTransformAsync(sel, "wayback_domain")'>
+                                        Wayback + crt.sh Subdomains
+                                    </button>
+                                }
+                                @if (sel.Kind == "handle")
+                                {
+                                    <button type="button" class="btn btn-sm btn-outline-primary" disabled="@_transformBusy" @onclick='() => RunTransformAsync(sel, "sherlock_handle")'>
+                                        Run Sherlock + Maigret + WMN
+                                    </button>
+                                }
+                                @if (SafeUrl(sel.Url) is { } nodeUrl)
+                                {
+                                    <button type="button" class="btn btn-sm btn-outline-secondary" disabled="@_transformBusy" @onclick='() => RunTransformAsync(sel, "deep_read_url")'>
+                                        Deep Read Page
+                                    </button>
+                                    <a href="@nodeUrl" target="_blank" rel="noopener noreferrer nofollow" class="btn btn-sm btn-outline-secondary">Open Source</a>
+                                }
+                                @if (sel.Latitude is not null && sel.Longitude is not null)
+                                {
+                                    <a href="/admin/osint" data-enhance-nav="false" class="btn btn-sm btn-outline-secondary">
+                                        <i class="bi bi-globe2 me-1" aria-hidden="true"></i>Project to Overwatch 3D
+                                    </a>
+                                }
+                            </div>
+                        </div>
+                        @{ var relEdges = _edges.Where(e => e.FromId == sel.Id || e.ToId == sel.Id).Take(8).ToList(); }
+                        @if (relEdges.Count > 0)
+                        {
+                            <ul class="people-facts">
+                                @foreach (var edge in relEdges)
+                                {
+                                    var otherId = edge.FromId == sel.Id ? edge.ToId : edge.FromId;
+                                    var otherLabel = _nodes.FirstOrDefault(n => n.Id == otherId)?.Label ?? otherId;
+                                    <li><span>@edge.Relation.Replace('_', ' ')</span> <strong>@otherLabel</strong> <span class="people-fact-source">@edge.Source</span></li>
+                                }
+                            </ul>
+                        }
+                    </div>
+                }
+            </div>
+        </section>
+
+        @* Deep Extracted Facts (12-Vector Auto-Dorks + Local gemma4) *@
+        @if (res.DeepFacts.Count > 0)
+        {
+            <section class="card border-0 shadow-sm">
+                <div class="card-body d-flex flex-column gap-2">
+                    <h4 class="h6 mb-0"><i class="bi bi-stars me-1" aria-hidden="true"></i>12-Vector Deep Web &amp; Local AI Extracted Facts (@res.DeepFacts.Count)</h4>
+                    <div class="d-flex flex-column gap-2">
+                        @foreach (var f in res.DeepFacts)
+                        {
+                            <article class="people-record">
+                                <div class="people-record-head">
+                                    <span class="people-badge">@f.Category</span>
+                                    <span class="people-badge">@f.DorkVector</span>
+                                    @if (f.ExtractedByAi) { <span class="people-badge people-badge-flag">SentinelGPT Extracted</span> }
+                                    <a href="@f.SourceUrl" target="_blank" rel="noopener noreferrer nofollow" class="small fw-semibold">@f.SourceTitle</a>
+                                </div>
+                                <div class="small">@f.Claim</div>
+                                <span class="people-hash">SHA-256 @f.ContentSha256[..Math.Min(12, f.ContentSha256.Length)]</span>
+                            </article>
+                        }
+                    </div>
+                </div>
+            </section>
+        }
+
+        @* Wayback + Subdomains + Unified Life-Map Timeline *@
+        <div class="people-summary-grid">
+            @if (res.WaybackSnapshots.Count > 0 || res.Subdomains.Count > 0)
+            {
+                <section class="card border-0 shadow-sm">
+                    <div class="card-body d-flex flex-column gap-2">
+                        <h4 class="h6 mb-0"><i class="bi bi-clock-history me-1" aria-hidden="true"></i>Wayback Archives (@res.WaybackSnapshots.Count) &amp; crt.sh Hosts (@res.Subdomains.Count)</h4>
+                        @foreach (var w in res.WaybackSnapshots.Take(8))
+                        {
+                            <div class="small">
+                                <span class="people-hash">@w.CapturedAt.ToString("dd-MM-yy") [@w.StatusCode]</span>
+                                <a href="@w.ArchiveUrl" target="_blank" rel="noopener noreferrer nofollow" class="ms-1">@w.OriginalUrl</a>
+                            </div>
+                        }
+                        @if (res.Subdomains.Count > 0)
+                        {
+                            <div class="people-chips mt-1">
+                                @foreach (var sub in res.Subdomains.Take(15))
+                                {
+                                    <a href="@($"https://{sub}")" target="_blank" rel="noopener noreferrer nofollow" class="people-chip text-decoration-none">@sub</a>
+                                }
+                            </div>
+                        }
+                    </div>
+                </section>
+            }
+
+            @if (res.LifeTimeline.Count > 0)
+            {
+                <section class="card border-0 shadow-sm">
+                    <div class="card-body d-flex flex-column gap-2">
+                        <h4 class="h6 mb-0"><i class="bi bi-calendar3 me-1" aria-hidden="true"></i>Unified Chronological Life-Map (@res.LifeTimeline.Count)</h4>
+                        <ul class="people-facts">
+                            @foreach (var item in res.LifeTimeline.Take(15))
+                            {
+                                <li>
+                                    <span class="people-badge">@item.Year</span>
+                                    <span>@item.Text</span>
+                                    <span class="people-fact-source">@item.Source</span>
+                                </li>
+                            }
+                        </ul>
+                    </div>
+                </section>
+            }
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter] public EventCallback<Guid> OnOpenProfile { get; set; }
+
+    private string _omniInput = string.Empty;
+    private string _org = string.Empty;
+    private string _country = string.Empty;
+    private string _location = string.Empty;
+    private string _purpose = OmniQueryClassifier.QuickPurposes[0];
+    private bool _deepMode = true;
+    private bool _useLocalAi = true;
+    private bool _includeBrokers;
+    private string _permissiblePurpose = PeoplePermissiblePurposes.PrivacyAudit;
+    private bool _busy;
+    private string? _error;
+    private readonly List<InvestigationProgressEvent> _liveStream = [];
+    private AutonomousInvestigationResult? _result;
+    private string? _lockedClusterId;
+    private List<CanvasNode> _nodes = [];
+    private List<CanvasEdge> _edges = [];
+    private CanvasNode? _selectedNode;
+    private bool _transformBusy;
+    private string? _transformStatus;
+
+    private OmniQueryParsed ParsedPreview => OmniQueryClassifier.Classify(_omniInput);
+    private IdentityCluster? LockedCluster => _lockedClusterId is null ? null : _result?.Clusters.FirstOrDefault(c => c.ClusterId == _lockedClusterId);
+
+    private IReadOnlyList<CanvasNode> VisibleNodes => _lockedClusterId is null
+        ? _nodes
+        : _nodes.Where(n => n.Id == "root:target" || n.ClusterId is null || n.ClusterId == _lockedClusterId).ToList();
+
+    private async Task RunAutonomousAsync()
+    {
+        _busy = true;
+        _error = null;
+        _liveStream.Clear();
+        _result = null;
+        _lockedClusterId = null;
+        _selectedNode = null;
+        _transformStatus = null;
+        try
+        {
+            var owner = await CurrentUserAccessor.GetCurrentUsernameAsync();
+            _result = await Autonomous.InvestigateAsync(
+                new AutonomousInvestigationRequest(
+                    _omniInput, _purpose,
+                    string.IsNullOrWhiteSpace(_org) ? null : _org.Trim(),
+                    string.IsNullOrWhiteSpace(_country) ? null : _country.Trim(),
+                    string.IsNullOrWhiteSpace(_location) ? null : _location.Trim(),
+                    null, null, _deepMode, _useLocalAi, _includeBrokers, _includeBrokers ? _permissiblePurpose : null),
+                owner,
+                async ev =>
+                {
+                    _liveStream.Add(ev);
+                    await InvokeAsync(StateHasChanged);
+                });
+            _nodes = _result.CanvasNodes.ToList();
+            _edges = _result.CanvasEdges.ToList();
+            _selectedNode = _nodes.FirstOrDefault();
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
+        {
+            _error = ex.Message;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+        {
+            _error = "Autonomous sweep timed out on an upstream host. Try again.";
+        }
+        finally { _busy = false; }
+    }
+
+    private async Task RunTransformAsync(CanvasNode node, string transformKind)
+    {
+        _transformBusy = true;
+        _transformStatus = "Running transform…";
+        try
+        {
+            var owner = await CurrentUserAccessor.GetCurrentUsernameAsync();
+            var targetLabel = transformKind == "deep_read_url" && !string.IsNullOrWhiteSpace(node.Url) ? node.Url : node.Label;
+            var res = await Autonomous.RunCanvasTransformAsync(new CanvasTransformRequest(node.Id, node.Kind, targetLabel, transformKind), owner);
+            foreach (var n in res.AddedNodes)
+                if (_nodes.All(x => x.Id != n.Id)) _nodes.Add(n);
+            foreach (var e in res.AddedEdges)
+                if (_edges.All(x => x.FromId != e.FromId || x.ToId != e.ToId || x.Relation != e.Relation)) _edges.Add(e);
+            _transformStatus = res.Summary;
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or HttpRequestException or TaskCanceledException)
+        {
+            _transformStatus = ex.Message;
+        }
+        finally { _transformBusy = false; }
+    }
+
+    private async Task DownloadDossierAsync()
+    {
+        if (_result is null) return;
+        await JS.InvokeVoidAsync("gwsDownload.text", $"intelligence-dossier-{DateTime.Now:yyyy-MM-dd-HHmm}.html", _result.DossierHtml, "text/html");
+    }
+
+    private static string? SafeUrl(string? url) =>
+        Uri.TryCreate(url, UriKind.Absolute, out var u) && u.Scheme is "https" or "http" ? url : null;
+}

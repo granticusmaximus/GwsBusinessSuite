@@ -36,7 +36,8 @@ public sealed partial class PeopleSearchService(
     ILogger<PeopleSearchService> logger,
     IIntelLedger? ledger = null,
     IOptions<PeopleRecordsOptions>? records = null,
-    GwsBusinessSuite.Application.Abstractions.IOllamaWebSearchService? web = null) : IPeopleSearchService
+    GwsBusinessSuite.Application.Abstractions.IOllamaWebSearchService? web = null,
+    IFederalAwardsService? federalAwards = null) : IPeopleSearchService
 {
     public const string WikidataApi = "https://www.wikidata.org/w/api.php";
     public const string EdgarSearch = "https://efts.sec.gov/LATEST/search-index";
@@ -65,6 +66,10 @@ public sealed partial class PeopleSearchService(
             throw new ArgumentException("Type a name of 3 to 120 characters, or an identifier such as Q42, an LEI, CIK 1214156, FARA 7810 or LDA 12345.");
         if (purpose.Length < PeopleSearchRequest.MinimumPurposeLength)
             throw new ArgumentException($"Say why you're searching (at least {PeopleSearchRequest.MinimumPurposeLength} characters). It's kept in your search log.");
+        if (request.IncludeBrokerExposure && !PeopleSafeguards.IsPermissiblePurpose(request.PermissiblePurpose))
+            throw new ArgumentException("Select a permissible purpose before enabling Broker Exposure Index detection.");
+        if (request.IncludeBrokerExposure && PeopleSafeguards.IsLikelyMinor(request.BornTo ?? request.BornFrom, time.GetUtcNow()))
+            throw new InvalidOperationException("Broker exposure detection is blocked for anyone under 18.");
 
         // Safeguard: the same private person searched again and again needs a fresh reason.
         var subjectKey = identifier?.Key ?? PeopleSafeguards.SubjectKey(name);
@@ -92,6 +97,12 @@ public sealed partial class PeopleSearchService(
             }
         }
 
+        if (request.IncludeBrokerExposure)
+        {
+            flag ??= PeopleSafeguards.PhoneBrokerFlag;
+            var optInLine = $"Broker Exposure Index opt-in ({PeoplePermissiblePurposes.LabelOf(request.PermissiblePurpose)})";
+            extra = string.IsNullOrEmpty(extra) ? optInLine : extra + "\n" + optInLine;
+        }
         var log = new IntelSearchLog
         {
             Kind = "people", Query = Clip(Describe(request), 500), Purpose = Clip(purpose, 500),
@@ -130,9 +141,22 @@ public sealed partial class PeopleSearchService(
             tasks.Add(Safe(PeopleSourceNames.Orcid, () => OrcidAsync(query, cancellationToken)));
             tasks.Add(Safe(PeopleSourceNames.GitHub, () => GitHubPeopleAsync(query, cancellationToken)));
             tasks.Add(Safe(PeopleSourceNames.WebMentions, () => WebMentionsAsync(query, cancellationToken)));
+            tasks.Add(Safe(PeopleSourceNames.ProPublica990, () => ProPublica990Async(query, cancellationToken)));
+            tasks.Add(Safe(PeopleSourceNames.Interpol, () => InterpolAsync(query, cancellationToken)));
+            tasks.Add(Safe(PeopleSourceNames.SecFormD, () => SecFormDAsync(query, cancellationToken)));
+            tasks.Add(Safe(PeopleSourceNames.FccUls, () => FccUlsAsync(query, cancellationToken)));
+            tasks.Add(Safe(PeopleSourceNames.FinraBrokerCheck, () => FinraBrokerCheckAsync(query, cancellationToken)));
+            if (!string.IsNullOrWhiteSpace(RecordsCfg?.GoogleFactCheckApiKey))
+                tasks.Add(Safe(PeopleSourceNames.FactCheck, () => FactCheckAsync(query, cancellationToken)));
+            if (!string.IsNullOrWhiteSpace(RecordsCfg?.UkCompaniesHouseApiKey))
+                tasks.Add(Safe(PeopleSourceNames.UkCompaniesHouse, () => UkCompaniesHouseAsync(query, cancellationToken)));
         }
         if (!string.IsNullOrWhiteSpace(request.Organisation))
+        {
             tasks.Add(Safe(PeopleSourceNames.Gleif, () => OrganisationAsync(request.Organisation.Trim(), cancellationToken)));
+            if (federalAwards is not null)
+                tasks.Add(Safe(PeopleSourceNames.UsaSpending, () => UsaSpendingOrgAsync(request.Organisation.Trim(), cancellationToken)));
+        }
         var found = await Task.WhenAll(tasks);
 
         var records = new List<PersonRecord>();
@@ -175,10 +199,10 @@ public sealed partial class PeopleSearchService(
         }
 
         var ordered = records
-            .OrderByDescending(r => r.Source == "GLEIF" || queries.Count == 0 ? 0 : queries.Max(q => NameMatcher.Compare(q, r.Name).Score))
+            .OrderByDescending(r => r.Source is "GLEIF" or PeopleSourceNames.UsaSpending || queries.Count == 0 ? 0 : queries.Max(q => NameMatcher.Compare(q, r.Name).Score))
             .ThenBy(r => r.Source, StringComparer.Ordinal)
             .ToList();
-        var people = ordered.Where(r => r.Source != "GLEIF").ToList();
+        var people = ordered.Where(r => r.Source is not ("GLEIF" or PeopleSourceNames.UsaSpending)).ToList();
         var resolverRecords = people
             .GroupBy(r => r.EntityId)
             .Select(g => new ResolverRecord(g.Key, IntelEntityKinds.Person, g.First().Name, g.First().Source, g.First().SourceKey,
@@ -188,6 +212,28 @@ public sealed partial class PeopleSearchService(
         var decided = await graph.DecisionsAsync(owner, resolverRecords.Select(r => r.EntityId).ToList(), cancellationToken);
         var candidates = EntityResolver.Candidates(resolverRecords, decided);
 
+        // Passive broker-index sighting detection from SearXNG metadata already fetched (zero broker scraping).
+        IReadOnlyList<BrokerSighting> brokerSightings = [];
+        var anyMinor = people.Any(p => PeopleSafeguards.IsLikelyMinor(p.BirthYear, now));
+        if (request.IncludeBrokerExposure && !anyMinor)
+        {
+            var rawWebResults = new List<GwsBusinessSuite.Application.Abstractions.OllamaWebSearchResult>();
+            foreach (var webAnswer in found.Where(f => f.Source == PeopleSourceNames.WebMentions && !string.IsNullOrWhiteSpace(f.Content)))
+            {
+                try
+                {
+                    var deserialized = JsonSerializer.Deserialize<List<GwsBusinessSuite.Application.Abstractions.OllamaWebSearchResult>>(webAnswer.Content);
+                    if (deserialized is not null) rawWebResults.AddRange(deserialized);
+                }
+                catch (JsonException) { }
+            }
+            if (rawWebResults.Count > 0)
+                brokerSightings = ExtractBrokerSightings(rawWebResults, name);
+        }
+
+        var secondDegree = await CheckSecondDegreeExposureAsync(ordered, cancellationToken);
+        var riskSummary = PersonRiskMatrix.Evaluate(ordered, secondDegree, brokerSightings);
+
         await using (var db = await factory.CreateDbContextAsync(cancellationToken))
         {
             var row = await db.IntelSearchLogs.FirstAsync(x => x.Id == log.Id, cancellationToken);
@@ -195,7 +241,8 @@ public sealed partial class PeopleSearchService(
             row.PublicRole = publicRole;
             await db.SaveChangesAsync(cancellationToken);
         }
-        return new PeopleSearchResult(log.Id, ordered, candidates, sources, accounts, accountsNote, publicRole, accountsNeedReason);
+        return new PeopleSearchResult(log.Id, ordered, candidates, sources, accounts, accountsNote, publicRole, accountsNeedReason,
+            brokerSightings, secondDegree, riskSummary);
     }
 
     // The owner's own recent purposes, newest first, for one-click reuse (unit 2).
@@ -796,8 +843,11 @@ public sealed partial class PeopleSearchService(
             // A profile read in full replaces the bare "an account exists" hit for the same page.
             var seen = profiles.Select(p => p.Url.TrimEnd('/')).ToHashSet(StringComparer.OrdinalIgnoreCase);
             var hits = profiles.Concat(scan.Hits.Where(h => !seen.Contains(h.Url.TrimEnd('/'))).Select(h => new UsernameSiteHit(h.Site, h.Url, h.Category))).ToList();
+            var catalogLabel = scan.CatalogCounts is { Count: > 0 } counts
+                ? " (" + string.Join(" + ", counts.OrderBy(k => k.Key, StringComparer.Ordinal).Select(kv => $"{kv.Key}: {kv.Value}")) + ")"
+                : string.Empty;
             return (hits,
-                $"{scan.Checked} sites checked" + (scan.Unknown > 0 ? $", {scan.Unknown} couldn't tell" : string.Empty)
+                $"{scan.Checked} sites checked{catalogLabel}" + (scan.Unknown > 0 ? $", {scan.Unknown} couldn't tell" : string.Empty)
                 + ". An account with this username may belong to someone else; a linked account is one the profile itself names.");
         }
         catch (ArgumentException ex) { return ([], ex.Message); }

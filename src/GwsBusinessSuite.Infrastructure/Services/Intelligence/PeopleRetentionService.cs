@@ -20,15 +20,22 @@ public sealed class PeopleRetentionService(
 
     public async Task<int> RunAsync(CancellationToken cancellationToken = default)
     {
-        var cutOff = time.GetUtcNow().AddDays(-PeopleSafeguards.RetentionDays);
-        var sources = PeopleSafeguards.SearchSources.ToList();
+        var now = time.GetUtcNow();
+        var publicCutOff = now.AddDays(-PeopleSafeguards.RetentionDays);
+        var privateCutOff = now.AddDays(-PeopleSafeguards.PrivateContactRetentionDays);
+        var publicSources = PeopleSafeguards.SearchSources.Except(PeopleSafeguards.PrivateContactSources, StringComparer.Ordinal).ToList();
+        var privateSources = PeopleSafeguards.PrivateContactSources.ToList();
+        var allSources = PeopleSafeguards.SearchSources.ToList();
         await using var db = await factory.CreateDbContextAsync(cancellationToken);
-        var owners = await db.IntelReads.AsNoTracking().Where(r => sources.Contains(r.Source))
+        var owners = await db.IntelReads.AsNoTracking().Where(r => allSources.Contains(r.Source))
             .Select(r => r.CreatedBy).Distinct().ToListAsync(cancellationToken);
         var removed = 0;
         foreach (var owner in owners.OfType<string>().Order(StringComparer.Ordinal))
-            removed += await PruneOwnerAsync(db, owner, sources, cutOff, cancellationToken);
-        await PruneScreeningsAsync(db, cutOff, cancellationToken);
+        {
+            removed += await PruneOwnerAsync(db, owner, publicSources, publicCutOff, PeopleSafeguards.RetentionDays, cancellationToken);
+            removed += await PruneOwnerAsync(db, owner, privateSources, privateCutOff, PeopleSafeguards.PrivateContactRetentionDays, cancellationToken);
+        }
+        await PruneScreeningsAsync(db, publicCutOff, cancellationToken);
         return removed;
     }
 
@@ -43,7 +50,7 @@ public sealed class PeopleRetentionService(
         return old.Count;
     }
 
-    private async Task<int> PruneOwnerAsync(ApplicationDbContext db, string owner, List<string> sources, DateTimeOffset cutOff, CancellationToken ct)
+    private async Task<int> PruneOwnerAsync(ApplicationDbContext db, string owner, List<string> sources, DateTimeOffset cutOff, int retentionDays, CancellationToken ct)
     {
         var reads = (await db.IntelReads.Where(r => r.CreatedBy == owner && sources.Contains(r.Source)).ToListAsync(ct))
             .Where(r => r.ReadAt < cutOff)
@@ -77,7 +84,7 @@ public sealed class PeopleRetentionService(
         await db.SaveChangesAsync(ct);
         if (ledger is not null)
             await ledger.AppendAsync(owner, IntelLedgerKinds.Retention,
-                $"Removed {plan.Reads.Count} people-search read(s) older than {PeopleSafeguards.RetentionDays} days that nothing kept",
+                $"Removed {plan.Reads.Count} people-search read(s) older than {retentionDays} days that nothing kept",
                 System.Text.Json.JsonSerializer.Serialize(new { reads = plan.Reads.Order().ToList(), facts = plan.Facts.Count, entities = plan.Entities.Count }), null, ct);
         return plan.Reads.Count;
     }

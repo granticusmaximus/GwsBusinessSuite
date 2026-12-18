@@ -166,10 +166,18 @@ public static class SourceGrades
     public static char Reliability(string? source) => source switch
     {
         PeopleSourceNames.Sanctions or PeopleSourceNames.Edgar or PeopleSourceNames.Lobbyists or PeopleSourceNames.ForeignAgents
-            or PeopleSourceNames.Gleif or PeopleSourceNames.FbiWanted or PeopleSourceNames.UkParliament => 'A',
-        PeopleSourceNames.UsCongress or PeopleSourceNames.OpenAlex or PeopleSourceNames.OffshoreLeaks => 'B',
-        PeopleSourceNames.Wikidata or PeopleSourceNames.AdverseNews => 'C',
-        PeopleSourceNames.Usernames => 'D',
+            or PeopleSourceNames.Gleif or PeopleSourceNames.FbiWanted or PeopleSourceNames.UkParliament
+            or PeopleSourceNames.UsaSpending or PeopleSourceNames.UkCompaniesHouse
+            or PeopleSourceNames.Interpol or PeopleSourceNames.WorldBank or PeopleSourceNames.SecFormD
+            or PeopleSourceNames.PatentsView or PeopleSourceNames.FccUls or PeopleSourceNames.FinraBrokerCheck
+            or PeopleSourceNames.HhsOig => 'A',
+        PeopleSourceNames.UsCongress or PeopleSourceNames.OpenAlex or PeopleSourceNames.OffshoreLeaks
+            or PeopleSourceNames.ProPublica990 or PeopleSourceNames.FactCheck
+            or PeopleSourceNames.WaybackMachine or PeopleSourceNames.CertTransparency => 'B',
+        PeopleSourceNames.Wikidata or PeopleSourceNames.AdverseNews or PeopleSourceNames.PhoneLookup
+            or PeopleSourceNames.Bluesky or PeopleSourceNames.EmailIntel or PeopleSourceNames.DeepWebDork => 'C',
+        PeopleSourceNames.Usernames or PeopleSourceNames.SocialSweep => 'D',
+        PeopleSourceNames.OsintLead or PeopleSourceNames.BrokerExposure => 'E',
         _ => 'F'
     };
 

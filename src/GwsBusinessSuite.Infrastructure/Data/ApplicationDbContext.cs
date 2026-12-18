@@ -146,6 +146,7 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
     public DbSet<IntelScreeningBatch> IntelScreeningBatches => Set<IntelScreeningBatch>();
     public DbSet<IntelScreeningRow> IntelScreeningRows => Set<IntelScreeningRow>();
     public DbSet<IntelSearchLog> IntelSearchLogs => Set<IntelSearchLog>();
+    public DbSet<IntelBrokerOptOut> IntelBrokerOptOuts => Set<IntelBrokerOptOut>();
     public DbSet<IntelRequirement> IntelRequirements => Set<IntelRequirement>();
     public DbSet<IntelWatch> IntelWatches => Set<IntelWatch>();
     public DbSet<IntelAlert> IntelAlerts => Set<IntelAlert>();
@@ -594,6 +595,15 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
         modelBuilder.Entity<IntelSearchLog>().Property(x => x.SubjectKey).HasMaxLength(200);
         modelBuilder.Entity<IntelSearchLog>().Property(x => x.Flag).HasMaxLength(40);
         modelBuilder.Entity<IntelSearchLog>().Property(x => x.ExtraReasons).HasMaxLength(2000);
+        modelBuilder.Entity<IntelBrokerOptOut>().HasIndex(x => new { x.CreatedBy, x.SubjectKey, x.Domain }).IsUnique();
+        modelBuilder.Entity<IntelBrokerOptOut>().Property(x => x.SubjectKey).HasMaxLength(200);
+        modelBuilder.Entity<IntelBrokerOptOut>().Property(x => x.SubjectName).HasMaxLength(200);
+        modelBuilder.Entity<IntelBrokerOptOut>().Property(x => x.Domain).HasMaxLength(120);
+        modelBuilder.Entity<IntelBrokerOptOut>().Property(x => x.SiteName).HasMaxLength(120);
+        modelBuilder.Entity<IntelBrokerOptOut>().Property(x => x.Status).HasMaxLength(30);
+        modelBuilder.Entity<IntelBrokerOptOut>().Property(x => x.IndexedUrl).HasMaxLength(500);
+        modelBuilder.Entity<IntelBrokerOptOut>().Property(x => x.RemovalUrl).HasMaxLength(500);
+        modelBuilder.Entity<IntelBrokerOptOut>().Property(x => x.Notes).HasMaxLength(1000);
         modelBuilder.Entity<IntelRequirement>().HasIndex(x => x.CreatedBy);
         modelBuilder.Entity<IntelRequirement>().Property(x => x.Question).HasMaxLength(500);
         modelBuilder.Entity<IntelRequirement>().Property(x => x.Status).HasMaxLength(20);
