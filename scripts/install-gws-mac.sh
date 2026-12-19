@@ -134,6 +134,24 @@ if [ "$CHECK_ONLY" = "true" ]; then
   exit 0
 fi
 
+# An install this account doesn't own (one run with sudo, 17-12-26) can't be replaced: rm -rf then
+# printed a "Permission denied" line for every file after a full build. Stop before building.
+foreign_owned=()
+for bundle in "$INSTALLED_APP" "$INSTALLED_MENU" "$INSTALL_DIR"/GWS\ {Sentinel,Kanban,Overwatch,World\ News,Threat\ Intelligence}.app; do
+  if [ -e "$bundle" ] && [ -n "$(find "$bundle" ! -user "$(id -u)" -print -quit 2>/dev/null)" ]; then
+    foreign_owned+=("$bundle")
+  fi
+done
+if [ "${#foreign_owned[@]}" -gt 0 ]; then
+  echo "These installed apps belong to another account (probably installed with sudo), so they can't be replaced:" >&2
+  printf '  %s\n' "${foreign_owned[@]}" >&2
+  echo "Give them back to $(id -un), then run this again:" >&2
+  printf '  sudo chown -R %s:staff' "$(id -un)" >&2
+  printf ' "%s"' "${foreign_owned[@]}" >&2
+  echo >&2
+  exit 1
+fi
+
 if [ "$app_needs_update" = "true" ]; then
   for title in Sentinel Kanban Overwatch "World News" "Threat Intelligence"; do
     workspace_app="$INSTALL_DIR/GWS $title.app"
