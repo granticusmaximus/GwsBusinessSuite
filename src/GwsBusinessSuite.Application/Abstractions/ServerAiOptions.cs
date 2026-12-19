@@ -11,9 +11,8 @@ public enum ServerAiMode
     // The production droplet. Its Ollama holds only a small model. Summaries (Media Watch, Civic
     // Watch overviews, Content Studio trend research), SentinelGPT chat and ai.* automation nodes
     // run on it. Refused here: SentinelGPT panel actions other than Summarize, app generation,
-    // and server-side article generation/revision/hero images - articles are written only in
-    // the Mac app (NativeContentStudioAccess), on that Mac's own Ollama via
-    // BrowserLocalOllamaService.
+    // and server-side article generation/revision/hero images - articles are then written on the
+    // signed-in computer's own Ollama via BrowserLocalOllamaService.ForContentStudio.
     Light,
 
     // Production mode for a droplet that hosts no model runtime. AI work is performed by the

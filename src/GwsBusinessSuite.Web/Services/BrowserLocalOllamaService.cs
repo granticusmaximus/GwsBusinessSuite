@@ -40,10 +40,11 @@ public sealed class BrowserLocalOllamaService(IJSRuntime js) : IOllamaService, I
 
     public IOllamaService? Server { get; init; }
 
-    // Mac-only Content Studio (16-12-26): always try this Mac's own Ollama through the Mac app's
-    // LocalOllamaBridge (127.0.0.1:11434) FIRST, even when ServerAi:SingleSource is enabled on the
-    // server, and only fall back to the server router if local Ollama isn't reachable. That way
-    // Content Studio runs at full Apple Silicon speed with all Mac models even if Tailscale is down.
+    // AI Studio (16-12-26): try this computer's own Ollama first (in the Mac app, its
+    // LocalOllamaBridge at 127.0.0.1:11434), even when ServerAi:SingleSource is on, and fall back to
+    // the server router when it isn't reachable. In the Mac app the Studio runs at full Apple
+    // Silicon speed even with Tailscale down; in a browser, PWA or the Windows app (open to them
+    // since 19-12-26) the probe fails and every call goes to the server (Mac first, droplet backup).
     public bool PreferLocalWithFallback { get; init; }
 
     public bool UsingFallbackServer { get; private set; }
@@ -61,8 +62,8 @@ public sealed class BrowserLocalOllamaService(IJSRuntime js) : IOllamaService, I
     public static BrowserLocalOllamaService For(IJSRuntime js, ServerAiOptions serverAi, IOllamaService? server = null) =>
         new(js) { Off = serverAi.ServerModelOnly, Server = serverAi.ServerModelOnly ? server : null };
 
-    // Native Mac-only Content Studio (NativeContentStudioAccess): direct Mac Ollama first, server router backup.
-    public static BrowserLocalOllamaService ForNativeMacStudio(IJSRuntime js, IOllamaService? fallbackServer = null) =>
+    // AI Studio (/admin/content-studio): this computer's Ollama first, the server router as backup.
+    public static BrowserLocalOllamaService ForContentStudio(IJSRuntime js, IOllamaService? fallbackServer = null) =>
         new(js) { Off = false, PreferLocalWithFallback = true, Server = fallbackServer };
 
     private IOllamaService ServerModel => Server ?? throw new InvalidOperationException(ServerModelOnlyMessage);

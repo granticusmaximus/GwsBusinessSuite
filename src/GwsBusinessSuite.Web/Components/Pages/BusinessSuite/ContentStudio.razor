@@ -1,6 +1,6 @@
 @page "/admin/content-studio"
 @rendermode AdminRenderMode.Interactive
-@attribute [Authorize(Policy = "NativeContentStudioAccess")]
+@attribute [Authorize(Policy = "ContentAccess")]
 @using Microsoft.AspNetCore.Authorization
 @implements IAsyncDisposable
 @using GwsBusinessSuite.Application.ContentStudio
@@ -327,7 +327,7 @@
                        placeholder="e.g. ASP.NET Core, YARP, Clean Architecture, .NET 10" />
             </div>
             <div class="col-md-6">
-                <label class="form-label fw-semibold small" for="localTextModelSelect">Primary Writer Model (Mac Ollama)</label>
+                <label class="form-label fw-semibold small" for="localTextModelSelect">Primary Writer Model</label>
                 <div class="input-group">
                     <select id="localTextModelSelect" class="form-select" @bind="SelectedModel" disabled="@(_localModelsLoading || LocalModels.Count == 0)">
                         @foreach (var model in LocalModels)
@@ -335,7 +335,7 @@
                             <option value="@model">@model</option>
                         }
                     </select>
-                    <button type="button" class="btn btn-outline-secondary" title="Re-check local Mac Ollama models"
+                    <button type="button" class="btn btn-outline-secondary" title="Re-check available models"
                             @onclick="RetryLocalModelsAsync" disabled="@(_localModelsLoading || IsBusy)">
                         <i class="bi bi-arrow-clockwise"></i>
                     </button>
@@ -343,19 +343,19 @@
                 <div class="form-text">
                     @if (_localModelsLoading)
                     {
-                        <span>Checking the models installed on this Mac…</span>
+                        <span>Checking the available models…</span>
                     }
                     else if (LocalModels.Count == 0)
                     {
-                        <span>Start Ollama on this Mac, then click the refresh icon.</span>
+                        <span>No model answered, here or on the server. Click the refresh icon to try again.</span>
                     }
                     else if (_localModels?.UsingFallbackServer == true)
                     {
-                        <span>This Mac's local Ollama wasn't reachable, so AI Studio is using the backup server. Start Ollama on this Mac and click refresh to switch back to local Apple Silicon speed.</span>
+                        <span>Using the server's models (your Mac first, the AI droplet as backup). In the Mac app, start Ollama and click refresh to run directly on this Mac instead.</span>
                     }
                     else
                     {
-                        <span>@(_modelPlan?.RoutingReason ?? "Connected directly to this Mac's local Ollama (filtered to text models only).")</span>
+                        <span>@(_modelPlan?.RoutingReason ?? "Connected directly to this computer's Ollama (text models only).")</span>
                     }
                 </div>
             </div>
@@ -488,7 +488,7 @@
             </button>
         </div>
         <p class="small text-secondary mt-2 mb-0">
-            <i class="bi bi-laptop me-1"></i>Runs directly on this Mac's Ollama first (falling back to the server only if local Ollama is unreachable). Keep Ollama running while a guide generates.
+            <i class="bi bi-laptop me-1"></i>Runs on this computer's Ollama when it's reachable (the Mac app), otherwise on the server's models. Keep this page open while a guide generates.
         </p>
 
         @if (_isGeneratingDraft)
@@ -950,7 +950,7 @@
     </div>
     <div class="card-body">
         <p class="text-secondary small mb-3">
-            Tracks real generation outcomes per Mac model (first-pass Roslyn compile rate, SEO Reference Score, edit friction, and approval rate)
+            Tracks real generation outcomes per model (first-pass Roslyn compile rate, SEO Reference Score, edit friction, and approval rate)
             to steer auto-routing automatically. Approved drafts written by stronger models (e.g. <code>qwen3.6</code>) are distilled into
             <strong>Golden Exemplars</strong> and combined with your <strong>Editorial Rules</strong> so <code>sentinelgpt</code> improves over time.
         </p>
@@ -1248,12 +1248,12 @@
 
         ErrorMessage = string.Empty;
         StatusMessage = string.Empty;
-        BeginBusy("Designing multi-part Series Bible & SEO plan on this Mac's Ollama…");
+        BeginBusy("Designing multi-part Series Bible & SEO plan…");
         await InvokeAsync(StateHasChanged);
 
         try
         {
-            _localModels ??= BrowserLocalOllamaService.ForNativeMacStudio(JS, ServerModel);
+            _localModels ??= BrowserLocalOllamaService.ForContentStudio(JS, ServerModel);
             await _localModels.EnsureReachableAsync();
 
             var plannerModel = UseAutoModelRouting && !string.IsNullOrWhiteSpace(_modelPlan?.FastModel)
@@ -1348,7 +1348,7 @@
         await EnsureLocalModelsProbedAsync(forceRefresh: string.IsNullOrWhiteSpace(SelectedModel));
         if (string.IsNullOrWhiteSpace(SelectedModel))
         {
-            ErrorMessage = "Start Ollama and select a writer model on this Mac before starting batch generation.";
+            ErrorMessage = "Select a writer model before starting batch generation.";
             return;
         }
 
@@ -1395,7 +1395,7 @@
 
         try
         {
-            _localModels ??= BrowserLocalOllamaService.ForNativeMacStudio(JS, ServerModel);
+            _localModels ??= BrowserLocalOllamaService.ForContentStudio(JS, ServerModel);
             await _localModels.EnsureReachableAsync(_seriesBatchCts.Token);
 
             while (!_seriesBatchCts.Token.IsCancellationRequested)
@@ -1573,7 +1573,7 @@
 
         try
         {
-            _localModels ??= BrowserLocalOllamaService.ForNativeMacStudio(JS, ServerModel);
+            _localModels ??= BrowserLocalOllamaService.ForContentStudio(JS, ServerModel);
             var status = await _localModels.ProbeAsync();
             if (status.IsReachable)
             {
@@ -1607,12 +1607,12 @@
                 LocalImageModels = new();
                 SelectedModel = string.Empty;
                 SelectedImageModel = string.Empty;
-                ErrorMessage = status.Error ?? "Ollama is not reachable on this Mac.";
+                ErrorMessage = status.Error ?? "No Ollama model is reachable, here or on the server.";
             }
         }
         catch (Exception ex)
         {
-            Logger.LogWarning(ex, "Unable to list the Ollama models installed on this Mac.");
+            Logger.LogWarning(ex, "Unable to list the Ollama models for AI Studio.");
             ErrorMessage = $"Unable to list local Ollama models. {ex.Message}";
         }
         finally
@@ -1745,13 +1745,13 @@
     {
         ErrorMessage = string.Empty;
         StatusMessage = string.Empty;
-        BeginBusy("Searching official docs, engineering blogs, Hacker News, and dev.to, then comparing coverage gaps on this Mac's Ollama.");
+        BeginBusy("Searching official docs, engineering blogs, Hacker News, and dev.to, then comparing coverage gaps.");
         await InvokeAsync(StateHasChanged);
 
         try
         {
             await EnsureLocalModelsProbedAsync();
-            _localModels ??= BrowserLocalOllamaService.ForNativeMacStudio(JS, ServerModel);
+            _localModels ??= BrowserLocalOllamaService.ForContentStudio(JS, ServerModel);
 
             var synthesisModel = UseAutoModelRouting && !string.IsNullOrWhiteSpace(_modelPlan?.FastModel)
                 ? _modelPlan.FastModel
@@ -1872,12 +1872,12 @@
         await EnsureLocalModelsProbedAsync(forceRefresh: string.IsNullOrWhiteSpace(SelectedModel));
         ErrorMessage = string.Empty;
         StatusMessage = string.Empty;
-        BeginBusy("Designing architectural blueprint on this Mac's Ollama…");
+        BeginBusy("Designing architectural blueprint…");
         await InvokeAsync(StateHasChanged);
 
         try
         {
-            _localModels ??= BrowserLocalOllamaService.ForNativeMacStudio(JS, ServerModel);
+            _localModels ??= BrowserLocalOllamaService.ForContentStudio(JS, ServerModel);
             await _localModels.EnsureReachableAsync();
 
             var request = BuildGenerationRequest();
@@ -1938,7 +1938,7 @@
 
         if (string.IsNullOrWhiteSpace(SelectedModel))
         {
-            ErrorMessage = "Start Ollama and select a model installed on this Mac before generating a draft.";
+            ErrorMessage = "Select a writer model before generating a draft.";
             StatusMessage = string.Empty;
             return;
         }
@@ -1964,7 +1964,7 @@
             // Content Studio is native-app-only: all expensive generation runs against the
             // selected model on this Mac first (falling back to the server router only if local
             // Ollama isn't reachable). The server builds prompts, verifies, and persists.
-            _localModels ??= BrowserLocalOllamaService.ForNativeMacStudio(JS, ServerModel);
+            _localModels ??= BrowserLocalOllamaService.ForContentStudio(JS, ServerModel);
             await _localModels.EnsureReachableAsync();
             var stream = ContentStudioService.GenerateArticleStreamAsync(request, _localModels);
 
@@ -2046,7 +2046,7 @@
         {
             Logger.LogError(ex, "Content Studio draft generation failed for topic '{Topic}'.", Topic);
             StatusMessage = string.Empty;
-            ErrorMessage = $"Unable to generate article on this Mac's Ollama. Details: {ex.Message}";
+            ErrorMessage = $"Unable to generate the article. Details: {ex.Message}";
         }
         finally
         {

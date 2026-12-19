@@ -142,8 +142,8 @@
             <h3 class="gws-subnav-section">Write</h3>
             <a class="@AppLinkClass(AdminApps.Posts)" href="@AdminApps.Posts.HrefFor(_audience)" aria-current="@AppCurrent(AdminApps.Posts)" title="Posts">
                     <i class="bi @AdminApps.Posts.Icon" aria-hidden="true"></i>
-                    <span class="gws-nav-link-copy"><span>Posts</span><small>Write, generate, schedule, refresh</small></span>
-                    @if (_pendingDraftCount > 0 && _audience.NativeApp) { <span class="gws-nav-count">@_pendingDraftCount</span> }
+                    <span class="gws-nav-link-copy"><span>Posts</span><small>Generate, write, schedule, refresh</small></span>
+                    @if (_pendingDraftCount > 0) { <span class="gws-nav-count" title="AI drafts waiting for review">@_pendingDraftCount</span> }
                 </a>
             @if (Visible(AdminApps.Inbox))
             {
@@ -333,7 +333,7 @@
 </nav>
 
 @code {
-    private NavAudience _audience = new(string.Empty, false, []);
+    private NavAudience _audience = new(string.Empty, []);
     private string _workspace = NavMenuGroups.Home.Key;
 
     // Hidden, not disabled: the route still resolves, so an existing bookmark keeps working and

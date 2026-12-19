@@ -1,6 +1,6 @@
 @page "/admin/content-studio/draft/{DraftId:guid}"
 @rendermode AdminRenderMode.Interactive
-@attribute [Authorize(Policy = "NativeContentStudioAccess")]
+@attribute [Authorize(Policy = "ContentAccess")]
 @using Microsoft.AspNetCore.Authorization
 @implements IAsyncDisposable
 @using GwsBusinessSuite.Application.ContentStudio
@@ -192,7 +192,7 @@ else
                     <button class="btn btn-sm btn-primary d-inline-flex align-items-center gap-1"
                             @onclick="RunFullVerificationAsync" disabled="@IsBusy">
                         <i class="bi bi-shield-check"></i>
-                        <span>Run 4-Layer Fact-Check on Mac</span>
+                        <span>Run 4-Layer Fact-Check</span>
                     </button>
                 </div>
 
@@ -240,7 +240,7 @@ else
                 {
                     @if (VerificationReport is null || VerificationReport.CodeBlocks.Count == 0)
                     {
-                        <p class="small text-secondary mb-0">No C# code blocks evaluated yet. Click "Run 4-Layer Fact-Check on Mac" to compile every snippet with Roslyn.</p>
+                        <p class="small text-secondary mb-0">No C# code blocks evaluated yet. Click "Run 4-Layer Fact-Check" to compile every snippet with Roslyn.</p>
                     }
                     else
                     {
@@ -271,7 +271,7 @@ else
                 {
                     @if (VerificationReport is null || VerificationReport.Claims.Count == 0)
                     {
-                        <p class="small text-secondary mb-0">No claims in the ledger yet. Click "Run 4-Layer Fact-Check on Mac" to cross-check technical assertions against official docs.</p>
+                        <p class="small text-secondary mb-0">No claims in the ledger yet. Click "Run 4-Layer Fact-Check" to cross-check technical assertions against official docs.</p>
                     }
                     else
                     {
@@ -466,7 +466,7 @@ else
                     <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
                         <div class="fw-semibold small d-flex align-items-center gap-2">
                             <i class="bi bi-palette text-primary" aria-hidden="true"></i>
-                            <span>Local Mac Hero Image Studio (100% Free · Apple MLX &amp; Ollama)</span>
+                            <span>Hero Image Studio (100% Free · Apple MLX &amp; Ollama)</span>
                         </div>
                         <div class="d-flex flex-wrap align-items-center gap-2">
                             <label class="small text-secondary mb-0" for="draftImageModelSelect">Engine:</label>
@@ -702,7 +702,7 @@ else
                                     }
                                 </select>
                                 <div class="form-text">
-                                    Runs on your Mac's local Ollama; any C# errors are repaired by @(_modelPlan?.CoderModel ?? SelectedRevisionModel).
+                                    Runs on Ollama (this computer's, else the server's); any C# errors are repaired by @(_modelPlan?.CoderModel ?? SelectedRevisionModel).
                                 </div>
                             </div>
                             <div class="col-12">
@@ -940,7 +940,7 @@ else
 
         try
         {
-            _localModels ??= BrowserLocalOllamaService.ForNativeMacStudio(JS, ServerModel);
+            _localModels ??= BrowserLocalOllamaService.ForContentStudio(JS, ServerModel);
             var status = await _localModels.ProbeAsync();
             if (status.IsReachable)
             {
@@ -1120,7 +1120,7 @@ else
 
         if (string.IsNullOrWhiteSpace(SelectedRevisionModel))
         {
-            ErrorMessage = "Start Ollama and select a model installed on this Mac before requesting a revision.";
+            ErrorMessage = "Select a model before requesting a revision.";
             return;
         }
 
@@ -1140,13 +1140,13 @@ else
         await RunWorkflowAction(
             async () =>
             {
-                _localModels ??= BrowserLocalOllamaService.ForNativeMacStudio(JS, ServerModel);
+                _localModels ??= BrowserLocalOllamaService.ForContentStudio(JS, ServerModel);
                 await _localModels.EnsureReachableAsync();
                 return await ContentStudioService.RequestRevisionAsync(request, _localModels);
             },
             targetSection is not null
-                ? $"Surgically revising section '## {targetSection}' on this Mac's Ollama…"
-                : "Applying in-place revision to this draft on this Mac's Ollama (preserving untouched sections and media)…",
+                ? $"Surgically revising section '## {targetSection}' …"
+                : "Applying in-place revision to this draft (preserving untouched sections and media)…",
             _ =>
             {
                 var ruleNote = SaveRevisionAsRule ? " and saved to SentinelGPT's Editorial Playbook" : string.Empty;
@@ -1214,7 +1214,7 @@ else
         BeginBusy($"Art Director ({directorModel}) is crafting a concrete visual scene brief…");
         try
         {
-            _localModels ??= BrowserLocalOllamaService.ForNativeMacStudio(JS, ServerModel);
+            _localModels ??= BrowserLocalOllamaService.ForContentStudio(JS, ServerModel);
             await _localModels.EnsureReachableAsync();
             HeroImagePromptInput = await ContentStudioService.CraftHeroImageBriefAsync(
                 CurrentDraft.DraftId,
@@ -1256,7 +1256,7 @@ else
         BeginBusy($"Refining visual brief ({chip.Label}) on {directorModel}…");
         try
         {
-            _localModels ??= BrowserLocalOllamaService.ForNativeMacStudio(JS, ServerModel);
+            _localModels ??= BrowserLocalOllamaService.ForContentStudio(JS, ServerModel);
             await _localModels.EnsureReachableAsync();
             var steering = string.IsNullOrWhiteSpace(HeroImagePromptInput)
                 ? chip.SteeringInstruction
@@ -1301,7 +1301,7 @@ else
             {
                 if (useLocal)
                 {
-                    _localModels ??= BrowserLocalOllamaService.ForNativeMacStudio(JS, ServerModel);
+                    _localModels ??= BrowserLocalOllamaService.ForContentStudio(JS, ServerModel);
                     await _localModels.EnsureReachableAsync();
 
                     if (string.IsNullOrWhiteSpace(HeroImagePromptInput) && LocalModels.Count > 0)
@@ -1385,7 +1385,7 @@ else
 
         try
         {
-            _localModels ??= BrowserLocalOllamaService.ForNativeMacStudio(JS, ServerModel);
+            _localModels ??= BrowserLocalOllamaService.ForContentStudio(JS, ServerModel);
             await _localModels.EnsureReachableAsync();
 
             var concepts = await ContentStudioService.CraftHeroConceptSetAsync(
@@ -1492,11 +1492,11 @@ else
         }
 
         ErrorMessage = string.Empty;
-        BeginBusy($"Generating branded inline illustration on this Mac ({SelectedImageModel})…");
+        BeginBusy($"Generating branded inline illustration ({SelectedImageModel})…");
 
         try
         {
-            _localModels ??= BrowserLocalOllamaService.ForNativeMacStudio(JS, ServerModel);
+            _localModels ??= BrowserLocalOllamaService.ForContentStudio(JS, ServerModel);
             await _localModels.EnsureReachableAsync();
             var user = await CurrentUserNameAsync();
 
@@ -1548,7 +1548,7 @@ else
         if (CurrentDraft is null) return;
 
         ErrorMessage = string.Empty;
-        BeginBusy("Running 4-layer verification (Roslyn C#, official-doc claims on Mac, links, and SEO scorecard)…");
+        BeginBusy("Running 4-layer verification (Roslyn C#, official-doc claims, links, and SEO scorecard)…");
 
         try
         {
@@ -1563,7 +1563,7 @@ else
                 });
             }
 
-            _localModels ??= BrowserLocalOllamaService.ForNativeMacStudio(JS, ServerModel);
+            _localModels ??= BrowserLocalOllamaService.ForContentStudio(JS, ServerModel);
             var probe = await _localModels.ProbeAsync();
             var verifyModel = _modelPlan?.FastModel ?? SelectedRevisionModel;
 
@@ -1607,7 +1607,7 @@ else
         await RunWorkflowAction(
             async () =>
             {
-                _localModels ??= BrowserLocalOllamaService.ForNativeMacStudio(JS, ServerModel);
+                _localModels ??= BrowserLocalOllamaService.ForContentStudio(JS, ServerModel);
                 await _localModels.EnsureReachableAsync();
                 return await ContentStudioService.FixClaimFromSourceAsync(
                     CurrentDraft.DraftId,
@@ -1617,7 +1617,7 @@ else
                     SelectedRevisionModel,
                     user);
             },
-            "Surgically revising flagged claim on this Mac's Ollama…",
+            "Surgically revising flagged claim …",
             _ => "Flagged claim revised. Re-run 4-Layer Fact-Check to confirm clearance.");
     }
 

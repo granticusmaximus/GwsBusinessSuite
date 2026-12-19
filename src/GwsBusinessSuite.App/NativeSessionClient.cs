@@ -356,7 +356,7 @@ public sealed class NativeSessionClient(HttpClient httpClient)
     public async Task LockSessionAsync(CancellationToken cancellationToken = default) =>
         await PostAsync("/admin/api/native/lock-session", new { }, cancellationToken);
 
-    // ---- Mac-only device attestation (upgrades a password/MFA session for AI Studio) ----
+    // ---- Mac-only device attestation (adds the device proof to a password/MFA session) ----
 
     public async Task<(string? Challenge, string? Error)> GetDeviceAttestationChallengeAsync(Guid keyId, CancellationToken cancellationToken = default)
     {

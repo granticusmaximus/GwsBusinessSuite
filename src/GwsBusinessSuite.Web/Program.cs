@@ -231,14 +231,6 @@ builder.Services.AddAuthorization(options =>
     options.AddPolicy("ContentAccess", policy =>
         policy.RequireAuthenticatedUser().RequireRole(AppRoles.Admin, AppRoles.Author, AppRoles.Contributor));
 
-    // Content Studio is intentionally a native-Mac capability. The device-login flow is the
-    // only authentication path that issues this amr claim; an ordinary browser session keeps
-    // access to Posts and the rest of ContentAccess, but cannot open the Studio by URL.
-    options.AddPolicy("NativeContentStudioAccess", policy =>
-        policy.RequireAuthenticatedUser()
-            .RequireRole(AppRoles.Admin, AppRoles.Author, AppRoles.Contributor)
-            .RequireClaim("amr", "device-secret"));
-
     options.AddPolicy("ContributorAccess", policy =>
         policy.RequireAuthenticatedUser().RequireRole(AppRoles.Admin, AppRoles.Contributor));
 
@@ -1498,7 +1490,7 @@ app.MapGet("/admin/api/content-studio/training-dataset.jsonl", async (
     var export = await contentStudio.ExportApprovedTrainingDatasetJsonlAsync(cancellationToken);
     var bytes = System.Text.Encoding.UTF8.GetBytes(export.JsonlContent);
     return Results.File(bytes, "application/x-ndjson; charset=utf-8", export.FileName);
-}).RequireAuthorization("NativeContentStudioAccess").RequireRateLimiting("public-read");
+}).RequireAuthorization("ContentAccess").RequireRateLimiting("public-read");
 
 app.MapGet("/admin/api/native/session", async (
     HttpContext httpContext,
@@ -2068,7 +2060,7 @@ app.MapPost("/admin/api/native/lock-session", async (
 
 // Mac-only device attestation (15-12-26): an ALREADY password/MFA-authenticated staff session inside
 // the native Mac app proves possession of this Mac's registered ECDSA P-256 key (SentinelDeviceKeys)
-// to receive a one-time handoff upgrading its cookie with amr=device-secret for Mac-only AI Studio.
+// to receive a one-time handoff upgrading its cookie with amr=device-secret (the native-app proof).
 // Never bypasses password login (requires ContentAccess) and cannot be forged by a browser.
 app.MapPost("/admin/api/native/device-attest/challenge", async (
     NativeLockChallengeRequest request,

@@ -100,16 +100,19 @@ public sealed class NativeWorkspaceNavigationTests
     }
 
     [Fact]
-    public void ContentStudioPages_ShouldPreferNativeMacOllamaFirst_AndKeepStepOrderSequential()
+    public void ContentStudioPages_ShouldPreferLocalOllamaFirst_AndKeepStepOrderSequential()
     {
         var studio = File.ReadAllText(Path.Combine(RepoRoot, "src/GwsBusinessSuite.Web/Components/Pages/BusinessSuite/ContentStudio.razor"));
         var draft = File.ReadAllText(Path.Combine(RepoRoot, "src/GwsBusinessSuite.Web/Components/Pages/BusinessSuite/ContentStudioDraft.razor"));
 
-        studio.Should().Contain("BrowserLocalOllamaService.ForNativeMacStudio(JS, ServerModel)");
+        // Open in every browser and app since 19-12-26 (Grant): content roles, no Mac-only claim.
+        studio.Should().Contain("@attribute [Authorize(Policy = \"ContentAccess\")]");
+        draft.Should().Contain("@attribute [Authorize(Policy = \"ContentAccess\")]");
+        studio.Should().Contain("BrowserLocalOllamaService.ForContentStudio(JS, ServerModel)");
         studio.Should().NotContain("BrowserLocalOllamaService.For(JS, ServerAi.Value");
         studio.Should().Contain("await EnsureLocalModelsProbedAsync();");
         studio.Should().Contain("TrendResearchService.ResearchTrendsAsync(");
-        draft.Should().Contain("BrowserLocalOllamaService.ForNativeMacStudio(JS, ServerModel)");
+        draft.Should().Contain("BrowserLocalOllamaService.ForContentStudio(JS, ServerModel)");
         draft.Should().NotContain("BrowserLocalOllamaService.For(JS, ServerAi.Value");
 
         // Step 1 (Technical Trend & Gap Radar) must flow straight into Step 2 (Article Brief),
