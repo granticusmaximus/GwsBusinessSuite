@@ -38,7 +38,7 @@ public sealed record ArticleSeriesNavigationView(
     ArticleSeriesNavigationItem? Next,
     IReadOnlyList<ArticleSeriesNavigationItem> PublishedParts);
 
-public static class PublicSiteHtmlRenderer
+public static partial class PublicSiteHtmlRenderer
 {
     private static readonly MarkdownPipeline MarkdownPipeline = new MarkdownPipelineBuilder()
         .UseAdvancedExtensions()
@@ -650,7 +650,7 @@ public static class PublicSiteHtmlRenderer
 
         var bodyHtml = string.IsNullOrWhiteSpace(bodyMarkdown)
             ? """<p style="color:var(--text-3);font-style:italic">No content available for this article.</p>"""
-            : TransformCalloutBlocks(RenderMarkdown(bodyMarkdown));
+            : DropLeadingHeading(TransformCalloutBlocks(RenderMarkdown(bodyMarkdown)));
 
         // Unlike the card (which is itself a single <a> wrapping everything), a post page has
         // no such constraint - category/tag pills here are real clickable filters back to /blog.
@@ -750,7 +750,7 @@ public static class PublicSiteHtmlRenderer
                   {tagPillsHtml}
                 </div>
                 <h1 class="blog-post-title">{Html(title)}</h1>
-                {(string.IsNullOrWhiteSpace(metaDescription) ? "" : $"""<p class="blog-post-lead">{Html(metaDescription)}</p>""")}
+                {(string.IsNullOrWhiteSpace(metaDescription) ? "" : $"""<p class="blog-post-lead">{Html(LeadFromDescription(metaDescription))}</p>""")}
                 <p class="blog-post-author">By {Html(author)}</p>
                 {seriesNavHtml}
                 <div class="gws-article-reader-layout">
@@ -771,6 +771,25 @@ public static class PublicSiteHtmlRenderer
             </article>
             """;
     }
+
+    // Posts generated before 19-12-26 stored a description hard-cut at 155 characters, often
+    // mid-word ("clean architecture thi"). As the lead, such a cut ends at the last whole word
+    // with an ellipsis; a description that ends like a sentence is shown as written.
+    public static string LeadFromDescription(string description)
+    {
+        var text = description.Trim();
+        if (text.Length < 150 || text[^1] is '.' or '!' or '?' or '\u2026' or '"' or ')') return text;
+        var lastSpace = text.LastIndexOf(' ');
+        return lastSpace <= 0 ? text : text[..lastSpace].TrimEnd(' ', ',', ';', ':', '-', '&') + "\u2026";
+    }
+
+    // AI Studio drafts open with "# Title"; the post page already prints the title above the body,
+    // so a leading H1 showed it twice (19-12-26). Only an H1 that comes first is dropped.
+    public static string DropLeadingHeading(string bodyHtml) =>
+        LeadingH1Regex().Replace(bodyHtml, string.Empty, 1);
+
+    [System.Text.RegularExpressions.GeneratedRegex(@"\A\s*<h1\b[^>]*>.*?</h1>\s*", System.Text.RegularExpressions.RegexOptions.Singleline | System.Text.RegularExpressions.RegexOptions.IgnoreCase)]
+    private static partial System.Text.RegularExpressions.Regex LeadingH1Regex();
 
     private static string RenderSeriesNavigation(ArticleSeriesNavigationView? nav, string currentSlug)
     {

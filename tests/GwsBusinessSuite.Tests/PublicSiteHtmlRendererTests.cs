@@ -516,4 +516,24 @@ public sealed class PublicSiteHtmlRendererTests
         Assert.Contains("<link>https://example.com/blog/launch-post</link>", xml);
         Assert.Contains("<description>Post description</description>", xml);
     }
+
+    // AI Studio drafts open with "# Title"; the post page prints the title itself (19-12-26).
+    [Fact]
+    public void DropLeadingHeading_ShouldRemoveOnlyAFirstH1()
+    {
+        Assert.Equal("<p>Intro</p>", PublicSiteHtmlRenderer.DropLeadingHeading("\n<h1 id=\"t\">Title</h1>\n<p>Intro</p>"));
+        Assert.Equal("<p>Intro</p><h1>Later</h1>", PublicSiteHtmlRenderer.DropLeadingHeading("<p>Intro</p><h1>Later</h1>"));
+        Assert.Equal("<h2>Section</h2>", PublicSiteHtmlRenderer.DropLeadingHeading("<h2>Section</h2>"));
+    }
+
+    [Fact]
+    public void LeadFromDescription_ShouldEndACutDescriptionAtTheLastWholeWord()
+    {
+        const string cut = "Learn Structured Data Extraction & Validation: OpenTelemetry Context Propagation for Document Processing with practical C# guidance, clean architecture thi";
+        Assert.Equal("Learn Structured Data Extraction & Validation: OpenTelemetry Context Propagation for Document Processing with practical C# guidance, clean architecture\u2026",
+            PublicSiteHtmlRenderer.LeadFromDescription(cut));
+        Assert.Equal("A short summary", PublicSiteHtmlRenderer.LeadFromDescription("A short summary"));
+        var sentence = new string('a', 160) + ".";
+        Assert.Equal(sentence, PublicSiteHtmlRenderer.LeadFromDescription(sentence));
+    }
 }

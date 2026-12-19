@@ -2333,23 +2333,9 @@ public sealed partial class ContentStudioService(
         return await GetDraftAsync(draft.Id, cancellationToken);
     }
 
-    private static string BuildMetaTitle(string topic)
-    {
-        var cleanTopic = topic.Trim();
+    private static string BuildMetaTitle(string topic) => ContentStudioMetadata.MetaTitle(topic);
 
-        return cleanTopic.Length <= 60
-            ? cleanTopic
-            : cleanTopic[..60].Trim();
-    }
-
-    private static string BuildMetaDescription(ArticleGenerationRequest request)
-    {
-        var description = $"Learn {request.Topic.Trim()} with practical C# guidance, clean architecture thinking, and real-world .NET development advice.";
-
-        return description.Length <= 155
-            ? description
-            : description[..155].Trim();
-    }
+    private static string BuildMetaDescription(ArticleGenerationRequest request) => ContentStudioMetadata.MetaDescription(request.Topic);
 
     private static string BuildKeywords(ArticleGenerationRequest request)
     {

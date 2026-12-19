@@ -2,12 +2,14 @@
 
 GWS Business Suite is one self-hosted application that runs a small business end to end: its
 public website and publishing, its customers and money, its knowledge base, its intelligence and
-monitoring, and the platform it all runs on. It is a Blazor Server web app with a native Mac app,
-an installable phone and tablet app (PWA), and an on-device AI assistant, SentinelGPT.
+monitoring, and the platform it all runs on. It is a Blazor Server web app with native Mac and
+Windows apps, an installable phone and tablet app (PWA), and a self-hosted AI assistant,
+SentinelGPT.
 
-The server runs in Docker. Depending on configuration, AI requests can use
-[Ollama](https://ollama.com) on the signed-in Mac, or a separately configured Ollama host.
-Many intelligence feeds use public data. Some providers require their own API keys.
+The server runs in Docker. AI runs on self-hosted [Ollama](https://ollama.com) models, not a hosted
+external AI API. The production setup sends a person's requests to the owner's Mac first and
+background work to a separate AI server first, each falling back to the other. Many intelligence
+feeds use public data. Some providers require their own API keys.
 
 ## Screenshots
 
@@ -30,17 +32,17 @@ The admin side is organised into workspaces, each a rail icon with its own pages
 
 | Workspace | What's in it |
 | --- | --- |
-| **Home** | A dashboard of what needs attention, Mail (Gmail API or IMAP, with Gmail-style bulk actions and shortcuts), Community and shared boards. |
-| **Content & Publishing** | A block-based page editor with draft/live publishing, posts and articles, Content Studio (AI drafting on the Mac), a content calendar, SEO audit, localisation, comments, the media library, site design and themes, form submissions, podcasts and Live Show (WebRTC broadcasting with a TURN relay). |
-| **Relationships** | CRM with deal scoring, billing and invoices, time tracking, support tickets with SLAs, scheduling and bookings, email campaigns, user management and a client portal. |
-| **Knowledge** | **Sentinel**, a Notion-style workspace that edits like Notion (block handles and drag with a drop line, right-click block menus with Turn into, Notion's keyboard shortcuts): pages, databases with views, Kanban boards and sprints, whiteboards, templates, comments, version history, page locks with Touch ID or a PIN, daily notes, a web clipper, email-in and Notion import. Each person's Sentinel is private until they share it. Also My day and Mind Maps. |
-| **Intelligence** | **Overwatch**, a 3D globe (CesiumJS on the web, MapKit in the Mac app) with live traffic cameras worldwide and layers for weather radar, alerts, traffic, aircraft, ships, satellites, conflict, hazards, fires, outages, travel advice and air quality. Also **World News** (stories clustered across about 80 outlets and languages), Media Watch, Civic Watch (government and local events) and Business Intelligence dashboards. **Threat Intelligence** investigates IPs, domains, URLs, file hashes and CVEs against free public sources, keeps cases with evidence and reports, watches your own domains, servers and software, and follows new signals. Its People search covers people in public roles only (sanctions lists, wanted notices, Wikidata, SEC and lobbying filings, offshore-leaks records), with a purpose recorded for every search, list screening with a review queue, adverse news, profiles with a connection graph, and a due-diligence report; Overwatch can shade countries by these counts. It never covers home addresses, phone numbers, face matching, live location or anyone under 18. |
-| **Growth & Monetization** | Growth Studio analytics and reports, affiliate links and rotations, and CJ Ads commissions. |
-| **Platform** | Workflow automation (a node-based builder with schedules and OAuth connections), Docker container management, **Logs** (errors from the server, browsers and the Mac app, grouped by cause, with traces), Dev Tools (encoders, formatters, generators and a number and binary converter), a tamper-evident security audit trail, and privacy operations (requests, retention and erasure). |
+| **Home** | A dashboard of what needs attention, Mail (Gmail API or IMAP, with Gmail-style bulk actions and shortcuts), Community and shared boards, My day, Loose ends, SentinelGPT's operator, commands, commitments and activity, AI health, and **Project Rewire**, a private personal-development module (check-ins, journal, goals, loops and reviews). |
+| **Work** | **Sentinel**, a Notion-style workspace that edits like Notion (block handles and drag with a drop line, right-click block menus with Turn into, Notion's keyboard shortcuts): pages, databases with views, Kanban boards and sprints, whiteboards, templates, comments, version history, page locks with Touch ID or a PIN, daily notes, a web clipper, email-in and Notion import. Each person's Sentinel is private until they share it. Also Mind Maps. |
+| **Intelligence** | **Overwatch**, a 3D globe (CesiumJS on the web, MapKit in the Mac app) with live traffic cameras worldwide and layers for weather radar, alerts, traffic, aircraft, ships, satellites, conflict, hazards, fires, outages, travel advice and air quality. Also **World News** (stories clustered across about 80 outlets and languages), Media Watch and Civic Watch (government and local events). **Threat Intelligence** investigates IPs, domains, URLs, file hashes and CVEs against free public sources, keeps cases with evidence and reports, watches your own domains, servers and software, and follows new signals. Its People search covers people in public roles only (sanctions lists, wanted notices, Wikidata, SEC and lobbying filings, offshore-leaks records), with a purpose recorded for every search, list screening with a review queue, adverse news, profiles with a connection graph, and a due-diligence report; Overwatch can shade countries by these counts. It never covers home addresses, phone numbers, face matching, live location or anyone under 18. |
+| **Publishing** | **Posts**, which opens on **AI Studio**: research trends, generate a full article with SentinelGPT, fact-check it (Roslyn-compiled code samples, claims against official docs, links and SEO) and publish it. Also the post editor for review and hand edits, a block-based page editor with draft/live publishing, a content calendar, SEO audit, localisation, comments, the media library, site design, menus and themes, automatic social cards for every page and post, form submissions, podcasts and Live Show (WebRTC broadcasting with a TURN relay). Growth Studio analytics and reports, affiliate links and rotations, and CJ Ads commissions live here too. |
+| **Business** | CRM with deal scoring and client impact, billing and invoices, time tracking, cash flow, support tickets with SLAs, scheduling and bookings, email campaigns, Business Intelligence dashboards and a client portal. |
+| **Platform** | Workflow automation (a node-based builder with schedules and OAuth connections), Docker container management, **Logs** (errors from the server, browsers and the apps, grouped by cause, with traces), Dev Tools (encoders, formatters, generators and a number and binary converter), a tamper-evident security audit trail, privacy operations (requests, retention and erasure) and user management. |
 
 **SentinelGPT** is available on every admin page. It answers questions with citations from the
 app's own data, and with your approval it acts through tools: pages, databases, boards, CRM and
-automations. It uses the deployment's configured Ollama routing.
+automations. It uses the deployment's configured Ollama routing, and its work is private to the
+person who asked.
 
 **The public site** (pages, articles, portfolio, forms and newsletters) is served by the same
 app from the CMS.
@@ -54,15 +56,19 @@ app from the CMS.
   the installed Sentinel, Kanban, Overwatch, World News and Threat Intelligence apps. Each
   opens its own tools full-window without the rail, keeps its own sign-in, and opens a link
   to another app's pages in that app.
+- **Windows app** (the same MAUI project on Windows): the admin pages in a native window, with
+  Start menu and desktop shortcuts that open Sentinel and Kanban as their own apps.
 - **Sentinel menu bar** (`src/GwsBusinessSuite.SentinelMenuBar`): a Mac menu-bar companion for
   quick notes and board cards.
 - **Phones and tablets:** install the site as an app (PWA) for push notifications.
 - **SentinelCLI** (`src/SentinelCLI`): a terminal coding agent on local Ollama models.
 
-Staff sign in with their GWS username and password on the web, the installed web app,
-and each of the six Mac apps.
+Staff sign in with their GWS username and password on the web, the installed web app, the
+Windows app and each of the six Mac apps. The owner can also sign in with Touch ID or Face ID.
 
-## Install and update on Mac
+## Install the desktop apps
+
+### Mac
 
 The downloadable installer is an Apple silicon package for macOS 14 or later. Once a
 Mac release is published, download `GWS-Business-Suite-macOS-arm64.pkg` from
@@ -79,6 +85,14 @@ For a local build, run `./scripts/install-gws-mac.sh` from the checkout. That in
 includes the Sentinel menu-bar companion. Use **Settings… → Update from Local Checkout…**
 in the main app to run the local updater. Maintainers build the downloadable package with
 `./scripts/package-gws-mac-release.sh`.
+
+### Windows
+
+Download `GWS-Business-Suite-Setup-x64.exe` (or the portable
+`GWS-Business-Suite-windows-x64.zip`) from
+[GitHub Releases](https://github.com/granticusmaximus/GwsBusinessSuite/releases) and run it. It
+installs GWS Business Suite with GWS Sentinel and GWS Kanban shortcuts, and connects to the
+hosted GWS service. Both platforms' installers are built by `.github/workflows/desktop-release.yml`.
 
 ## Repository structure
 
@@ -115,14 +129,16 @@ without configuration.
 ## Checking a change
 
 ```bash
-./scripts/verify-release.sh
+./scripts/verify-release.sh --fast --filter <tests-for-the-changed-area>
 ```
 
-This runs the same gate as the deploy pipeline: it builds the server and shared projects, then
-runs the full test suite, including Playwright browser tests. On a Mac it also builds the Mac
-app when your branch touches it. It takes about 3 to 5 minutes. `--full` builds the whole
-solution instead. A result of `PARTIAL` locally only means the deployed-site checks were not
-run (pass `--base-url` to include them).
+`--fast` runs every static and build check (breakpoint lint, patch whitespace, Docker Compose
+rendering, restore, vulnerability audit, Release build, and on a Mac a Release build of the Mac
+app when your branch touches it), the repo-wide guard tests and the tests you name, in a minute
+or two. CI runs the full suite of more than 6,000 tests, including Playwright browser tests, so
+run `./scripts/verify-release.sh` without `--fast` locally only for broad changes. A result of
+`PARTIAL` locally only means the deployed-site checks (and, under `--fast`, the full suite)
+were not run. Warnings fail the build.
 
 The native clients build separately, so server work never needs the MAUI workloads:
 
@@ -132,9 +148,17 @@ dotnet build src/GwsBusinessSuite.App/GwsBusinessSuite.App.csproj -f net10.0-mac
 
 ## Deployment
 
-A push to `main` runs `.github/workflows/deploy.yml`. It runs the release gate and, if that
-passes, builds the Docker image (tagged with the commit) on the server and restarts the
-containers. Data, logs and backups live on a persistent Docker volume.
+All work goes to the `dev` branch. Each push to `dev` runs `.github/workflows/ci.yml`: it opens
+(or reuses) a `dev` -> `main` pull request, runs the full release gate once, and when it passes
+merges the pull request with a merge commit, moves `dev` up to it and starts
+`.github/workflows/deploy.yml`. Mark the pull request as a draft, or put `[wip]` or `[no-deploy]`
+in the commit message, to hold it.
+
+`deploy.yml` doesn't test again. It builds the Docker image (tagged with the commit) on the
+server, restarts the containers, checks readiness with automatic rollback, and checks the live
+site. Data, logs and backups live on a persistent Docker volume.
+
+Because CI moves `dev` after each merge, run `git pull --rebase` before pushing again.
 
 For Live Show viewers on restrictive networks, an optional coturn relay is included:
 
@@ -158,6 +182,7 @@ Review generated files under `src/GwsBusinessSuite.Infrastructure/Migrations/` b
 
 ## Contributing
 
-Every push to `main` deploys to production, so run `./scripts/verify-release.sh` and get a
-passing result before pushing. The working rules (shipping, conventions, known traps and the
+Work on `dev`. A green CI run there merges into `main`, and every change to `main` deploys to
+production, so run `./scripts/verify-release.sh --fast` with your tests and get a passing
+result before pushing. The working rules (shipping, conventions, known traps and the
 production environment) and the user guides are kept outside the public repository.
