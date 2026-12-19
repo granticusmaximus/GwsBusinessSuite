@@ -287,7 +287,7 @@ public partial class MainPage : ContentPage
 
     // After signing out (or when the 8-hour cookie expires mid-session), the WebView lands on
     // /admin/login. On a provisioned Mac, offer device-secret sign-in once per login visit so
-    // re-signing in restores the amr=device-secret claim (and AI Studio) instead of dropping
+    // re-signing in restores the amr=device-secret claim instead of dropping
     // back to a browser-only password session.
     internal static bool ShouldPromptDeviceLoginOnLoginPage(string? url, bool deviceIsProvisioned, bool alreadyPrompted) =>
         deviceIsProvisioned
@@ -364,7 +364,7 @@ public partial class MainPage : ContentPage
         const string TouchIdOption = "Verify This Mac with Touch ID (Recommended)";
         const string SecretOption = "Configure Server Device Secret…";
         var choice = await DisplayActionSheetAsync(
-            "Configure Mac Access (AI Studio)",
+            "Configure Mac Access",
             "Cancel",
             null,
             TouchIdOption,
@@ -424,7 +424,7 @@ public partial class MainPage : ContentPage
         var status = string.IsNullOrWhiteSpace(existing) ? "Not configured on this Mac yet." : "Currently configured on this Mac.";
         var secret = await DisplayPromptAsync(
             "Configure Mac Access",
-            $"{status} Enter the device secret configured on the server (NATIVE_APP_DEVICE_SECRET) to enable Mac-only tools like AI Studio. Leave blank and confirm to remove a previously saved secret.");
+            $"{status} Enter the device secret configured on the server (NATIVE_APP_DEVICE_SECRET) to enable this Mac's device sign-in. Leave blank and confirm to remove a previously saved secret.");
         if (secret is null) return;
 
         if (string.IsNullOrWhiteSpace(secret))
@@ -456,7 +456,7 @@ public partial class MainPage : ContentPage
             }
         }
 #endif
-        await DisplayAlertAsync("Mac Access", "Saved. Sign out and sign back in (or relaunch the app) to enable Mac-only tools.", "OK");
+        await DisplayAlertAsync("Mac Access", "Saved. Sign out and sign back in (or relaunch the app) to use device sign-in.", "OK");
     }
 
     protected override void OnDisappearing()
@@ -751,7 +751,7 @@ public partial class MainPage : ContentPage
 
     // Signs the web view in with this Mac's Touch ID key: Touch ID and the signature here, then the
     // web view opens the one-time sign-in address so the cookie lands in its own store. The key
-    // proves this Mac, so AI Studio and the other Mac-only tools come with it. Null once the
+    // proves this Mac (amr=device-secret). Null once the
     // sign-in is under way, else why it didn't start (logged; the password form stays up).
     private async Task<string?> TrySignInWithTouchIdAsync(string? loginUrl)
     {
@@ -804,7 +804,7 @@ public partial class MainPage : ContentPage
                         _ = OfferTouchIdOnceAsync();
                     }
                     // Right after password/MFA sign-in inside the Mac app, silently attest this
-                    // Mac's registered ECDSA key so Mac-only tools like AI Studio unlock without
+                    // Mac's registered ECDSA key so the session carries the device proof without
                     // requiring a separate manual device secret.
                     if (!IsWorkspaceWindow && !_deviceLoginInFlight && !_attemptedDeviceAttestOnSession
                         && _touchIdLock.IsSetUp

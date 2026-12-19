@@ -18,10 +18,14 @@
 
 <PageTitle>Posts — Editorial Command Deck</PageTitle>
 
-<PageHeader Title="Posts" Icon="bi-pencil-square" Description="Write, audit, schedule, translate, and publish technical articles from one command deck.">
+<PageHeader Title="Posts" Icon="bi-pencil-square" Description="Generate drafts in AI Studio, then audit, schedule, translate and publish them from one command deck.">
     <Actions>
-        <button type="button" class="btn btn-primary" @onclick="CreateNewArticle" disabled="@IsBusy">
-            <i class="bi bi-plus-lg me-1" aria-hidden="true"></i>New article
+        @* New posts start in AI Studio (19-12-26, Grant); a blank article stays one click away. *@
+        <a class="btn btn-primary" href="/admin/content-studio">
+            <i class="bi bi-magic me-1" aria-hidden="true"></i>Create with AI
+        </a>
+        <button type="button" class="btn btn-outline-secondary" @onclick="CreateNewArticle" disabled="@IsBusy">
+            <i class="bi bi-plus-lg me-1" aria-hidden="true"></i>Blank article
         </button>
     </Actions>
     <More>

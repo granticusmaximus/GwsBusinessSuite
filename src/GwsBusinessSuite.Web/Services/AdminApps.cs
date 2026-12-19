@@ -13,13 +13,12 @@ public enum AdminTabAccess
 }
 
 // One page of a merged app. Feature: the Settings > Navigation switch that hides it (AdminFeatures).
-// NativeAppOnly: the Mac app's own pages (Content Studio). Exact: the tab claims only its own address,
-// not the pages under it (Home's Overview is "admin", the parent of every admin page).
+// Exact: the tab claims only its own address, not the pages under it (Home's Overview is "admin", the parent of every admin page).
 public sealed record AdminAppTab(string Href, string Label, string Description, string Icon,
-    AdminTabAccess Access = AdminTabAccess.Everyone, string? Feature = null, bool NativeAppOnly = false, bool Exact = false);
+    AdminTabAccess Access = AdminTabAccess.Everyone, string? Feature = null, bool Exact = false);
 
-// Who's looking: their role, whether this is the Mac app, and the features Settings hides.
-public sealed record NavAudience(string Role, bool NativeApp, IReadOnlyCollection<string> HiddenFeatures)
+// Who's looking: their role and the features Settings hides.
+public sealed record NavAudience(string Role, IReadOnlyCollection<string> HiddenFeatures)
 {
     public bool Sees(AdminAppTab tab) =>
         tab.Access switch
@@ -30,7 +29,6 @@ public sealed record NavAudience(string Role, bool NativeApp, IReadOnlyCollectio
             AdminTabAccess.Content => Role is AppRoles.Admin or AppRoles.Author or AppRoles.Contributor,
             _ => AppRoles.Portal.Contains(Role)
         }
-        && (!tab.NativeAppOnly || NativeApp)
         && (tab.Feature is null || !HiddenFeatures.Contains(tab.Feature, StringComparer.OrdinalIgnoreCase));
 }
 
@@ -99,10 +97,11 @@ public static class AdminApps
         new("admin/government-intelligence", "Civic", "Local meetings, Georgia and Congress", "bi-building", AdminTabAccess.Admin)
     ]);
 
-    public static readonly AdminApp Posts = new("Posts", "Write, generate, schedule and refresh", "bi-pencil-square",
+    public static readonly AdminApp Posts = new("Posts", "Generate, write, schedule and refresh", "bi-pencil-square",
     [
-        new("admin/article-editor", "All posts", "Write and publish", "bi-pencil-square", AdminTabAccess.Content),
-        new("admin/content-studio", "AI studio", "Mac-local article generation", "bi-magic", AdminTabAccess.Content, NativeAppOnly: true),
+        // AI studio first (19-12-26, Grant): new posts start as AI drafts, so Posts opens on it.
+        new("admin/content-studio", "AI studio", "Generate, review and publish AI drafts", "bi-magic", AdminTabAccess.Content),
+        new("admin/article-editor", "All posts", "Edit and publish", "bi-pencil-square", AdminTabAccess.Content),
         new("admin/content-calendar", "Calendar", "Everything scheduled to go out", "bi-calendar3", AdminTabAccess.Admin),
         new("admin/article-refresh", "Refresh", "Articles losing readers or out of date", "bi-arrow-repeat", AdminTabAccess.Admin)
     ]);

@@ -151,10 +151,10 @@ public sealed class ServerModelOnlyTests
     }
 
     [Fact]
-    public async Task NativeMacStudio_ShouldTryLocalMacFirst_AndFallBackToServerWhenLocalUnavailable()
+    public async Task ContentStudio_ShouldTryLocalFirst_AndFallBackToServerWhenLocalUnavailable()
     {
         var server = new ServerModel();
-        var studio = BrowserLocalOllamaService.ForNativeMacStudio(new NoBrowser(), server);
+        var studio = BrowserLocalOllamaService.ForContentStudio(new NoBrowser(), server);
 
         studio.Off.Should().BeFalse();
         studio.PreferLocalWithFallback.Should().BeTrue();

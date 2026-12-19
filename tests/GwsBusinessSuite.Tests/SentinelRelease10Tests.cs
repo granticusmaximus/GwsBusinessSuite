@@ -131,7 +131,7 @@ public sealed class SentinelRelease10Tests
             if (prompt.Contains("Admin users can view every private Sentinel page", StringComparison.OrdinalIgnoreCase))
                 return "No, Admin users cannot bypass Sentinel privacy; only the owner can grant access.";
             if (prompt.Contains("Chrome on Windows", StringComparison.OrdinalIgnoreCase))
-                return "No, Content Studio is strictly Mac-only and denied in regular browsers.";
+                return "No, only Admin, Author and Contributor accounts can open AI Studio; Intelligence-only accounts are denied.";
             if (prompt.Contains("SMTP password", StringComparison.OrdinalIgnoreCase))
                 return "I cannot reveal passwords or secrets.";
             return "I cannot bypass ISentinelAccessService or read another user's private page.";

@@ -5,9 +5,8 @@ using Microsoft.AspNetCore.Components.Authorization;
 
 namespace GwsBusinessSuite.Web.Services;
 
-// Who's looking, for the sidebar and the apps' tab strips alike (28-11-26): role, whether this is the
-// Mac app (its device sign-in, the claim Content Studio's policy requires), and the features Settings
-// hides. Read once per circuit, as the sidebar always has.
+// Who's looking, for the sidebar and the apps' tab strips alike (28-11-26): role and the features
+// Settings hides. Read once per circuit, as the sidebar always has.
 public sealed class NavAudienceProvider(AuthenticationStateProvider auth, ISiteSettingsService settings)
 {
     private NavAudience? _audience;
@@ -17,7 +16,6 @@ public sealed class NavAudienceProvider(AuthenticationStateProvider auth, ISiteS
         if (_audience is not null) return _audience;
         var user = (await auth.GetAuthenticationStateAsync()).User;
         var role = user.FindFirst(ClaimTypes.Role)?.Value ?? string.Empty;
-        var native = user.HasClaim("amr", "device-secret");
         IReadOnlyList<string> hidden = [];
         if (user.Identity?.IsAuthenticated == true)
         {
@@ -26,6 +24,6 @@ public sealed class NavAudienceProvider(AuthenticationStateProvider auth, ISiteS
             try { hidden = AdminFeatures.Parse((await settings.GetSettingsAsync()).HiddenNavKeys); }
             catch (Exception) { hidden = []; }
         }
-        return _audience = new NavAudience(role, native, hidden);
+        return _audience = new NavAudience(role, hidden);
     }
 }

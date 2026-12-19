@@ -127,13 +127,9 @@
                         <input class="ew-slug-input" value="@Slug" @oninput="OnSlugInput" placeholder="url-friendly-slug" aria-label="URL slug" />
                         @if (CurrentArticle.SourceDraftId.HasValue)
                         {
-                            <AuthorizeView Policy="NativeContentStudioAccess">
-                                <Authorized>
-                                    <a href="/admin/content-studio/draft/@CurrentArticle.SourceDraftId" class="small">
-                                        <i class="bi bi-stars me-1" aria-hidden="true"></i>AI Studio Draft
-                                    </a>
-                                </Authorized>
-                            </AuthorizeView>
+                            <a href="/admin/content-studio/draft/@CurrentArticle.SourceDraftId" class="small">
+                                <i class="bi bi-stars me-1" aria-hidden="true"></i>AI Studio Draft
+                            </a>
                         }
                     </div>
 
@@ -421,16 +417,12 @@
 
                             @if (CurrentArticle.SourceDraftId is not null)
                             {
-                                <AuthorizeView Policy="NativeContentStudioAccess">
-                                    <Authorized>
-                                        <hr class="my-1" />
-                                        <div class="small fw-semibold">Content Studio Draft Sync</div>
-                                        <button type="button" class="btn btn-sm btn-outline-secondary w-100" @onclick="ReviseViaStudioDraftAsync"
-                                                disabled="@(_aiBusy || string.IsNullOrWhiteSpace(_aiInstruction))">
-                                            Regenerate &amp; republish via Studio draft
-                                        </button>
-                                    </Authorized>
-                                </AuthorizeView>
+                                <hr class="my-1" />
+                                <div class="small fw-semibold">AI Studio Draft Sync</div>
+                                <button type="button" class="btn btn-sm btn-outline-secondary w-100" @onclick="ReviseViaStudioDraftAsync"
+                                        disabled="@(_aiBusy || string.IsNullOrWhiteSpace(_aiInstruction))">
+                                    Regenerate &amp; republish via AI Studio draft
+                                </button>
                             }
                         }
                         else if (_inspectorTab == "ads")

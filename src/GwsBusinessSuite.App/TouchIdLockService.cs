@@ -45,14 +45,14 @@ public sealed class TouchIdLockService(NativeSessionClient session, TouchIdKeySt
 
     // Proves this ALREADY password/MFA-authenticated Mac session is running inside the native Mac
     // app using this Mac's registered ECDSA key, returning the one-time handoff URL that upgrades
-    // the WebView cookie with amr=device-secret so Mac-only AI Studio unlocks automatically.
+    // the WebView cookie with amr=device-secret automatically.
     public async Task<(string? SignInUrl, string? Error)> AttestMacAccessAsync(string? returnUrl = null)
     {
         if (store.Info is not { ServerKeyId: var keyId } || keyId == Guid.Empty)
             return (null, "Set up Touch ID on this Mac first.");
         var (challenge, challengeError) = await session.GetDeviceAttestationChallengeAsync(keyId);
         if (challenge is null) return (null, challengeError ?? "Couldn't reach Sentinel.");
-        var (signature, signError) = await store.SignAttestationAsync(Convert.FromBase64String(challenge), "Confirm this Mac for AI Studio");
+        var (signature, signError) = await store.SignAttestationAsync(Convert.FromBase64String(challenge), "Confirm this Mac");
         if (signature is null) return (null, signError ?? "Could not sign device attestation.");
         var (handoffCode, verifyError) = await session.VerifyDeviceAttestationAsync(keyId, signature);
         if (string.IsNullOrWhiteSpace(handoffCode)) return (null, verifyError ?? "This Mac's device key was not accepted.");

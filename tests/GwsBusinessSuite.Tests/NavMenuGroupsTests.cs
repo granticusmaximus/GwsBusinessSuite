@@ -169,7 +169,7 @@ public class NavMenuGroupsTests
 // The merged admin apps: one sidebar entry each, a tab per page.
 public class AdminAppsTests
 {
-    private static NavAudience As(string role, bool nativeApp = false, params string[] hidden) => new(role, nativeApp, hidden);
+    private static NavAudience As(string role, params string[] hidden) => new(role, hidden);
 
     [Theory]
     [InlineData("admin/app-generation-queue", "Pages")]
@@ -211,17 +211,17 @@ public class AdminAppsTests
         AdminApps.ForTabPage(path)?.Label.Should().Be(expected);
 
     [Fact]
-    public void Tabs_ShouldFollowRoleMacAppAndHiddenFeatures()
+    public void Tabs_ShouldFollowRoleAndHiddenFeatures()
     {
         AdminApps.News.HrefFor(As(AppRoles.Admin)).Should().Be("admin/world-news/briefing");
         AdminApps.Community.TabsFor(As(AppRoles.Author)).Select(tab => tab.Label).Should().Equal("Directory", "Activity", "Messages");
         AdminApps.Community.TabsFor(As(AppRoles.Admin)).Should().HaveCount(4);
         AdminApps.Pages.TabsFor(As(AppRoles.Author)).Select(tab => tab.Href).Should().Equal("admin/app-generation");
         AdminApps.Pages.HrefFor(As(AppRoles.Author)).Should().Be("admin/app-generation", "an author can't open Pages itself");
-        AdminApps.Posts.TabsFor(As(AppRoles.Admin)).Select(tab => tab.Label).Should().Equal("All posts", "Calendar", "Refresh");
-        AdminApps.Posts.TabsFor(As(AppRoles.Admin, nativeApp: true)).Select(tab => tab.Label).Should().Contain("AI studio");
-        AdminApps.Inbox.TabsFor(As(AppRoles.Contributor, false, "comments")).Select(tab => tab.Label).Should().Equal("Form submissions");
-        AdminApps.Money.HrefFor(As(AppRoles.Admin, false, "billing")).Should().BeNull("the whole app is hidden in Settings");
+        AdminApps.Posts.TabsFor(As(AppRoles.Admin)).Select(tab => tab.Label).Should().Equal("AI studio", "All posts", "Calendar", "Refresh");
+        AdminApps.Posts.HrefFor(As(AppRoles.Author)).Should().Be("admin/content-studio", "Posts opens on AI studio in every app, not only the Mac app");
+        AdminApps.Inbox.TabsFor(As(AppRoles.Contributor, "comments")).Select(tab => tab.Label).Should().Equal("Form submissions");
+        AdminApps.Money.HrefFor(As(AppRoles.Admin, "billing")).Should().BeNull("the whole app is hidden in Settings");
         AdminApps.Home.TabsFor(As(AppRoles.Contributor)).Select(tab => tab.Label).Should().Equal("Overview");
         AdminApps.All.SelectMany(app => app.Tabs).Select(tab => tab.Href).Should().OnlyHaveUniqueItems();
     }
@@ -256,7 +256,7 @@ public class AdminAppsTests
             {
                 "AdminOnly" => AdminTabAccess.Admin,
                 "ContributorAccess" => AdminTabAccess.Contributor,
-                "ContentAccess" or "NativeContentStudioAccess" => AdminTabAccess.Content,
+                "ContentAccess" => AdminTabAccess.Content,
                 _ => AdminTabAccess.Everyone
             };
             // A tab may be stricter than its page (Civic is open to every role but sits in the admins'
@@ -265,7 +265,6 @@ public class AdminAppsTests
                 .Cast<AdminTabAccess>()
                 .Where(access => access != AdminTabAccess.Intelligence);
             tab.Access.Should().BeOneOf(valid, $"{tab.Href} is {policies[tab.Href]}");
-            if (policies[tab.Href] == "NativeContentStudioAccess") tab.NativeAppOnly.Should().BeTrue(tab.Href);
         }
     }
 
