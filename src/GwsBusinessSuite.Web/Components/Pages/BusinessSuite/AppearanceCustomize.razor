@@ -34,51 +34,10 @@
     <div class="alert alert-info" role="alert">@StatusMessage</div>
 }
 
-@if (_previewTheme is not null && CurrentSite is not null)
-{
-    <section class="theme-preview card border-0 shadow-sm mb-3" aria-label="Theme preview" tabindex="-1" @ref="_previewPanel">
-        <div class="card-body">
-            <div class="d-flex flex-wrap justify-content-between gap-2 mb-2">
-                <div>
-                    <h2 class="h5 mb-1">@CurrentSite.Name — @_previewTheme.Name</h2>
-                    <p class="small text-secondary mb-0">Preview only - your saved website is unchanged. Click your site's menu and links inside the preview to see this theme on every page.</p>
-                </div>
-                <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="CloseThemePreview">Close preview</button>
-            </div>
-            <div class="d-flex flex-wrap align-items-end gap-3 mb-3">
-                <div>
-                    <label class="form-label small" for="preview-theme">Theme</label>
-                    <select id="preview-theme" class="form-select form-select-sm" value="@_previewTheme.Key" @onchange="ChangePreviewTheme">
-                        @foreach (var preset in CmsThemePresets.All) { <option value="@preset.Key">@preset.Name</option> }
-                    </select>
-                </div>
-                <div>
-                    <label class="form-label small" for="preview-width">View</label>
-                    <select id="preview-width" class="form-select form-select-sm" @bind="_previewSize">
-                        <option value="desktop">Desktop</option><option value="mobile">Mobile</option>
-                    </select>
-                </div>
-                <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="RestartPreview" title="Return the preview to the first page">
-                    <i class="bi bi-house me-1"></i>Back to home
-                </button>
-                <button type="button" class="btn btn-sm btn-primary" disabled="@IsBusy" @onclick="() => OpenApplyThemeConfirm(_previewTheme)">Apply to all pages…</button>
-            </div>
-            @if (_previewPages.Count == 0)
-            {
-                <p class="text-secondary">Add a page to this website to preview a theme with your content.</p>
-            }
-            else
-            {
-                <div class="theme-preview-stage">
-                    <iframe @key="@($"{ThemePreviewUrl}#{_previewGeneration}")" class="theme-preview-frame @(_previewSize == "mobile" ? "is-mobile" : "")"
-                            src="@ThemePreviewUrl" title="@($"{CurrentSite.Name} with {_previewTheme.Name}")" sandbox="allow-scripts allow-same-origin"></iframe>
-                </div>
-            }
-        </div>
-    </section>
-}
+<div class="ac-split-layout">
+<div class="ac-controls-col">
 
-<div class="card border-0 shadow-sm" style="max-width: 640px;">
+<div class="ac-panel">
     <div class="card-body">
         <label class="form-label fw-semibold small">Theme presets</label>
         <p class="text-secondary small">
@@ -140,8 +99,8 @@
     </div>
 </ConfirmModal>
 
-<div class="card border-0 shadow-sm mt-3" style="max-width: 640px;">
-    <div class="card-body">
+<div class="ac-panel">
+    <div>
         <label class="form-label fw-semibold small">Global Design</label>
         <div class="row g-2 mb-3">
             <div class="col-6">
@@ -191,8 +150,8 @@
     </div>
 </div>
 
-<div class="card border-0 shadow-sm mt-3" style="max-width: 640px;">
-    <div class="card-body">
+<div class="ac-panel">
+    <div>
         <label class="form-label fw-semibold small">Design Tokens</label>
         <p class="text-secondary small">Named colors and a type scale a widget's Style panel can reference instead of a raw hex/size value - change a token here and every widget referencing it updates, in Canvas Studio and on the live site.</p>
 
@@ -253,8 +212,8 @@
     </div>
 </div>
 
-<div class="card border-0 shadow-sm mt-3" style="max-width: 640px;">
-    <div class="card-body">
+<div class="ac-panel">
+    <div>
         <label class="form-label fw-semibold small">Portable site recipe</label>
         <p class="text-secondary small">A recipe is this site's structure - pages, categories, custom fields, global blocks, and design settings - as a portable JSON package. Importing always creates a <strong>brand-new site</strong> with fresh page/category/field ids, and every imported page starts as a Draft so nothing goes live until you review and publish it.</p>
         <label class="btn btn-sm btn-outline-primary mb-0 @(IsBusy ? "disabled" : string.Empty)">
@@ -271,8 +230,8 @@
     </div>
 </div>
 
-<div class="card border-0 shadow-sm mt-3" style="max-width: 640px;">
-    <div class="card-body">
+<div class="ac-panel">
+    <div>
         <label class="form-label fw-semibold small">Custom fields</label>
         <p class="text-secondary small">Typed fields available on every page of this site (e.g. "Product" or "Event" pages can carry real structured data beyond Title/Slug/Blocks) - edited per page on the page's Properties screen.</p>
         @if (PageProperties.Count > 0)
@@ -319,6 +278,53 @@
             </div>
         </div>
     </div>
+</div>
+</div>
+
+<section class="ac-preview-col ac-panel theme-preview" aria-label="Live website preview" tabindex="-1" @ref="_previewPanel">
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+        <div>
+            <div class="fw-semibold">
+                <i class="bi bi-display me-1" aria-hidden="true"></i>
+                @if (_previewTheme is not null)
+                {
+                    <span>Previewing @_previewTheme.Name</span>
+                }
+                else
+                {
+                    <span>Live Preview — @(CurrentSite?.Name ?? "Website")</span>
+                }
+            </div>
+            <div class="small text-secondary">Interactive live site frame · click links inside to inspect every page.</div>
+        </div>
+        <div class="d-flex flex-wrap gap-2 align-items-center">
+            <div class="btn-group btn-group-sm" role="group" aria-label="Preview viewport">
+                <button type="button" class="btn @(_previewSize == "desktop" ? "btn-primary" : "btn-outline-secondary")" @onclick='() => _previewSize = "desktop"' title="Desktop"><i class="bi bi-laptop"></i></button>
+                <button type="button" class="btn @(_previewSize == "tablet" ? "btn-primary" : "btn-outline-secondary")" @onclick='() => _previewSize = "tablet"' title="Tablet"><i class="bi bi-tablet"></i></button>
+                <button type="button" class="btn @(_previewSize == "mobile" ? "btn-primary" : "btn-outline-secondary")" @onclick='() => _previewSize = "mobile"' title="Mobile"><i class="bi bi-phone"></i></button>
+            </div>
+            <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="RestartPreview" title="Reload preview">
+                <i class="bi bi-arrow-clockwise"></i>
+            </button>
+            @if (_previewTheme is not null)
+            {
+                <button type="button" class="btn btn-sm btn-primary" disabled="@IsBusy" @onclick="() => OpenApplyThemeConfirm(_previewTheme)">Apply theme…</button>
+                <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="CloseThemePreview">Live site</button>
+            }
+        </div>
+    </div>
+    @if (CurrentSite is not null)
+    {
+        var frameUrl = _previewTheme is not null && _previewPages.Count > 0
+            ? ThemePreviewUrl
+            : $"/cms/{Uri.EscapeDataString(CurrentSite.Slug)}/{(_previewPages.FirstOrDefault().Path ?? "home")}?v={_previewGeneration}";
+        <div class="theme-preview-stage">
+            <iframe @key="@($"{frameUrl}#{_previewGeneration}")"
+                    class="theme-preview-frame @(_previewSize == "mobile" ? "is-mobile" : _previewSize == "tablet" ? "is-tablet" : "")"
+                    src="@frameUrl" title="@($"{CurrentSite.Name} live preview")" sandbox="allow-scripts allow-same-origin"></iframe>
+        </div>
+    }
+</section>
 </div>
 
 @code {

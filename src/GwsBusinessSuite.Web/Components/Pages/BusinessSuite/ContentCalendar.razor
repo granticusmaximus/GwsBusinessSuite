@@ -5,18 +5,26 @@
 @using GwsBusinessSuite.Application.ContentCalendar
 @inject IContentCalendarService ContentCalendarService
 @inject GwsBusinessSuite.Application.Abstractions.ICurrentUserAccessor CurrentUserAccessor
+@inject NavigationManager Navigation
 @inject ILogger<ContentCalendar> Logger
 
 <PageTitle>Content Calendar</PageTitle>
 
 <PageHeader Title="Content Calendar" Icon="bi-calendar3"
-            Description="Everything scheduled to go out - posts, pages, social posts and emails - in one view. Drag a scheduled post, page or social post to another day to move it.">
+            Description="Drag unscheduled drafts from the dock onto any future day to schedule them, or click + on a day to create and schedule immediately.">
     <Filters>
-        <div class="d-flex flex-wrap gap-1 align-items-center">
-            <button type="button" class="btn btn-sm btn-outline-secondary" aria-label="Previous month" @onclick="() => MoveMonthAsync(-1)"><i class="bi bi-chevron-left"></i></button>
-            <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => MoveMonthAsync(0)">Today</button>
-            <button type="button" class="btn btn-sm btn-outline-secondary" aria-label="Next month" @onclick="() => MoveMonthAsync(1)"><i class="bi bi-chevron-right"></i></button>
-            <span class="fw-semibold ms-2">@Month.ToString("MMMM yyyy")</span>
+        <div class="d-flex flex-wrap gap-2 align-items-center">
+            <div class="btn-group btn-group-sm" role="group" aria-label="Calendar view mode">
+                <button type="button" class="btn @(ViewMode == "month" ? "btn-primary" : "btn-outline-secondary")" @onclick='() => ViewMode = "month"'>Month</button>
+                <button type="button" class="btn @(ViewMode == "week" ? "btn-primary" : "btn-outline-secondary")" @onclick='() => ViewMode = "week"'>Week</button>
+                <button type="button" class="btn @(ViewMode == "agenda" ? "btn-primary" : "btn-outline-secondary")" @onclick='() => ViewMode = "agenda"'>Agenda</button>
+            </div>
+            <div class="d-flex flex-wrap gap-1 align-items-center">
+                <button type="button" class="btn btn-sm btn-outline-secondary" aria-label="Previous" @onclick="() => MovePeriodAsync(-1)"><i class="bi bi-chevron-left"></i></button>
+                <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => MovePeriodAsync(0)">Today</button>
+                <button type="button" class="btn btn-sm btn-outline-secondary" aria-label="Next" @onclick="() => MovePeriodAsync(1)"><i class="bi bi-chevron-right"></i></button>
+                <span class="fw-semibold ms-2">@Month.ToString("MMMM yyyy")</span>
+            </div>
         </div>
     </Filters>
 </PageHeader>
@@ -31,7 +39,7 @@
 }
 @if (!IsLoading && NextWeekIsEmpty)
 {
-    <div class="alert alert-warning" role="status"><i class="bi bi-exclamation-triangle me-1"></i>Nothing is scheduled to publish in the next 7 days.</div>
+    <div class="alert alert-warning" role="status"><i class="bi bi-exclamation-triangle me-1"></i>Nothing is scheduled to publish in the next 7 days — drag a draft from the dock below to schedule it.</div>
 }
 
 <div class="d-flex flex-wrap gap-1 mb-3" role="group" aria-label="Show kinds">
@@ -72,40 +80,148 @@
 }
 else
 {
-    <div class="cc-grid" role="grid" aria-label="@Month.ToString("MMMM yyyy")">
-        @foreach (var name in new[] { "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun" })
-        {
-            <div class="cc-weekday" role="columnheader">@name</div>
-        }
-        @foreach (var day in GridDays)
-        {
-            var dayItems = VisibleItems.Where(i => DateOnly.FromDateTime(i.At.ToLocalTime().DateTime) == day).ToList();
-            <div class="cc-day @(day.Month == Month.Month ? "" : "cc-other-month") @(day == Today ? "cc-today" : "") @(dayItems.Count == 0 ? "cc-empty" : "") @(DropTarget == day ? "cc-drop" : "")"
-                 role="gridcell"
-                 @ondragover="() => DropTarget = day" @ondragover:preventDefault
-                 @ondragleave="() => { if (DropTarget == day) DropTarget = null; }"
-                 @ondrop="() => DropAsync(day)" @ondrop:preventDefault>
-                <div class="cc-date">@day.ToString(day.Day == 1 ? "MMM d" : "%d")<span class="cc-date-long">@day.ToString(" - dddd, MMM d")</span></div>
-                @foreach (var item in dayItems)
-                {
-                    <button type="button" class="cc-item cc-@item.Kind @(item.Upcoming ? "" : "cc-past")" draggable="@(item.CanReschedule ? "true" : "false")"
-                            title="@($"{item.At.ToLocalTime():HH:mm} · {item.Title} · {item.Status}")"
-                            @ondragstart="() => Dragging = item" @onclick="() => Select(item)">
-                        <span class="cc-time">@item.At.ToLocalTime().ToString("HH:mm")</span> @item.Title
-                    </button>
-                }
+    <div class="cc-workspace">
+        <aside class="cc-dock" aria-label="Unscheduled drafts dock">
+            <div class="d-flex justify-content-between align-items-center">
+                <span class="fw-semibold small">Unscheduled Drafts (@Drafts.Count)</span>
             </div>
-        }
+            <div class="small text-secondary">Drag any draft onto a future date cell to schedule it for 09:00.</div>
+            @if (Drafts.Count == 0)
+            {
+                <div class="small text-secondary py-2">All drafts are scheduled or live.</div>
+            }
+            else
+            {
+                @foreach (var draft in Drafts)
+                {
+                    <div class="cc-draft-card cc-@draft.Kind" draggable="true" @ondragstart="() => StartDraggingDraft(draft)">
+                        <div class="d-flex justify-content-between align-items-center gap-1">
+                            <span class="small text-secondary">@ContentCalendarKinds.Label(draft.Kind)</span>
+                            <a class="small" href="@draft.EditHref" title="Open in editor"><i class="bi bi-pencil" aria-hidden="true"></i></a>
+                        </div>
+                        <div class="small fw-semibold text-truncate" title="@draft.Title">@draft.Title</div>
+                    </div>
+                }
+            }
+        </aside>
+
+        <div>
+            @if (ViewMode == "agenda")
+            {
+                <div class="cc-agenda">
+                    @if (!VisibleItems.Any())
+                    {
+                        <EmptyState Icon="bi-calendar3" Message="No scheduled or published items in this period." />
+                    }
+                    else
+                    {
+                        @foreach (var item in VisibleItems)
+                        {
+                            <div class="cc-agenda-row cc-@item.Kind">
+                                <div>
+                                    <div class="small text-secondary">@item.At.ToLocalTime().ToString("dd-MM-yy HH:mm") · @ContentCalendarKinds.Label(item.Kind) · @item.Status</div>
+                                    <div class="fw-semibold"><a href="@item.Link">@item.Title</a></div>
+                                </div>
+                                @if (item.CanReschedule)
+                                {
+                                    <button type="button" class="btn btn-xs btn-outline-secondary" @onclick="() => Select(item)">Reschedule</button>
+                                }
+                            </div>
+                        }
+                    }
+                </div>
+            }
+            else
+            {
+                var days = ViewMode == "week" ? CurrentWeekDays : GridDays;
+                <div class="cc-grid" role="grid" aria-label="@Month.ToString("MMMM yyyy")">
+                    @foreach (var name in new[] { "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun" })
+                    {
+                        <div class="cc-weekday" role="columnheader">@name</div>
+                    }
+                    @foreach (var day in days)
+                    {
+                        var dayItems = VisibleItems.Where(i => DateOnly.FromDateTime(i.At.ToLocalTime().DateTime) == day).ToList();
+                        <div class="cc-day @(day.Month == Month.Month ? "" : "cc-other-month") @(day == Today ? "cc-today" : "") @(dayItems.Count == 0 ? "cc-empty" : "") @(DropTarget == day ? "cc-drop" : "")"
+                             role="gridcell"
+                             @ondragover="() => DropTarget = day" @ondragover:preventDefault
+                             @ondragleave="() => { if (DropTarget == day) DropTarget = null; }"
+                             @ondrop="() => DropAsync(day)" @ondrop:preventDefault>
+                            <div class="cc-day-head">
+                                <div class="cc-date">@day.ToString(day.Day == 1 ? "MMM d" : "%d")<span class="cc-date-long">@day.ToString(" - dddd, MMM d")</span></div>
+                                @if (day >= Today)
+                                {
+                                    <button type="button" class="cc-add-day" title="Quick-schedule new post or page on @day.ToString("dd-MM-yy")" @onclick="() => OpenQuickCreate(day)">
+                                        <i class="bi bi-plus-lg" aria-hidden="true"></i>
+                                    </button>
+                                }
+                            </div>
+                            @foreach (var item in dayItems)
+                            {
+                                <button type="button" class="cc-item cc-@item.Kind @(item.Upcoming ? "" : "cc-past")" draggable="@(item.CanReschedule ? "true" : "false")"
+                                        title="@($"{item.At.ToLocalTime():HH:mm} · {item.Title} · {item.Status}")"
+                                        @ondragstart="() => StartDraggingItem(item)" @onclick="() => Select(item)">
+                                    <span class="cc-time">@item.At.ToLocalTime().ToString("HH:mm")</span> @item.Title
+                                </button>
+                            }
+                        </div>
+                    }
+                </div>
+            }
+        </div>
+    </div>
+}
+
+@if (_quickCreateDay is { } targetDay)
+{
+    <div class="modal-backdrop fade show"></div>
+    <div class="modal d-block" tabindex="-1" role="dialog" aria-modal="true">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h2 class="modal-title h5">Schedule new content for @targetDay.ToString("dd-MM-yy")</h2>
+                    <button type="button" class="btn-close" aria-label="Close" @onclick="() => _quickCreateDay = null"></button>
+                </div>
+                <div class="modal-body d-flex flex-column gap-3">
+                    <div>
+                        <label class="form-label small fw-semibold mb-1">Type</label>
+                        <select class="form-select form-select-sm" @bind="_qcKind">
+                            <option value="@ContentCalendarKinds.Post">Blog Post</option>
+                            <option value="@ContentCalendarKinds.Page">CMS Page</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="form-label small fw-semibold mb-1">Title</label>
+                        <input class="form-control form-control-sm" @bind="_qcTitle" @bind:event="oninput" placeholder="e.g. Zero-Allocation Streams in .NET 10" />
+                    </div>
+                    <div>
+                        <label class="form-label small fw-semibold mb-1">Publish time (local)</label>
+                        <input type="time" class="form-control form-control-sm" value="@_qcTime" @onchange="e => _qcTime = e.Value?.ToString() ?? _qcTime" />
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => _quickCreateDay = null">Cancel</button>
+                    <button type="button" class="btn btn-sm btn-primary" @onclick="CreateAndOpenScheduledAsync" disabled="@(IsBusy || string.IsNullOrWhiteSpace(_qcTitle))">
+                        Create &amp; open editor
+                    </button>
+                </div>
+            </div>
+        </div>
     </div>
 }
 
 @code {
     private DateOnly Today { get; } = DateOnly.FromDateTime(DateTime.Now);
     private DateOnly Month { get; set; } = new(DateTime.Now.Year, DateTime.Now.Month, 1);
-    private List<ContentCalendarItem> Items { get; set; } = new();
+    private DateOnly WeekAnchor { get; set; } = DateOnly.FromDateTime(DateTime.Now);
+    private string ViewMode { get; set; } = "month";
+
+    private List<ContentCalendarItem> Items { get; set; } = [];
+    private List<UnscheduledContentDraft> Drafts { get; set; } = [];
     private bool NextWeekIsEmpty { get; set; }
-    private readonly HashSet<string> HiddenKinds = new();
-    private ContentCalendarItem? Dragging { get; set; }
+    private readonly HashSet<string> HiddenKinds = [];
+    private ContentCalendarItem? DraggingItem { get; set; }
+    private UnscheduledContentDraft? DraggingDraft { get; set; }
     private DateOnly? DropTarget { get; set; }
     private ContentCalendarItem? Selected { get; set; }
     private string MoveValue { get; set; } = string.Empty;
@@ -114,37 +230,82 @@ else
     private string ErrorMessage { get; set; } = string.Empty;
     private string StatusMessage { get; set; } = string.Empty;
 
+    private DateOnly? _quickCreateDay;
+    private string _qcKind = ContentCalendarKinds.Post;
+    private string _qcTitle = string.Empty;
+    private string _qcTime = "09:00";
+
     private IEnumerable<ContentCalendarItem> VisibleItems => Items.Where(i => !HiddenKinds.Contains(i.Kind));
 
-    // Whole weeks, Monday first, covering the month.
     private IEnumerable<DateOnly> GridDays
     {
         get
         {
-            var start = Month.AddDays(-(((int)Month.DayOfWeek + 6) % 7));
-            var end = Month.AddMonths(1).AddDays(-1);
-            end = end.AddDays(6 - (((int)end.DayOfWeek + 6) % 7));
-            for (var day = start; day <= end; day = day.AddDays(1)) yield return day;
+            var first = Month;
+            var offset = ((int)first.DayOfWeek + 6) % 7;
+            var start = first.AddDays(-offset);
+            var endOfMonth = first.AddMonths(1).AddDays(-1);
+            var endOffset = 6 - (((int)endOfMonth.DayOfWeek + 6) % 7);
+            var end = endOfMonth.AddDays(endOffset);
+            for (var d = start; d <= end; d = d.AddDays(1)) yield return d;
         }
     }
 
-    protected override Task OnInitializedAsync() => LoadAsync();
+    private IEnumerable<DateOnly> CurrentWeekDays
+    {
+        get
+        {
+            var offset = ((int)WeekAnchor.DayOfWeek + 6) % 7;
+            var start = WeekAnchor.AddDays(-offset);
+            for (var i = 0; i < 7; i++) yield return start.AddDays(i);
+        }
+    }
+
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    private async Task MovePeriodAsync(int delta)
+    {
+        if (delta == 0)
+        {
+            Month = new DateOnly(Today.Year, Today.Month, 1);
+            WeekAnchor = Today;
+        }
+        else if (ViewMode == "week")
+        {
+            WeekAnchor = WeekAnchor.AddDays(delta * 7);
+            Month = new DateOnly(WeekAnchor.Year, WeekAnchor.Month, 1);
+        }
+        else
+        {
+            Month = Month.AddMonths(delta);
+            WeekAnchor = Month;
+        }
+        await LoadAsync();
+    }
 
     private async Task LoadAsync()
     {
         IsLoading = true;
+        ErrorMessage = string.Empty;
         try
         {
             var days = GridDays.ToList();
-            Items = (await ContentCalendarService.GetItemsAsync(LocalStart(days[0]), LocalStart(days[^1].AddDays(1)))).ToList();
-            var now = DateTimeOffset.UtcNow;
-            var nextWeek = await ContentCalendarService.GetItemsAsync(now, now.AddDays(7));
-            NextWeekIsEmpty = !nextWeek.Any(i => ContentCalendarKinds.Publishing.Contains(i.Kind));
+            var from = new DateTimeOffset(days[0].ToDateTime(TimeOnly.MinValue), TimeZoneInfo.Local.GetUtcOffset(days[0].ToDateTime(TimeOnly.MinValue))).ToUniversalTime();
+            var to = new DateTimeOffset(days[^1].AddDays(1).ToDateTime(TimeOnly.MinValue), TimeZoneInfo.Local.GetUtcOffset(days[^1].ToDateTime(TimeOnly.MinValue))).ToUniversalTime();
+
+            var itemsTask = ContentCalendarService.GetItemsAsync(from, to);
+            var draftsTask = ContentCalendarService.GetUnscheduledDraftsAsync();
+            var weekTask = ContentCalendarService.GetItemsAsync(DateTimeOffset.UtcNow, DateTimeOffset.UtcNow.AddDays(7));
+            await Task.WhenAll(itemsTask, draftsTask, weekTask);
+
+            Items = itemsTask.Result.ToList();
+            Drafts = draftsTask.Result.ToList();
+            NextWeekIsEmpty = !weekTask.Result.Any(i => ContentCalendarKinds.Publishing.Contains(i.Kind));
         }
         catch (Exception ex)
         {
-            Logger.LogError(ex, "Content calendar failed to load");
-            ErrorMessage = "The calendar couldn't be loaded.";
+            Logger.LogError(ex, "Failed to load content calendar.");
+            ErrorMessage = $"Unable to load calendar. {ex.Message}";
         }
         finally
         {
@@ -152,16 +313,9 @@ else
         }
     }
 
-    private async Task MoveMonthAsync(int months)
-    {
-        Month = months == 0 ? new DateOnly(DateTime.Now.Year, DateTime.Now.Month, 1) : Month.AddMonths(months);
-        Selected = null;
-        await LoadAsync();
-    }
-
     private void ToggleKind(string kind)
     {
-        if (!HiddenKinds.Remove(kind)) HiddenKinds.Add(kind);
+        if (!HiddenKinds.Add(kind)) HiddenKinds.Remove(kind);
     }
 
     private void Select(ContentCalendarItem item)
@@ -170,51 +324,102 @@ else
         MoveValue = item.At.ToLocalTime().ToString("yyyy-MM-ddTHH:mm");
     }
 
-    // Dropping on a day keeps the item's time of day.
-    private async Task DropAsync(DateOnly day)
+    private void StartDraggingItem(ContentCalendarItem item)
+    {
+        DraggingItem = item;
+        DraggingDraft = null;
+    }
+
+    private void StartDraggingDraft(UnscheduledContentDraft draft)
+    {
+        DraggingDraft = draft;
+        DraggingItem = null;
+    }
+
+    private async Task DropAsync(DateOnly targetDay)
     {
         DropTarget = null;
-        if (Dragging is not { CanReschedule: true } item) return;
-        Dragging = null;
-        var local = item.At.ToLocalTime();
-        if (DateOnly.FromDateTime(local.DateTime) == day) return;
-        var target = day.ToDateTime(TimeOnly.FromDateTime(local.DateTime));
-        await RescheduleAsync(item, new DateTimeOffset(target, TimeZoneInfo.Local.GetUtcOffset(target)));
+        ErrorMessage = string.Empty;
+        StatusMessage = string.Empty;
+        var actor = await CurrentUserAccessor.GetCurrentUsernameAsync();
+
+        if (DraggingDraft is { } draft)
+        {
+            DraggingDraft = null;
+            IsBusy = true;
+            try
+            {
+                var localDt = targetDay.ToDateTime(new TimeOnly(9, 0));
+                if (localDt <= DateTime.Now) localDt = DateTime.Now.AddMinutes(30);
+                var utc = new DateTimeOffset(localDt, TimeZoneInfo.Local.GetUtcOffset(localDt)).ToUniversalTime();
+                await ContentCalendarService.ScheduleDraftAsync(draft.Kind, draft.Id, utc, actor);
+                StatusMessage = $"Scheduled \"{draft.Title}\" for {utc.ToLocalTime():dd-MM-yy HH:mm}.";
+                await LoadAsync();
+            }
+            catch (Exception ex) { ErrorMessage = ex.Message; }
+            finally { IsBusy = false; }
+            return;
+        }
+
+        if (DraggingItem is { CanReschedule: true } item)
+        {
+            DraggingItem = null;
+            IsBusy = true;
+            try
+            {
+                var timeOfDay = TimeOnly.FromDateTime(item.At.ToLocalTime().DateTime);
+                var localDt = targetDay.ToDateTime(timeOfDay);
+                var utc = new DateTimeOffset(localDt, TimeZoneInfo.Local.GetUtcOffset(localDt)).ToUniversalTime();
+                await ContentCalendarService.RescheduleAsync(item.Kind, item.Id, utc, actor);
+                StatusMessage = $"Moved \"{item.Title}\" to {utc.ToLocalTime():dd-MM-yy HH:mm}.";
+                await LoadAsync();
+            }
+            catch (Exception ex) { ErrorMessage = ex.Message; }
+            finally { IsBusy = false; }
+        }
     }
 
     private async Task MoveSelectedAsync()
     {
-        if (Selected is not { } item || !DateTime.TryParse(MoveValue, out var local)) return;
-        var unspecified = DateTime.SpecifyKind(local, DateTimeKind.Unspecified);
-        await RescheduleAsync(item, new DateTimeOffset(unspecified, TimeZoneInfo.Local.GetUtcOffset(unspecified)));
-    }
-
-    private async Task RescheduleAsync(ContentCalendarItem item, DateTimeOffset newTime)
-    {
-        if (IsBusy) return;
+        if (Selected is null || !DateTime.TryParse(MoveValue, out var parsed)) return;
         IsBusy = true;
         ErrorMessage = string.Empty;
-        StatusMessage = string.Empty;
         try
         {
-            await ContentCalendarService.RescheduleAsync(item.Kind, item.Id, newTime.ToUniversalTime(), await CurrentUserAccessor.GetCurrentUsernameAsync());
-            StatusMessage = $"Moved \"{item.Title}\" to {newTime.ToLocalTime():dd-MM-yy HH:mm}.";
+            var utc = new DateTimeOffset(DateTime.SpecifyKind(parsed, DateTimeKind.Local)).ToUniversalTime();
+            await ContentCalendarService.RescheduleAsync(Selected.Kind, Selected.Id, utc, await CurrentUserAccessor.GetCurrentUsernameAsync());
+            StatusMessage = $"Moved \"{Selected.Title}\" to {utc.ToLocalTime():dd-MM-yy HH:mm}.";
             Selected = null;
             await LoadAsync();
         }
-        catch (InvalidOperationException ex)
-        {
-            ErrorMessage = ex.Message;
-        }
-        finally
-        {
-            IsBusy = false;
-        }
+        catch (Exception ex) { ErrorMessage = ex.Message; }
+        finally { IsBusy = false; }
     }
 
-    private static DateTimeOffset LocalStart(DateOnly day)
+    private void OpenQuickCreate(DateOnly day)
     {
-        var midnight = day.ToDateTime(TimeOnly.MinValue);
-        return new DateTimeOffset(midnight, TimeZoneInfo.Local.GetUtcOffset(midnight)).ToUniversalTime();
+        _quickCreateDay = day;
+        _qcTitle = string.Empty;
+        _qcTime = "09:00";
+    }
+
+    private async Task CreateAndOpenScheduledAsync()
+    {
+        if (_quickCreateDay is not { } day || string.IsNullOrWhiteSpace(_qcTitle)) return;
+        IsBusy = true;
+        ErrorMessage = string.Empty;
+        try
+        {
+            var time = TimeOnly.TryParse(_qcTime, out var parsedTime) ? parsedTime : new TimeOnly(9, 0);
+            var localDt = day.ToDateTime(time);
+            if (localDt <= DateTime.Now) localDt = DateTime.Now.AddMinutes(30);
+            var utc = new DateTimeOffset(localDt, TimeZoneInfo.Local.GetUtcOffset(localDt)).ToUniversalTime();
+            var actor = await CurrentUserAccessor.GetCurrentUsernameAsync();
+            var (_, editHref) = await ContentCalendarService.QuickCreateScheduledAsync(_qcKind, _qcTitle, utc, actor);
+            _quickCreateDay = null;
+            Navigation.NavigateTo(editHref);
+        }
+        catch (Exception ex) { ErrorMessage = ex.Message; }
+        finally { IsBusy = false; }
     }
 }

@@ -39,6 +39,14 @@ public sealed record ContentCalendarItem(
     bool Upcoming,
     bool CanReschedule);
 
+public sealed record UnscheduledContentDraft(
+    string Kind,
+    Guid Id,
+    string Title,
+    string Status,
+    string EditHref,
+    DateTimeOffset UpdatedAt);
+
 public interface IContentCalendarService
 {
     Task<IReadOnlyList<ContentCalendarItem>> GetItemsAsync(DateTimeOffset fromUtc, DateTimeOffset toUtc, CancellationToken cancellationToken = default);
@@ -46,4 +54,16 @@ public interface IContentCalendarService
     // Moves a scheduled post, page or social post. Throws InvalidOperationException when the item
     // has already gone out or the new time isn't in the future.
     Task RescheduleAsync(string kind, Guid id, DateTimeOffset newTimeUtc, string actor, CancellationToken cancellationToken = default);
+
+    // Unscheduled drafts (articles, CMS pages, social drafts) for the Calendar's drag-to-schedule dock.
+    Task<IReadOnlyList<UnscheduledContentDraft>> GetUnscheduledDraftsAsync(CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyList<UnscheduledContentDraft>>([]);
+
+    // Schedules an unscheduled draft post, page, or social post for a future UTC timestamp.
+    Task ScheduleDraftAsync(string kind, Guid id, DateTimeOffset publishAtUtc, string actor, CancellationToken cancellationToken = default) =>
+        throw new NotSupportedException();
+
+    // Quick-creates a new scheduled post or page directly from a calendar day cell.
+    Task<(Guid Id, string EditHref)> QuickCreateScheduledAsync(string kind, string title, DateTimeOffset publishAtUtc, string actor, CancellationToken cancellationToken = default) =>
+        throw new NotSupportedException();
 }

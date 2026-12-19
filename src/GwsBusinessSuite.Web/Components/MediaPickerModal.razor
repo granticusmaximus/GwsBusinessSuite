@@ -1,5 +1,4 @@
-@* Pick an image from the Media Library. Reusable; same hand-rolled .modal.d-block markup as
-   ConfirmModal. Lists image assets only and hands back the chosen asset's URL. *@
+@* Pick or immediately upload an image from the Media Library. Reusable across Articles & Site Desk. *@
 @using GwsBusinessSuite.Application.CmsBuilder
 @inject IMediaLibraryService MediaLibraryService
 @inject ILogger<MediaPickerModal> Logger
@@ -15,7 +14,24 @@
                     <button type="button" class="btn-close" aria-label="Close" @onclick="() => OnClose.InvokeAsync()"></button>
                 </div>
                 <div class="modal-body">
-                    <input class="form-control form-control-sm mb-3" placeholder="Search by file name or alt text" @bind="_search" @bind:event="oninput" aria-label="Search media" />
+                    <div class="d-flex flex-wrap gap-2 mb-3 align-items-center">
+                        <input class="form-control form-control-sm flex-grow-1" placeholder="Search filename, alt text, tags, folder…"
+                               @bind="_search" @bind:event="oninput" aria-label="Search media" />
+                        @if (Folders.Count > 0)
+                        {
+                            <select class="form-select form-select-sm" style="max-width:11rem;" @bind="_folderFilter" aria-label="Filter folder">
+                                <option value="">All folders</option>
+                                @foreach (var folder in Folders)
+                                {
+                                    <option value="@folder">@folder</option>
+                                }
+                            </select>
+                        }
+                        <label class="btn btn-sm btn-primary mb-0 position-relative overflow-hidden">
+                            <i class="bi bi-cloud-upload me-1" aria-hidden="true"></i>@(_uploading ? "Uploading…" : "Upload")
+                            <InputFile OnChange="QuickUploadAsync" accept="image/*" style="position:absolute;inset:0;opacity:0;cursor:pointer;" disabled="@_uploading" />
+                        </label>
+                    </div>
                     @if (_loading)
                     {
                         <LoadingIndicator Message="Loading media…" />
@@ -26,7 +42,7 @@
                     }
                     else if (Filtered.Count == 0)
                     {
-                        <EmptyState Icon="bi-images" Message="No images yet - upload some in Media first." />
+                        <EmptyState Icon="bi-images" Message="No matching images — upload one right above." />
                     }
                     else
                     {
@@ -54,20 +70,38 @@
 
     private List<MediaAssetSummary> _assets = [];
     private string _search = string.Empty;
+    private string _folderFilter = string.Empty;
     private bool _loading;
+    private bool _uploading;
     private bool _loaded;
     private string _error = string.Empty;
 
+    private IReadOnlyList<string> Folders => _assets
+        .Select(a => a.Folder)
+        .Where(f => !string.IsNullOrWhiteSpace(f))
+        .Distinct(StringComparer.OrdinalIgnoreCase)
+        .OrderBy(f => f, StringComparer.OrdinalIgnoreCase)
+        .ToList();
+
     private List<MediaAssetSummary> Filtered => _assets
+        .Where(a => string.IsNullOrEmpty(_folderFilter) || string.Equals(a.Folder, _folderFilter, StringComparison.OrdinalIgnoreCase))
         .Where(a => _search.Length == 0
             || a.FileName.Contains(_search, StringComparison.OrdinalIgnoreCase)
-            || a.AltText.Contains(_search, StringComparison.OrdinalIgnoreCase))
+            || a.AltText.Contains(_search, StringComparison.OrdinalIgnoreCase)
+            || a.Tags.Contains(_search, StringComparison.OrdinalIgnoreCase)
+            || a.Folder.Contains(_search, StringComparison.OrdinalIgnoreCase))
         .ToList();
 
     protected override async Task OnParametersSetAsync()
     {
         if (!Show || _loaded) return;
+        await ReloadAsync();
+    }
+
+    private async Task ReloadAsync()
+    {
         _loading = true;
+        _error = string.Empty;
         try
         {
             _assets = (await MediaLibraryService.ListAsync())
@@ -83,6 +117,29 @@
         finally
         {
             _loading = false;
+        }
+    }
+
+    private async Task QuickUploadAsync(InputFileChangeEventArgs e)
+    {
+        _uploading = true;
+        _error = string.Empty;
+        try
+        {
+            await using var stream = e.File.OpenReadStream(maxAllowedSize: 32 * 1024 * 1024);
+            using var ms = new MemoryStream();
+            await stream.CopyToAsync(ms);
+            var created = await MediaLibraryService.UploadAsync(e.File.Name, ms.ToArray(), Path.GetFileNameWithoutExtension(e.File.Name));
+            await ReloadAsync();
+            await PickAsync(created);
+        }
+        catch (Exception ex)
+        {
+            _error = $"Upload failed: {ex.Message}";
+        }
+        finally
+        {
+            _uploading = false;
         }
     }
 

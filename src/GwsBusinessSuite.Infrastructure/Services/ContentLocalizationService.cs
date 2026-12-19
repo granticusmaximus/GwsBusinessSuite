@@ -28,18 +28,6 @@ public sealed class ContentLocalizationService(
         ["sv"] = "Swedish"
     };
 
-    private static readonly Dictionary<string, string[]> TranslatableWidgetFields = new(StringComparer.OrdinalIgnoreCase)
-    {
-        ["hero"] = ["headline", "subline", "cta1Label", "cta2Label"],
-        ["heading"] = ["text"],
-        ["paragraph"] = ["text"],
-        ["richtext"] = ["content"],
-        ["button"] = ["label"],
-        ["card"] = ["title", "body"],
-        ["testimonial"] = ["quote", "authorName", "authorRole"],
-        ["image"] = ["alt", "caption"]
-    };
-
     public async Task<IReadOnlyList<LocalizableContent>> ListLocalizableContentAsync(CancellationToken cancellationToken = default)
     {
         var articles = await db.Articles.AsNoTracking()
@@ -189,36 +177,25 @@ public sealed class ContentLocalizationService(
             // wasn't actually empty. Surface a parse failure instead of silently swallowing it,
             // same reasoning as CmsBuilderService.RemapGlobalBlockReferences's own comment on
             // this exact class of bug.
-            if (!CmsBuilderJson.TryParseLayout(page.BlocksJson, out var layout))
+            if (!CmsBuilderJson.TryParseLayout(page.BlocksJson, out _))
             {
                 throw new InvalidOperationException(
                     $"CMS page {contentId}'s content could not be read - it may be corrupted or in an unrecognized format. Fix the page before translating it.");
             }
-            var fields = new List<(LayoutWidget Widget, string FieldKey)>();
-            foreach (var widget in layout.Sections.SelectMany(section => section.Columns).SelectMany(column => column.Widgets))
-            {
-                // Accordion and form values are nested JSON blobs, so v1 translates only flat Props.
-                if (!TranslatableWidgetFields.TryGetValue(widget.WidgetType, out var fieldKeys)) continue;
-                foreach (var fieldKey in fieldKeys)
-                {
-                    if (widget.Props.TryGetValue(fieldKey, out var value) && !string.IsNullOrWhiteSpace(value))
-                    {
-                        fields.Add((widget, fieldKey));
-                    }
-                }
-            }
+            var extracted = CmsLocalizationFieldExtractor.ExtractFields(page.BlocksJson);
 
             inputStrings.Add(page.Title);
-            inputStrings.AddRange(fields.Select(field => field.Widget.Props[field.FieldKey]));
+            inputStrings.AddRange(extracted.Select(field => field.SourceText));
             var metaDescriptionIndex = inputStrings.Count;
             inputStrings.Add(page.MetaDescription ?? string.Empty);
             var translated = await TranslateAsync(ai, normalizedLanguageCode, normalizedModel, inputStrings, cancellationToken);
-            for (var index = 0; index < fields.Count; index++)
+            var map = new Dictionary<string, string>(StringComparer.Ordinal);
+            for (var index = 0; index < extracted.Count; index++)
             {
-                fields[index].Widget.Props[fields[index].FieldKey] = translated[index + 1];
+                map[extracted[index].Key] = translated[index + 1];
             }
 
-            translatedBody = CmsBuilderJson.Serialize(layout);
+            translatedBody = CmsLocalizationFieldExtractor.ApplyFields(page.BlocksJson, map);
             translatedMetaDescription = NormalizeOptional(translated[metaDescriptionIndex]);
             return await UpsertAiDraftAsync(
                 contentType, contentId, normalizedLanguageCode, translated[0], translatedBody,

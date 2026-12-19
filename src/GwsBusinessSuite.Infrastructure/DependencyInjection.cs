@@ -346,6 +346,8 @@ public static class DependencyInjection
         services.AddScoped<ISiteSettingsService, SiteSettingsService>();
         services.AddScoped<IAffiliateOfferScoringService, AffiliateOfferScoringService>();
         services.AddScoped<ICmsBuilderService, CmsBuilderService>();
+        services.AddScoped<ICmsSectionAiCopilotService, CmsSectionAiCopilotService>();
+        services.AddScoped<GwsBusinessSuite.Application.Articles.IArticleWorkbenchService, ArticleWorkbenchService>();
         services.AddScoped<ICmsSiteRegionService, CmsSiteRegionService>();
         services.AddScoped<IGlobalBlockService, GlobalBlockService>();
         services.AddScoped<GlobalBlockResolver>();

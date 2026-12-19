@@ -16,7 +16,7 @@ public sealed class StandaloneNativeNavigationTests
     [InlineData("/admin/login", (int)StandaloneNavigationDestination.Allow)]
     [InlineData("/admin/login/mfa/setup", (int)StandaloneNavigationDestination.Block)]
     [InlineData("/auth/device-login/web", (int)StandaloneNavigationDestination.Allow)]
-    [InlineData("/auth/touchid/web-login", (int)StandaloneNavigationDestination.Block)]
+    [InlineData("/auth/touchid/web-login", (int)StandaloneNavigationDestination.Allow)]
     [InlineData("/auth/logout", (int)StandaloneNavigationDestination.Allow)]
     [InlineData("/auth/google/connect", (int)StandaloneNavigationDestination.Block)]
     [InlineData("/admin/boards", (int)StandaloneNavigationDestination.Block)]

@@ -12,7 +12,7 @@ public sealed class StandaloneWorkspaceRequestTests
     [InlineData("world-news", "/admin", "/admin/world-news")]
     [InlineData("threat-intel", "/admin/osint", "/admin/threat-intel")]
     [InlineData("sentinel", "/auth/mfa/enroll", "/admin/sentinel/window")]
-    [InlineData("overwatch", "/auth/touchid/web-login", "/admin/osint")]
+    [InlineData("overwatch", "/auth/mac-approval/start", "/admin/osint")]
     public async Task CrossWorkspaceDocumentsReturnToTheWorkspace(string workspace, string path, string home)
     {
         foreach (var accept in new[] { "text/html,application/xhtml+xml", "text/html; blazor-enhanced-nav=on" })
@@ -36,6 +36,7 @@ public sealed class StandaloneWorkspaceRequestTests
     [InlineData("sentinel", "/admin/login", "text/html")]
     [InlineData("sentinel", "/auth/login", "text/html")]
     [InlineData("overwatch", "/auth/device-login/web", "text/html")]
+    [InlineData("overwatch", "/auth/touchid/web-login", "text/html")]
     [InlineData("overwatch", "/admin/field-kit/01234567-89ab-4cde-8fab-0123456789ab", "text/html")]
     [InlineData("overwatch", "/admin/api/overwatch/incident-report", "text/html")]
     [InlineData("world-news", "/admin/world-news/events/example/document.pdf", "text/html")]

@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Http.Json;
 
 namespace GwsBusinessSuite.App;
 
@@ -57,5 +58,32 @@ public sealed class NativeAppAuthService(HttpClient httpClient)
         var url = string.IsNullOrEmpty(code) ? null
             : new Uri(new Uri(AppEndpoints.BaseUrl), $"/auth/device-login/web?code={Uri.EscapeDataString(code)}").AbsoluteUri;
         return new DeviceLoginResult(true, null, url);
+    }
+
+    // Sign in with Touch ID (back 18-12-26): the address that signs the web view in, opened IN the
+    // web view so the session cookie lands in its own store. The server's one-time challenge,
+    // signed after Touch ID (TouchIdKeyStore.SignAsync always asks for the fingerprint, or reuses
+    // one given to unlock this Mac in the last 5 minutes).
+    public async Task<(string? Url, string? Error)> PrepareTouchIdWebSignInAsync(TouchIdKeyStore store, string? returnUrl = null, CancellationToken cancellationToken = default)
+    {
+        if (store.Info is not { ServerKeyId: var keyId } || keyId == Guid.Empty) return (null, "Touch ID isn't set up on this Mac.");
+        try
+        {
+            var baseUri = new Uri(AppEndpoints.BaseUrl);
+            using var challengeResponse = await httpClient.PostAsJsonAsync(new Uri(baseUri, "/auth/touchid/challenge"), new { keyId }, cancellationToken);
+            if (!challengeResponse.IsSuccessStatusCode) return (null, "The server didn't answer.");
+            using var challengeJson = System.Text.Json.JsonDocument.Parse(await challengeResponse.Content.ReadAsStringAsync(cancellationToken));
+            var challenge = Convert.FromBase64String(challengeJson.RootElement.GetProperty("challenge").GetString() ?? string.Empty);
+            var (signature, error) = await store.SignAsync(challenge, $"Sign in to GWS Business Suite{(store.Info.Username is { } name ? $" as {name}" : string.Empty)}");
+            if (signature is null) return (null, error);
+            var path = $"/auth/touchid/web-login?keyId={keyId}&signature={Uri.EscapeDataString(Convert.ToBase64String(signature))}";
+            if (!string.IsNullOrWhiteSpace(returnUrl) && returnUrl.StartsWith('/') && !returnUrl.StartsWith("//", StringComparison.Ordinal))
+                path += $"&returnUrl={Uri.EscapeDataString(returnUrl)}";
+            return (new Uri(baseUri, path).AbsoluteUri, null);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException or FormatException or KeyNotFoundException or InvalidOperationException)
+        {
+            return (null, $"Could not reach the server: {ex.Message}");
+        }
     }
 }

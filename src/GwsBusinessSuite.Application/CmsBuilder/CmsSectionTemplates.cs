@@ -20,7 +20,13 @@ public static class CmsSectionTemplates
         new CmsSectionTemplate("pricing-table", "💳", "Pricing table", "Three-column pricing cards with a button each", PricingTable),
         new CmsSectionTemplate("newsletter-signup", "📧", "Newsletter signup", "Email capture styled as an accent-background callout", NewsletterSignup),
         new CmsSectionTemplate("quote-request-form", "📝", "Quote request form", "A form pre-seeded with contact + project details fields", QuoteRequestForm),
-        new CmsSectionTemplate("appointment-request-form", "🗓️", "Appointment request form", "A form pre-seeded with contact + preferred-time fields", AppointmentRequestForm)
+        new CmsSectionTemplate("appointment-request-form", "🗓️", "Appointment request form", "A form pre-seeded with contact + preferred-time fields", AppointmentRequestForm),
+        new CmsSectionTemplate("bento-grid", "⊞", "Bento feature grid", "Asymmetric 2/3 + 1/3 bento cards with spotlight callout", BentoGrid),
+        new CmsSectionTemplate("split-hero-metrics", "◈", "Split hero + metrics", "Editorial split hero paired with live proof metrics", SplitHeroMetrics),
+        new CmsSectionTemplate("case-study-showcase", "◧", "Architecture & case study", "Problem, solution, and technical outcome showcase band", CaseStudyShowcase),
+        new CmsSectionTemplate("logo-strip", "❖", "Tech stack / logo strip", "Clean horizontal proof strip of technologies or partners", LogoStrip),
+        new CmsSectionTemplate("comparison-matrix", "⊟", "Comparison matrix", "Side-by-side legacy vs. modern architecture comparison", ComparisonMatrix),
+        new CmsSectionTemplate("sticky-newsletter", "✦", "Editorial newsletter band", "Accent-framed high-contrast newsletter signup band", StickyNewsletter)
     ];
 
     public static CmsSectionTemplate? Find(string key) =>
@@ -287,4 +293,146 @@ public static class CmsSectionTemplates
         Props = new Dictionary<string, string> { ["quote"] = quote, ["authorName"] = authorName, ["authorRole"] = authorRole }
     };
 
+    private static LayoutSection BentoGrid()
+    {
+        var section = new LayoutSection { Label = "Bento feature grid", ColumnLayout = "two-thirds-one-third", Padding = "lg" };
+        section.Columns =
+        [
+            new LayoutColumn
+            {
+                Span = 8,
+                Widgets =
+                [
+                    Card("Built for real-world scale", "Replace fragmented tools with one unified operational platform designed for speed, reliability, and clarity."),
+                    Card("Zero-friction publishing", "Write, verify SEO, localize, and distribute across channels from one focused workspace.")
+                ]
+            },
+            new LayoutColumn
+            {
+                Span = 4,
+                Widgets =
+                [
+                    Card("10× Faster Workflows", "Automated scheduling, live audits, and local AI co-pilots keep every page sharp with zero cloud lock-in.")
+                ]
+            }
+        ];
+        return section;
+    }
+
+    private static LayoutSection SplitHeroMetrics()
+    {
+        var section = new LayoutSection { Label = "Split hero + metrics", ColumnLayout = "two-thirds-one-third", Background = "dark", Padding = "lg" };
+        section.Columns =
+        [
+            new LayoutColumn
+            {
+                Span = 8,
+                Widgets =
+                [
+                    new LayoutWidget
+                    {
+                        WidgetType = "hero",
+                        Props = new Dictionary<string, string>
+                        {
+                            ["headline"] = "Ship sharper software, faster",
+                            ["subline"] = "Practical engineering systems, architecture deep dives, and production-tested playbooks.",
+                            ["cta1Label"] = "Explore work",
+                            ["cta1Href"] = "/blog",
+                            ["cta2Label"] = "Get in touch",
+                            ["cta2Href"] = "/contact",
+                            ["align"] = "left"
+                        }
+                    }
+                ]
+            },
+            new LayoutColumn
+            {
+                Span = 4,
+                Widgets =
+                [
+                    Card("99.95% Uptime", "Automated release verification with zero-warning builds and instant rollback guards."),
+                    Card("100% Local AI", "Privacy-first generation and auditing powered by your own hardware.")
+                ]
+            }
+        ];
+        return section;
+    }
+
+    private static LayoutSection CaseStudyShowcase()
+    {
+        var section = new LayoutSection { Label = "Architecture & case study", ColumnLayout = "thirds", Background = "light", Padding = "lg" };
+        section.Columns =
+        [
+            OneWidgetColumn(4, Card("01 · The Challenge", "Explain the bottleneck, latency issue, or architectural constraint that needed solving.")),
+            OneWidgetColumn(4, Card("02 · The Architecture", "Detail the exact design choices, trade-offs, and technology stack applied.")),
+            OneWidgetColumn(4, Card("03 · Measured Outcome", "Quantify the before/after impact in latency, cost, throughput, or developer velocity."))
+        ];
+        return section;
+    }
+
+    private static LayoutSection LogoStrip()
+    {
+        var section = new LayoutSection { Label = "Tech stack / logo strip", ColumnLayout = "full", Padding = "sm" };
+        section.Columns =
+        [
+            new LayoutColumn
+            {
+                Span = 12,
+                Widgets =
+                [
+                    new LayoutWidget
+                    {
+                        WidgetType = "heading",
+                        Props = new Dictionary<string, string> { ["text"] = "Core Stack & Platforms", ["level"] = "h3", ["align"] = "center" }
+                    },
+                    new LayoutWidget
+                    {
+                        WidgetType = "paragraph",
+                        Props = new Dictionary<string, string> { ["text"] = ".NET 10  ·  Blazor  ·  PostgreSQL / SQLite  ·  Docker  ·  Cloudflare  ·  Ollama Local AI", ["align"] = "center" }
+                    }
+                ]
+            }
+        ];
+        return section;
+    }
+
+    private static LayoutSection ComparisonMatrix()
+    {
+        var section = new LayoutSection { Label = "Comparison matrix", ColumnLayout = "half-half", Padding = "lg" };
+        section.Columns =
+        [
+            OneWidgetColumn(6, Card("Before — Legacy Workflow", "Scattered tools, manual publishing checklists, static unoptimized images, and slow multi-screen context switching.")),
+            OneWidgetColumn(6, Card("After — Unified GWS Studio", "Live SEO scoring, automatic WebP responsive media, scheduled multi-channel publishing, and inline AI verification."))
+        ];
+        return section;
+    }
+
+    private static LayoutSection StickyNewsletter()
+    {
+        var section = new LayoutSection { Label = "Editorial newsletter band", ColumnLayout = "full", Background = "accent", Padding = "md" };
+        section.Columns =
+        [
+            new LayoutColumn
+            {
+                Span = 12,
+                Widgets =
+                [
+                    new LayoutWidget
+                    {
+                        WidgetType = "cta-banner",
+                        Props = new Dictionary<string, string>
+                        {
+                            ["headline"] = "Engineering deep dives, straight to your inbox",
+                            ["body"] = "No fluff or spam — just one practical guide when a new architecture breakdown goes live.",
+                            ["buttonLabel"] = "Subscribe for alerts",
+                            ["buttonHref"] = "/blog",
+                            ["buttonVariant"] = "primary",
+                            ["align"] = "center"
+                        }
+                    }
+                ]
+            }
+        ];
+        return section;
+    }
 }

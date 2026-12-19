@@ -20,9 +20,9 @@ public sealed class PortalSessionCookieTests
     [InlineData("device-secret", true)]
     [InlineData("mfa", true)]
     [InlineData("device-key", false)]
-    [InlineData("passkey", false)]
+    [InlineData("passkey", true)]
     [InlineData("mac-approval", false)]
-    public async Task PasswordSessionsRemainUsableAndRetiredBiometricSessionsAreRejected(string method, bool accepted)
+    public async Task CurrentSessionsRemainUsableAndRetiredTouchIdSessionsAreRejected(string method, bool accepted)
     {
         var options = new CookieAuthenticationOptions();
         PortalSessionCookie.Configure(options);

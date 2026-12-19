@@ -1,14 +1,19 @@
 @page "/admin/localization"
 @rendermode AdminRenderMode.Interactive
 @attribute [Authorize(Policy = "ContributorAccess")]
+@using GwsBusinessSuite.Application.ContentStudio
 @using GwsBusinessSuite.Application.Localization
 @using GwsBusinessSuite.Domain.Entities
+@using GwsBusinessSuite.Infrastructure.Data
+@using Microsoft.EntityFrameworkCore
 @inject IContentLocalizationService LocalizationService
 @inject ICurrentUserAccessor CurrentUserAccessor
+@inject IDbContextFactory<ApplicationDbContext> DbFactory
 
 <PageTitle>Content Localization</PageTitle>
 
-<PageHeader Title="Content Localization" Icon="bi-translate" Description="Create, review, and publish translated copies of articles and CMS pages.">
+<PageHeader Title="Content Localization" Icon="bi-translate"
+            Description="Translate articles and CMS pages visually field-by-field — including Accordion FAQs, Forms, Heroes, and CTA banners — without editing raw JSON.">
     <Actions>
         <button type="button" class="btn btn-primary" data-gws-focus="#localization-content">
             <i class="bi bi-plus-lg me-1" aria-hidden="true"></i>New translation
@@ -22,9 +27,8 @@
 }
 else
 {
-
-<div class="card border-0 shadow-sm mb-4">
-    <div class="card-body">
+<div class="d-flex flex-column gap-4">
+    <div class="loc-panel">
         @if (!string.IsNullOrWhiteSpace(_errorMessage))
         {
             <div class="alert alert-danger py-2 px-3 small" role="alert">@_errorMessage</div>
@@ -46,135 +50,157 @@ else
             </div>
             <div class="col-sm-4 col-lg-2">
                 <label class="form-label small fw-semibold">Language code</label>
-                <input class="form-control form-control-sm" placeholder="e.g. es" @bind="_generateLanguageCode" disabled="@_isBusy" />
+                <input class="form-control form-control-sm" placeholder="e.g. es" @bind="_generateLanguageCode" @bind:event="oninput" disabled="@_isBusy" />
             </div>
             <div class="col-sm-5 col-lg-3">
                 <label class="form-label small fw-semibold">Ollama model</label>
-                <input class="form-control form-control-sm" placeholder="e.g. sentinelgpt" @bind="_model" @bind:event="oninput" disabled="@_isBusy" />
+                <input class="form-control form-control-sm" placeholder="@ContentStudioOptions.DefaultModel" @bind="_model" @bind:event="oninput" disabled="@_isBusy" />
             </div>
             <div class="col-sm-3 col-lg-2">
                 <button type="button" class="btn btn-sm btn-primary w-100"
                         disabled="@(_isBusy || !HasSelectedContent || string.IsNullOrWhiteSpace(_generateLanguageCode) || string.IsNullOrWhiteSpace(_model))"
                         @onclick="GenerateAsync">
-                    <i class="bi bi-stars me-1"></i>Generate
+                    @if (_isBusy) { <InlineProgress CssClass="me-1" /> <span>Translating…</span> }
+                    else { <i class="bi bi-stars me-1" aria-hidden="true"></i><span>Generate</span> }
                 </button>
             </div>
         </div>
     </div>
-</div>
 
-@if (HasSelectedContent)
-{
-    <div class="d-flex justify-content-between align-items-center mb-3">
-        <h2 class="h5 mb-0">Translations</h2>
-        <button type="button" class="btn btn-sm btn-outline-primary" @onclick="BeginAdd" disabled="@_isBusy">
-            <i class="bi bi-plus-lg me-1"></i>Add manually
-        </button>
-    </div>
-
-    @if (_isAdding || _editingId.HasValue)
+    @if (HasSelectedContent)
     {
-        <div class="card border-0 shadow-sm mb-4">
-            <div class="card-header bg-white border-bottom py-2 fw-semibold small">
-                @(_editingId.HasValue ? $"Edit {_editor.LanguageCode}" : "Add a translation")
-            </div>
-            <div class="card-body">
+        <div class="d-flex justify-content-between align-items-center">
+            <h2 class="h5 mb-0">Translations</h2>
+            <button type="button" class="btn btn-sm btn-outline-primary" @onclick="BeginAddAsync" disabled="@_isBusy">
+                <i class="bi bi-plus-lg me-1" aria-hidden="true"></i>Add manually
+            </button>
+        </div>
+
+        @if (_isAdding || _editingId.HasValue)
+        {
+            <div class="loc-panel d-flex flex-column gap-3">
+                <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
+                    <span class="fw-semibold">@(_editingId.HasValue ? $"Edit {_editor.LanguageCode.ToUpperInvariant()}" : "Add a translation")</span>
+                    @if (!IsArticleSelected)
+                    {
+                        <div class="btn-group btn-group-sm" role="group">
+                            <button type="button" class="btn @(!_rawJsonMode ? "btn-primary" : "btn-outline-secondary")" @onclick="() => _rawJsonMode = false">Visual fields (@_cmsFields.Count)</button>
+                            <button type="button" class="btn @(_rawJsonMode ? "btn-primary" : "btn-outline-secondary")" @onclick="SwitchToRawJson">Raw JSON</button>
+                        </div>
+                    }
+                </div>
+
                 <div class="row g-3">
                     <div class="col-md-3">
                         <label class="form-label small fw-semibold">Language code</label>
-                        <input class="form-control form-control-sm" @bind="_editor.LanguageCode" disabled="@(_isBusy || _editingId.HasValue)" />
+                        <input class="form-control form-control-sm" @bind="_editor.LanguageCode" @bind:event="oninput" disabled="@(_isBusy || _editingId.HasValue)" />
                     </div>
                     <div class="col-md-9">
                         <label class="form-label small fw-semibold">Translated title</label>
                         <input class="form-control form-control-sm" @bind="_editor.Title" disabled="@_isBusy" />
                     </div>
                     <div class="col-12">
-                        <label class="form-label small fw-semibold">Translated body</label>
+                        <label class="form-label small fw-semibold">Translated meta description</label>
+                        <input class="form-control form-control-sm" @bind="_editor.MetaDescription" disabled="@_isBusy" maxlength="320" />
+                    </div>
+                    <div class="col-12">
+                        <label class="form-label small fw-semibold">Translated content</label>
                         @if (IsArticleSelected)
                         {
                             <ProfessionalWysiwygEditor @bind-Value="_editor.Body" MinHeight="360px" Disabled="@_isBusy"
                                                        AriaLabel="Translated article body" Placeholder="Write or paste translated Markdown…" />
-                            <div class="form-text">Formatting is stored as Markdown and converted automatically while editing.</div>
+                        }
+                        else if (!_rawJsonMode && _cmsFields.Count > 0)
+                        {
+                            <div class="loc-field-grid">
+                                @foreach (var field in _cmsFields)
+                                {
+                                    <div class="loc-field-row">
+                                        <div>
+                                            <div class="small fw-semibold">@field.SectionLabel</div>
+                                            <div class="small text-secondary">@field.WidgetType · @field.FieldLabel</div>
+                                        </div>
+                                        <div class="loc-source-box">@field.SourceText</div>
+                                        <textarea class="form-control form-control-sm" rows="2" @bind="field.TranslatedText" disabled="@_isBusy"></textarea>
+                                    </div>
+                                }
+                            </div>
                         }
                         else
                         {
                             <textarea class="form-control form-control-sm font-monospace" rows="12" @bind="_editor.Body" disabled="@_isBusy"></textarea>
-                            <div class="form-text">CMS layout JSON remains in a code-safe editor so its structure is preserved exactly.</div>
+                            <div class="form-text">CMS layout JSON remains structured so layout integrity is preserved.</div>
                         }
                     </div>
-                    <div class="col-12">
-                        <label class="form-label small fw-semibold">Translated meta description</label>
-                        <input class="form-control form-control-sm" @bind="_editor.MetaDescription" disabled="@_isBusy" maxlength="320" />
-                    </div>
                 </div>
-                <div class="d-flex gap-2 mt-3">
+
+                <div class="d-flex gap-2">
                     <button type="button" class="btn btn-sm btn-primary" @onclick="SaveAsync"
                             disabled="@(_isBusy || string.IsNullOrWhiteSpace(_editor.LanguageCode))">
-                        <i class="bi bi-floppy-fill me-1"></i>Save draft
+                        <i class="bi bi-floppy-fill me-1" aria-hidden="true"></i>Save draft
                     </button>
                     <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="CancelEdit" disabled="@_isBusy">Cancel</button>
                 </div>
             </div>
+        }
+
+        <div class="loc-panel p-0 overflow-hidden">
+            <div class="table-responsive">
+                <table class="table table-hover align-middle mb-0">
+                    <thead>
+                        <tr>
+                            <th>Language</th>
+                            <th>Status</th>
+                            <th>Source</th>
+                            <th>Updated</th>
+                            <th class="text-end">Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @if (_localizations.Count == 0)
+                        {
+                            <tr>
+                                <td colspan="5">
+                                    <EmptyState Icon="bi-translate" Title="No translations yet" Message="Pick an article or page above and a language, then draft its translation." CssClass="text-secondary text-center py-4">
+                                        <button type="button" class="btn btn-sm btn-primary mt-2" data-gws-focus="#localization-content">
+                                            <i class="bi bi-plus-lg me-1" aria-hidden="true"></i>New translation
+                                        </button>
+                                    </EmptyState>
+                                </td>
+                            </tr>
+                        }
+                        @foreach (var localization in _localizations)
+                        {
+                            <tr>
+                                <td class="fw-semibold text-uppercase">@localization.LanguageCode</td>
+                                <td><StatusPill Tone="@(localization.Status == ContentLocalizationStatuses.Published ? StatusTone.Success : StatusTone.Neutral)">@localization.Status</StatusPill></td>
+                                <td>
+                                    @if (localization.IsAiGenerated)
+                                    {
+                                        <StatusPill Tone="StatusTone.Info">AI@(string.IsNullOrWhiteSpace(localization.AiModel) ? string.Empty : $" · {localization.AiModel}")</StatusPill>
+                                    }
+                                    else
+                                    {
+                                        <span class="text-secondary small">Manual</span>
+                                    }
+                                </td>
+                                <td class="small text-secondary">@localization.UpdatedAt.ToLocalTime().ToString("dd-MM-yy HH:mm")</td>
+                                <td class="text-end text-nowrap">
+                                    <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => BeginEditAsync(localization.Id)" disabled="@_isBusy">Edit</button>
+                                    <button type="button" class="btn btn-sm @(localization.Status == ContentLocalizationStatuses.Published ? "btn-outline-warning" : "btn-outline-success")"
+                                            @onclick="() => ToggleStatusAsync(localization)" disabled="@_isBusy">
+                                        @(localization.Status == ContentLocalizationStatuses.Published ? "Unpublish" : "Publish")
+                                    </button>
+                                    <button type="button" class="btn btn-sm btn-outline-danger" @onclick="() => DeleteAsync(localization.Id)" disabled="@_isBusy">Delete</button>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
         </div>
     }
-
-    <div class="card border-0 shadow-sm">
-        <div class="table-responsive">
-            <table class="table table-hover align-middle mb-0">
-                <thead>
-                    <tr>
-                        <th>Language</th>
-                        <th>Status</th>
-                        <th>Source</th>
-                        <th>Updated</th>
-                        <th class="text-end">Actions</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    @if (_localizations.Count == 0)
-                    {
-                        <tr>
-                            <td colspan="5">
-                                <EmptyState Icon="bi-translate" Title="No translations yet" Message="Pick an article or page above and a language, then draft its translation." CssClass="text-secondary text-center py-4">
-                                    <button type="button" class="btn btn-sm btn-primary mt-2" data-gws-focus="#localization-content">
-                                        <i class="bi bi-plus-lg me-1" aria-hidden="true"></i>New translation
-                                    </button>
-                                </EmptyState>
-                            </td>
-                        </tr>
-                    }
-                    @foreach (var localization in _localizations)
-                    {
-                        <tr>
-                            <td class="fw-semibold">@localization.LanguageCode</td>
-                            <td><span class="badge @(localization.Status == ContentLocalizationStatuses.Published ? "text-bg-success" : "text-bg-secondary")">@localization.Status</span></td>
-                            <td>
-                                @if (localization.IsAiGenerated)
-                                {
-                                    <span class="badge text-bg-info">AI@(string.IsNullOrWhiteSpace(localization.AiModel) ? string.Empty : $" · {localization.AiModel}")</span>
-                                }
-                                else
-                                {
-                                    <span class="text-secondary small">Manual</span>
-                                }
-                            </td>
-                            <td class="small text-secondary">@localization.UpdatedAt.ToLocalTime().ToString("dd-MM-yy HH:mm")</td>
-                            <td class="text-end text-nowrap">
-                                <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => BeginEditAsync(localization.Id)" disabled="@_isBusy">Edit</button>
-                                <button type="button" class="btn btn-sm @(localization.Status == ContentLocalizationStatuses.Published ? "btn-outline-warning" : "btn-outline-success")"
-                                        @onclick="() => ToggleStatusAsync(localization)" disabled="@_isBusy">
-                                    @(localization.Status == ContentLocalizationStatuses.Published ? "Unpublish" : "Publish")
-                                </button>
-                                <button type="button" class="btn btn-sm btn-outline-danger" @onclick="() => DeleteAsync(localization.Id)" disabled="@_isBusy">Delete</button>
-                            </td>
-                        </tr>
-                    }
-                </tbody>
-            </table>
-        </div>
-    </div>
-}
-
+</div>
 }
 
 <ConfirmModal Show="PendingDeleteId.HasValue" Title="Delete translation" Message="Delete this translation? This cannot be undone."
@@ -183,9 +209,12 @@ else
 @code {
     private List<LocalizableContent> _content = [];
     private List<ContentLocalizationSummary> _localizations = [];
+    private List<CmsTranslatableField> _cmsFields = [];
+    private string _sourcePageBlocksJson = string.Empty;
+    private bool _rawJsonMode;
     private string _selectedContentKey = string.Empty;
-    private string _generateLanguageCode = string.Empty;
-    private string _model = string.Empty;
+    private string _generateLanguageCode = "es";
+    private string _model = ContentStudioOptions.DefaultModel;
     private ContentLocalizationEditor _editor = new();
     private Guid? _editingId;
     private bool _isAdding;
@@ -196,20 +225,13 @@ else
     private Guid? PendingDeleteId { get; set; }
 
     private bool HasSelectedContent => TryGetSelectedContent(out _, out _);
-    private bool IsArticleSelected => TryGetSelectedContent(out var type, out _)
-        && type == ContentLocalizationContentTypes.Article;
+    private bool IsArticleSelected => TryGetSelectedContent(out var type, out _) && type == ContentLocalizationContentTypes.Article;
 
     protected override async Task OnInitializedAsync()
     {
         IsLoading = true;
-        try
-        {
-            _content = (await LocalizationService.ListLocalizableContentAsync()).ToList();
-        }
-        finally
-        {
-            IsLoading = false;
-        }
+        try { _content = (await LocalizationService.ListLocalizableContentAsync()).ToList(); }
+        finally { IsLoading = false; }
     }
 
     private static string ContentKey(LocalizableContent item) => $"{item.ContentType}:{item.Id}";
@@ -227,51 +249,73 @@ else
         CancelEdit();
         _errorMessage = string.Empty;
         _statusMessage = string.Empty;
+        _sourcePageBlocksJson = string.Empty;
+        if (TryGetSelectedContent(out var type, out var id) && type == ContentLocalizationContentTypes.CmsPage)
+        {
+            await using var db = await DbFactory.CreateDbContextAsync();
+            _sourcePageBlocksJson = await db.CmsPages.AsNoTracking().Where(p => p.Id == id).Select(p => p.BlocksJson).FirstOrDefaultAsync() ?? string.Empty;
+        }
         await LoadLocalizationsAsync();
     }
 
     private async Task LoadLocalizationsAsync()
     {
-        if (!TryGetSelectedContent(out var contentType, out var contentId))
-        {
-            _localizations = [];
-            return;
-        }
-
+        if (!TryGetSelectedContent(out var contentType, out var contentId)) { _localizations = []; return; }
         _localizations = (await LocalizationService.ListLocalizationsAsync(contentType, contentId)).ToList();
     }
 
-    private void BeginAdd()
+    private Task BeginAddAsync()
     {
         _editingId = null;
         _isAdding = true;
-        _editor = new ContentLocalizationEditor();
+        _rawJsonMode = false;
+        _editor = new ContentLocalizationEditor { Body = IsArticleSelected ? string.Empty : _sourcePageBlocksJson };
+        _cmsFields = IsArticleSelected ? [] : CmsLocalizationFieldExtractor.ExtractFields(_sourcePageBlocksJson, null);
         ClearMessages();
+        return Task.CompletedTask;
     }
 
-    private async Task BeginEditAsync(Guid id)
+    private async Task BeginEditAsync(Guid id) => await RunBusyAsync(() => BeginEditCoreAsync(id));
+
+    private async Task BeginEditCoreAsync(Guid id)
     {
-        await RunBusyAsync(async () =>
+        var detail = await LocalizationService.GetAsync(id)
+            ?? throw new InvalidOperationException("The selected translation no longer exists.");
+        _editingId = id;
+        _isAdding = false;
+        _rawJsonMode = false;
+        _editor = new ContentLocalizationEditor
         {
-            var detail = await LocalizationService.GetAsync(id)
-                ?? throw new InvalidOperationException("The selected translation no longer exists.");
-            _editingId = id;
-            _isAdding = false;
-            _editor = new ContentLocalizationEditor
-            {
-                LanguageCode = detail.LanguageCode,
-                Title = detail.Title,
-                Body = detail.Body,
-                MetaDescription = detail.MetaDescription,
-                Status = detail.Status
-            };
-        });
+            LanguageCode = detail.LanguageCode,
+            Title = detail.Title,
+            Body = detail.Body,
+            MetaDescription = detail.MetaDescription,
+            Status = detail.Status
+        };
+        _cmsFields = IsArticleSelected ? [] : CmsLocalizationFieldExtractor.ExtractFields(_sourcePageBlocksJson, detail.Body);
+    }
+
+    private void SwitchToRawJson()
+    {
+        SyncVisualFieldsIntoBody();
+        _rawJsonMode = true;
+    }
+
+    private void SyncVisualFieldsIntoBody()
+    {
+        if (!IsArticleSelected && _cmsFields.Count > 0 && !string.IsNullOrWhiteSpace(_sourcePageBlocksJson))
+        {
+            var baseJson = string.IsNullOrWhiteSpace(_editor.Body) ? _sourcePageBlocksJson : _editor.Body;
+            var map = _cmsFields.ToDictionary(f => f.Key, f => f.TranslatedText, StringComparer.Ordinal);
+            _editor.Body = CmsLocalizationFieldExtractor.ApplyFields(baseJson, map);
+        }
     }
 
     private void CancelEdit()
     {
         _editingId = null;
         _isAdding = false;
+        _cmsFields = [];
         _editor = new ContentLocalizationEditor();
     }
 
@@ -289,27 +333,12 @@ else
         });
     }
 
-    private async Task BeginEditCoreAsync(Guid id)
-    {
-        var detail = await LocalizationService.GetAsync(id)
-            ?? throw new InvalidOperationException("The selected translation no longer exists.");
-        _editingId = id;
-        _isAdding = false;
-        _editor = new ContentLocalizationEditor
-        {
-            LanguageCode = detail.LanguageCode,
-            Title = detail.Title,
-            Body = detail.Body,
-            MetaDescription = detail.MetaDescription,
-            Status = detail.Status
-        };
-    }
-
     private async Task SaveAsync()
     {
         if (!TryGetSelectedContent(out var contentType, out var contentId)) return;
         await RunBusyAsync(async () =>
         {
+            if (!_rawJsonMode) SyncVisualFieldsIntoBody();
             var performedBy = await CurrentUserAccessor.GetCurrentUsernameAsync();
             _editor.Status = ContentLocalizationStatuses.Draft;
             var saved = await LocalizationService.SaveAsync(contentType, contentId, _editor, performedBy);
@@ -357,18 +386,9 @@ else
         _isBusy = true;
         _errorMessage = string.Empty;
         _statusMessage = string.Empty;
-        try
-        {
-            await action();
-        }
-        catch (InvalidOperationException ex)
-        {
-            _errorMessage = ex.Message;
-        }
-        finally
-        {
-            _isBusy = false;
-        }
+        try { await action(); }
+        catch (InvalidOperationException ex) { _errorMessage = ex.Message; }
+        finally { _isBusy = false; }
     }
 
     private void ClearMessages()

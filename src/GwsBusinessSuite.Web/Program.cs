@@ -1503,6 +1503,7 @@ app.MapGet("/admin/api/content-studio/training-dataset.jsonl", async (
 app.MapGet("/admin/api/native/session", async (
     HttpContext httpContext,
     GwsBusinessSuite.Application.AdminPortal.IUserPreferenceService preferences,
+    IUserManagementService users,
     CancellationToken cancellationToken) =>
 {
     if (!httpContext.Request.Headers.TryGetValue("X-GWS-Native", out var marker) || marker != "1")
@@ -1514,6 +1515,9 @@ app.MapGet("/admin/api/native/session", async (
     return Results.Json(new
     {
         nativeContentStudio = httpContext.User.HasClaim("amr", "device-secret"),
+        // Whether this person may sign in with Touch ID (the owner, for now): each Mac app, the
+        // standalone ones included, offers to set up its own key only then.
+        biometricSignIn = GwsBusinessSuite.Web.Security.BiometricSignIn.IsAllowed(username, await users.GetAccountOwnerAsync(cancellationToken)),
         theme
     });
 })
@@ -2515,6 +2519,98 @@ app.MapGet("/auth/device-login/web", async (string? code, string? returnUrl, Htt
         safeReturn, StandaloneWorkspaceRequest.GetWorkspace(httpContext), user.Role));
 }).AllowAnonymous().RequireRateLimiting("login-key");
 
+// Sign in with Touch ID / Face ID (back 18-12-26, Grant; first built 17-10-26, retired 04-12-26).
+// A user-verified key is possession plus biometric, so it stands in for password + 2FA: the Mac
+// app's own Touch ID key (SentinelDeviceKeys), or a passkey in a browser or the PWA, which uses
+// whatever the device has (SentinelPasskeys). Same keys as page lock. Only the app's owner may sign
+// in this way for now (Grant: "only open this up to my account"); everyone else uses the password.
+// Unknown keys, other accounts and failures all get the same answer, and every attempt is audited.
+async Task<string?> CompleteBiometricSignInAsync(HttpContext httpContext, string? username, string method, string amr,
+    IUserManagementService users, ISecurityAuditService audit,
+    GwsBusinessSuite.Application.Wiki.ISentinelPageLockService pageLocks)
+{
+    var now = DateTimeOffset.UtcNow;
+    var owner = await users.GetAccountOwnerAsync();
+    var user = username is null || !BiometricSignIn.IsAllowed(username, owner)
+        ? null
+        : (await users.ListUsersAsync()).FirstOrDefault(item =>
+            string.Equals(item.Username, username, StringComparison.OrdinalIgnoreCase) && item.IsActive
+            && (item.LockoutEndAt is null || item.LockoutEndAt <= now));
+    if (user is null)
+    {
+        await audit.RecordAsync(new SecurityAuditInput(
+            SecurityAuditCategories.Authentication, "TouchIdSignIn", SecurityAuditOutcomes.Failed,
+            SecurityAuditSeverities.High, "AppUser", username ?? "unknown",
+            new Dictionary<string, string?> { ["method"] = method },
+            httpContext.Connection.RemoteIpAddress?.ToString(), username));
+        return null;
+    }
+    var sessionId = await SignInPortalAsync(httpContext, user, amr);
+    // Touch ID was just given, so this new session's locked pages open too.
+    await pageLocks.GrantAsync(user.Username, sessionId, method);
+    await audit.RecordAsync(new SecurityAuditInput(
+        SecurityAuditCategories.Authentication, "TouchIdSignIn", SecurityAuditOutcomes.Succeeded,
+        SecurityAuditSeverities.High, "AppUser", user.Id.ToString(),
+        new Dictionary<string, string?> { ["method"] = method },
+        httpContext.Connection.RemoteIpAddress?.ToString(), user.Username));
+    return user.Role;
+}
+
+// The Mac app: a one-time challenge for its Touch ID key to sign.
+app.MapPost("/auth/touchid/challenge", async (NativeLockChallengeRequest request,
+    GwsBusinessSuite.Application.Wiki.ISentinelDeviceKeyService deviceKeys) =>
+    Results.Json(new { challenge = await deviceKeys.CreateSignInChallengeAsync(request.KeyId) }))
+    .AllowAnonymous().RequireRateLimiting("login-key");
+
+// The Mac app's web view opens this with the signed challenge, so the cookie lands in the web
+// view's own store (an HTTP client's cookie can't be handed to it on macOS). The challenge is used
+// up here, so the address is worthless afterwards. The key proves this Mac, so the session gets
+// the Mac-only tools (AI Studio) straight away, like the device attestation does.
+app.MapGet("/auth/touchid/web-login", async (Guid keyId, string? signature, string? returnUrl, HttpContext httpContext,
+    GwsBusinessSuite.Application.Wiki.ISentinelDeviceKeyService deviceKeys, IUserManagementService users,
+    ISecurityAuditService audit, GwsBusinessSuite.Application.Wiki.ISentinelPageLockService pageLocks) =>
+{
+    var username = await deviceKeys.CompleteSignInAsync(keyId, signature ?? string.Empty);
+    var role = await CompleteBiometricSignInAsync(httpContext, username, "device", "device-secret", users, audit, pageLocks);
+    if (role is null) return Results.LocalRedirect("/admin/login?error=touchid");
+    var safeReturn = PortalNavigation.IsSafeLocalPath(returnUrl) ? returnUrl : null;
+    return Results.LocalRedirect(PortalNavigation.ResolvePostLoginPath(
+        safeReturn, StandaloneWorkspaceRequest.GetWorkspace(httpContext), role));
+})
+    .AllowAnonymous().RequireRateLimiting("login-key");
+
+// A browser or the PWA: a discoverable passkey on this device (Touch ID, Face ID, Windows Hello).
+app.MapPost("/auth/passkey/options", async (HttpContext httpContext,
+    GwsBusinessSuite.Application.Wiki.ISentinelPasskeyService passkeys) =>
+{
+    var (ceremonyId, options) = await passkeys.BeginSignInAsync($"{httpContext.Request.Scheme}://{httpContext.Request.Host}");
+    return Results.Json(new { ceremonyId, options });
+})
+    .AllowAnonymous().RequireRateLimiting("login-key");
+
+app.MapPost("/auth/passkey/login", async (PasskeyLoginRequest request, HttpContext httpContext,
+    GwsBusinessSuite.Application.Wiki.ISentinelPasskeyService passkeys, IUserManagementService users,
+    ISecurityAuditService audit, GwsBusinessSuite.Application.Wiki.ISentinelPageLockService pageLocks) =>
+{
+    string? username;
+    try
+    {
+        username = await passkeys.CompleteSignInAsync(request.CeremonyId ?? string.Empty,
+            $"{httpContext.Request.Scheme}://{httpContext.Request.Host}", request.Assertion ?? string.Empty);
+    }
+    catch (Exception ex) when (ex is GwsBusinessSuite.Application.Wiki.SentinelLockException or System.Text.Json.JsonException)
+    {
+        username = null;
+    }
+    var role = await CompleteBiometricSignInAsync(httpContext, username, "passkey", "passkey", users, audit, pageLocks);
+    if (role is null)
+        return Results.Json(new { error = BiometricSignIn.Refused }, statusCode: StatusCodes.Status401Unauthorized);
+    var safeReturn = PortalNavigation.IsSafeLocalPath(request.ReturnUrl) ? request.ReturnUrl : null;
+    return Results.Json(new { redirect = PortalNavigation.ResolvePostLoginPath(
+        safeReturn, StandaloneWorkspaceRequest.GetWorkspace(httpContext), role) });
+})
+    .AllowAnonymous().RequireRateLimiting("login-key");
+
 app.MapGet("/auth/logout", async (HttpContext httpContext, ISecurityAuditService securityAudit) =>
 {
     var username = httpContext.User.Identity?.Name;
@@ -2926,6 +3022,59 @@ app.MapGet("/og-image/{slug}", async (
 }).AllowAnonymous().RequireRateLimiting("public-read")
     .CacheOutput(OutputCachePublicContentInvalidator.Tag);
 
+// Auto-generated 1200x630 OpenGraph / Twitter social cover cards (SkiaSharp, 18-12-26).
+app.MapGet("/og-card/blog/{slug}", async (
+    string slug,
+    IDbContextFactory<ApplicationDbContext> dbFactory,
+    ICmsBuilderService cmsBuilderService,
+    IConfiguration configuration) =>
+{
+    await using var db = await dbFactory.CreateDbContextAsync();
+    var article = await db.Articles.AsNoTracking()
+        .Where(a => a.Slug == slug && a.TrashedAt == null)
+        .Select(a => new { a.Title, a.MetaDescription, a.Author, a.EstimatedReadingTime, a.CategoryId })
+        .FirstOrDefaultAsync();
+    if (article is null) return Results.NotFound();
+
+    var category = article.CategoryId.HasValue
+        ? await db.ArticleCategories.AsNoTracking().Where(c => c.Id == article.CategoryId.Value).Select(c => c.Name).FirstOrDefaultAsync()
+        : null;
+    var defaultSlug = configuration["Canvas:SiteSlug"] ?? "grantwatson-dev";
+    var site = await cmsBuilderService.GetSiteBySlugAsync(defaultSlug);
+    var png = PublicOgCardGenerator.RenderPng(new PublicOgCardGenerator.OgCardInput(
+        Title: article.Title,
+        Subtitle: article.MetaDescription,
+        Category: category,
+        Author: article.Author,
+        ReadingTime: article.EstimatedReadingTime,
+        SiteName: site?.Name ?? "grantwatson.dev",
+        AccentHex: site?.AccentColorHex ?? "#4f7299"));
+    return Results.Bytes(png, "image/png");
+}).AllowAnonymous().RequireRateLimiting("public-read")
+    .CacheOutput(OutputCachePublicContentInvalidator.Tag);
+
+app.MapGet("/og-card/page/{siteSlug}/{**pageSlug}", async (
+    string siteSlug,
+    string pageSlug,
+    ICmsBuilderService cmsBuilderService) =>
+{
+    var site = await cmsBuilderService.GetSiteBySlugAsync(siteSlug);
+    if (site is null) return Results.NotFound();
+    var page = await cmsBuilderService.GetPageByFullPathAsync(site.Id, pageSlug);
+    if (page is null) return Results.NotFound();
+
+    var png = PublicOgCardGenerator.RenderPng(new PublicOgCardGenerator.OgCardInput(
+        Title: string.IsNullOrWhiteSpace(page.MetaTitle) ? page.Title : page.MetaTitle,
+        Subtitle: page.MetaDescription,
+        Category: site.Name,
+        Author: null,
+        ReadingTime: null,
+        SiteName: site.Name,
+        AccentHex: site.AccentColorHex ?? "#4f7299"));
+    return Results.Bytes(png, "image/png");
+}).AllowAnonymous().RequireRateLimiting("public-read")
+    .CacheOutput(OutputCachePublicContentInvalidator.Tag);
+
 // Serves a CmsSite/CmsPage built via the admin Pages screens ("/admin/pages") as a
 // standalone public HTML page. These pages are independent of the apps/public-site React
 // app — the structured builder targets sites that don't have a hand-written frontend.
@@ -3017,9 +3166,10 @@ app.MapGet("/cms/{siteSlug}/{**pageSlug}", async (
     var bodyHtml = CmsBlockHtmlRenderer.Render(layout, siteSlug, pageSlug, editMode, articles, isLoggedIn: includeUnpublished, tokens: DesignTokenJson.ParseOrEmpty(site.DesignTokensJson), relatedPostsByAnchorSlug: relatedPosts, turnstileSiteKey: ContactFormProtection.SiteKeyFor(site, page, configuration));
     var pageTitle = System.Net.WebUtility.HtmlEncode(string.IsNullOrWhiteSpace(page.MetaTitle) ? page.Title : page.MetaTitle);
     var metaDescription = System.Net.WebUtility.HtmlEncode(page.MetaDescription);
-    var ogImageTag = string.IsNullOrWhiteSpace(page.OgImageUrl)
-        ? string.Empty
-        : $"""<meta property="og:image" content="{System.Net.WebUtility.HtmlEncode(page.OgImageUrl)}" />""";
+    var resolvedOgImage = !string.IsNullOrWhiteSpace(page.OgImageUrl)
+        ? page.OgImageUrl
+        : $"/og-card/page/{Uri.EscapeDataString(siteSlug)}/{pageSlug}";
+    var ogImageTag = $"""<meta property="og:image" content="{System.Net.WebUtility.HtmlEncode(resolvedOgImage)}" /><meta name="twitter:card" content="summary_large_image" /><meta name="twitter:image" content="{System.Net.WebUtility.HtmlEncode(resolvedOgImage)}" />""";
 
     // Site CSS first so page-level CSS can override it for this one page. Custom CSS is
     // never HTML-encoded (that would break the CSS itself), so the only defense needed
@@ -3489,10 +3639,12 @@ app.MapGet("/blog/{slug}", async (
             bodyHtml = PublicSiteHtmlRenderer.CommentPendingBanner() + bodyHtml;
         }
 
+        var ogSocialImageUrl = heroImageUrl
+            ?? CombineAbsoluteUrl(GetPublicBaseUrl(configuration, request), $"/og-card/blog/{Uri.EscapeDataString(a.Slug)}");
         var html = PublicSiteHtmlRenderer.Layout(
             a.Title,
             a.MetaDescription,
-            heroImageUrl,
+            ogSocialImageUrl,
             bodyHtml,
             navMenus.Primary,
             navMenus.Footer,
@@ -5690,7 +5842,7 @@ static async Task<IResult?> ValidateAntiforgeryAsync(HttpContext httpContext, IA
     }
 }
 
-static async Task SignInPortalAsync(HttpContext httpContext, UserView user, string amr)
+static async Task<string> SignInPortalAsync(HttpContext httpContext, UserView user, string amr)
 {
     var users = httpContext.RequestServices.GetRequiredService<IUserManagementService>();
     var stamp = await users.GetSecurityStampAsync(user.Id);
@@ -5712,6 +5864,7 @@ static async Task SignInPortalAsync(HttpContext httpContext, UserView user, stri
         CookieAuthenticationDefaults.AuthenticationScheme,
         new ClaimsPrincipal(identity));
     await GwsBusinessSuite.Web.Services.PortalSignInDevices.NoteAsync(httpContext, user, users);
+    return sessionId;
 }
 
 static string Csv(string? value)
@@ -5771,6 +5924,7 @@ record PushSubscribeRequest(string? Endpoint, PushSubscribeKeys? Keys, string? D
 record PushSubscribeKeys(string? P256dh, string? Auth);
 record PushUnsubscribeRequest(string? Endpoint);
 record NativeOfflineKnownPage(Guid Id, long UpdatedAtUnix);
+record PasskeyLoginRequest(string? CeremonyId, string? Assertion, string? ReturnUrl);
 record NativeLockPinRequest(string? Pin);
 record NativeLockAuthenticatorRequest(string? Code);
 record NativeLockDeviceRequest(string? Name, string? PublicKey, string? Storage);

@@ -6,8 +6,8 @@ using Microsoft.AspNetCore.Authentication.Cookies;
 
 namespace GwsBusinessSuite.Web.Services;
 
-// Password sessions expire eight hours after login. Reject cookies previously issued by
-// the retired passwordless sign-in paths, including the persistent native Touch ID cookie.
+// Every admin session expires eight hours after sign-in (password, or Touch ID / Face ID since
+// 18-12-26). Cookies from the first, retired Touch ID sign-in are refused.
 // The cookie is persistent (it carries Expires = sign-in + 8 h) so quitting and relaunching a
 // Mac app keeps the session: WebKit drops session-only cookies when the app quits, which made
 // every Mac app ask for the password on each launch (10-12-26).
@@ -50,7 +50,10 @@ public static class PortalSessionCookie
         };
         options.Events.OnValidatePrincipal = async context =>
         {
-            if (context.Principal?.FindFirst("amr")?.Value is "device-key" or "passkey" or "mac-approval")
+            // Cookies from the first Touch ID sign-in (amr device-key / mac-approval, retired
+            // 04-12-26) stay refused. Today's Touch ID / Face ID sign-in issues "passkey" (browser,
+            // PWA) or "device-secret" (the Mac app's key), checked like any other session below.
+            if (context.Principal?.FindFirst("amr")?.Value is "device-key" or "mac-approval")
             {
                 context.RejectPrincipal();
                 return;

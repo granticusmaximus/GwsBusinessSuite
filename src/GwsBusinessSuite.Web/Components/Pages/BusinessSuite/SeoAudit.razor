@@ -2,14 +2,17 @@
 @rendermode AdminRenderMode.Interactive
 @attribute [Authorize(Policy = "ContributorAccess")]
 @using Microsoft.AspNetCore.Authorization
+@using GwsBusinessSuite.Application.Articles
+@using GwsBusinessSuite.Application.ContentStudio
 @using GwsBusinessSuite.Application.SeoAudit
 @using GwsBusinessSuite.Domain.Entities
 @inject ISeoAuditService AuditService
+@inject IArticleWorkbenchService WorkbenchService
 
 <PageTitle>SEO Audit</PageTitle>
 
 <PageHeader Title="SEO Audit" Icon="bi-search-heart"
-            Description="A checklist of what search engines look for, plus an optional AI read on how likely AI answer engines are to cite this page." />
+            Description="Site-wide SEO heatmap, live SERP preview, deterministic checks, and optional local AI citation readiness." />
 
 @if (IsLoading)
 {
@@ -17,9 +20,27 @@
 }
 else
 {
+<div class="seo-shell">
+    <div class="d-flex flex-wrap gap-2 align-items-center">
+        <div class="btn-group btn-group-sm" role="group" aria-label="SEO Audit view">
+            <button type="button" class="btn @(_activeView == "heatmap" ? "btn-primary" : "btn-outline-secondary")" @onclick='() => _activeView = "heatmap"'>
+                <i class="bi bi-grid-3x3-gap me-1" aria-hidden="true"></i>Site-wide heatmap (@_heatmap.Count)
+            </button>
+            <button type="button" class="btn @(_activeView == "inspector" ? "btn-primary" : "btn-outline-secondary")" @onclick='() => _activeView = "inspector"'>
+                <i class="bi bi-speedometer2 me-1" aria-hidden="true"></i>Deep audit inspector
+            </button>
+        </div>
+        @if (_heatmap.Count > 0)
+        {
+            var avg = (int)Math.Round(_heatmap.Average(r => r.LiveScore));
+            var lowCount = _heatmap.Count(r => r.LiveScore < 60);
+            <span class="small text-secondary ms-auto">
+                Site average: <strong class="text-body">@avg / 100</strong> · <strong>@lowCount</strong> page@(lowCount == 1 ? "" : "s") need attention
+            </span>
+        }
+    </div>
 
-<div class="card border-0 shadow-sm mb-4">
-    <div class="card-body">
+    <div class="seo-panel">
         @if (!string.IsNullOrWhiteSpace(ErrorMessage))
         {
             <div class="alert alert-danger d-flex align-items-start gap-2 py-2 px-3 small" role="alert">
@@ -40,64 +61,164 @@ else
             </div>
             <div class="col-md-3">
                 <label class="form-label small fw-semibold">Target keyword (optional)</label>
-                <input class="form-control form-control-sm" placeholder="e.g. small business crm" @bind="_keyword" />
+                <input class="form-control form-control-sm" placeholder="e.g. blazor architecture" @bind="_keyword" />
             </div>
             <div class="col-md-3">
                 <label class="form-label small fw-semibold">Ollama model (optional)</label>
-                <input class="form-control form-control-sm" placeholder="e.g. llama3.1" @bind="_model" />
+                <input class="form-control form-control-sm" placeholder="@ContentStudioOptions.DefaultModel" @bind="_model" />
             </div>
             <div class="col-md-2">
                 <button class="btn btn-sm btn-primary w-100" disabled="@(_isBusy || string.IsNullOrEmpty(_selectedContentKey))" @onclick="RunAuditAsync">
-                    <i class="bi bi-play-fill me-1"></i>Run Audit
+                    @if (_isBusy) { <InlineProgress CssClass="me-1" /> <span>Auditing…</span> }
+                    else { <i class="bi bi-play-fill me-1" aria-hidden="true"></i><span>Run Audit</span> }
                 </button>
             </div>
         </div>
     </div>
-</div>
 
-@if (Result is not null)
-{
-    <div class="row g-4">
-        <div class="col-lg-4">
-            <div class="card border-0 shadow-sm text-center">
-                <div class="card-body">
-                    <div class="display-5 fw-bold @ScoreColorClass(Result.Score)">@Result.Score</div>
-                    <div class="text-secondary small">out of 100</div>
+    @if (_activeView == "heatmap")
+    {
+        <div class="seo-panel">
+            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+                <div>
+                    <div class="fw-semibold">Site-Wide SEO Heatmap</div>
+                    <div class="small text-secondary">Every article and CMS page ranked lowest-to-highest so you fix the biggest leaks first.</div>
+                </div>
+                <input type="search" class="form-control form-control-sm" style="max-width:16rem;" placeholder="Filter pages…" @bind="_heatmapFilter" @bind:event="oninput" />
+            </div>
+            @if (FilteredHeatmap.Count == 0)
+            {
+                <EmptyState Icon="bi-search-heart" Message="No articles or CMS pages match that filter." />
+            }
+            else
+            {
+                <div class="table-responsive">
+                    <table class="table table-hover align-middle mb-0">
+                        <thead>
+                            <tr>
+                                <th>Score</th>
+                                <th>Content</th>
+                                <th>Type</th>
+                                <th>Issues</th>
+                                <th>Last AI/Saved Audit</th>
+                                <th class="text-end">Actions</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var row in FilteredHeatmap)
+                            {
+                                <tr>
+                                    <td><span class="seo-score-badge @ScoreTone(row.LiveScore)">@row.LiveScore</span></td>
+                                    <td>
+                                        <div class="fw-semibold">@row.Title</div>
+                                        <div class="small text-secondary font-monospace">@row.Slug</div>
+                                    </td>
+                                    <td><span class="badge text-bg-secondary">@row.ContentType</span></td>
+                                    <td class="small">
+                                        @if (row.FailCount > 0)
+                                        {
+                                            <span class="text-danger fw-semibold me-2">@row.FailCount fail</span>
+                                        }
+                                        @if (row.WarningCount > 0)
+                                        {
+                                            <span class="text-warning fw-semibold">@row.WarningCount warn</span>
+                                        }
+                                        @if (row.FailCount == 0 && row.WarningCount == 0)
+                                        {
+                                            <span class="text-success">Clean</span>
+                                        }
+                                    </td>
+                                    <td class="small text-secondary">
+                                        @(row.LastAuditScore.HasValue ? $"{row.LastAuditScore} ({row.LastAuditAt?.ToLocalTime():dd-MM-yy})" : "Never")
+                                    </td>
+                                    <td class="text-end">
+                                        <div class="d-inline-flex gap-1">
+                                            <button type="button" class="btn btn-xs btn-outline-primary" @onclick="() => QuickAuditRowAsync(row)" disabled="@_isBusy">Audit</button>
+                                            <a class="btn btn-xs btn-outline-secondary" href="@row.EditHref">Fix</a>
+                                        </div>
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </div>
+    }
+
+    @if (Result is not null && _activeView == "inspector")
+    {
+        var dashOffset = 282.7 - (282.7 * Math.Clamp(Result.Score, 0, 100) / 100.0);
+        var categories = BuildCategoryCards(Result.Findings);
+        <div class="seo-hero-grid">
+            <div class="d-flex flex-column gap-3">
+                <div class="seo-gauge-card">
+                    <svg class="seo-gauge-svg" viewBox="0 0 110 110" aria-hidden="true">
+                        <circle class="seo-gauge-track" cx="55" cy="55" r="45" />
+                        <circle class="seo-gauge-fill @ScoreTone(Result.Score)" cx="55" cy="55" r="45"
+                                stroke-dasharray="282.7" stroke-dashoffset="@dashOffset.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)" />
+                        @((MarkupString)$"<text x=\"55\" y=\"62\" text-anchor=\"middle\" fill=\"currentColor\" font-size=\"28\" font-weight=\"700\">{Result.Score}</text>")
+                    </svg>
+                    <div class="small text-secondary">out of 100</div>
                     @if (Result.AiModel is not null)
                     {
-                        <div class="badge text-bg-info mt-2">AI-blended (@Result.AiModel)</div>
+                        <StatusPill Tone="StatusTone.Info">AI-blended (@Result.AiModel)</StatusPill>
                     }
                     else
                     {
-                        <div class="badge text-bg-secondary mt-2">Deterministic checklist only</div>
+                        <StatusPill Tone="StatusTone.Neutral">Deterministic checklist</StatusPill>
+                    }
+                    @if (SelectedHeatmapRow is { } currentRow)
+                    {
+                        <a class="btn btn-sm btn-outline-primary w-100 mt-1" href="@currentRow.EditHref">
+                            <i class="bi bi-pencil me-1" aria-hidden="true"></i>Fix in editor
+                        </a>
                     }
                 </div>
-            </div>
 
-            @if (RunHistory.Count > 1)
-            {
-                <div class="card border-0 shadow-sm mt-3">
-                    <div class="card-header bg-white border-bottom py-2 small fw-semibold">History</div>
-                    <div class="list-group list-group-flush">
-                        @foreach (var run in RunHistory)
+                @if (RunHistory.Count > 1)
+                {
+                    <div class="seo-panel">
+                        <div class="small fw-semibold mb-2">Run History</div>
+                        @foreach (var run in RunHistory.Take(8))
                         {
-                            <div class="list-group-item d-flex justify-content-between small">
-                                <span>@run.RunAt.ToLocalTime().ToString("dd-MM-yy HH:mm")</span>
+                            <div class="d-flex justify-content-between small py-1 border-bottom">
+                                <span class="text-secondary">@run.RunAt.ToLocalTime().ToString("dd-MM-yy HH:mm")</span>
                                 <span class="fw-semibold">@run.Score</span>
                             </div>
                         }
                     </div>
-                </div>
-            }
-        </div>
+                }
+            </div>
 
-        <div class="col-lg-8">
-            @if (!string.IsNullOrWhiteSpace(Result.AiSummary))
-            {
-                <div class="card border-0 shadow-sm mb-3">
-                    <div class="card-header bg-white border-bottom py-2 small fw-semibold">AI-Era Readiness</div>
-                    <div class="card-body">
-                        <p class="mb-2">@Result.AiSummary</p>
+            <div class="d-flex flex-column gap-3">
+                <div class="seo-serp-box">
+                    <div class="small text-secondary fw-semibold">Search Result Preview</div>
+                    <div class="seo-serp-url">https://grantwatson.dev@(SelectedHeatmapRow?.Slug ?? "/")</div>
+                    <div class="seo-serp-title">@Result.ContentTitle</div>
+                    <div class="seo-serp-desc">@(Result.Findings.FirstOrDefault(f => f.Category == "Meta description length")?.Message ?? "Search snippet preview")</div>
+                </div>
+
+                <div class="seo-cats-grid">
+                    @foreach (var cat in categories)
+                    {
+                        <div class="seo-cat-card">
+                            <div class="d-flex justify-content-between small">
+                                <span class="text-secondary">@cat.Name</span>
+                                <span class="fw-semibold">@cat.Percent%</span>
+                            </div>
+                            <div class="seo-bar">
+                                <div class="seo-bar-fill" style="width:@cat.Percent%"></div>
+                            </div>
+                        </div>
+                    }
+                </div>
+
+                @if (!string.IsNullOrWhiteSpace(Result.AiSummary))
+                {
+                    <div class="seo-panel">
+                        <div class="small fw-semibold mb-2"><i class="bi bi-stars me-1" aria-hidden="true"></i>AI-Era Citation Readiness</div>
+                        <p class="mb-2 small">@Result.AiSummary</p>
                         @if (Result.AiSuggestions.Count > 0)
                         {
                             <ul class="mb-0 small">
@@ -108,34 +229,36 @@ else
                             </ul>
                         }
                     </div>
-                </div>
-            }
+                }
 
-            <div class="card border-0 shadow-sm">
-                <div class="card-header bg-white border-bottom py-2 small fw-semibold">Checklist</div>
-                <div class="list-group list-group-flush">
-                    @foreach (var finding in Result.Findings)
-                    {
-                        <div class="list-group-item">
-                            <div class="d-flex justify-content-between align-items-start gap-2">
-                                <div>
-                                    <div class="fw-semibold small">@finding.Category</div>
-                                    <div class="text-secondary small">@finding.Message</div>
+                <div class="seo-panel">
+                    <div class="small fw-semibold mb-2">Checklist Findings</div>
+                    <div class="list-group list-group-flush">
+                        @foreach (var finding in Result.Findings)
+                        {
+                            <div class="list-group-item px-0 bg-transparent">
+                                <div class="d-flex justify-content-between align-items-start gap-2">
+                                    <div>
+                                        <div class="fw-semibold small">@finding.Category</div>
+                                        <div class="text-secondary small">@finding.Message</div>
+                                    </div>
+                                    <StatusPill Tone="StatusTones.ForSeoFinding(finding.Status)" CssClass="flex-shrink-0">@finding.Status</StatusPill>
                                 </div>
-                                <StatusPill Tone="StatusTones.ForSeoFinding(finding.Status)" CssClass="flex-shrink-0">@finding.Status</StatusPill>
                             </div>
-                        </div>
-                    }
+                        }
+                    </div>
                 </div>
             </div>
         </div>
-    </div>
-}
-
+    }
+</div>
 }
 
 @code {
     private List<SeoAuditableContent> Content { get; set; } = [];
+    private List<SiteSeoHeatmapRow> _heatmap = [];
+    private string _activeView = "heatmap";
+    private string _heatmapFilter = string.Empty;
     private string _selectedContentKey = string.Empty;
     private string _keyword = string.Empty;
     private string _model = string.Empty;
@@ -145,12 +268,25 @@ else
     private SeoAuditResult? Result { get; set; }
     private IReadOnlyList<SeoAuditRunSummary> RunHistory { get; set; } = [];
 
+    private IReadOnlyList<SiteSeoHeatmapRow> FilteredHeatmap =>
+        string.IsNullOrWhiteSpace(_heatmapFilter)
+            ? _heatmap
+            : _heatmap.Where(r => r.Title.Contains(_heatmapFilter, StringComparison.OrdinalIgnoreCase)
+                                  || r.Slug.Contains(_heatmapFilter, StringComparison.OrdinalIgnoreCase)).ToList();
+
+    private SiteSeoHeatmapRow? SelectedHeatmapRow =>
+        Result is null ? null : _heatmap.FirstOrDefault(r => r.ContentId == Result.ContentId && r.ContentType == Result.ContentType);
+
     protected override async Task OnInitializedAsync()
     {
         IsLoading = true;
         try
         {
-            Content = (await AuditService.ListAuditableContentAsync()).ToList();
+            var contentTask = AuditService.ListAuditableContentAsync();
+            var heatmapTask = WorkbenchService.GetSiteSeoHeatmapAsync();
+            await Task.WhenAll(contentTask, heatmapTask);
+            Content = contentTask.Result.ToList();
+            _heatmap = heatmapTask.Result.ToList();
         }
         finally
         {
@@ -158,25 +294,32 @@ else
         }
     }
 
-    private static string ContentKey(SeoAuditableContent item) => $"{item.ContentType}:{item.Id}";
+    private async Task QuickAuditRowAsync(SiteSeoHeatmapRow row)
+    {
+        _selectedContentKey = $"{row.ContentType}:{row.ContentId}";
+        _activeView = "inspector";
+        await RunAuditAsync();
+    }
 
     private async Task RunAuditAsync()
     {
-        ErrorMessage = string.Empty;
+        if (string.IsNullOrEmpty(_selectedContentKey)) return;
         var parts = _selectedContentKey.Split(':', 2);
         if (parts.Length != 2 || !Guid.TryParse(parts[1], out var id)) return;
+        var contentType = parts[0];
 
         _isBusy = true;
+        ErrorMessage = string.Empty;
         try
         {
-            var model = string.IsNullOrWhiteSpace(_model) ? null : _model.Trim();
-            var keyword = string.IsNullOrWhiteSpace(_keyword) ? null : _keyword.Trim();
-            Result = parts[0] == SeoAuditContentTypes.Article
-                ? await AuditService.AuditArticleAsync(id, model, keyword)
-                : await AuditService.AuditCmsPageAsync(id, model, keyword);
-            RunHistory = await AuditService.ListRunsAsync(parts[0], id);
+            Result = contentType == SeoAuditContentTypes.Article
+                ? await AuditService.AuditArticleAsync(id, _model, _keyword)
+                : await AuditService.AuditCmsPageAsync(id, _model, _keyword);
+            RunHistory = await AuditService.ListRunsAsync(contentType, id);
+            _activeView = "inspector";
+            _heatmap = (await WorkbenchService.GetSiteSeoHeatmapAsync()).ToList();
         }
-        catch (Exception ex) when (ex is InvalidOperationException)
+        catch (Exception ex)
         {
             ErrorMessage = ex.Message;
         }
@@ -186,11 +329,24 @@ else
         }
     }
 
-    private static string ScoreColorClass(int score) => score switch
-    {
-        >= 80 => "text-success",
-        >= 50 => "text-warning",
-        _ => "text-danger"
-    };
+    private static string ContentKey(SeoAuditableContent item) => $"{item.ContentType}:{item.Id}";
 
+    private static string ScoreTone(int score) => score >= 80 ? "is-good" : score >= 55 ? "is-warn" : "is-bad";
+
+    private static List<SeoCategoryScore> BuildCategoryCards(IReadOnlyList<SeoAuditFinding> findings)
+    {
+        static SeoCategoryScore Group(string label, IReadOnlyList<SeoAuditFinding> list, params string[] names)
+        {
+            var matched = list.Where(f => names.Contains(f.Category, StringComparer.OrdinalIgnoreCase)).ToList();
+            return new SeoCategoryScore(label, matched.Sum(x => x.Points), matched.Sum(x => x.MaxPoints));
+        }
+
+        return
+        [
+            Group("On-Page Meta", findings, "Title length", "Meta description length", "Slug"),
+            Group("Content Depth", findings, "Word count", "Keyword coverage"),
+            Group("Structure", findings, "Heading structure"),
+            Group("Media & Links", findings, "Image alt text", "Links")
+        ];
+    }
 }
